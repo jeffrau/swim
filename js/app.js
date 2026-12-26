@@ -157,6 +157,9 @@ function exchangeValue(j) {
   return '3 × 3 matrix';
 }
 function groupList() {
+  return exchange_rows()+minimum_controls();
+}
+function exchange_rows() {
   return model.groups.length?model.groups.map((g,i)=>btn('group:'+i,
     '<span class="math">'+mathematical(g.name)+'</span><span class="info">'+plural(g.links.length,'bond')+'</span>'+
     (model.symmetry?plural(model.symmetry.terms[i].values.length,'coefficient'):exchangeValue(g.J))+arrow,
@@ -202,9 +205,9 @@ function orderSection() {
   const s=model.sites[site];
   const colours=Sublattices.classify(model.sites);
   const color=view.options.sublattices&&colours.groups.length>1?colours.by_site[site].color:'#395169';
-  const direction=vector('sites.'+site+'.order',s.order,'n̂');
+  const direction=vector('sites.'+site+'.order',s.order,'n');
   return block('Magnetic order <span class="order-name" style="--color:'+color+'">'+esc(s.name)+'</span>',
-    '<div id="direction">'+axisLabels()+direction+'</div>',
+    '<div id="direction" title="Enter three components or paste a vector. Press Enter to normalize.">'+axisLabels()+direction+'</div>',
     btn('reverseSite:'+site,icon('flipSpin')+'Flip spin','small'));
 }
 function supercellPanel() {
@@ -306,6 +309,7 @@ function exchangesPanel() {
     btn('flip','Reverse','small'));
 }
 function showModel(reset=false) {
+  $('panel').inert=false;
   const items=[['lattice','cube'],['sites','sites'],['exchanges','bond']];
   $('tabs').innerHTML=items.map(([k,id])=>btn('tab:'+k,icon(id)+titleCase(k),'','aria-pressed="'+(tab===k)+'"')).join('');
   $('foot').innerHTML='<div class="inline">'+tool('undo','undo','Undo',!historyBack.length)+tool('redo','redo','Redo',!historyNext.length)+
@@ -339,6 +343,7 @@ function showModel(reset=false) {
   $('repeat').value=view.options.repeat;
 }
 function render(reset=false) {
+  if (minimum_job && (model!==minimum_job.model || workspace!=='model' || draft || tab==='sites')) stop_minimum();
   message();$('tip').hidden=true;
   document.querySelectorAll('nav a').forEach(a=>{
     if (a.hash==='#'+workspace) a.setAttribute('aria-current','page');
@@ -426,6 +431,8 @@ function handleAction(action) {
   if (workspace!=='model') return calculationAction(act,k);
   if (act==='constraint' || model.symmetry && SymmetryUI.actions.includes(act)) return SymmetryUI.action(act,k);
   switch (act) {
+    case 'find_minimum':return find_minimum();
+    case 'stop_minimum':stop_minimum();return render();
     case 'resetCell':return edit(Model.resetCell,true);
     case 'tab': return goTab(k);
     case 'undo': case 'redo': return undoRedo(act==='undo');
@@ -587,6 +594,21 @@ function inputChanged(el) {
     } else setValue(next,path,value);
   },/^(cell|position|symmetry\.(params|orbits))\./.test(path));
 }
+function read_direction(text) {
+  const ratio=text.trim().replace(/^\[(.*)\]$|^\((.*,.*)\)$/,'$1$2').trim();
+  const parts=ratio.includes(',')?ratio.split(','):ratio.split(/\s+/);
+  if (parts.length!==3) return;
+  const v=parts.map(readNumber);
+  if (Model.triple(v)) return v;
+}
+$('panel').addEventListener('paste',e=>{
+  if (!e.target.closest('#direction')) return;
+  const order=read_direction(e.clipboardData.getData('text'));
+  if (!order) return;
+  e.preventDefault();
+  try {edit(m=>m.sites[site].order=order);}
+  catch(err) {render();message(err);}
+});
 // Treat the three components as one edit so Tab can traverse e.g. 1, 1, 1
 // before normalization. Preserve the exact values of any untouched entries.
 $('panel').addEventListener('focusout',e=>{
@@ -595,7 +617,8 @@ $('panel').addEventListener('focusout',e=>{
   const inputs=[...row.querySelectorAll('input')];
   if (inputs.every(el=>el.value===el.defaultValue)) return;
   try {
-    const order=inputs.map((el,i)=>el.value===el.defaultValue?model.sites[site].order[i]:readNumber(el.value));
+    const order=read_direction(e.target.value)||inputs.map((el,i)=>
+      el.value===el.defaultValue?model.sites[site].order[i]:readNumber(el.value));
     ensure(Model.triple(order),'Enter a finite direction.');
     edit(m=>m.sites[site].order=order);
   } catch (err) {render();message(err);}
