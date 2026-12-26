@@ -1,0 +1,265 @@
+"use strict";
+// Moyo's Wyckoff coordinates are conventional. The editor resolves the cell
+// and every directed bond in one primitive basis before export.
+const Symmetry=(()=>{
+const M=typeof module!=='undefined'?require('./model.js'):Model;
+const tables=typeof module!=='undefined'?require('./groups.js'):MoyoGroups;
+const {add,sub,mul,dot,norm,ensure,transpose,reciprocal,identity}=M;
+const apply=(a,v)=>a.map(row=>dot(row,v));
+const product=(a,b)=>a.map(row=>apply(transpose(b),row));
+const clean=x=>Math.abs(x-Math.round(x))<1e-10?Math.round(x)||0:x;
+const mat=v=>[v.slice(0,3),v.slice(3,6),v.slice(6,9)];
+const same=(p,q)=>norm(sub(p,q))<1e-7;
+const byModel=m=>tables[m.cell.dimension]?.[m.symmetry.number];
+const wrap=(v,d)=>v.map((x,i)=>i<d?clean(x)-Math.floor(clean(x)):clean(x));
+const shifts=(d,v)=>v.map((x,i)=>i<d?Math.round(x):0);
+const centering={
+  P:identity,I:M.lattices.bcc[2],F:M.lattices.fcc[2],
+  C:[[.5,-.5,0],[.5,.5,0],[0,0,1]],
+  A:[[1,0,0],[0,.5,-.5],[0,.5,.5]],
+  R:[[2/3,1/3,1/3],[-1/3,1/3,1/3],[-1/3,-2/3,1/3]]
+};
+const centeringCount={P:1,A:2,C:2,I:2,F:4,R:3};
+const parameters={
+  Triclinic:['a','b','c','α','β','γ'],Monoclinic:['a','b','c','β'],
+  Orthorhombic:['a','b','c'],Tetragonal:['a','c'],Cubic:['a'],
+  Trigonal:['a','c'],Hexagonal:['a','c'],
+  Oblique:['a','b','γ'],Rectangular:['a','b'],Square:['a']
+};
+const fields=(d,info)=>parameters[info.system].filter(k=>d===3||k!=='c');
+const defaults=(d,info)=>Object.fromEntries(fields(d,info).map(k=>[k,'abc'.includes(k)?1:90]));
+function geometry(d,info,params) {
+  const keys=fields(d,info);
+  for (const k of keys) ensure(Number.isFinite(params[k])&&params[k]>0&&('abc'.includes(k)||params[k]<180),
+    'Use positive lengths and angles between 0° and 180°.');
+  const {a,b=a,c=info.system==='Cubic'?a:1,α=90,β=90,γ=0}=Object.fromEntries(keys.map(k=>[k,params[k]]));
+  const cos=angle=>clean(Math.cos(angle*Math.PI/180));
+  const ca=cos(α),cb=cos(β),cg=cos(γ||(['Hexagonal','Trigonal'].includes(info.system)?120:90));
+  const sg=Math.sqrt(1-cg*cg),cy=(ca-cb*cg)/sg,cz=Math.sqrt(1-cb*cb-cy*cy);
+  ensure(cz>1e-8 && sg>1e-8,'The angles must form a nondegenerate cell.');
+  const conventional=[[a,0,0],[b*cg,b*sg,0],[c*cb,c*cy,c*cz]];
+  const P=centering[info.centering],vectors=product(P,conventional);
+  const fromConventional=reciprocal({vectors:P});
+  const A=transpose(vectors),inv=reciprocal({vectors});
+  const ops=[];
+  for (const raw of info.ops) {
+    const W=product(product(fromConventional,mat(raw)),transpose(P)).map(row=>row.map(clean));
+    const t=wrap(apply(fromConventional,raw.slice(9)),d);
+    // Conventional centring translations are whole primitive translations.
+    if (ops.some(op=>same(op.W.flat(),W.flat()) && same(op.t,t))) continue;
+    const rotation=product(product(A,W),inv);
+    ensure(same(product(rotation,transpose(rotation)).flat(),identity.flat()),'Metric incompatible with group.');
+    // Spin is an axial vector. The two determinant factors cancel in R J Rᵀ.
+    ops.push({W,t,R:rotation});
+  }
+  return {vectors,fromConventional,ops};
+}
+
+const entry=(info,letter)=>info.sites.find(w=>w[1]===letter);
+function representative(text,xyz) {
+  // The standard table uses constants and signed terms like 2x or -y+1/4.
+  return text.split(',').map(expr=>expr.match(/[+-]?[^+-]+/g).reduce((sum,term)=>{
+    const symbol=term.match(/^([+-]?)(\d*)([xyz])$/);
+    if (!symbol) return sum+M.readNumber(term);
+    return sum+(symbol[1]==='-'?-1:1)*Number(symbol[2]||1)*xyz['xyz'.indexOf(symbol[3])];
+  },0));
+}
+function expand(d,info,geometry,orbit) {
+  const wy=entry(info,orbit.letter);
+  ensure(wy&&M.triple(orbit.xyz),'Unknown Wyckoff position or invalid coordinate.');
+  const p=apply(geometry.fromConventional,representative(wy[2],orbit.xyz));
+  const points=[];
+  for (const op of geometry.ops) {
+    const image=add(apply(op.W,p),op.t);
+    const q=wrap(image,d);
+    if (!points.some(s=>same(s.position,q))) points.push({position:q,offset:shifts(d,sub(image,q))});
+  }
+  ensure(points.length*centeringCount[info.centering]===wy[0],
+    'These coordinates reduce the multiplicity. Choose the corresponding special Wyckoff position.');
+  return points;
+}
+
+function mappings(m,ops) {
+  const d=m.cell.dimension;
+  return ops.map(op=>{
+    const sites=m.sites.map(site=>{
+      const v=add(apply(op.W,site.position),op.t);
+      for (const [i,s] of m.sites.entries()) {
+        if (site.orbit!==s.orbit) continue;
+        const delta=sub(v,s.position),shift=shifts(d,delta);
+        if (same(delta,shift)) return {i,shift};
+      }
+      throw Error('The generated sites do not form a complete orbit.');
+    });
+    return {...op,sites};
+  });
+}
+function transform({a,b,shift},op) {
+  const from=op.sites[a],to=op.sites[b];
+  return {a:from.i,b:to.i,shift:add(apply(op.W,shift),sub(to.shift,from.shift)).map(clean)};
+}
+const rotate=(R,J)=>product(product(R,J),transpose(R));
+
+// Reduced row echelon form adapted from Vista.
+// The stabilizer average projects any trial tensor onto the allowed subspace.
+function echelon(rows) {
+  let n=0;
+  for (let col=0;col<rows[0].length && n<rows.length;col++) {
+    let pivot=n;
+    for (let i=n+1;i<rows.length;i++) if (Math.abs(rows[i][col])>Math.abs(rows[pivot][col])) pivot=i;
+    if (Math.abs(rows[pivot][col])<1e-8) continue;
+    [rows[pivot],rows[n]]=[rows[n],rows[pivot]];
+    rows[n]=mul(rows[n],1/rows[n][col]);
+    for (let i=0;i<rows.length;i++) if (i!==n) rows[i]=sub(rows[i],mul(rows[n],rows[i][col]));
+    n++;
+  }
+  return rows.slice(0,n).map(row=>row.map(clean));
+}
+const {dm,gamma}=M;
+function allowed(stabilizer) {
+  // Same J, D and symmetric-traceless Γ decomposition as Vista's Interactions page.
+  const basis=[{label:'J',tensor:identity}];
+  function block(names,decode,encode) {
+    const rows=names.map((_,i)=>{
+      const trial=decode(names.map((_,k)=>Number(k===i)));
+      let sum=names.map(()=>0);
+      for (const {R,swapped} of stabilizer) {
+        const j=rotate(R,trial);
+        sum=add(sum,encode(swapped?transpose(j):j));
+      }
+      return mul(sum,1/stabilizer.length);
+    });
+    for (const row of echelon(rows)) basis.push({label:names[row.findIndex(x=>x!==0)],tensor:decode(row)});
+  }
+  block(['Dx','Dy','Dz'],dm,j=>[j[1][2],j[2][0],j[0][1]]);
+  block(['Γxx','Γyy','Γxy','Γxz','Γyz'],gamma,j=>[j[0][0],j[1][1],j[0][1],j[0][2],j[1][2]]);
+  return basis;
+}
+function analyse({a,b,shift},ops) {
+  const ref={a,b,shift};
+  const members=new Map(),stabilizer=[],key=M.key(ref);
+  members.set(key,{link:ref,R:identity});
+  for (const op of ops) {
+    const link=transform(ref,op),id=M.key(link);
+    if (!members.has(id)) members.set(id,{link,R:op.R});
+    if (key===id) stabilizer.push({R:op.R,swapped:ref.a!==link.a||!same(ref.shift,link.shift)});
+  }
+  return {ref,basis:allowed(stabilizer),members:[...members.values()]};
+}
+function imageBasis({basis,members},index) {
+  const {R}=members[index];
+  // Clean roundoff on the dimensionless coefficients, never on an energy.
+  return basis.map(({label,tensor})=>[label,rotate(R,tensor).flat().map(clean)]);
+}
+function evaluate(analysis,values) {
+  ensure(Array.isArray(values)&&values.length===analysis.basis.length&&values.every(Number.isFinite),'Check the independent exchange parameters.');
+  const links=analysis.members.map(({link},index)=>{
+    const basis=imageBasis(analysis,index);
+    const J=mat(basis.reduce((v,[,b],i)=>add(v,mul(b,values[i])),Array(9).fill(0)));
+    ensure(J.every(M.triple),'The exchange tensor exceeds the numerical range.');
+    return {...link,J};
+  });
+  return {J:links[0].J,links};
+}
+
+const cache=new WeakMap();
+function context(m) {
+  if (!cache.has(m)) {
+    const info=byModel(m),g=geometry(m.cell.dimension,info,m.symmetry.params);
+    cache.set(m,mappings(m,g.ops));
+  }
+  return cache.get(m);
+}
+function available(m,shells) {
+  const ops=context(m),used=new Set(m.groups.flatMap(g=>g.links.map(M.key))),out=[];
+  for (const [i,s] of shells.entries()) for (const l of s.links) {
+    if (used.has(M.key(l))) continue;
+    const orbit=analyse(l,ops);
+    for(const member of orbit.members) used.add(M.key(member.link));
+    out.push({...orbit,shell:i+1,distance:s.distance});
+  }
+  return out;
+}
+function rebuild(m) {
+  const d=m.cell.dimension,s=m.symmetry,info=byModel(m);
+  ensure(info && Number.isInteger(s.number)&&Array.isArray(s.orbits)&&Array.isArray(s.terms),'Choose a valid symmetry group.');
+  const g=geometry(d,info,s.params);
+  m.cell={dimension:d,vectors:g.vectors};
+  const prior=m.sites;
+  m.sites=[];
+  for (const [orbit,seed] of s.orbits.entries()) {
+    const points=expand(d,info,g,seed);
+    const colour=M.site(orbit,[]).color;
+    for (const [i,p] of points.entries()) {
+      const index=m.sites.length,site=M.site(index,p.position);
+      site.name=String.fromCharCode(65+orbit%26)+(orbit>=26?'_'+(orbit+1)+'_':'')+(points.length>1?i+1:'');
+      site.order=prior[index]?.order||[0,0,1];
+      site.field=prior[index]?.field||[0,0,0];
+      m.sites.push({...site,orbit,color:colour,offset:p.offset});
+    }
+  }
+  m.groups=[];
+  M.validate(m);
+  const ops=mappings(m,g.ops);
+  cache.set(m,ops);
+  for (const term of s.terms) {
+    const {a,b,shift}=term.ref;
+    ensure([a,b].every(i=>Number.isInteger(i)&&m.sites[i]) && M.triple(shift) && shift.every(Number.isSafeInteger),'Invalid reference bond.');
+    // Follow the original pair if a free coordinate crosses a cell boundary.
+    const ref={a,b,shift:add(shift,sub(m.sites[b].offset,m.sites[a].offset))};
+    const analysis=analyse(ref,ops);
+    m.groups.push({name:term.name,...evaluate(analysis,term.values)});
+  }
+  return M.validate(m);
+}
+function addExchange(m,analysis,name,values) {
+  const {a,b,shift}=analysis.ref;
+  const ref={a,b,shift:sub(shift,sub(m.sites[b].offset,m.sites[a].offset))};
+  m.symmetry.terms.push({name,ref,values});
+}
+function removeOrbit(m,i) {
+  const map=[];
+  let count=0;
+  m.sites=m.sites.filter((s,j)=>{
+    if(s.orbit===i) return false;
+    map[j]=count++;return true;
+  });
+  m.symmetry.orbits.splice(i,1);
+  m.symmetry.terms=m.symmetry.terms.filter(({ref})=>{
+    if (map[ref.a]==null||map[ref.b]==null) return false;
+    ref.a=map[ref.a];ref.b=map[ref.b];return true;
+  });
+}
+function create(d,number) {
+  const info=tables[d][number];
+  const symmetry={number,orbits:[],terms:[],params:defaults(d,info)};
+  return rebuild({name:info.hm.replaceAll(' ', '')+' model',spin:.5,units:1,
+    cell:{dimension:d},symmetry,sites:[],groups:[]});
+}
+function detach(model) {
+  const m=M.clone(model);
+  delete m.symmetry;
+  m.sites.forEach(s=>{delete s.orbit;delete s.offset;});
+  const names=new Set(m.groups.map(g=>g.name));
+  m.groups=m.groups.flatMap(g=>{
+    const distinct=[];
+    for(const {a,b,shift,J} of g.links) {
+      let target=distinct.find(h=>h.J.every((row,i)=>row.every((x,j)=>x===J[i][j])));
+      if (!target) {
+        let name=g.name;
+        if (distinct.length) {
+          let i=2;
+          while(names.has(name)) name=g.name.slice(0,70)+'_'+i++;
+          names.add(name);
+        }
+        target={name,links:[],J};distinct.push(target);
+      }
+      target.links.push({a,b,shift});
+    }
+    return distinct;
+  });
+  return M.validate(m);
+}
+return {tables,byModel,fields,defaults,entry,create,expand,geometry,context,transform,analyse,available,imageBasis,evaluate,addExchange,removeOrbit,rebuild,detach};
+})();
+if (typeof module!=='undefined') module.exports=Symmetry;

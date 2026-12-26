@@ -1,0 +1,283 @@
+"use strict";
+const Model = (() => {
+// Vista's arithmetic reader with square roots for lattice coordinates.
+function readNumber(text) {
+  const source = String(text).replace(/−/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/\s+/g, '');
+  let at = 0;
+  const peek = () => source[at];
+  function expression() {
+    let value = term();
+    while (peek() === '+' || peek() === '-') value = source[at++] === '+' ? value + term() : value - term();
+    return value;
+  }
+  function term() {
+    let value = factor();
+    while (peek() === '*' || peek() === '/') value = source[at++] === '*' ? value * factor() : value / factor();
+    return value;
+  }
+  function factor() {
+    if (source.startsWith("sqrt", at)) { at += 4; return Math.sqrt(factor()); }
+    if (peek() === "√") { at++; return Math.sqrt(factor()); }
+    if (peek() === '+') { at++; return factor(); }
+    if (peek() === '-') { at++; return -factor(); }
+    if (peek() === '(') {
+      at++;
+      const value = expression();
+      if (source[at++] !== ')') throw new Error('unclosed');
+      return value;
+    }
+    const match = /^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i.exec(source.slice(at));
+    if (!match) throw new Error('no number');
+    at += match[0].length;
+    return Number(match[0]);
+  }
+  if (!source) return NaN;
+  try {
+    const value = expression();
+    return at === source.length && Number.isFinite(value) ? value : NaN;
+  } catch {
+    return NaN;
+  }
+}
+
+// Lattice definitions and neighbour enumeration adapted from GLC Visual.
+const identity = [[1,0,0],[0,1,0],[0,0,1]];
+const root3 = Math.sqrt(3);
+const triangular = [[1,0,0],[.5,root3/2,0],[0,0,1]];
+const fcc = [[0,.5,.5],[.5,0,.5],[.5,.5,0]];
+const o = [0,0,0];
+
+// Primitive translations are rows. Coordinates are fractional, including
+// the transverse direction of the ladder, which does not repeat.
+const lattices = {
+  chain: ['Chain', 1, identity, [o]],
+  ladder: ['Two-leg ladder', 1, identity, [o,[0,1,0]]],
+  square: ['Square', 2, identity, [o]],
+  triangular: ['Triangular', 2, triangular, [o]],
+  honeycomb: ['Honeycomb', 2, [[root3/2,1.5,0],[-root3/2,1.5,0],[0,0,1]], [o,[1/3,1/3,0]]],
+  kagome: ['Kagome', 2, triangular, [o,[.5,0,0],[0,.5,0]]],
+  cubic: ['Simple cubic', 3, identity, [o]],
+  bcc: ['Body-centred cubic', 3, [[-.5,.5,.5],[.5,-.5,.5],[.5,.5,-.5]], [o]],
+  fcc: ['Face-centred cubic', 3, fcc, [o]],
+  hexagonal: ['Hexagonal', 3, [[1,0,0],[-.5,root3/2,0],[0,0,1]], [o]],
+  diamond: ['Diamond', 3, fcc, [o,[.25,.25,.25]]],
+  pyrochlore: ['Pyrochlore', 3, fcc, [o,[.5,0,0],[0,.5,0],[0,0,.5]]]
+};
+const presets={1:['chain'],2:['square','triangular','honeycomb'],3:['cubic','bcc','fcc','hexagonal']};
+function preset(m) {
+  const {dimension:d,vectors}=m.cell;
+  if (presets[d].includes(m.cell.preset)) return m.cell.preset;
+  // Earlier files have no preset. Match the geometry, never the editable title.
+  return presets[d].find(id=>lattices[id][2].every((v,i)=>norm(sub(v,vectors[i]))<1e-10)) || '';
+}
+function resetCell(m) {
+  const id=preset(m)||presets[m.cell.dimension][0];
+  m.cell.vectors=clone(lattices[id][2]);
+  m.cell.preset=id;
+  m.units=1;
+}
+
+const dot = (a,b) => a.reduce((sum,x,i) => sum + x*b[i], 0);
+const cross = ([x,y,z],[a,b,c]) => [y*c-z*b,z*a-x*c,x*b-y*a];
+const norm = v => Math.hypot(...v);
+const add = (a,b) => a.map((x,i) => x + b[i]);
+const sub = (a,b) => a.map((x,i) => x - b[i]);
+const mul = (a,n) => a.map(x => x * n);
+const cartesian = (cell,v) => [0,1,2].map(k => cell.vectors.reduce((s,row,i) => s+row[k]*v[i],0));
+function reciprocal({vectors:[a,b,c]}) {
+  const det = dot(a,cross(b,c));
+  if (!Number.isFinite(det) || Math.abs(det) <= 1e-14*norm(a)*norm(b)*norm(c)) {
+    throw new Error('Cell vectors must be linearly independent.');
+  }
+  return [cross(b,c),cross(c,a),cross(a,b)].map(v => mul(v, 1/det));
+}
+const fractional = (cell,v) => reciprocal(cell).map(r => dot(r,v));
+const pairId = ({a,b,shift}) => [a,b,...shift].join(':');
+const eps = 1e-8;
+
+// If |r| <= R, each fractional coordinate of r is bounded by R times
+// the length of its dual vector. Only periodic axes generate translations.
+// Enumerate one representative of each undirected edge, counting both ends for coordination.
+function findShells(model, count = 4) {
+  const {cell,sites} = model;
+  const dual = reciprocal(cell);
+  if (!sites.length) return [];
+  let radius = Math.min(...cell.vectors.slice(0,cell.dimension).map(norm));
+  if (radius <= 2*eps) throw new Error('Cell lengths are below the neighbour tolerance.');
+  for (;;) {
+    const bounds = dual.map(v => (radius+2*eps)*norm(v));
+    const candidates = [];
+    let budget = 500000;
+    for (let i=0; i<sites.length; i++) for (let j=i; j<sites.length; j++) {
+      const delta = sub(sites[j].position,sites[i].position);
+      const ranges = bounds.map((r,d) => d < cell.dimension ?
+        [Math.ceil(-r-delta[d]), Math.floor(r-delta[d])] : [0,0]);
+      const [[x0,x1],[y0,y1],[z0,z1]] = ranges;
+      if (ranges.some(([a,b]) => a>b)) continue;
+      budget -= (x1-x0+1)*(y1-y0+1)*(z1-z0+1);
+      if (budget < 0 || ranges.flat().some(n => !Number.isSafeInteger(n))) {
+        throw new Error('This cell needs too many neighbour candidates. Reduce the aspect ratio or enter bonds manually.');
+      }
+      for (let x=x0;x<=x1;x++) for (let y=y0;y<=y1;y++) for (let z=z0;z<=z1;z++) {
+        if (i === j && (x||y||z) >= 0) continue;
+        const shift = [x||0,y||0,z||0];
+        const distance = norm(cartesian(cell,add(delta,shift)));
+        if (distance <= eps) throw new Error(`Sites ${i+1} and ${j+1} overlap under translation.`);
+        if (distance <= radius+2*eps) candidates.push({a:i, b:j, shift, distance});
+      }
+    }
+    candidates.sort((a,b) => a.distance-b.distance);
+    const shells = [];
+    for (const {distance,...link} of candidates) {
+      const last = shells.at(-1);
+      if (!last || distance-last.distance > eps) {
+        if (shells.length === count) break;
+        shells.push({distance, links:[]});
+      }
+      shells.at(-1).links.push(link);
+    }
+    if (shells.length === count && shells.at(-1).distance <= radius+eps/2) {
+      for (const shell of shells) {
+        shell.links.sort((p,q) => +p.a-q.a || +p.b-q.b ||
+          p.shift[0]-q.shift[0] || p.shift[1]-q.shift[1] || p.shift[2]-q.shift[2]);
+        shell.coordination = sites.map((_,id) => shell.links.reduce((z,b) => z+(id===b.a)+(id===b.b),0));
+      }
+      return shells;
+    }
+    radius *= 2;
+  }
+}
+
+
+const clone = obj => structuredClone(obj);
+const unit = v => mul(v, 1 / norm(v));
+const transpose = m => m[0].map((_,i) => m.map(row => row[i]));
+const matrix = j => Number.isFinite(j) ? identity.map(v => mul(v,j)) : j;
+// S_i^T J_ij S_j = J S_i·S_j + D·(S_i×S_j) + S_i^T Γ S_j.
+const dm=([x,y,z])=>[[0,z,-y],[-z,0,x],[y,-x,0]];
+const gamma=([xx,yy,xy,xz,yz])=>[[xx,xy,xz],[xy,yy,yz],[xz,yz,-xx-yy]];
+function components(j) {
+  const [[xx,xy,xz],[yx,yy,yz],[zx,zy,zz]]=matrix(j);
+  const J=xx===yy&&yy===zz?xx:(xx+yy+zz)/3;
+  return {J,D:[(yz-zy)/2,(zx-xz)/2,(xy-yx)/2],
+    G:[xx-J,yy-J,(xy+yx)/2,(xz+zx)/2,(yz+zy)/2]};
+}
+function compose({J,D,G}) {
+  const a=dm(D),s=gamma(G);
+  const result=matrix(J).map((row,i)=>add(add(row,s[i]),a[i]));
+  ensure(tensor(result),'Exchange entries must be finite.');
+  return result;
+}
+const flip = ({a,b,shift}) => ({a:b, b:a, shift:mul(shift,-1)});
+const key = link => [pairId(link),pairId(flip(link))].sort()[0];
+const color = ['#1579ae','#df5931','#479464','#9362ba','#ce8a21','#228e8b','#c44d7d'];
+function site(i, position) {
+  return { name:i<26 ? String.fromCharCode(65+i) : 'S'+(i+1), color:color[i%color.length],
+    position:[...position], order:[0,0,1], frame:clone(identity), field:[0,0,0] };
+}
+
+function template(id) {
+  const [name,dimension,vectors,positions] = lattices[id==='blank'?'square':id];
+  const m = {name, spin:0.5, units:1, cell:{dimension, vectors:clone(vectors)}, sites:[], groups:[]};
+  if (presets[dimension].includes(id)) m.cell.preset=id;
+  if (id==='blank') { m.name='Untitled model'; return m; }
+  m.sites = positions.map((p,i)=>site(i,p));
+  const afm = id==='honeycomb' || id==='diamond';
+  if (afm) m.sites[1].order[2]=-1;
+  m.name += afm?' antiferromagnet':' ferromagnet';
+  const J=matrix(afm?1:-1);
+  J[2][2]*=1.1; // Easy axis keeps the example gapped at the zone centre.
+  m.groups.push({name:'J1',J,links:findShells(m,1)[0].links});
+  return m;
+}
+
+function distance(m, {a,b,shift}) {
+  return norm(cartesian(m.cell,sub(add(m.sites[b].position,shift),m.sites[a].position)));
+}
+
+function ensure(condition, message) {
+  if (!condition) throw Error(message);
+}
+const triple = v => Array.isArray(v) && v.length===3 && v.every(Number.isFinite);
+const tensor = m => Array.isArray(m) && m.length===3 && m.every(triple);
+const named = s => typeof s==='string' && s.trim().length && s.length<=80;
+
+function validate(m) {
+  const {name,spin,units,sites,groups,cell} = m;
+  ensure(named(name),'Give the model a name.');
+  ensure(Number.isFinite(spin) && spin>0,'Spin length must be positive.');
+  ensure(Number.isFinite(units) && units>0,'Length unit must be positive.');
+  ensure(cell && [1,2,3].includes(cell.dimension) && tensor(cell.vectors),'Invalid lattice vectors.');
+  const dim=cell.dimension;
+  ensure(cell.vectors.every((v,i)=>i<dim ? !v.slice(dim).some(Boolean) : v.every((x,k)=>x===identity[i][k])),
+    'Use the x axis for 1D and the xy plane for 2D.');
+  ensure(reciprocal(cell).every(triple),'Invalid reciprocal cell.');
+  ensure(Array.isArray(sites) && Array.isArray(groups),'Invalid model.');
+  const names=new Set();
+  for (const [i,s] of sites.entries()) {
+    ensure(named(s.name) && !names.has(s.name),'Give each site a unique name.');
+    names.add(s.name);
+    ensure(/^#[a-fA-F0-9]{6}$/.test(s.color),'Choose a site colour.');
+    ensure(triple(s.position) && triple(cartesian(cell,s.position)) && triple(s.field) && tensor(s.frame),'Invalid site coordinates, field or frame.');
+    ensure(triple(s.order) && norm(s.order)>1e-12 && Number.isFinite(norm(s.order)),'Choose a nonzero order direction.');
+    for (let j=0;j<i;j++) {
+      const d=sub(s.position,sites[j].position).map((x,k)=>k<dim?x-Math.round(x):x);
+      ensure(norm(cartesian(cell,d))>eps,'Sites '+sites[j].name+' and '+s.name+' coincide under translation.');
+    }
+  }
+  const used=new Set();
+  names.clear();
+  for (const g of groups) {
+    ensure(named(g.name) && !names.has(g.name),'Give each exchange a unique name.');
+    names.add(g.name);
+    ensure(Number.isFinite(g.J) || tensor(g.J),'Use a real scalar or a 3 × 3 matrix.');
+    ensure(Array.isArray(g.links) && g.links.length,'Choose at least one bond.');
+    for (const l of g.links) {
+      if (m.symmetry) ensure(tensor(l.J),'Missing symmetry-related exchange tensor.');
+      ensure([l.a,l.b].every(i=>Number.isInteger(i)&&sites[i]),'Choose both sites.');
+      ensure(triple(l.shift) && l.shift.every(Number.isSafeInteger) && !l.shift.slice(dim).some(Boolean),
+        'Use integer translations along periodic directions only.');
+      ensure(l.a!==l.b || l.shift.some(Boolean),'Choose a second site or a translated copy.');
+      ensure(!used.has(key(l)),'This bond or its reverse already has an exchange.');
+      used.add(key(l));
+    }
+  }
+  return m;
+}
+
+// One undirected link in the editor yields the two directed terms of spinwaves.model.
+function native(m) {
+  validate(m);
+  ensure(m.sites.length,'Add a site before exporting.');
+  const {cell,units,sites,groups}=m;
+  const terms=groups.reduce((n,g)=>n+2*g.links.length,0);
+  const lines=[];
+  const row=(...parts)=>lines.push(parts.flat(Infinity).join(' '));
+  row(cell.dimension,units,sites.length,terms);
+  row(cell.vectors.slice(0,cell.dimension));
+  for (const s of sites) row(cartesian(cell,s.position),s.frame,s.field,unit(s.order));
+  for (const g of groups) for (const l of g.links) {
+    const J=m.symmetry ? l.J : matrix(g.J);
+    row(l.a,l.b,l.shift,J);
+    row(l.b,l.a,mul(l.shift,-1),transpose(J));
+  }
+  return lines.join('\n')+'\n';
+}
+
+function format(x) {
+  if (Number.isInteger(x)) return String(x);
+  if (Math.round(x) && Math.abs(x-Math.round(x))<1e-12) return String(Math.round(x));
+  for (const d of [2,3,4,6,8,12,15,16,24,30]) {
+    const n=Math.round(x*d);
+    if ((d===15||d===30) && (n%3===0||n%5===0||d===30&&n%2===0)) continue;
+    if (n && Math.abs(x-n/d)<1e-12) return n+'/'+d;
+  }
+  for (const d of [1,2,3,4,6]) {
+    if (Math.abs(Math.abs(x)-root3/d)<1e-12) return (x<0?'−':'')+'√3'+(d===1?'':'/'+d);
+  }
+  return String(Number(x.toPrecision(8)));
+}
+return {identity,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,
+  readNumber,format,site,template,matrix,dm,gamma,components,compose,transpose,key,flip,distance,findShells,validate,ensure,native,triple};
+})();
+if (typeof module!=='undefined') module.exports=Model;

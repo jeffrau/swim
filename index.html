@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Vertex · Spin-wave studio</title>
+  <meta name="description" content="Build magnetic lattices, define exchange tensors and explore spin-wave spectra in your browser.">
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="spin-waves.js"></script>
+  <script defer src="js/model.js"></script>
+  <script defer src="js/supercell.js"></script>
+  <script defer src="js/groups.js"></script>
+  <script defer src="js/symmetry.js"></script>
+  <script defer src="js/three.js"></script>
+  <script defer src="js/solids.js"></script>
+  <script defer src="js/sublattices.js"></script>
+  <script defer src="js/viewer.js"></script>
+  <script defer src="js/placement.js"></script>
+  <script defer src="js/scattering.js"></script>
+  <script defer src="js/app.js"></script>
+  <script defer src="js/symmetry-ui.js"></script>
+  <script defer src="js/context.js"></script>
+  <script defer src="js/calculation.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="#model"><img src="mark.svg" alt="">Vertex</a>
+    <nav aria-label="Workspace">
+      <a href="#model">Model</a>
+      <a href="#calculation">Calculation</a>
+      <a href="#results">Results</a>
+    </nav>
+    <div class="files">
+      <button id="examples">Examples <span data-icon="down"></span></button>
+      <button id="open"><span data-icon="folder"></span>Open</button>
+      <button id="save"><span data-icon="save"></span>Save<span data-icon="down"></span></button>
+      <input type="file" hidden id="file" accept=".json,application/json">
+    </div>
+  </header>
+  <main>
+    <section class="stage" id="stage">
+      <div class="stage-head row">
+        <div class="inline heading"><h1 id="title"></h1><button class="icon" id="rename" title="Rename model" aria-label="Rename model"><span data-icon="edit"></span></button></div>
+        <div class="inline" id="camera">
+          <span class="muted">View along</span>
+          <div class="joined">
+            <button data-axis="0" title="View along a"><b><i>a</i></b></button>
+            <button data-axis="1" title="View along b"><b><i>b</i></b></button>
+            <button data-axis="2" title="View along c"><b><i>c</i></b></button>
+            <button data-axis="default" aria-label="Default orientation" title="Default orientation"><span data-icon="cube"></span></button>
+          </div>
+          <button id="fit" title="Fit view (double-click)"><span data-icon="fit"></span>Fit view</button>
+        </div>
+        <div class="inline" id="plot-tools"></div>
+      </div>
+      <div id="scene">
+        <canvas id="lattice" tabindex="0" aria-label="Model. Drag to rotate, Shift-drag to pan, scroll to zoom. Select a site or exchange to edit. Right-click for more options."></canvas>
+        <canvas id="annotations" aria-hidden="true"></canvas>
+        <div id="spin-key">
+          <canvas id="origin" title="Spin directions from a common origin" aria-label="Spin directions from a common origin"></canvas>
+          <div id="directions"></div>
+        </div>
+        <div id="hint" hidden></div>
+        <div id="tip" hidden></div>
+      </div>
+      <div id="plot" hidden><canvas id="chart"></canvas><div id="readout"></div></div>
+      <div id="visibility" class="row">
+        <div class="inline">
+          <label><input type="checkbox" data-layer="cell" checked>Unit cell</label>
+          <label><input type="checkbox" data-layer="spins" checked>Spins</label>
+          <label><input type="checkbox" data-layer="bonds" checked>Bonds</label>
+          <label><input type="checkbox" data-layer="labels" checked>Labels</label>
+          <label><input type="checkbox" data-layer="sublattices" checked>Sublattices</label>
+          <label><input type="checkbox" data-layer="origin" checked>Common origin</label>
+          <label>Cells <select id="repeat">
+            <option value="0" selected>Central</option><option value="1">± 1</option><option value="2">± 2</option>
+            <option value="3">± 3</option><option value="4">± 4</option>
+          </select></label>
+        </div>
+        <div class="inline"><span class="muted gestures">Drag to rotate · Shift-drag to pan · Scroll to zoom</span>
+          <button class="icon" id="expand" aria-label="Expand view" title="Expand view"><span data-icon="expand"></span></button>
+        </div>
+      </div>
+      <div class="row" id="caption"><div id="formula"></div><span id="counts" class="muted"></span></div>
+    </section>
+    <div id="resize" role="separator" aria-label="Resize editor" tabindex="0" aria-orientation="vertical"></div>
+    <aside>
+      <div id="tabs" class="switch"></div>
+      <div id="notice" role="alert" hidden><span></span><button class="icon" aria-label="Dismiss"><span data-icon="close"></span></button></div>
+      <div id="panel"></div>
+      <div id="foot" class="row"></div>
+    </aside>
+  </main>
+  <div id="menu" popover></div>
+  <div id="context" role="menu" popover></div>
+  <dialog id="library" aria-labelledby="library-heading">
+    <div class="row"><h2 id="library-heading">Start a model</h2><button class="icon" aria-label="Close" data-close><span data-icon="close"></span></button></div>
+    <div id="templates"></div>
+    <button id="blank"><span data-icon="plus"></span>Blank unit cell</button>
+  </dialog>
+  <dialog id="rename-dialog">
+    <form id="rename-form">
+      <label for="model-name"><b>Model name</b></label>
+      <input type="text" id="model-name" maxlength="80" required>
+      <div class="inline"><button type="button" data-close>Cancel</button><button class="primary">Rename</button></div>
+    </form>
+  </dialog>
+  <dialog id="placement" aria-labelledby="place-title">
+    <div class="row"><h2 id="place-title"></h2><button class="icon" data-close aria-label="Close"><span data-icon="close"></span></button></div>
+    <p class="hint" id="place-help"></p>
+    <svg id="place-grid" viewBox="0 0 500 360" tabindex="0" aria-label="Position in the unit cell. Click or use arrow keys."></svg>
+    <div class="row">
+      <label>Snap <select id="snap"><option>1/2</option><option>1/3</option><option>1/4</option><option>1/6</option><option selected>1/12</option><option>1/24</option><option>Off</option></select></label>
+      <output id="place-coords"></output>
+      <button id="apply-place" class="primary">Apply</button>
+    </div>
+    <p id="place-error" role="alert" class="error"></p>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>
