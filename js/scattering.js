@@ -8,9 +8,16 @@ function defaultPlan(id) {
     [['Γ',0,0,0],['M',.5,0,0],['K',2/3,1/3,0],['Γ',0,0,0]]:
     ['chain','ladder'].includes(id)?[['Γ',0,0,0],['X',.5,0,0],['Γ',1,0,0]]:
     [['Γ',0,0,0],['X',.5,0,0],['M',.5,.5,0],['Γ',0,0,0]];
-  return {spin:.5,kind:'path',mode:typeof SpinWaveSolver==='undefined'?'elastic':'inelastic',channel:'neutron',path,count:13,
+  return {spin:.5,kind:'path',mode:'inelastic',channel:'neutron',path,count:13,
     plane:{origin:[0,0,0],u:[1,0,0],v:[0,1,0],min:-2,max:2,n:161},
     powder:{min:.1,max:7,n:180,angles:256},cells:7,lo:0,hi:id==='honeycomb'?2.6:5,nw:200,delta:.035,L:id==='honeycomb'?36:6};
+}
+
+function change_geometry(plan,kind) {
+  if (kind===plan.kind) return plan;
+  const {path_mode,...next}=plan;
+  if (kind==='path') return {...next,kind,mode:path_mode||'inelastic'};
+  return {...next,kind,mode:'elastic',path_mode:plan.kind==='path'?plan.mode:path_mode||'inelastic'};
 }
 
 // Plan coordinates use the primitive reciprocal basis in cycles per cell.
@@ -22,6 +29,7 @@ function validatePlan(p) {
   ensure(['path','plane','powder'].includes(p.kind) && ['neutron','trace'].includes(p.channel)
     && ['elastic','inelastic'].includes(p.mode),'Choose a measurement and a projection.');
   ensure(p.mode==='elastic'||p.kind==='path','Inelastic runs currently support momentum paths.');
+  ensure(p.path_mode===undefined || ['elastic','inelastic'].includes(p.path_mode),'Invalid path scattering mode.');
   ensure(Array.isArray(p.path) && p.path.length>=2 && p.path.length<=100 &&
     p.path.every(v=>Array.isArray(v)&&typeof v[0]==='string'&&v[0].length<=20&&triple(v.slice(1))),
     'Use 2 to 100 labelled waypoints.');
@@ -105,13 +113,20 @@ async function elasticRun(m,p,progress) {
   const data=[];
   if (p.kind==='path') {
     const path=pathSamples(m,p);
-    return {...path,data:path.points.map(intensity)};
+    for (const q of path.points) {
+      data.push(intensity(q));
+      if (data.length%32===0 || data.length===path.points.length) await progress(data.length,path.points.length);
+    }
+    return {...path,data};
   }
   if (p.kind==='plane') {
     const {min,max,n}=p.plane;
     const x=spaced(min,max,n);
     for (const y of x) {
-      for (const u of x) data.push(intensity(planePoint(p.plane,u,y)));
+      for (const u of x) {
+        data.push(intensity(planePoint(p.plane,u,y)));
+        if (data.length%128===0 && data.length%n!==0) await progress(data.length,n*n);
+      }
       await progress(data.length,n*n);
     }
     return {data,x,y:x};
@@ -125,8 +140,11 @@ async function elasticRun(m,p,progress) {
   const x=spaced(min,max,n);
   for (const q of x) {
     let sum=0;
-    for (const v of dirs) sum+=intensity(Model.mul(v,q));
-    data.push(sum/angles);await progress(data.length,n);
+    for (let j=0;j<angles;j++) {
+      sum+=intensity(Model.mul(dirs[j],q));
+      if ((j+1)%128===0 && j+1<angles) await progress(data.length*angles+j+1,n*angles);
+    }
+    data.push(sum/angles);await progress(data.length*angles,n*angles);
   }
   return {data,x};
 }
@@ -152,4 +170,21 @@ async function spectrumRun(m,p,job,progress) {
   } finally {worker.close();}
   return {...path,channels,y};
 }
-if (typeof module!=='undefined') module.exports={defaultPlan,validatePlan,pathSamples,elasticIntensity,elasticRun,spectrumRun};
+// Map raw intensities onto the plot. Keep the signed mixed channel continuous
+// through zero and invert the mapping for tick labels in the original units.
+function intensity_scale(peak,logarithmic,signed,decades) {
+  const span=decades*Math.LN10,range=Math.expm1(span);
+  function position(value) {
+    const v=Math.min(1,Math.max(signed?-1:0,value/peak));
+    if (!logarithmic) return v;
+    if (signed) return Math.sign(v)*Math.log1p(Math.abs(v)*range)/span;
+    return v>0?Math.max(0,1+Math.log(v)/span):0;
+  }
+  function intensity(t) {
+    if (!logarithmic) return t*peak;
+    if (signed) return Math.sign(t)*peak*(Math.expm1(Math.abs(t)*span)/range);
+    return peak*Math.exp((t-1)*span);
+  }
+  return {position,intensity};
+}
+if (typeof module!=='undefined') module.exports={defaultPlan,change_geometry,validatePlan,pathSamples,elasticIntensity,elasticRun,spectrumRun,intensity_scale};

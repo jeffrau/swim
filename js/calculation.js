@@ -1,5 +1,6 @@
 "use strict";
 let running=null, contribution=0, palette='ember', contrast=1, probe;
+let intensity_mode='linear',decades=4;
 const geometries={path:'Momentum path',plane:'Momentum plane',powder:'Powder average'};
 const channels=['Total','TT','LL','TL'];
 const projections={neutron:'Unpolarized neutrons',trace:'Spin trace'};
@@ -22,7 +23,7 @@ function samples(m,p) {
 }
 function measurePanel() {
   const p=plan, dynamic=p.mode==='inelastic';
-  const mode=field('Scattering',choose('mode',[['inelastic','Inelastic'],['elastic','Elastic']],p.mode,'Scattering'));
+  const mode=field('Scattering',choose('mode',[['inelastic','Inelastic spectrum'],['elastic','Elastic']],p.mode,'Scattering'));
   let html=block('Measurement',(p.kind==='path'?mode:'<p class="hint">Elastic scattering from the specified spin order.</p>')+
     field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection'))+
     field('Spin length <i>S</i>',num('spin',p.spin,'Spin length')));
@@ -62,6 +63,7 @@ function calculationInput(path,value) {
   if (workspace==='results') {
     if (path==='palette') palette=value;
     if (path==='contrast') {ensure(value>0 && value<=100,'Use a positive scale up to 100.');contrast=value;}
+    if (path==='decades') {ensure(value>=1 && value<=12,'Choose a log range from 1 to 12 decades.');decades=value;}
     render();return;
   }
   const next=clone(plan);
@@ -72,7 +74,8 @@ function calculationInput(path,value) {
 function calculationAction(act,key) {
   switch (act) {
     case 'geometry':
-      plan={...plan,kind:key,mode:key==='path'?plan.mode:'elastic'};persist();return render();
+      plan=change_geometry(plan,key);persist();return render();
+    case 'intensity':intensity_mode=key;return render();
     case 'waypoint': {
       ensure(plan.path.length<100,'Use at most 100 waypoints.');
       const [,h,k,l]=plan.path.at(-1);
@@ -88,6 +91,22 @@ function calculationAction(act,key) {
     case 'image':$('chart').toBlob(blob=>download(slug(result.model.name)+'-'+result.plan.kind+'.png',blob));return;
   }
 }
+function progress_bar() {
+  return '<div class="run-progress"><div class="row"><span id="progress-label"></span><b id="percent"></b></div>'+
+    '<progress id="progress" aria-label="Calculation progress"></progress></div>'+btn('stop','Stop','primary');
+}
+function show_progress(job) {
+  const bar=$('progress');
+  if (!bar) return;
+  if (!job.total) {
+    $('progress-label').textContent='Preparing calculation…';
+    return;
+  }
+  bar.max=job.total;bar.value=job.done;
+  $('percent').textContent=Math.floor(100*job.done/job.total)+'%';
+  const unit=job.plan.kind==='powder'?'directions':'points';
+  $('progress-label').textContent=job.done.toLocaleString()+' / '+job.total.toLocaleString()+' '+unit;
+}
 async function run() {
   if (running) return;
   ensure(model.sites.length,'Add a basis site before running.');
@@ -95,17 +114,19 @@ async function run() {
   running=job;render();
   let last=performance.now();
   async function progress(n,total) {
-    if (performance.now()-last>60) {
-      if ($('progress')) $('progress').textContent=n+' / '+total;
+    if (!job.total || n===total || performance.now()-last>32) {
+      job.done=n;job.total=total;show_progress(job);
       await new Promise(resolve=>setTimeout(resolve,0));
       last=performance.now();
     }
     if (job.cancelled) throw Error('Calculation stopped.');
   }
   try {
+    await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+    if (job.cancelled) throw Error('Calculation stopped.');
     const data=job.plan.mode==='inelastic' ? await spectrumRun(job.model,job.plan,job,progress) :
       await elasticRun(job.model,job.plan,progress);
-    if (job.cancelled) return;
+    if (job.cancelled) throw Error('Calculation stopped.');
     result={model:job.model,plan:job.plan,...data};contribution=0;contrast=1;
     running=null;
     if (workspace==='calculation') location.hash='results';
@@ -133,8 +154,9 @@ function showCalculation() {
       ensure(model.sites.length,'Add a site to the model first.');
     } catch (e) {problem=e;$('counts').textContent='Check inputs';message(e);}
     patch(panel,measurePanel());
-    foot.innerHTML=running?'<span id="progress">Preparing…</span>'+btn('stop','Stop','primary'):
+    foot.innerHTML=running?progress_bar():
       btn('back','Back to model')+btn('run',icon('play')+' Run','primary',problem?'disabled':'');
+    if (running) show_progress(running);
   } else if (!result) {
     $('title').textContent='Results';
     $('formula').textContent=model.name;
@@ -156,9 +178,11 @@ function showCalculation() {
        '<p class="hint">'+p.cells+' cells per periodic direction. Intensity is normalized by the square of the cell count.</p>'))+
       (dynamic?block('Contribution',switches('channel',channels.map((s,i)=>[i,s]),contribution)+
         '<p class="hint">Total = TT + LL + TL. The mixed term can be negative.</p>'):'')+
-      (result.y?block('Display',field('Colour scale',choose('palette',[['ember','Ember'],['sea','Ocean'],['gray','Greyscale']],palette,'Colour scale'))+
-        field('Intensity gain',num('contrast',contrast,'Intensity gain'))+
-        '<p class="hint">Move over the plot to inspect values. CSV includes the original samples.</p>'):'')+
+      block('Intensity',switches('intensity',[['linear','Linear'],['log','Logarithmic']],intensity_mode)+
+        (intensity_mode==='log'?field('Range in decades',num('decades',decades,'Range in decades'))+
+          (dynamic&&contribution===3?'<p class="hint">Signed log scale centred on zero.</p>':''):'')+
+        (result.y?field('Colour scale',choose('palette',[['ember','Ember'],['sea','Ocean'],['gray','Greyscale']],palette,'Colour scale'))+
+          field('Intensity gain',num('contrast',contrast,'Intensity gain')):''))+
       block('Coordinates',p.kind==='path'?p.path.map(([label,...v])=>'<p class="row"><b>'+esc(label)+'</b><span>'+coord(v)+'</span></p>').join(''):
         p.kind==='plane'?'<p>O = '+coord(p.plane.origin)+'</p><p>u = '+coord(p.plane.u)+'</p><p>v = '+coord(p.plane.v)+'</p>':
         '<p>|Q| = '+p.powder.min+' to '+p.powder.max+' Å⁻¹</p>');
@@ -310,10 +334,12 @@ function drawData({ctx,w,h,label,line}) {
   let max=0;
   for (const v of data) max=Math.max(max,Math.abs(v));
   max=(max||1)/(y?contrast:1);
-  const left=w<460?50:72, right=w-(y?76:25),top=32,bottom=h-79;
+  const log=intensity_mode==='log',scale=intensity_scale(y?max:max*1.05,log,signed,decades);
+  const tick=v=>v!==0&&(Math.abs(v)<.01||Math.abs(v)>=1e4)?v.toExponential(1).replace('e+','e'):String(Number(v.toPrecision(3)));
+  const left=w<460?(y?53:70):79, right=w-(y?88:25),top=32,bottom=h-79;
   const width=right-left,height=bottom-top;
   if (width<5 || height<5) return;
-  const lo=y?y[0]:0,hi=y?y.at(-1):max*1.05;
+  const lo=y?y[0]:0,hi=y?y.at(-1):1;
   const X=v=>left+width*(v-x[0])/(x.at(-1)-x[0]);
   const Y=v=>bottom-height*(v-lo)/(hi-lo);
   const xAt=f=>x[0]+f*(x.at(-1)-x[0]);
@@ -324,7 +350,7 @@ function drawData({ctx,w,h,label,line}) {
     for (let i=0;i<img.width;i++) {
       const j=nearest(x,xAt(i/(img.width-1)));
       for (let k=0;k<y.length;k++) {
-        const v=data[(y.length-1-k)*x.length+j]/max;
+        const v=scale.position(data[(y.length-1-k)*x.length+j]);
         const color=colorAt(signed ? .5+v/2 : v,signed);
         pixels.data.set([...color,255],(k*img.width+i)*4);
       }
@@ -335,24 +361,25 @@ function drawData({ctx,w,h,label,line}) {
       ctx.fillStyle='rgb('+colorAt(1-k/height,signed).join(',')+')';
       ctx.fillRect(bar,top+k,11,1);
     }
-    for (let n=0;n<=4;n++) label(Number((max*(signed?1-n/2:1-n/4)).toPrecision(2)),bar+15,top+height*n/4,12,'#464b53','left');
+    label(log?'I (log)':'I',bar+6,top-16,13);
+    for (let n=0;n<=4;n++) label(tick(scale.intensity(signed?1-n/2:1-n/4)),bar+15,top+height*n/4,12,'#464b53','left');
   }
   for (const [name,v] of ticks||spaced(x[0],x.at(-1),5).map(v=>[decimal(v),v])) {
     if (v>x[0]&&v<x.at(-1)) line([X(v),top],[X(v),bottom],y?'#8888':'#e2e6eb');
     label(name,X(v),bottom+17,ticks?17:small);
   }
-  for (const v of spaced(lo,hi,6)) {
+  for (const v of spaced(lo,hi,!y&&log?5:6)) {
     if (!y) line([left,Y(v)],[right,Y(v)],'#e2e6eb');
-    line([left-4,Y(v)],[left,Y(v)],'#252833');label(Number(v.toPrecision(3)),left-8,Y(v),small,'#333','right');
+    line([left-4,Y(v)],[left,Y(v)],'#252833');label(tick(y?v:scale.intensity(v)),left-8,Y(v),small,'#333','right');
   }
   if (!y) {
-    ctx.beginPath();x.forEach((v,i)=>ctx.lineTo(X(v),Y(data[i])));
+    ctx.beginPath();x.forEach((v,i)=>ctx.lineTo(X(v),Y(scale.position(data[i]))));
     ctx.strokeStyle='#147aaa';ctx.lineWidth=2;ctx.stroke();
   }
   ctx.strokeStyle='#2c3741';ctx.lineWidth=1;ctx.strokeRect(left,top,width,height);
   label(p.kind==='path'?'Momentum path':p.kind==='plane'?'u (r.l.u.)':'|Q| (Å⁻¹)',(left+right)/2,bottom+42,16);
   ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
-  label(!y?'Intensity':p.kind==='plane'?'v (r.l.u.)':'Energy (meV)',0,0,16);ctx.restore();
+  label(!y?(log?'Intensity (log)':'Intensity'):p.kind==='plane'?'v (r.l.u.)':'Energy (meV)',0,0,16);ctx.restore();
   probe=(px,py)=>{
     if (px<left||px>right||py<top||py>bottom) return '';
     const i=nearest(x,xAt((px-left)/width)),j=y?nearest(y,lo+(bottom-py)/height*(hi-lo)):0;
