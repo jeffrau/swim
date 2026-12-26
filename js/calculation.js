@@ -24,7 +24,8 @@ function measurePanel() {
   const p=plan, dynamic=p.mode==='inelastic';
   const mode=field('Scattering',choose('mode',[['inelastic','Inelastic'],['elastic','Elastic']],p.mode,'Scattering'));
   let html=block('Measurement',(p.kind==='path'?mode:'<p class="hint">Elastic scattering from the specified spin order.</p>')+
-    field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection')));
+    field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection'))+
+    field('Spin length <i>S</i>',num('spin',p.spin,'Spin length')));
   if (p.kind==='path') {
     const rows=p.path.map(([name,...point],i)=>'<div class="path-row">'+textBox('path.'+i+'.0',name,'Label '+(i+1),20)+
       point.map((v,j)=>num('path.'+i+'.'+(j+1),v,'Point '+(i+1)+' '+'hkl'[j])).join('')+
@@ -150,7 +151,7 @@ function showCalculation() {
     panel.innerHTML=block('Calculation',
       (stale?'<p class="error">The model or plan has changed since this run.</p>':'')+precisionNote(result.model,p)+
       '<h3>'+esc(result.model.name)+'</h3><p>'+geometries[p.kind]+' · '+projections[p.channel]+'</p>'+
-      '<p class="hint">'+samples(result.model,p)+'</p>'+
+      '<p class="hint"><i>S</i> = '+fmt(p.spin)+' · '+samples(result.model,p)+'</p>'+
       (dynamic?'<p class="hint">L = '+p.L+' · '+p.nw+' energies · δ = '+p.delta+' meV</p>':
        '<p class="hint">'+p.cells+' cells per periodic direction. Intensity is normalized by the square of the cell count.</p>'))+
       (dynamic?block('Contribution',switches('channel',channels.map((s,i)=>[i,s]),contribution)+

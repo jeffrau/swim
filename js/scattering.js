@@ -8,7 +8,7 @@ function defaultPlan(id) {
     [['Γ',0,0,0],['M',.5,0,0],['K',2/3,1/3,0],['Γ',0,0,0]]:
     ['chain','ladder'].includes(id)?[['Γ',0,0,0],['X',.5,0,0],['Γ',1,0,0]]:
     [['Γ',0,0,0],['X',.5,0,0],['M',.5,.5,0],['Γ',0,0,0]];
-  return {kind:'path',mode:typeof SpinWaveSolver==='undefined'?'elastic':'inelastic',channel:'neutron',path,count:13,
+  return {spin:.5,kind:'path',mode:typeof SpinWaveSolver==='undefined'?'elastic':'inelastic',channel:'neutron',path,count:13,
     plane:{origin:[0,0,0],u:[1,0,0],v:[0,1,0],min:-2,max:2,n:161},
     powder:{min:.1,max:7,n:180,angles:256},cells:7,lo:0,hi:id==='honeycomb'?2.6:5,nw:200,delta:.035,L:id==='honeycomb'?36:6};
 }
@@ -18,6 +18,7 @@ function defaultPlan(id) {
 function validatePlan(p) {
   const {ensure,triple,cross,norm}=Model;
   const bounded=(x,lo,hi)=>Number.isInteger(x)&&x>=lo&&x<=hi;
+  ensure(Number.isFinite(p.spin)&&p.spin>0,'Spin length must be positive.');
   ensure(['path','plane','powder'].includes(p.kind) && ['neutron','trace'].includes(p.channel)
     && ['elastic','inelastic'].includes(p.mode),'Choose a measurement and a projection.');
   ensure(p.mode==='elastic'||p.kind==='path','Inelastic runs currently support momentum paths.');
@@ -74,7 +75,7 @@ function elasticIntensity(m,p) {
   const {dot,unit,mul,norm}=Model;
   const sites=m.sites.map(s=>{
     const direction=unit(s.order);
-    return {moment:mul(s.frame.map(row=>dot(row,direction)),m.spin),r:s.position};
+    return {moment:mul(s.frame.map(row=>dot(row,direction)),p.spin),r:s.position};
   });
   const twoPi=2*Math.PI;
   return hkl=>{
@@ -137,7 +138,7 @@ async function spectrumRun(m,p,job,progress) {
   ensure(m.sites.length<=8 && m.groups.reduce((n,g)=>n+g.links.length,0)<=2048,
     'This WebAssembly build accepts at most eight sites and 2,048 bond pairs.');
   ensure(path.x.length*nw<=2000000,'Reduce the path or the energy sample count to keep the plot below two million values.');
-  const worker=new SpinWaveSolver({custom:Model.native(m),S:m.spin,L,lo,hi,nw,delta});
+  const worker=new SpinWaveSolver({custom:Model.native(m),S:p.spin,L,lo,hi,nw,delta});
   job.worker=worker;
   const channels=Array.from({length:4},()=>new Float64Array(path.x.length*nw));
   let y;

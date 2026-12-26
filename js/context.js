@@ -20,8 +20,9 @@ function open_context(hit,x,y) {
     const n=hit.n,s=model.sites[n.i];
     title.textContent=s.name+'   '+coord(add(s.position,n.t));
     item('Flip spin','flipSpin',()=>handleAction('reverseSite:'+n.i));
-    item('Edit spin direction','edit',()=>{goTab('order');pick(hit);});
+    item('Edit spin direction','edit',()=>selectSite(n.i,true));
     item(model.symmetry?'Edit Wyckoff position':'Edit site','sites',()=>selectSite(n.i));
+    if (!model.symmetry && model.cell.dimension>1) item('Place in cell','centre',()=>placeSite(n.i));
     if (!model.symmetry) item('Start bond here','bond',()=>{
       first=n;tab='exchanges';pickedBond=null;
       draft={name:nextName(),J:1,mode:'link',shell:-1,link:{a:n.i,b:n.i,shift:[0,0,0]}};
@@ -39,7 +40,7 @@ function open_context(hit,x,y) {
     }
     item('Centre on bond','centre',()=>view.centre(mul(add(a.p,b.p),.5)));
   } else if(!draft) {
-    if (model.sites.length) item('Magnetic order','flipSpin',()=>goTab('order'));
+    if (model.sites.length) item('Magnetic order','flipSpin',()=>selectSite(site,true));
     item('Add site','sites',()=>handleAction('addSite'));
     if (model.sites.length) item('Add exchange','bond',()=>handleAction('addGroup'));
   }

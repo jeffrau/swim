@@ -46,8 +46,8 @@ function orbitIndices(i) {
 function orbits() {
   const s=model.symmetry;
   const list=s.orbits.map((o,i)=>{
-    const ids=orbitIndices(i),first=model.sites[ids[0]],w=S.entry(info(),o.letter);
-    return btn('site:'+ids[0],'<span class="inline"><span class="dot" style="--color:'+first.color+'"></span><b>'+wyLabel(w)+'</b></span>'+
+    const ids=orbitIndices(i),w=S.entry(info(),o.letter);
+    return btn('site:'+ids[0],'<b>'+wyLabel(w)+'</b>'+
       '<span class="info">('+w[2]+')</span>'+plural(ids.length,'site')+arrow,
       'line-item','aria-pressed="'+(tab==='sites'&&ids.includes(site))+'"');
   }).join('');
@@ -84,7 +84,7 @@ function sites() {
       const row=labelOf(s)+s.position.map(x=>'<span>'+fmt(x)+'</span>').join('');
       return adding?'<div class="list">'+row+'</div>':btn('site:'+model.sites.indexOf(s),row,'list','aria-pressed="'+(model.sites[site]===s)+'"');
     }).join(''),'<span class="muted">'+plural(points.length,'site')+'</span>'):'';
-  return (adding?'':orbits())+detail+list;
+  return (adding?'':orbits())+detail+list+(adding?'':orderSection());
 }
 
 const parameter=name=>'<i>'+name[0]+(name.length>1?'<sub>'+name.slice(1)+'</sub>':'')+'</i>';

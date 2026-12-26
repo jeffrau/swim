@@ -189,13 +189,12 @@ function rebuild(m) {
   m.sites=[];
   for (const [orbit,seed] of s.orbits.entries()) {
     const points=expand(d,info,g,seed);
-    const colour=M.site(orbit,[]).color;
     for (const [i,p] of points.entries()) {
       const index=m.sites.length,site=M.site(index,p.position);
       site.name=String.fromCharCode(65+orbit%26)+(orbit>=26?'_'+(orbit+1)+'_':'')+(points.length>1?i+1:'');
       site.order=prior[index]?.order||[0,0,1];
       site.field=prior[index]?.field||[0,0,0];
-      m.sites.push({...site,orbit,color:colour,offset:p.offset});
+      m.sites.push({...site,orbit,offset:p.offset});
     }
   }
   m.groups=[];
@@ -233,7 +232,7 @@ function removeOrbit(m,i) {
 function create(d,number) {
   const info=tables[d][number];
   const symmetry={number,orbits:[],terms:[],params:defaults(d,info)};
-  return rebuild({name:info.hm.replaceAll(' ', '')+' model',spin:.5,units:1,
+  return rebuild({name:info.hm.replaceAll(' ', '')+' model',units:1,
     cell:{dimension:d},symmetry,sites:[],groups:[]});
 }
 function detach(model) {

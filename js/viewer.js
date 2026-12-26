@@ -36,14 +36,28 @@ function lattice_patch(model,repeat,preview,showBonds=true) {
   return {nodes,rods};
 }
 const layer_fade=level=>level===0?0:1-.57*Math.pow(.64,level-1);
-if(typeof module!=='undefined') module.exports={lattice_patch,layer_fade};
+// Vertex maps spin coordinates to a Cartesian moment via F n. Its columns
+// are the images of the local axes, and can include non-unit g factors.
+function site_vectors(site,selected) {
+  const {norm,transpose,unit}=typeof module!=='undefined'?require('./model.js'):Model;
+  const arrows=[];
+  if (selected) transpose(site.frame).forEach((v,i)=>{
+    if (norm(v)) arrows.push({axis:i,v:unit(v),color:['#d62728','#2ca02c','#1f77b4'][i]});
+  });
+  if (norm(site.field)) arrows.push({field:true,v:unit(site.field),color:'#793daa'});
+  return arrows;
+}
+if(typeof module!=='undefined') module.exports={lattice_patch,layer_fade,site_vectors};
 
 // Orthographic projection in model units. Keep the drawing and picking geometry together.
 function latticeView(canvas, onPick, onHover) {
   const {norm,dot,unit,sub,add,mul,cartesian,distance,key}=Model;
   const solids=latticeSolids(canvas),overlay=document.getElementById('annotations'),ctx=overlay.getContext('2d');
   const origin_canvas=document.getElementById('origin'),draw_origin=Sublattices.common_origin(origin_canvas);
-  const hit=solids.hit;
+  const label_boxes=[];
+  function hit(p) {
+    return label_boxes.find(box=>Math.abs(p[0]-box.x)<=box.half && Math.abs(p[1]-box.y)<=10) || solids.hit(p);
+  }
   const options={cell:true, spins:true, bonds:true, labels:true, sublattices:true, origin:true, repeat:0};
   let directions;
   let model, selection={}, yaw, elevation, zoom, pan, hover, queued=false;
@@ -121,6 +135,48 @@ function latticeView(canvas, onPick, onHover) {
     ctx.font=font;ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
     ctx.lineWidth=4;ctx.strokeStyle='white';ctx.strokeText(label,x,y);ctx.fillStyle=color;ctx.fillText(label,x,y);
   }
+  // Like Vista's triad, keep the axes in front of a collinear spin. Use a
+  // common depth above the lattice for both WebGL and software rendering.
+  function draw_vectors(nodes,size) {
+    const labels=[],front=nodes.reduce((z,n)=>Math.max(z,n.at[2]),0)+size+250;
+    const axes=Math.min(86,Math.max(36,size*.36));
+    for (const n of nodes) {
+      if (!n.central) continue;
+      const s=model.sites[n.i];
+      for (const {axis,field,v,color} of site_vectors(s,n.i===selection.site)) {
+        const start=[n.at[0],n.at[1],front+(field?105:0)];
+        const dir=project(v),length=field?Math.max(47,Math.min(size*.67,142)):axes;
+        const radius=Math.min(3,Math.max(1.65,length*.036));
+        const planar=Math.hypot(dir[0],dir[1]);
+        const label=field?'B':'xyz'[axis]+'̂';
+        // Offset B slightly on the atom so it stays distinct from spins
+        // and axes even when all three have the same direction.
+        if (field) {
+          const offset=Math.min(19,Math.max(7,size*.108));
+          start[0]+=planar>.12?dir[1]/planar*offset:offset;
+          start[1]-=planar>.12?dir[0]/planar*offset:0;
+        }
+        const end=add(start,mul(dir,length)),base=add(start,mul(dir,length*.77));
+        const head_on=planar*length<8;
+        const target={n,axis,field};
+        if (!head_on) {
+          solids.cylinder(start,base,radius,color,target);
+          solids.cylinder(base,end,radius*2.7,color,target,true);
+        }
+        labels.push(()=>{
+          if (head_on) {
+            const [x,y]=start;
+            circle(x,y,6,'white',color,1.8);
+            if(dir[2]>0) circle(x,y,2.7,color);
+            else for(const sign of [-1,1]) line([x-3,y-3*sign],[x+3,y+3*sign],1.8,color);
+          }
+          const [x,y]=head_on?add(start,[field?14:-14,-10,0]):add(end,mul(dir,11/planar));
+          text(label,x,y,color,field?'bold italic 18px STIX, serif':'bold italic 16px STIX, serif');
+        });
+      }
+    }
+    return labels;
+  }
   function draw() {
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if (!w||!h||!model) return;
@@ -163,7 +219,7 @@ function latticeView(canvas, onPick, onHover) {
         selection.orbit!=null && selection.orbit===s.orbit);
       const focus=chosen||hover?.n?.id===n.id;
       const target={n,fade:focus?0:layer_fade(n.level)};
-      solids.atom(n.at,r,s.color,focus,target);
+      solids.atom(n.at,r,'#202226',focus,target);
       if (options.spins) {
         const dir=project(unit(s.order));
         // The entire arrow is centred on the site. Each cap and the cone's
@@ -183,12 +239,21 @@ function latticeView(canvas, onPick, onHover) {
       const fade=inspected?0:layer_fade(Math.min(rod.a.level,rod.b.level));
       solids.cylinder(rod.a.at,rod.b.at,radius,inspected?'#cc531d':active?'#d99b31':'#9aabbb',{rod,fade});
     }
+    const labels=draw_vectors(nodes,size);
     solids.present();
     draw_origin(directions.groups,project,options.sublattices&&directions.groups.length>1);
+    label_boxes.length=0;
     if (options.labels) for (const n of nodes) if (n.central) {
       const dy=project(unit(sites[n.i].order))[1]<0 ? 1 : -1;
-      text(sites[n.i].name,n.at[0]+r+9,n.at[1]+dy*r,'#16202b','bold italic '+(w<460?13:16)+'px STIX, serif');
+      const offset=n.i===selection.site?1.55:1;
+      const name=sites[n.i].name,y=n.at[1]+dy*r*offset;
+      const font='bold italic '+(w<460?13:16)+'px STIX, serif';
+      ctx.font=font;
+      const half=ctx.measureText(name).width/2,x=n.at[0]+r+4+half;
+      text(name,x,y,'#16202b',font);
+      if (!model.symmetry) label_boxes.push({n,label:true,x,y,half:half+3});
     }
+    for (const label of labels) label();
     if (!sites.length) text(model.symmetry?'Add a Wyckoff position':'Add a site to start the model',w/2,h/2,'#65676a','17px STIX, serif');
     if (w>270 && h>160) {
       const origin=[51,h-52,0];
@@ -220,7 +285,7 @@ function latticeView(canvas, onPick, onHover) {
       const next=hit(p);
       if (hover?.n?.id!==next?.n?.id || hover?.rod?.a.id!==next?.rod?.a.id ||
           hover?.rod?.link!==next?.rod?.link) request();
-      hover=next;canvas.style.cursor=hover?'pointer':'grab';onHover(hover,p);return;
+      hover=next;canvas.style.cursor=hover?.label?'text':hover?'pointer':'grab';onHover(hover,p);return;
     }
     if (!dragged && norm(sub(start,p))<3) return;
     dragged=true;

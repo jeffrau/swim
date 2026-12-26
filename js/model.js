@@ -2,7 +2,8 @@
 const Model = (() => {
 // Vista's arithmetic reader with square roots for lattice coordinates.
 function readNumber(text) {
-  const source = String(text).replace(/−/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/\s+/g, '');
+  const source = String(text).replace(/−/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/')
+    .replace(/square\s+root(?:\s+of)?|sqrt/gi, '√').replace(/\s+/g, '');
   let at = 0;
   const peek = () => source[at];
   function expression() {
@@ -16,7 +17,6 @@ function readNumber(text) {
     return value;
   }
   function factor() {
-    if (source.startsWith("sqrt", at)) { at += 4; return Math.sqrt(factor()); }
     if (peek() === "√") { at++; return Math.sqrt(factor()); }
     if (peek() === '+') { at++; return factor(); }
     if (peek() === '-') { at++; return -factor(); }
@@ -155,12 +155,14 @@ const transpose = m => m[0].map((_,i) => m.map(row => row[i]));
 const matrix = j => Number.isFinite(j) ? identity.map(v => mul(v,j)) : j;
 // S_i^T J_ij S_j = J S_i·S_j + D·(S_i×S_j) + S_i^T Γ S_j.
 const dm=([x,y,z])=>[[0,z,-y],[-z,0,x],[y,-x,0]];
-const gamma=([xx,yy,xy,xz,yz])=>[[xx,xy,xz],[xy,yy,yz],[xz,yz,-xx-yy]];
-function components(j) {
+// The symmetry basis has five traceless components. Manual exchanges carry
+// a sixth entry and retain the user's isotropic contribution separately.
+const gamma=([xx,yy,xy,xz,yz,zz=-xx-yy])=>[[xx,xy,xz],[xy,yy,yz],[xz,yz,zz]];
+function components(j,isotropic) {
   const [[xx,xy,xz],[yx,yy,yz],[zx,zy,zz]]=matrix(j);
-  const J=xx===yy&&yy===zz?xx:(xx+yy+zz)/3;
+  const J=isotropic??(xx===yy&&yy===zz?xx:(xx+yy+zz)/3);
   return {J,D:[(yz-zy)/2,(zx-xz)/2,(xy-yx)/2],
-    G:[xx-J,yy-J,(xy+yx)/2,(xz+zx)/2,(yz+zy)/2]};
+    G:[xx-J,yy-J,(xy+yx)/2,(xz+zx)/2,(yz+zy)/2,zz-J]};
 }
 function compose({J,D,G}) {
   const a=dm(D),s=gamma(G);
@@ -170,15 +172,14 @@ function compose({J,D,G}) {
 }
 const flip = ({a,b,shift}) => ({a:b, b:a, shift:mul(shift,-1)});
 const key = link => [pairId(link),pairId(flip(link))].sort()[0];
-const color = ['#1579ae','#df5931','#479464','#9362ba','#ce8a21','#228e8b','#c44d7d'];
 function site(i, position) {
-  return { name:i<26 ? String.fromCharCode(65+i) : 'S'+(i+1), color:color[i%color.length],
+  return { name:i<26 ? String.fromCharCode(65+i) : 'S'+(i+1),
     position:[...position], order:[0,0,1], frame:clone(identity), field:[0,0,0] };
 }
 
 function template(id) {
   const [name,dimension,vectors,positions] = lattices[id==='blank'?'square':id];
-  const m = {name, spin:0.5, units:1, cell:{dimension, vectors:clone(vectors)}, sites:[], groups:[]};
+  const m = {name, units:1, cell:{dimension, vectors:clone(vectors)}, sites:[], groups:[]};
   if (presets[dimension].includes(id)) m.cell.preset=id;
   if (id==='blank') { m.name='Untitled model'; return m; }
   m.sites = positions.map((p,i)=>site(i,p));
@@ -203,9 +204,8 @@ const tensor = m => Array.isArray(m) && m.length===3 && m.every(triple);
 const named = s => typeof s==='string' && s.trim().length && s.length<=80;
 
 function validate(m) {
-  const {name,spin,units,sites,groups,cell} = m;
+  const {name,units,sites,groups,cell} = m;
   ensure(named(name),'Give the model a name.');
-  ensure(Number.isFinite(spin) && spin>0,'Spin length must be positive.');
   ensure(Number.isFinite(units) && units>0,'Length unit must be positive.');
   ensure(cell && [1,2,3].includes(cell.dimension) && tensor(cell.vectors),'Invalid lattice vectors.');
   const dim=cell.dimension;
@@ -217,9 +217,9 @@ function validate(m) {
   for (const [i,s] of sites.entries()) {
     ensure(named(s.name) && !names.has(s.name),'Give each site a unique name.');
     names.add(s.name);
-    ensure(/^#[a-fA-F0-9]{6}$/.test(s.color),'Choose a site colour.');
     ensure(triple(s.position) && triple(cartesian(cell,s.position)) && triple(s.field) && tensor(s.frame),'Invalid site coordinates, field or frame.');
     ensure(triple(s.order) && norm(s.order)>1e-12 && Number.isFinite(norm(s.order)),'Choose a nonzero order direction.');
+    if (Math.abs(norm(s.order)-1)>1e-15) s.order=unit(s.order);
     for (let j=0;j<i;j++) {
       const d=sub(s.position,sites[j].position).map((x,k)=>k<dim?x-Math.round(x):x);
       ensure(norm(cartesian(cell,d))>eps,'Sites '+sites[j].name+' and '+s.name+' coincide under translation.');
@@ -231,6 +231,7 @@ function validate(m) {
     ensure(named(g.name) && !names.has(g.name),'Give each exchange a unique name.');
     names.add(g.name);
     ensure(Number.isFinite(g.J) || tensor(g.J),'Use a real scalar or a 3 × 3 matrix.');
+    ensure(g.isotropic===undefined || Number.isFinite(g.isotropic),'Use a finite isotropic exchange.');
     ensure(Array.isArray(g.links) && g.links.length,'Choose at least one bond.');
     for (const l of g.links) {
       if (m.symmetry) ensure(tensor(l.J),'Missing symmetry-related exchange tensor.');

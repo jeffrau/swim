@@ -20,9 +20,9 @@ function placeSite(index) {
     }
     svg+=textAt([.5,0],'a')+textAt([0,.5],'b');
     for (const s of model.sites) if (s!==selected && Math.abs(s.position[2]-current[2])<1e-8) {
-      svg+=dotAt(s.position,s.color,8)+textAt(s.position,s.name);
+      svg+=dotAt(s.position,'#202226',8)+textAt(s.position,s.name);
     }
-    grid.innerHTML=svg+dotAt(current,'#1f2c36',13)+dotAt(current,selected.color,9)+textAt(current,selected.name);
+    grid.innerHTML=svg+dotAt(current,'#202226',13)+dotAt(current,'#202226',9)+textAt(current,selected.name);
     $('place-coords').textContent=coord(current.map(x=>Number(x.toPrecision(6))));
     const test=clone(model);test.sites[index].position=current;
     let error='';

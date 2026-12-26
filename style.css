@@ -82,10 +82,7 @@ canvas {position:absolute;inset:0;display:block;width:100%;height:100%;touch-act
 #repeat {width:94px;padding-block:3px}
 #caption {min-height:55px;border-top:1px solid var(--line);padding:10px 0;flex-wrap:wrap;gap:6px}
 #formula {font-size:18px}
-#formula sub,#formula sup,.math sub {line-height:0}
-#formula .sum {font-size:1.26em}
-#formula .indices {font-size:.66em;margin-right:.35em}
-#formula .sep {display:inline-block;width:22px}
+.math sub {line-height:0}
 #resize {cursor:col-resize;touch-action:none;display:grid;place-items:center}
 #resize::before {content:"";width:3px;height:55px;border-radius:3px;background:#bfc1c3}
 #resize:hover::before {background:#6c7177}
@@ -125,7 +122,6 @@ aside {padding:0 18px;font-size:15.5px;overflow-wrap:anywhere}
 .list>:first-child,.column-head>:first-child {text-align:left}
 .column-head {padding-inline:7px}
 .list[aria-pressed=true],.line-item[aria-pressed=true] {background:#edf1f5}
-.dot {width:13px;height:13px;display:inline-block;flex-shrink:0;border-radius:50%;background:var(--color);box-shadow:inset 0 0 0 1px #0002}
 .line-item {display:flex;align-items:center;justify-content:space-between;text-align:left;gap:10px}
 .line-item .info {flex:1;color:var(--muted);font-size:14px}
 .line-item .math {font-size:17px}
@@ -247,27 +243,29 @@ dialog::backdrop {background:#161d2840}
 }
 
 
-.order-buttons {margin:12px 0;flex-wrap:wrap;gap:6px}
-.order-section {container-type:inline-size}
-.order-buttons button {flex:1;padding-inline:5px}
-.order-section>.order-heading:first-child {margin:0;flex-wrap:wrap;gap:5px 9px}
-.order-heading .muted {flex:1;white-space:nowrap}
-.order-toggle {padding:4px 0;border:0;gap:5px;font-size:19px;font-weight:bold}
-.order-toggle .ico {width:15px}
-.spin-row {display:grid;grid-template-columns:minmax(64px,1fr) repeat(3,minmax(0,1.2fr));align-items:center;gap:7px;padding:4px 5px;border-radius:4px}
-.spin-row.column-head {margin-bottom:0}
-.spin-row.selected {background:#edf1f5}
-.spin-name {border:0;padding:5px 2px;justify-content:flex-start;background:transparent;white-space:normal;overflow-wrap:anywhere}
-.spin-name .inline {gap:6px}
+.cell-controls {margin-top:12px;flex-wrap:wrap}
+.cell-controls .field {margin:0}
+.cell-controls .field .num {width:72px}
+.site-table {--tools:30px; margin-top:10px}
+.site-table.editing {--tools:62px;max-height:clamp(132px,25dvh,270px);overflow-y:auto;scrollbar-width:thin}
+.site-table.editing:not(:has([data-act^="place:"])) {--tools:30px}
+.site-row {display:grid;grid-template-columns:minmax(52px,1.15fr) repeat(3,minmax(0,1fr)) var(--tools);gap:5px;align-items:center;cursor:pointer;border-radius:4px;padding:3px 4px}
+.site-row.column-head {cursor:default;margin:0;position:sticky;top:0;background:white}
+.site-row+.site-row {border-top:1px solid #eee}
+.site-row:hover {background:var(--soft)}
+.site-row[aria-current=true] {background:#edf1f5}
+.site-row .inline {gap:2px;color:#5f6772}
+.site-row input {width:100%;padding:4px 2px;text-overflow:ellipsis;background:transparent;border-color:transparent}
+.site-row input:first-child,.site-row.column-head span {padding-left:6px}
+.site-row input:hover,.site-row input:focus {border-color:var(--border);background:white;text-overflow:clip}
+.order-name {font-weight:400;font-size:16px;margin-left:8px}
+.order-name::before {content:'';display:inline-block;height:10px;width:10px;border-radius:50%;margin-right:6px;background:var(--color)}
+.vector:has([data-set$=".field.0"])>b {color:#793daa}
 @media(min-width:851px) and (max-height:790px) {
-  #panel:has(.order-section) .block {padding:7px 0}
-  .order-toggle {font-size:17px}
-  #panel:has(.order-section) .vector {margin-block:4px}
-  .cell-summary {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0 8px}
+  #panel:has(.site-table) .block {padding:9px 0}
+  #panel:has(.site-table) .vector {margin-block:4px}
   .cell-summary .metrics {gap:12px;margin-top:4px}
-  .cell-summary .field {font-size:14px;margin-top:4px}
-  .cell-summary .field .num {width:57px}
-  #panel:has(.order-section) .num {padding-block:4px}
+  #panel:has(.site-table) .num {padding-block:4px}
 }
 
 
@@ -307,19 +305,12 @@ dialog::backdrop {background:#161d2840}
 .component-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 12px;margin-top:6px}
 .component-grid>* {display:grid;gap:3px;min-width:0;text-align:center;align-items:center}
 .component-grid i {font-size:16px}
-.component-grid output {border-radius:4px;background:var(--soft);color:#505761;padding:6px 3px;line-height:1.3;overflow-wrap:anywhere}
-@container (max-width:407px) {
-  .order-heading .spin-length {display:none}
-}
-@container (max-width:346px) {
-  .order-heading .muted {order:3;flex-basis:100%;padding-left:20px}
-  .order-heading .spin-length {display:inline}
-}
+.tensor-view.matrix {gap:7px;padding:5px 10px;margin:10px 0 2px}
 @media(max-width:450px) {
   .exchange-kind {gap:6px}
   .exchange-kind .switch button {padding-inline:3px;font-size:14px}
   .component-grid {column-gap:6px}
-  .component-grid input,.component-grid output {font-size:14px}
+  .component-grid input {font-size:14px}
 }
 .bond-row {padding:4px 5px;flex-wrap:wrap}
 .bond-row.picked {background:#fff1de;box-shadow:inset 3px 0 #cc531d;border-radius:3px}

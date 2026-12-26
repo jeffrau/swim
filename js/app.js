@@ -27,7 +27,7 @@ function icon(id) {
 document.querySelectorAll('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon));
 const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mathematical=s=>'<i>'+esc(s).replace(/(\d+)$/, '<sub>$1</sub>')+'</i>';
-const labelOf=s=>'<span class="inline"><span class="dot" style="--color:'+s.color+'"></span>'+esc(s.name)+'</span>';
+const labelOf=s=>'<span>'+esc(s.name)+'</span>';
 const arrow='<span class="chevron">'+icon('right')+'</span>';
 const coord=v=>'('+v.map(fmt).join(', ')+')';
 const plural=(n,word)=>n+' '+word+(n===1?'':'s');
@@ -41,7 +41,8 @@ const textBox=(path,x,label,max=40)=>`<input data-set="${path}" value="${esc(x)}
 const num=(path,x,label,disabled=false)=>`<input type="text" data-set="${path}" value="${fmt(x)}" class="num" aria-label="${esc(label)}" spellcheck="false" autocomplete="off" title="${esc(label)} · ${x}" ${disabled?'disabled':''}>`;
 const axisLabels=(axes='xyz')=>`<div class="axis-labels"><span></span>${[...axes].map(x=>'<span>'+x+'</span>').join('')}</div>`;
 const vector=(path,v,label,lock=3)=>`<div class="vector"><b><i>${label}</i></b>${v.map((x,i)=>num(path+'.'+i,x,label+' '+'xyz'[i],i>=lock)).join('')}</div>`;
-const tensor=(path,m)=>m.map((row,i)=>vector(path+'.'+i,row,'xyz'[i])).join('');
+const tensor=(path,m,label)=>'<div class="tensor-view matrix">'+m.map((row,i)=>row.map((x,k)=>
+  num(path+'.'+i+'.'+k,x,label+' row '+(i+1)+' column '+(k+1))).join('')).join('')+'</div>';
 const choose=(path,options,value,label)=>`<select data-set="${path}" aria-label="${esc(label)}">${options.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
 const switches=(action,items,selected)=>`<div class="switch">${items.map(([v,t])=>btn(action+':'+v,t,'','aria-pressed="'+(selected===v)+'"')).join('')}</div>`;
 const titleCase=s=>s[0].toUpperCase()+s.slice(1);
@@ -74,7 +75,7 @@ let shells=[],shellError='';
 const view=latticeView($('lattice'),pick,hover);
 const bondCount=(m=model)=>m.groups.reduce((total,g)=>total+g.links.length,0);
 function persist() {
-  try {localStorage.setItem(storage,JSON.stringify({version:1,model,plan}));saved=true;}
+  try {localStorage.setItem(storage,JSON.stringify({version:2,model,plan}));saved=true;}
   catch {saved=false;}
 }
 function refreshShells() {
@@ -84,7 +85,9 @@ function refreshShells() {
 function replace(next,reset=false,nextPlan=plan) {
   if (next.symmetry) Symmetry.rebuild(next);
   else Model.validate(next);
-  historyBack.push({model,plan});
+  // A plain model edit must not roll back a later calculation setting.
+  // Loading a project or remapping a supercell replaces both together.
+  historyBack.push({model,plan:nextPlan===plan?null:plan});
   if (historyBack.length>80) historyBack.shift();
   historyNext.length=0;
   model=next;plan=nextPlan;
@@ -102,10 +105,12 @@ function edit(change,refit=false) {
 function undoRedo(undo) {
   const [from,to]=undo?[historyBack,historyNext]:[historyNext,historyBack];
   if (!from.length) return;
-  to.push({model,plan});
   const previous=from.pop(),reset=model.cell.dimension!==previous.model.cell.dimension;
-  model=previous.model;plan=previous.plan;
-  draft=first=pickedBond=null;site=group=0;
+  to.push({model,plan:previous.plan?plan:null});
+  model=previous.model;plan=previous.plan||plan;
+  draft=first=pickedBond=null;
+  if (!model.sites[site]) site=0;
+  if (!model.groups[group]) group=0;
   refreshShells();persist();render(reset);view.fit();
 }
 
@@ -129,12 +134,21 @@ function patch(parent,html) {
 }
 
 function siteList() {
-  const useCartesian=tab==='sites' && coordinateMode==='cartesian';
-  return model.sites.length?
-    '<div class="column-head"><span>Site</span>'+(useCartesian?'<i>x</i><i>y</i><i>z</i>':'<i>a</i><i>b</i><i>c</i>')+'</div>'+
-    model.sites.map((s,i)=>btn('site:'+i,labelOf(s)+(useCartesian?cartesian(model.cell,s.position):s.position).map(x=>'<span>'+fmt(x)+'</span>').join('')+arrow,
-      'list','aria-pressed="'+(tab==='sites' && site===i)+'"')).join(''):
-    '<p class="hint">Add a basis site using fractional or Cartesian coordinates.</p>';
+  if (!model.sites.length) return '';
+  const editing=tab==='sites',cart=editing && coordinateMode==='cartesian',axes=cart?'xyz':'abc';
+  const table='<div class="site-table'+(editing?' editing':'')+'">'+
+    '<div class="site-row column-head"><span>Label</span>'+[...axes].map(a=>'<i>'+a+'</i>').join('')+'</div>'+
+    model.sites.map((s,i)=>{
+      const points=cart?cartesian(model.cell,s.position):s.position;
+      const actions=editing?
+        (model.cell.dimension===1?'':tool('place:'+i,'centre','Place '+s.name+' in cell'))+tool('deleteSite:'+i,'trash','Remove '+s.name+' and its bonds'):
+        tool('site:'+i,'right','Edit site '+s.name);
+      return '<div class="site-row" data-site="'+i+'" '+(editing&&i===site?'aria-current="true"':'')+'>'+
+        textBox('sites.'+i+'.name',s.name,'Site '+(i+1)+' label',80)+
+        points.map((x,k)=>num('position.'+i+'.'+k,x,s.name+' '+axes[k])).join('')+
+        '<span class="inline">'+actions+'</span></div>';
+    }).join('')+'</div>';
+  return (editing?switches('coords',[['fractional','Fractional'],['cartesian','Cartesian']],coordinateMode):'')+table;
 }
 function exchangeValue(j) {
   if (Number.isFinite(j)) return fmt(j)+' meV';
@@ -150,23 +164,16 @@ function groupList() {
     model.symmetry?'<p class="hint">Choose a bond orbit to set its allowed tensor.</p>':
     '<p class="hint">Connect two sites or select a neighbour shell.</p>';
 }
-function orderName() {
-  const spins=model.sites.map(s=>unit(s.order));
-  if (!spins.length) return 'No sites';
-  if (spins.every(v=>norm(sub(v,spins[0]))<1e-8)) return 'Parallel';
-  if (spins.every(v=>Math.abs(dot(v,spins[0]))>1-1e-10)) return 'Antiparallel';
-  return 'Noncollinear';
-}
 function latticePanel() {
   if (draft?.mode==='supercell') return supercellPanel();
   const {dimension:d,vectors:v}=model.cell;
   const dims=switches('dim',[[1,'1D'],[2,'2D'],[3,'3D']],d);
   const mode=d===1?'':switches('constraint',[['free','Unconstrained'],['sym','Symmetry']],model.symmetry?'sym':'free');
   const reset=btn('resetCell',icon('undo')+'Reset','small','title="Restore lattice vectors and length unit. Keep sites and exchanges."');
-  const order=orderSection();
+  const enlarge=model.sites.length?plus('supercell','Supercell'):'';
   const exchange=block('Exchanges',groupList(),plus('addGroup','Add exchange'));
-  const length=field('Length unit','<span class="inline">'+num('units',model.units,'Length unit')+' Å</span>');
-  if (model.symmetry) return block('Unit cell',mode+SymmetryUI.cell(reset)+length,dims)+order+SymmetryUI.orbits()+exchange;
+  const length='<div class="row cell-controls">'+field('Length unit','<span class="inline">'+num('units',model.units,'Length unit')+' Å</span>')+enlarge+'</div>';
+  if (model.symmetry) return block('Unit cell',mode+SymmetryUI.cell(reset)+length,dims)+SymmetryUI.orbits()+exchange;
   const id=Model.preset(model);
   const choices=Model.presets[d].map(key=>[key,({bcc:'BCC · Body-centred cubic',fcc:'FCC · Face-centred cubic'})[key]||Model.lattices[key][0]]);
   if (!id) choices.unshift(['','Custom']);
@@ -178,7 +185,7 @@ function latticePanel() {
   }
   return block('Unit cell',mode+presets+axisLabels()+v.slice(0,d).map((a,i)=>vector('cell.vectors.'+i,a,'abc'[i],d)).join('')+
     '<div class="cell-summary"><div class="metrics">'+metrics.join('')+'</div>'+length+'</div>',dims)+
-    order+block('Basis sites',siteList(),plus('addSite','Add site'))+exchange;
+    block('Basis sites',siteList(),plus('addSite','Add site'))+exchange;
 }
 function sitesPanel() {
   if (model.symmetry) return SymmetryUI.sites();
@@ -186,18 +193,19 @@ function sitesPanel() {
   const list=block('Basis sites',siteList(),plus('addSite','Add site'));
   if (!s) return list;
   const prefix='sites.'+site;
-  const frac=coordinateMode==='fractional';
-  return list+block('Edit site '+esc(s.name),
-    field('Label',textBox(prefix+'.name',s.name,'Site label',12))+
-    field('Colour','<input type="color" data-set="'+prefix+'.color" value="'+s.color+'">')+
-    '<div class="row">Position'+switches('coords',[['fractional','Fractional'],['cartesian','Cartesian']],coordinateMode)+'</div>'+
-    axisLabels(frac?'abc':'xyz')+vector('position',frac?s.position:cartesian(model.cell,s.position),'r')+
-    '<div class="row"><span class="hint">'+(frac?'Cartesian':'Fractional')+' '+coord(frac?cartesian(model.cell,s.position):s.position)+'</span>'+
-    (model.cell.dimension===1?'':btn('place','Place in cell','small'))+'</div>'+
-    '<p class="hint">Enter a number or expression such as 1/3 or √3/2. Press Enter to apply.</p>',
-    tool('deleteSite','trash','Remove site and its bonds'))+
-    block('Local field',axisLabels()+vector(prefix+'.field',s.field,'B')+'<p class="hint">Cartesian components in model energy units.</p>')+
-    block('Site frame',axisLabels()+tensor(prefix+'.frame',s.frame),btn('resetFrame','Identity','small'));
+  return list+orderSection()+
+    block('Local field <small>(meV)</small>',axisLabels()+vector(prefix+'.field',s.field,'B'),
+      norm(s.field)?btn('resetField','Zero','small'):'')+
+    block('Site frame',tensor(prefix+'.frame',s.frame,'Site frame'),btn('resetFrame','Identity','small'));
+}
+function orderSection() {
+  const s=model.sites[site];
+  const colours=Sublattices.classify(model.sites);
+  const color=view.options.sublattices&&colours.groups.length>1?colours.by_site[site].color:'#395169';
+  const direction=vector('sites.'+site+'.order',s.order,'n̂');
+  return block('Magnetic order <span class="order-name" style="--color:'+color+'">'+esc(s.name)+'</span>',
+    '<div id="direction">'+axisLabels()+direction+'</div>',
+    btn('reverseSite:'+site,icon('flipSpin')+'Flip spin','small'));
 }
 function supercellPanel() {
   const d=model.cell.dimension,repeat=draft.method==='repeat';
@@ -230,44 +238,23 @@ function supercellPanel() {
   }
   return block('Magnetic supercell',method+
     '<p class="hint">'+(repeat?'Copy the existing order along each translation.':'Enter k in reciprocal lattice units. Fractions work.')+'</p>'+
-    axisLabels(repeat?'abc':'hkl')+controls+description,btn('tab:order','Cancel','small'))+preview;
-}
-function orderSection() {
-  const open=tab==='order';
-  const heading=btn(open?'tab:lattice':'tab:order',icon(open?'down':'right')+
-    '<span>Magnetic order</span>','order-toggle','aria-expanded="'+open+'" aria-controls="order-fields"');
-  const summary='<span class="muted">'+orderName()+(open?'':'<span class="spin-length"> · <i>S</i> = '+fmt(model.spin)+'</span>')+'</span>';
-  const header='<div class="row order-heading">'+heading+summary+(model.sites.length?plus('supercell','Supercell'):'')+'</div>';
-  let body='';
-  if (open) {
-    const colours=Sublattices.classify(model.sites);
-    body=field('Spin length <i>S</i>',num('spin',model.spin,'Spin length'));
-    if (model.sites.length) body+=
-      '<div class="inline order-buttons">'+btn('parallel','All +z')+btn('alternate','Alternate ±z')+btn('reverseAll','Reverse all')+'</div>'+
-      '<div class="spin-row column-head"><span>Site</span><i>x</i><i>y</i><i>z</i></div>'+
-      model.sites.map((s,i)=>'<div class="spin-row'+(site===i?' selected':'')+'">'+
-        btn('reverseSite:'+i,labelOf(view.options.sublattices&&colours.groups.length>1?{...s,color:colours.by_site[i].color}:s),'spin-name','title="Reverse '+esc(s.name)+'" aria-label="Reverse '+esc(s.name)+'"')+
-        s.order.map((x,k)=>num('sites.'+i+'.order.'+k,x,s.name+' order '+'xyz'[k])).join('')+'</div>').join('')+
-      '<p class="hint">Pick a spin to edit its direction. Click its site name to reverse it.</p>';
-  }
-  return '<section class="block order-section">'+header+'<div id="order-fields" '+(open?'':'hidden')+'>'+body+'</div></section>';
+    axisLabels(repeat?'abc':'hkl')+controls+description,btn('tab:lattice','Cancel','small'))+preview;
 }
 function linkTitle(l) {
   return esc(model.sites[l.a].name)+' → '+esc(model.sites[l.b].name)+' &nbsp; '+coord(l.shift);
 }
-function componentFields(j) {
-  const {J,D,G}=Model.components(j);
+function componentFields(g) {
+  const {J,D,G}=Model.components(g.J,g.isotropic);
   const input=(symbol,axis,path,value)=>'<label><i>'+symbol+'<sub>'+axis+'</sub></i>'+
     num(path,value,symbol+axis+' (meV)')+'</label>';
   const dm=['x','y','z'].map((axis,i)=>input('D',axis,'parts.D.'+i,D[i])).join('');
-  const symmetric=['xx','yy','xy','xz','yz'].map((axis,i)=>input('Γ',axis,'parts.G.'+i,G[i]));
-  symmetric.splice(2,0,'<div class="derived" title="Γzz = −Γxx − Γyy"><i>Γ<sub>zz</sub></i>'+
-    '<output aria-label="Derived Γzz">'+fmt(-G[0]-G[1])+'</output></div>');
+  const symmetric=['xx','yy','xy','xz','yz','zz'].map((axis,i)=>input('Γ',axis,'parts.G.'+i,G[i]));
+  symmetric.splice(2,0,symmetric.pop());
   return '<div class="exchange-parts">'+
     '<div class="row"><h3>Isotropic exchange</h3>'+field('<i>J</i>',num('parts.J',J,'Isotropic J'))+'</div>'+
     '<div class="row"><h3>Dzyaloshinskii–Moriya</h3><span class="muted"><b>D</b> · (<b>S</b><sub>i</sub> × <b>S</b><sub>j</sub>)</span></div>'+
     '<div class="component-grid">'+dm+'</div>'+
-    '<div class="row"><h3>Symmetric exchange</h3><span class="muted">Γ<sub>zz</sub> = −Γ<sub>xx</sub> − Γ<sub>yy</sub></span></div>'+
+    '<div class="row"><h3>Symmetric exchange</h3></div>'+
     '<div class="component-grid">'+symmetric.join('')+'</div></div>';
 }
 function exchangeKind(g) {
@@ -278,7 +265,7 @@ function exchangeFields(g,prefix) {
   return field('Name',textBox(prefix+'.name',g.name,'Exchange name',20))+
     '<div class="exchange-kind">'+switches('kind',[['scalar','Isotropic'],['parts','Components'],['matrix','Matrix']],kind)+'</div>'+
     (kind==='scalar'?field('Coupling '+mathematical(g.name),num(prefix+'.J',g.J,'Coupling')):
-      kind==='parts'?componentFields(g.J):axisLabels()+tensor(prefix+'.J',g.J)+'<p class="hint">The reverse bond uses the transpose of this matrix.</p>');
+      kind==='parts'?componentFields(g):tensor(prefix+'.J',g.J,'Exchange'));
 }
 function usedBonds() { return new Set(model.groups.flatMap(g=>g.links.map(Model.key))); }
 function available(s) {
@@ -318,29 +305,16 @@ function exchangesPanel() {
     tool('editLink:'+i,'edit','Edit bond')+tool('deleteLink:'+i,'close','Remove bond')+'</span></div>').join(''),
     btn('flip','Reverse','small'));
 }
-function formula() {
-  const groups=model.groups;
-  if (!groups.length) return model.sites.length?'Add an exchange to connect the sites.':'Empty unit cell';
-  const field=model.sites.some(s=>s.field.some(Boolean));
-  const simple=groups.length===1 && Number.isFinite(groups[0].J);
-  const term=simple?mathematical(groups[0].name)+' <span class="sum">∑</span><sub class="indices">⟨ij⟩</sub> <b>S</b><sub>i</sub> · <b>S</b><sub>j</sub>':
-    '<span class="sum">∑</span><sub class="indices">(ij)</sub> <b>S</b><sub>i</sub><sup>T</sup> <b>J</b><sub>ij</sub> <b>S</b><sub>j</sub>';
-  return 'ℋ = '+term+(field?' − <span class="sum">∑</span><sub>i</sub> <b>B</b><sub>i</sub> · <b>μ</b><sub>i</sub>':'')+
-    (groups.length===1&&!model.symmetry?'<span class="sep"></span>'+mathematical(groups[0].name)+' = '+exchangeValue(groups[0].J):'');
-}
 function showModel(reset=false) {
   const items=[['lattice','cube'],['sites','sites'],['exchanges','bond']];
-  const active=tab==='order'?'lattice':tab;
-  $('tabs').innerHTML=items.map(([k,id])=>btn('tab:'+k,icon(id)+titleCase(k),'','aria-pressed="'+(active===k)+'"')).join('');
+  $('tabs').innerHTML=items.map(([k,id])=>btn('tab:'+k,icon(id)+titleCase(k),'','aria-pressed="'+(tab===k)+'"')).join('');
   $('foot').innerHTML='<div class="inline">'+tool('undo','undo','Undo',!historyBack.length)+tool('redo','redo','Redo',!historyNext.length)+
     '<span class="status">'+(saved?'Saved locally':'In memory')+'</span></div>'+btn('calculate','Plan calculation '+icon('arrow'),'primary');
-  patch($('panel'),({lattice:latticePanel,sites:sitesPanel,exchanges:exchangesPanel})[active]());
-  $('formula').innerHTML=draft?.mode==='wyckoff'&&draft.preview?'Wyckoff position '+esc(draft.letter)+' · preview':formula();
+  patch($('panel'),({lattice:latticePanel,sites:sitesPanel,exchanges:exchangesPanel})[tab]());
   const displayed=draft?.preview||model;
   $('title').textContent=displayed.name;
-  $('counts').textContent=model.cell.dimension+'D · '+plural(displayed.sites.length,'site')+' · '+plural(bondCount(displayed),'bond')+' per cell';
   const select={};
-  if ((tab==='sites'||tab==='order') && !draft) select.site=site;
+  if (tab==='sites' && !draft) select.site=site;
   if (tab==='exchanges') {
     if (!draft) {
       select.group=group;
@@ -372,7 +346,7 @@ function render(reset=false) {
   });
   const editing=workspace==='model';
   for (const id of ['camera','rename','visibility','scene']) $(id).hidden=!editing;
-  for (const id of ['plot','plot-tools']) $(id).hidden=editing;
+  for (const id of ['plot','plot-tools','caption']) $(id).hidden=editing;
   if (editing) showModel(reset);
   else showCalculation();
 }
@@ -380,13 +354,18 @@ function render(reset=false) {
 function goTab(name) {
   if (draft?.preview) view.fit();
   tab=name;draft=first=pickedBond=null;SymmetryUI.resetSelection();render();$('panel').scrollTop=0;
-  if (name==='order') showOrderFields();
 }
-function showOrderFields() {
-  const panel=$('panel'),section=panel.querySelector('.order-section');
-  if (section&&panel.scrollHeight>panel.clientHeight) panel.scrollTop=section.getBoundingClientRect().top-panel.getBoundingClientRect().top+panel.scrollTop;
+function selectSite(i,direction=false) {
+  site=i;goTab('sites');
+  const row=$('panel').querySelector('.site-row[aria-current=true]');
+  if (row && row.parentElement.scrollHeight>row.parentElement.clientHeight) {
+    const table=row.parentElement;
+    table.scrollTop+=row.getBoundingClientRect().top-table.getBoundingClientRect().top-table.clientHeight/2;
+  }
+  const input=$('direction')?.querySelector('input');
+  if (direction) input?.select();
+  if (model.sites.length>5 || direction) input?.scrollIntoView({block:'nearest'});
 }
-function selectSite(i) {site=i;goTab('sites');}
 function selectGroup(i) {group=i;goTab('exchanges');}
 function nextName() {
   let i=1;
@@ -407,12 +386,10 @@ function pick(hit) {
     render();return;
   }
   if (draft) return;
-  if (hit?.n && tab==='order') {
-    site=hit.n.i;render();
-    const row=$('panel').querySelector('.spin-row.selected');
-    row?.scrollIntoView({block:'nearest'});
-    row?.querySelector('input').select();
-  } else if (hit?.n) selectSite(hit.n.i);
+  if (hit?.n) {
+    selectSite(hit.n.i,hit.spin);
+    if (hit.label) $('panel').querySelector('[data-set="sites.'+site+'.name"]')?.select();
+  }
   else if (hit?.rod) {
     const {index,link,a}=hit.rod;
     selectGroup(index);
@@ -431,7 +408,9 @@ function hover(hit,p) {
   if (hit.n) {
     const s=(draft?.preview||model).sites[hit.n.i];
     if (!s) {tip.hidden=true;return;}
-    tip.textContent=s.name+'  '+coord(add(s.position,hit.n.t));
+    tip.textContent=hit.field?s.name+' · B = '+coord(s.field)+' meV':
+      hit.axis!=null?s.name+' · '+'xyz'[hit.axis]+'̂ = '+coord(unit(Model.transpose(s.frame)[hit.axis])):
+      s.name+'  '+coord(add(s.position,hit.n.t));
   } else {
     const displayed=draft?.preview||model,g=displayed.groups[hit.rod.index];
     const {a,b,shift}=hit.rod.link;
@@ -451,7 +430,7 @@ function handleAction(action) {
     case 'tab': return goTab(k);
     case 'undo': case 'redo': return undoRedo(act==='undo');
     case 'site':return selectSite(i);
-    case 'place':return placeSite(site);
+    case 'place':site=i;render();return placeSite(i);
     case 'group':return selectGroup(i);
     case 'coords':coordinateMode=k;return render();
     case 'calculate': ensure(model.sites.length,'Add a site before planning a calculation.');location.hash='calculation';return;
@@ -486,11 +465,11 @@ function handleAction(action) {
       }
       edit(m=>m.sites.push(s),true);
       selectSite(model.sites.length-1);
-      const input=document.querySelector('[data-set="position.0"]');input.focus();input.select();return;
+      $('panel').querySelector('[data-set="position.'+site+'.0"]').select();return;
     }
     case 'deleteSite': {
-      const index=site;
-      site=0;
+      const index=i;
+      site=Math.max(0,site-(index<=site?1:0));
       return edit(m=>{
         m.sites.splice(index,1);
         for (const g of m.groups) {
@@ -501,19 +480,19 @@ function handleAction(action) {
         group=0;
       },true);
     }
+    case 'resetField':return edit(m=>m.sites[site].field=[0,0,0]);
     case 'resetFrame':return edit(m=>m.sites[site].frame=clone(Model.identity));
     case 'supercell':
-      tab='order';
+      tab='lattice';
       draft={mode:'supercell',method:'repeat',repeat:[2,1,1],vector:[.5,0,0],axis:[0,1,0]};
       $('panel').scrollTop=0;render();view.fit();return;
     case 'cellMethod':draft.method=k;render();view.fit();return;
     case 'applySupercell': {
       const next=draft.preview,nextPlan=validatePlan(Supercell.remapPlan(plan,draft.rows));
       draft=null;site=group=0;
-      replace(next,false,nextPlan);view.fit();showOrderFields();return;
+      replace(next,false,nextPlan);view.fit();return;
     }
-    case 'parallel':case 'alternate':return edit(m=>m.sites.forEach((s,j)=>s.order=[0,0,act==='alternate' && j%2?-1:1]));
-    case 'reverseAll':case 'reverseSite':return edit(m=>m.sites.forEach((s,j)=>{if (act==='reverseAll'||i===j)s.order=mul(s.order,-1);}));
+    case 'reverseSite':return edit(m=>m.sites[i].order=mul(m.sites[i].order,-1));
     case 'addGroup': {
       ensure(model.sites.length,'Add at least one basis site first.');
       tab='exchanges';
@@ -537,7 +516,10 @@ function handleAction(action) {
     case 'kind': {
       if (exchangeKind(draft||g)===k) return;
       function convert(target) {
-        target.J=k==='scalar'?Model.components(target.J).J:Model.matrix(target.J);
+        if (k==='scalar') {
+          target.J=Model.components(target.J,target.isotropic).J;
+          delete target.isotropic;
+        } else target.J=Model.matrix(target.J);
         if (k==='parts') target.editor='parts';
         else delete target.editor;
       }
@@ -547,7 +529,7 @@ function handleAction(action) {
     case 'commitGroup': {
       const links=draft.mode==='link'?[draft.link]:available(shells[draft.shell]);
       const next=clone(model);
-      next.groups.push({name:draft.name,J:draft.J,editor:draft.editor,links});
+      next.groups.push({name:draft.name,J:draft.J,isotropic:draft.isotropic,editor:draft.editor,links});
       Model.validate(next);
       draft=first=null;group=next.groups.length-1;return replace(next);
     }
@@ -561,7 +543,7 @@ function handleAction(action) {
     }
     case 'split': {
       const next=clone(model);
-      next.groups.push({name:nextName(),J:clone(g.J),editor:g.editor,links:next.groups[group].links.splice(i,1)});
+      next.groups.push({name:nextName(),J:clone(g.J),isotropic:g.isotropic,editor:g.editor,links:next.groups[group].links.splice(i,1)});
       group=next.groups.length-1;return replace(next);
     }
     case 'flip':return edit(m=>{
@@ -583,11 +565,11 @@ function inputChanged(el) {
   }
   if (model.symmetry && SymmetryUI.change(path,value)) return;
   if (path.startsWith('parts.')) {
-    const parts=Model.components((draft||model.groups[group]).J);
+    const target=draft||model.groups[group],parts=Model.components(target.J,target.isotropic);
     setValue(parts,path.slice(6),value);
-    const matrix=Model.compose(parts);
-    if (draft) {draft.J=matrix;return render();}
-    return edit(m=>m.groups[group].J=matrix);
+    const update={J:Model.compose(parts),isotropic:parts.J};
+    if (draft) {Object.assign(draft,update);return render();}
+    return edit(m=>Object.assign(m.groups[group],update));
   }
   if (path.startsWith('draft.')) {
     if (path.startsWith('draft.link.')) first=null;
@@ -599,18 +581,49 @@ function inputChanged(el) {
   edit(next=>{
     if (path.startsWith('cell.')) next.cell.preset=Model.preset(model);
     if (path.startsWith('position.')) {
-      const s=next.sites[site],frac=coordinateMode==='fractional';
+      const s=next.sites[+path.split('.')[1]],frac=tab!=='sites'||coordinateMode==='fractional';
       const p=frac?s.position:cartesian(next.cell,s.position);
       p[Number(path.at(-1))]=value;s.position=frac?p:fractional(next.cell,p);
     } else setValue(next,path,value);
   },/^(cell|position|symmetry\.(params|orbits))\./.test(path));
 }
+// Treat the three components as one edit so Tab can traverse e.g. 1, 1, 1
+// before normalization. Preserve the exact values of any untouched entries.
+$('panel').addEventListener('focusout',e=>{
+  const row=e.target.closest('#direction');
+  if (!row || row.contains(e.relatedTarget)) return;
+  const inputs=[...row.querySelectorAll('input')];
+  if (inputs.every(el=>el.value===el.defaultValue)) return;
+  try {
+    const order=inputs.map((el,i)=>el.value===el.defaultValue?model.sites[site].order[i]:readNumber(el.value));
+    ensure(Model.triple(order),'Enter a finite direction.');
+    edit(m=>m.sites[site].order=order);
+  } catch (err) {render();message(err);}
+});
+$('panel').addEventListener('focusin',e=>{
+  const row=e.target.closest('[data-site]');
+  if (row && tab==='sites' && site!==+row.dataset.site) {
+    site=+row.dataset.site;render();
+  }
+  if (row && e.target.tagName==='INPUT') e.target.select();
+});
+$('panel').onclick=e=>{
+  const row=e.target.closest('[data-site]');
+  if (row && !e.target.closest('button,input')) selectSite(+row.dataset.site);
+};
 $('panel').onchange=e=>{
+  if (e.target.closest('#direction')) return;
   try {inputChanged(e.target);}
   catch (err) {render();e.target.value=e.target.defaultValue;message(err);}
 };
 $('panel').onkeydown=e=>{
   if (e.key==='Enter' && e.target.tagName==='INPUT') {e.preventDefault();e.target.blur();}
+  if (e.key==='Escape' && e.target.tagName==='INPUT') {
+    e.stopPropagation();
+    const row=e.target.closest('#direction');
+    for (const el of row?row.querySelectorAll('input'):[e.target]) el.value=el.defaultValue;
+    e.target.blur();
+  }
 };
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-act]');
@@ -660,7 +673,7 @@ function thumbnail(id) {
     const k=[i,...t].join();
     if (coords.has(k)) return coords.get(k);
     const s=m.sites[i],[a,b,c]=cartesian(m.cell,add(s.position,t));
-    const p=m.cell.dimension===3?[a-.65*b,.44*a+.48*b-c,s.color]:id==='honeycomb'?[b,-a,s.color]:[a,-b,s.color];
+    const p=m.cell.dimension===3?[a-.65*b,.44*a+.48*b-c]:id==='honeycomb'?[b,-a]:[a,-b];
     points.push(p);coords.set(k,p);return p;
   };
   const low=m.cell.dimension===3?0:-range;
@@ -678,7 +691,7 @@ function thumbnail(id) {
   const scale=Math.min(110/(max[0]-min[0]),52/(max[1]-min[1]));
   const pos=(p,k)=>((p[k]-(max[k]+min[k])/2)*scale+[60,31][k]).toFixed(2);
   return '<svg viewBox="0 0 120 62" aria-hidden="true">'+lines.map(([p,q])=>`<path d="M${pos(p,0)} ${pos(p,1)}L${pos(q,0)} ${pos(q,1)}" stroke="#93a2af" stroke-width="1.6"/>`).join('')+
-    points.map(p=>`<circle cx="${pos(p,0)}" cy="${pos(p,1)}" r="3.3" fill="${p[2]}"/>`).join('')+'</svg>';
+    points.map(p=>`<circle cx="${pos(p,0)}" cy="${pos(p,1)}" r="3.3" fill="#202226"/>`).join('')+'</svg>';
 }
 $('examples').onclick=()=>{
   $('templates').innerHTML=Object.entries(Model.lattices).map(([id,[name]])=>
@@ -704,17 +717,22 @@ $('save').onclick=()=>{
   const menu=$('menu');
   menu.innerHTML='<button id="project">'+icon('save')+' Model and plan (.json)</button><button id="native">'+icon('save')+' Solver cell (.txt)</button>';
   menu.showPopover();
-  $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:1,model,plan},null,2),'application/json');};
+  $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:2,model,plan},null,2),'application/json');};
   $('native').onclick=()=>{
     menu.hidePopover();
-    try {download(slug(model.name)+'.txt',Model.native(model));toast('Cell saved. Use −S '+model.spin+' for the spin length.');}
+    try {download(slug(model.name)+'.txt',Model.native(model));toast('Cell saved. Use −S '+plan.spin+' for the spin length.');}
     catch(e) {message(e);}
   };
 };
 $('open').onclick=()=>$('file').click();
 function readProject(json) {
   const data=JSON.parse(json);
-  ensure(data.version===1,'Open a Vertex model and plan (.json).');
+  ensure(data.version===1||data.version===2,'Open a Vertex model and plan (.json).');
+  if (data.version===1) {
+    data.plan.spin=data.model.spin;
+    delete data.model.spin;
+    for (const s of data.model.sites) delete s.color;
+  }
   return {model:data.model?.symmetry?Symmetry.rebuild(data.model):Model.validate(data.model),plan:validatePlan(data.plan)};
 }
 async function openFile(file) {
