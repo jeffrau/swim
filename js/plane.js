@@ -15,6 +15,13 @@ const Plane=(()=>{
   function point(p,x,y) {
     return p.origin.map((q,i)=>q+x*p.u[i]+y*p.v[i]);
   }
+  // The two dual vectors of a slab lie in its physical plane. Express
+  // them in full cell HKL so a tilted surface has the right basis phases.
+  function slab(cell,p) {
+    const axes=M.periodic_axes(cell),dual=reciprocal(M.momentum_cell(cell));
+    const [u,v]=axes.map(i=>cell.vectors.map((a,k)=>cell.open[k]?dot(a,dual[i]):+(i===k)));
+    return {...p,basis:'primitive',origin:[0,0,0],u,v,min:-1,max:1};
+  }
   function bisectors(cell) {
     const zone=typeof module!=='undefined'?require('./zone.js'):Zone;
     const d=cell.dimension,b=reciprocal(cell).slice(0,d);
@@ -164,7 +171,12 @@ const Plane=(()=>{
   function axes(m,p,basis) {
     const a=convert(m,p,basis),cart=basis==='cartesian',normal=unit(cross(a.u,a.v));
     const omitted=normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
-    const pair=[0,1,2].filter(k=>k!==omitted);
+    const active=M.periodic_axes(m.cell);
+    // The omitted HKL component can be large for a thick, oblique slab.
+    // Keep the same two axes as the path for an in-plane scan.
+    const slab_axes=!cart && m.cell.open && active.length===2 &&
+      Math.abs(normal[m.cell.open.indexOf(true)])>1e-10;
+    const pair=slab_axes?active:[0,1,2].filter(k=>k!==omitted);
     let directions=pair.map(i=>M.identity[i]);
     let labels=pair.map(i=>cart?'Q'+('xyz'[i])+' (Å⁻¹)':'HKL'[i]+' (r.l.u.)');
     // For tilted Cartesian planes preserve distances in the plane, including
@@ -184,6 +196,6 @@ const Plane=(()=>{
     }
     return {plane:a,labels,corners,inverse};
   }
-  return {convert,point,nearest_node,sampler,pixel_lookup,axes,zone_edges};
+  return {convert,point,slab,nearest_node,sampler,pixel_lookup,axes,zone_edges};
 })();
 if (typeof module!=='undefined') module.exports=Plane;

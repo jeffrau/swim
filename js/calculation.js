@@ -117,6 +117,7 @@ function grid_note(m,p) {
 }
 function plane_panel(p,summary) {
   const a=p.plane,cart=a.basis==='cartesian',cells=a.sampling==='cells';
+  const slab=model.cell.open&&Model.periodic_axes(model.cell).length===2;
   const axes=cart?['XY','XZ','YZ']:['HK','HL','KL'];
   const unit=cart?'Å⁻¹':'r.l.u.';
   const presets=axes.map((name,i)=>btn('plane_axes:'+i,name,'small','title="Set unit directions along '+name+' and keep the origin"')).join('');
@@ -131,7 +132,8 @@ function plane_panel(p,summary) {
     switches('plane_basis',[['primitive','HKL (r.l.u.)'],['cartesian','Cartesian (Å⁻¹)']],a.basis)+
     '<div class="row"><i>Q = O + s u + t v</i><div class="inline">'+presets+'</div></div>'+
     axisLabels(cart?'xyz':'hkl')+['origin','u','v'].map((k,i)=>vector('plane.'+k,a[k],['O','u','v'][i])).join('')+
-    rangeFields('s, t ('+unit+')','plane.min','plane.max',a.min,a.max))+
+    rangeFields('s, t ('+unit+')','plane.min','plane.max',a.min,a.max),
+    slab?btn('plane_axes:slab','Slab plane','small','title="Centre the cut on Γ in the plane of the two periodic translations"'):'')+
     block('Sampling',switches('plane_sampling',[['cells','Grid cells'],['linear','Linear interpolation']],a.sampling)+
     grid_controls(model,p)+
     field('Pixels per axis',num('plane.n',a.n,'Pixels per axis'))+counts+
@@ -157,7 +159,9 @@ function measurePanel(summary) {
       '<div class="row">'+plus('waypoint','Add point')+'<span class="muted">'+(model.cell.open?'Periodic axes':'Primitive')+' r.l.u.</span></div>'+
       grid_controls(model,p)+
       (L?btn('fit_grid','Use compatible grid '+grid_label(model,L),'small'):'')+grid_note(model,p),
-      btn('clear_path','Clear all','small',rows?'':'disabled'));
+      '<div class="inline">'+(model.cell.open&&axes.length===2?
+        btn('slab_path','Zone path','small','title="Use the 2D zone of the periodic slab"'):'')+
+      btn('clear_path','Clear all','small',rows?'':'disabled')+'</div>');
   }
   if (p.kind==='plane') html+=plane_panel(p,summary);
   if (p.kind==='powder') {
@@ -306,6 +310,7 @@ function calculationAction(act,key) {
       plan=change_geometry(plan,key);persist();return render();
     case 'plane_basis':return calculationInput('plane',Plane.convert(model,plan.plane,key));
     case 'plane_axes': {
+      if (key==='slab') return calculationInput('plane',Plane.convert(model,Plane.slab(model.cell,plan.plane),plan.plane.basis));
       const [i,j]=[[0,1],[0,2],[1,2]][key];
       return calculationInput('plane',{...plan.plane,u:[...Model.identity[i]],v:[...Model.identity[j]]});
     }
@@ -317,6 +322,7 @@ function calculationAction(act,key) {
     case 'fit_cut':return Cut.fit();
     case 'reset_cut':return Cut.auto();
     case 'clear_path':plan={...plan,path:[]};persist();return render();
+    case 'slab_path':return calculationInput('path',slab_path(model.cell,plan));
     case 'zone_reset':ZoneView.reset();return drawPlot();
     case 'zone_point':return append_waypoint(zone_geometry.points[+key].row);
     case 'grid_mode': {
@@ -439,7 +445,7 @@ function showCalculation() {
       plan.kind==='plane'&&dim?'<label class="inline overlay-choice"><input type="checkbox" id="show-zones" '+
         (show_zones?'checked':'')+'> Brillouin zones</label>':'');
     if (plan.kind==='path') {
-      $('title').textContent='Brillouin zone';
+      $('title').textContent=(model.cell.open?dim+'D ':'')+'Brillouin zone';
       try {
         const next=Zone.geometry(model);
         if (zone_geometry!==next) ZoneView.reset();

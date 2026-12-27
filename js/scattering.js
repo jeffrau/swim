@@ -28,7 +28,33 @@ function change_geometry(plan,kind) {
   delete windows[kind];
   return {...plan,kind,windows,lo:next.lo,hi:next.hi,nw:next.nw};
 }
-// Remember edited waypoints for each choice of periodic translations.
+// Use the slab's zone markers without changing the requested grid.
+// A hexagonal zone has three equivalent edge centres. When thirds are
+// absent, connect two adjacent centres instead of crossing other zones.
+function slab_path(cell,p) {
+  const zone=typeof module!=='undefined'?require('./zone.js'):Zone;
+  const axes=Model.periodic_axes(cell),L=Model.grid_lengths({cell},p);
+  const rows=zone.geometry({cell}).points.map(point=>point.row);
+  const [gamma,...markers]=rows.filter(row=>row[0]!=='K′');
+  const fits=row=>axes.every(k=>Math.abs(row[k+1]*L[k]-Math.round(row[k+1]*L[k]))<1e-8);
+  if (markers.every(fits)) return [gamma,...markers,[...gamma]];
+  const [a,b]=axes;
+  if (markers.some(row=>row[0]==='K') && !(L[a]%2||L[b]%2)) {
+    const adjacent=['M₂',0,0,0];
+    adjacent[b+1]=.5;
+    if (Model.dot(cell.vectors[a],cell.vectors[b])>0) adjacent[a+1]=.5;
+    return [gamma,markers[0],adjacent,[...gamma]];
+  }
+  // Odd grids can miss every edge. Use interior samples on the two
+  // reciprocal axes and reserve high-symmetry labels for exact matches.
+  const stops=axes.filter(i=>L[i]>1).map((i,j)=>{
+    const row=['Q'+(j+1),0,0,0];
+    row[i+1]=Math.floor(L[i]/2)/L[i];
+    return markers.find(m=>m.slice(1).every((x,k)=>Math.abs(x-row[k+1])<1e-9))??row;
+  });
+  return stops.length?[gamma,...stops,[...gamma]]:[gamma,...markers,[...gamma]];
+}
+// Remember edited paths and planes for each choice of periodic translations.
 // In a strip the path coordinate is q·T/(2π), even in a skew parent.
 function boundary_plan(before,after,source) {
   const from=Model.periodic_axes(before),axes=Model.periodic_axes(after);
@@ -36,6 +62,13 @@ function boundary_plan(before,after,source) {
   let p=Model.clone(source);
   const paths=p.boundary_paths??={};
   if (from.length) paths[from.join()]=p.path;
+  if (before.dimension===3 || after.dimension===3) {
+    const planes=p.boundary_planes??={};
+    planes[from.join()]=p.plane;
+    if (planes[axes.join()]) p.plane=planes[axes.join()];
+    else if (axes.length===2 && after.open) p.plane=plane_tools.slab(after,p.plane);
+    delete planes[axes.join()];
+  }
   if (!axes.length) {
     p.path=[];
     if (p.kind==='path') {p=change_geometry(p,'powder');p.cluster_path=true;}
@@ -53,15 +86,10 @@ function boundary_plan(before,after,source) {
   if (paths[axes.join()]) p.path=paths[axes.join()];
   else if (axes.length===1) p.path=lengths[0]%2 ?
     [gamma,point('Γ′',1)]:[point('−π',-.5),gamma,point('π',.5)];
+  else if (axes.length===2) p.path=slab_path(after,p);
   else {
-    // Use the markers of the actual slab, including hexagonal planes.
-    // On coarser grids fall back to a full reciprocal period per axis.
     const zone=typeof module!=='undefined'?require('./zone.js'):Zone;
-    const rows=zone.geometry({cell:after}).points.map(p=>p.row);
-    const loop=rows.filter(row=>row[0]!=='K′');
-    const fits=row=>axes.every((k,i)=>Math.abs(row[k+1]*lengths[i]-Math.round(row[k+1]*lengths[i]))<1e-8);
-    p.path=loop.every(fits)?[...loop,gamma]:
-      [gamma,point('Γ′',1),point('Γ″',1,1),point('Γ‴',0,1),[...gamma]];
+    p.path=[...zone.geometry({cell:after}).points.map(point=>point.row),gamma];
   }
   delete paths[axes.join()];
   return p;
@@ -88,13 +116,15 @@ function validatePlan(p,dimension) {
     path.every(v=>Array.isArray(v)&&typeof v[0]==='string'&&triple(v.slice(1)));
   ensure(valid_path(p.path) && Object.values(p.boundary_paths??{}).every(valid_path),
     'Use a label and three coordinates for each waypoint.');
-  p.plane.basis??='primitive';
-  p.plane.sampling??='linear';
-  ensure(['primitive','cartesian'].includes(p.plane.basis),'Choose HKL or Cartesian coordinates.');
-  ensure(['cells','linear'].includes(p.plane.sampling),'Choose grid cells or linear interpolation.');
-  const {origin,u,v,min,max,n}=p.plane;
-  ensure([origin,u,v].every(triple) && norm(cross(u,v))>1e-12*norm(u)*norm(v),'Choose independent plane directions.');
-  ensure(Number.isFinite(max-min) && max>min && bounded(n,2),'Choose increasing plane limits and at least two points per axis.');
+  for (const plane of [p.plane,...Object.values(p.boundary_planes??{})]) {
+    plane.basis??='primitive';
+    plane.sampling??='linear';
+    ensure(['primitive','cartesian'].includes(plane.basis),'Choose HKL or Cartesian coordinates.');
+    ensure(['cells','linear'].includes(plane.sampling),'Choose grid cells or linear interpolation.');
+    const {origin,u,v,min,max,n}=plane;
+    ensure([origin,u,v].every(triple) && norm(cross(u,v))>1e-12*norm(u)*norm(v),'Choose independent plane directions.');
+    ensure(Number.isFinite(max-min) && max>min && bounded(n,2),'Choose increasing plane limits and at least two points per axis.');
+  }
   const powder=p.powder;
   ensure(Number.isFinite(powder.max-powder.min) && powder.max>powder.min && powder.min>=0 &&
     bounded(powder.n,2)&&bounded(powder.angles,1),'Use increasing nonnegative |Q| limits, at least two radii and a positive number of directions.');
@@ -553,4 +583,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,boundary_plan,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};
+if (typeof module!=='undefined') module.exports={largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};
