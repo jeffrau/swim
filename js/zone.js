@@ -51,9 +51,10 @@ const Zone=(()=>{
     const planes=normals(b).map(v=>({v,limit:dot(v,v)/2}));
     if (d===1) return {planes,vertices:planes.map(({v})=>mul(v,.5)),faces:[]};
     const vertices=[],faces=[],eps=1e-8*Math.min(...planes.map(p=>norm(p.v)));
+    const plane_normal=d===2?unit(cross(...b)):null;
     function intersect(chosen) {
       const vectors=chosen.map(p=>p.v),rhs=chosen.map(p=>p.limit);
-      if (d===2) {vectors.push([0,0,1]);rhs.push(0);}
+      if (d===2) {vectors.push(plane_normal);rhs.push(0);}
       const [a,b,c]=vectors.map(unit);
       if (Math.abs(dot(a,cross(b,c)))<1e-10) return;
       const point=cartesian({vectors:reciprocal({vectors})},rhs);
@@ -67,7 +68,9 @@ const Zone=(()=>{
       }
     });
     M.ensure(vertices.length>=3,'Unable to construct the Brillouin zone for this cell.');
-    if (d===2) faces.push({normal:[0,0,1],points:around(vertices,[0,0,1])});
+    if (d===2) {
+      faces.push({normal:plane_normal,points:around(vertices,plane_normal)});
+    }
     else for (const {v,limit} of planes) {
       const points=vertices.filter(p=>Math.abs(dot(p,v)-limit)<limit*1e-8);
       if (points.length>=3) faces.push({normal:unit(v),points:around(points,v)});
@@ -105,8 +108,12 @@ const Zone=(()=>{
   const cache=new WeakMap();
   function geometry(m) {
     if (cache.has(m)) return cache.get(m);
-    const zone=polyhedron(m.cell),vectors=reciprocal(m.cell);
-    zone.points=representatives(m).map(([label,...hkl])=>{
+    const cell=M.reduced_cell(m.cell),axes=M.periodic_axes(m.cell);
+    M.ensure(axes.length,'A finite cluster has no Brillouin zone.');
+    const zone=polyhedron(cell),vectors=reciprocal(cell);
+    const markers=m.cell.open && axes.length===1?
+      [['−π',-.5,0,0],['Γ',0,0,0],['π',.5,0,0]]:representatives(cell===m.cell?m:{cell});
+    zone.points=markers.map(([label,...hkl])=>{
       let q=cartesian({vectors},hkl);
       // Fold only the suggested markers. User-entered Q stays lifted.
       for (let i=0;i<128;i++) {
@@ -114,9 +121,11 @@ const Zone=(()=>{
         if (!cut) break;
         const t=Math.round(dot(q,cut.v)/(2*cut.limit));
         q=sub(q,mul(cut.v,t));
-        hkl=sub(hkl,m.cell.vectors.map(a=>Math.round(dot(a,cut.v))*t));
+        hkl=sub(hkl,cell.vectors.map(a=>Math.round(dot(a,cut.v))*t));
       }
-      return {q,row:[label,...hkl]};
+      const row=[label,0,0,0];
+      axes.forEach((axis,i)=>row[axis+1]=hkl[i]);
+      return {q,row};
     });
     cache.set(m,zone);
     return zone;

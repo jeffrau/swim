@@ -7,9 +7,10 @@ const ZoneView=(()=>{
   const active=()=>workspace==='calculation' && plan.kind==='path' && !running;
   function draw({ctx,w,h,label,line,marker},zone) {
     hits=[];
-    const dim=model.cell.dimension;
-    const right=dim===3?[Math.sin(yaw),Math.cos(yaw),0]:[1,0,0];
-    const eye=dim===3?[Math.cos(yaw)*Math.cos(pitch),-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch)]:[0,0,1];
+    const cell=Model.reduced_cell(model.cell),dim=cell.dimension;
+    const right=dim===3?[Math.sin(yaw),Math.cos(yaw),0]:model.cell.open?Model.unit(cell.vectors[0]):[1,0,0];
+    const eye=dim===3?[Math.cos(yaw)*Math.cos(pitch),-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch)]:
+      dim===2?zone.faces[0].normal:Model.unit(Model.cross(right,cell.vectors[1]));
     const up=Model.cross(eye,right);
     const nodes=plan.path.map(row=>({row,q:reciprocalPoint(model,row.slice(1))}));
     const extent=nodes.reduce((r,p)=>Math.max(r,norm(p.q)),Math.max(...zone.vertices.map(norm)));
@@ -85,7 +86,7 @@ const ZoneView=(()=>{
     }
     function highlight(i) {
       const hit=hits[i];
-      canvas.style.cursor=hit?'pointer':model.cell.dimension===3?'grab':'default';
+      canvas.style.cursor=hit?'pointer':Model.periodic_axes(model.cell).length===3?'grab':'default';
       if (i!==hover) {hover=i;redraw();}
       if (hit) $('readout').textContent=hit.row[0]+'   '+coord(hit.row.slice(1));
     }
@@ -100,7 +101,7 @@ const ZoneView=(()=>{
       const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
       if (Math.hypot(dx,dy)<4 && !drag.moved) return;
       drag.moved=true;
-      if (model.cell.dimension!==3) return;
+      if (Model.periodic_axes(model.cell).length!==3) return;
       canvas.style.cursor='grabbing';hover=null;
       yaw=drag.yaw+dx*.008;pitch=Math.max(-1.55,Math.min(1.55,drag.pitch+dy*.008));
       redraw();

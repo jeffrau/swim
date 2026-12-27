@@ -3,6 +3,7 @@
 const Cut=(()=>{
   const map=$('chart'),cursor=$('map-cursor'),canvas=$('cut');
   let selected=0,geometry=null,drag=null,read=null,overlay=false;
+  let continuum=false,onsets=false;
   let manual=[],shared=null,integral=null;
   const radial=()=>result.plan.kind==='powder' && $('powder-cut').value==='integral';
   $('powder-cut').onchange=()=>{manual=[];shared=null;setup();drawPlot();};
@@ -40,7 +41,8 @@ const Cut=(()=>{
     const name=ticks?.find(t=>t[1]===x[selected])?.[0];
     const q=p.kind==='path'?'Q = '+coord(Model.grid_rlu(result.points[selected],p.L)):
       '|Q| = '+format(x[selected])+' Å⁻¹';
-    $('cut-position').textContent=(name?name+' · ':'')+q;
+    const edges=continuum&&result.edges?' · '+result.edges.map(edge=>format(edge[selected])).join(' – ')+' meV':'';
+    $('cut-position').textContent=(name?name+' · ':'')+q+edges;
     $('cut-position').title='Column '+(selected+1)+' of '+x.length;
     $('cut-prev').disabled=selected===0;$('cut-next').disabled=selected===x.length-1;
     position();
@@ -75,19 +77,25 @@ const Cut=(()=>{
   });
   $('cut-prev').onclick=()=>select(selected-1);
   $('cut-next').onclick=()=>select(selected+1);
-  // Dashed curves with a halo remain visible on both bright and dark maps.
+  // Trace only the physical edges. The shaded spectrum can have gaps
+  // between different band pairs, so leave the intensities untouched.
   function draw_modes(ctx,X,Y,left,top,width,height) {
-    if (!overlay) return;
+    if (!overlay&&!continuum) return;
     ctx.save();
     ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();
-    ctx.lineJoin='round';ctx.setLineDash([5,4]);
-    ctx.beginPath();
-    for (const mode of result.modes) {
-      ctx.moveTo(X(result.x[0]),Y(mode[0]));
-      for(let i=1;i<mode.length;i++) ctx.lineTo(X(result.x[i]),Y(mode[i]));
+    ctx.lineJoin='round';
+    function curves(rows,dash,thickness,ink,halo) {
+      ctx.setLineDash(dash);ctx.beginPath();
+      for (const row of rows) {
+        ctx.moveTo(X(result.x[0]),Y(row[0]));
+        for(let i=1;i<row.length;i++) ctx.lineTo(X(result.x[i]),Y(row[i]));
+      }
+      ctx.lineWidth=thickness+1.6;ctx.strokeStyle=halo;ctx.stroke();
+      ctx.lineWidth=thickness;ctx.strokeStyle=ink;ctx.stroke();
     }
-    ctx.lineWidth=3;ctx.strokeStyle='#ffffffcb';ctx.stroke();
-    ctx.lineWidth=1.4;ctx.strokeStyle='#131313';ctx.stroke();
+    if (continuum&&onsets&&result.onsets) curves(result.onsets,[2,4],1.1,'#222222aa','#ffffff80');
+    if (overlay) curves(result.modes,[5,4],1.4,'#131313','#ffffffcb');
+    if (continuum) curves(result.edges,[],1.65,'#212121','#ffffffdd');
     ctx.restore();
   }
   function sampling() {
@@ -146,6 +154,11 @@ const Cut=(()=>{
     if (right<=left||bottom<=top) return;
     const X=v=>left+(v-lo)*(right-left)/(hi-lo);
     const Y=v=>bottom-(v-min)*(bottom-top)/(max-min);
+    if (result.edges) {
+      const {lo:a,hi:b}=result.plan;
+      if (lo<a) uncomputed(ctx,left,top,X(a)-left,bottom-top);
+      if (hi>b) uncomputed(ctx,X(b),top,right-X(b),bottom-top);
+    }
     ctx.textBaseline='middle';ctx.font='13px STIX, serif';
     function grid(x0,y0,x1,y1,stroke) {
       ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.strokeStyle=stroke;ctx.stroke();
@@ -167,6 +180,14 @@ const Cut=(()=>{
     if (radial()) {
       const at=X(y[selected]);
       grid(at,top,at,bottom,'#c72828');
+    }
+    if (result.edges&&continuum) {
+      if (onsets&&result.onsets) {
+        ctx.setLineDash([2,4]);
+        for (const row of result.onsets) grid(X(row[selected]),top,X(row[selected]),bottom,'#5558');
+      }
+      ctx.setLineDash([]);
+      for (const edge of result.edges) grid(X(edge[selected]),top,X(edge[selected]),bottom,'#333');
     }
     if (result.modes&&overlay) {
       ctx.setLineDash([3,4]);
@@ -198,6 +219,7 @@ const Cut=(()=>{
     canvas.dataset.clipped=String(over!=null||under!=null);
     read=(px,py)=>{
       if(px<left||px>right||py<top||py>bottom) return '';
+      if (result.edges&&(px<X(result.plan.lo)||px>X(result.plan.hi))) return '';
       const k=nearest(y,lo+(px-left)*(hi-lo)/(right-left));
       return format(y[k])+(radial()?' Å⁻¹':' meV')+' · '+contribution_names[contribution]+' '+format(value(k));
     };
@@ -211,5 +233,7 @@ const Cut=(()=>{
   canvas.onpointerleave=()=>{$('cut-readout').hidden=true;};
   new ResizeObserver(draw).observe(canvas);
   return {setup,reset,set_geometry,draw,draw_modes,fit,auto,set_limit,get overlay(){return overlay;},
-    set overlay(show){overlay=show;drawPlot();},get index(){return selected;}};
+    set overlay(show){overlay=show;drawPlot();},get index(){return selected;},
+    get continuum(){return continuum;},set continuum(show){continuum=show;},
+    get onsets(){return onsets;},set onsets(show){onsets=show;drawPlot();}};
 })();

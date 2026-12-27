@@ -76,7 +76,7 @@ function field_error(fields,error,group) {
   // Keep plots unobstructed. Their editable limits carry the same explanation
   // on hover and for screen readers.
   const last=group==='plane.axes'?document.querySelector('[data-set="plane.v.2"]'):controls.at(-1);
-  const anchor=last.closest('.field,.vector,.path-row,.matrix,.site-table,.parameters,.order-settings');
+  const anchor=last.closest('.field,.vector,.repeat-grid,.path-row,.matrix,.site-table,.parameters,.order-settings');
   if (!anchor) return;
   const hint=document.createElement('p');
   if (group) {
@@ -99,7 +99,6 @@ let coordinateMode='fractional', draft=null, first=null, saved=false, plan=null,
 let pickedBond=null;
 let shells=[],shellError='';
 const view=latticeView($('lattice'),pick,hover);
-const bondCount=(m=model)=>m.groups.reduce((total,g)=>total+g.links.length,0);
 function persist() {
   try {localStorage.setItem(storage,JSON.stringify({version:3,model,plan}));saved=true;}
   catch {saved=false;}
@@ -157,7 +156,8 @@ function patch(parent,html) {
       for (const a of src.attributes) if (dst.getAttribute(a.name)!==a.value) dst.setAttribute(a.name,a.value);
       syncChildren(dst,src);
     }
-    if (src instanceof HTMLInputElement || src instanceof HTMLSelectElement) dst.value=src.value;
+    if (src instanceof HTMLInputElement && src.type==='checkbox') dst.checked=src.checked;
+    else if (src instanceof HTMLInputElement || src instanceof HTMLSelectElement) dst.value=src.value;
   }
   function syncChildren(dst,src) {
     [...src.childNodes].forEach((child,i)=>dst.childNodes[i]?sync(dst.childNodes[i],child):dst.append(child.cloneNode(true)));
@@ -192,9 +192,24 @@ function exchangeValue(j) {
 function groupList() {
   return exchange_rows();
 }
+function bond_summary(m,groups=m.groups) {
+  let active=0,cut=0;
+  for (const g of groups) for (const l of g.links) Model.cut_bond(m.cell,l)?cut++:active++;
+  return plural(active,'bond')+(cut?' · '+cut+' cut':'');
+}
+function edge_controls(open,d,repeat=false) {
+  const axes=Array.from({length:d},(_,i)=>i);
+  const boxes=axes.map(i=>'<label><input type="checkbox" data-boundary="'+i+'" aria-label="Open along '+'abc'[i]+
+    '" '+(open?.[i]?'checked':'')+'>'+(repeat?'':'<i>'+'abc'[i]+'</i>')+'</label>').join('');
+  if (!repeat) return '<div class="field boundary"><span>Open edges</span><div class="inline">'+boxes+'</div></div>';
+  return '<div class="repeat-grid" style="--dim:'+d+'"><span></span>'+
+    axes.map(i=>'<i>'+'abc'[i]+'</i>').join('')+'<span>Repeats</span>'+
+    axes.map(i=>num('draft.repeat.'+i,draft.repeat[i],'Repeats along '+'abc'[i])).join('')+
+    '<span>Open edges</span>'+boxes+'</div>';
+}
 function exchange_rows() {
   return model.groups.length?model.groups.map((g,i)=>btn('group:'+i,
-    '<span class="math">'+mathematical(g.name)+'</span><span class="info">'+plural(g.links.length,'bond')+'</span>'+
+    '<span class="math">'+mathematical(g.name)+'</span><span class="info">'+bond_summary(model,[g])+'</span>'+
     (model.symmetry?plural(model.symmetry.terms[i].values.length,'coefficient'):exchangeValue(g.J))+arrow,
     'line-item','aria-pressed="'+(tab==='exchanges' && !draft && group===i)+'"')).join(''):
     model.symmetry?'<p class="hint">Choose a bond orbit to set its allowed tensor.</p>':
@@ -208,7 +223,8 @@ function latticePanel() {
   const reset=btn('resetCell',icon('undo')+'Reset','small','title="Restore lattice vectors and length unit. Keep sites and exchanges."');
   const enlarge=model.sites.length?plus('supercell','Supercell'):'';
   const exchange=block('Exchanges',groupList(),plus('addGroup','Add exchange'));
-  const length='<div class="row cell-controls">'+field('Length unit','<span class="inline">'+num('units',model.units,'Length unit')+' Å</span>')+enlarge+'</div>';
+  const length='<div class="row cell-controls">'+field('Length unit','<span class="inline">'+num('units',model.units,'Length unit')+' Å</span>')+enlarge+'</div>'+
+    edge_controls(model.cell.open,d);
   if (model.symmetry) return block('Unit cell',mode+SymmetryUI.cell(reset)+length,dims)+SymmetryUI.orbits()+exchange;
   const id=Model.preset(model);
   const choices=Model.presets[d].map(key=>[key,({bcc:'BCC · Body-centred cubic',fcc:'FCC · Face-centred cubic'})[key]||Model.lattices[key][0]]);
@@ -251,7 +267,7 @@ function orderSection() {
 function supercellPanel() {
   const d=model.cell.dimension,repeat=draft.method==='repeat';
   const method=switches('cellMethod',[['repeat','Repeats'],['vector','Ordering vector']],draft.method);
-  const controls=repeat?vector('draft.repeat',draft.repeat,'n',d):vector('draft.vector',draft.vector,'k',d);
+  const controls=repeat?edge_controls(draft.open,d,true):axisLabels('hkl')+vector('draft.vector',draft.vector,'k',d)+edge_controls(draft.open,d);
   let description='',preview='';
   draft.preview=null;
   try {
@@ -260,6 +276,8 @@ function supercellPanel() {
     draft.rows=shape.rows;
     const source=model.symmetry?Symmetry.detach(model):model;
     draft.preview=Supercell.build(source,shape,repeat?null:draft.axis);
+    if (draft.open.some(Boolean)) draft.preview.cell.open=draft.open.slice();
+    else delete draft.preview.cell.open;
     const id=starterId();
     if (id) draft.preview.name=Model.lattices[id][0]+' supercell';
     if (!repeat) description=n===2?
@@ -267,9 +285,12 @@ function supercellPanel() {
       '<p class="hint">Rotate spins by 2π <i>k</i> · <i>T</i> about the Cartesian axis below.</p>'+axisLabels()+vector('draft.axis',draft.axis,'u');
     const count=draft.preview.sites.length;
     const vectors=shape.rows.slice(0,d).map((row,i)=>'<span><b><i>'+'abc'[i]+'′</i></b> = '+coord(row)+'</span>').join('');
-    preview=block(plural(n,'cell')+' · '+plural(count,'site')+' · '+plural(bondCount(draft.preview),'bond'),
+    const periodic=Model.periodic_axes(draft.preview.cell);
+    preview=block(plural(n,'cell')+' · '+plural(count,'site')+' · '+bond_summary(draft.preview),
       '<p class="hint">New translations in the current lattice basis</p><div class="primitive">'+vectors+'</div>'+
-      '<p class="hint">The path and plane will keep their physical momenta.</p>'+
+      '<p class="hint">'+(!periodic.length?'Finite cluster · no periodic directions':
+        draft.preview.cell.open?'Periodic along '+periodic.map(i=>'abc'[i]+'′').join(', ')+' · '+periodic.length+'D grid':
+        'The path and plane will keep their physical momenta.')+'</p>'+
       (model.symmetry?'<p class="hint">The enlarged model uses unconstrained sites and the expanded exchange tensors.</p>':'')+
       btn('applySupercell','Apply supercell','primary'));
   } catch (err) {
@@ -278,10 +299,11 @@ function supercellPanel() {
   }
   return block('Magnetic supercell',method+
     '<p class="hint">'+(repeat?'Copy the existing order along each translation.':'Enter k in reciprocal lattice units. Fractions work.')+'</p>'+
-    axisLabels(repeat?'abc':'hkl')+controls+description,btn('tab:lattice','Cancel','small'))+preview;
+    controls+description,btn('tab:lattice','Cancel','small'))+preview;
 }
 function linkTitle(l) {
-  return esc(model.sites[l.a].name)+' → '+esc(model.sites[l.b].name)+' &nbsp; '+coord(l.shift);
+  return esc(model.sites[l.a].name)+' → '+esc(model.sites[l.b].name)+' &nbsp; '+coord(l.shift)+
+    (Model.cut_bond(model.cell,l)?' <span class="muted">· cut</span>':'');
 }
 function componentFields(g) {
   const {J,D,G}=Model.components(g.J,g.isotropic);
@@ -356,6 +378,7 @@ function showModel(reset=false) {
   $('field-toggle').hidden=!displayed.sites.some(s=>norm(s.field)>0);
   $('title').textContent=displayed.name;
   const select={};
+  select.show_cuts=tab==='lattice'||!!draft?.preview;
   if (tab==='sites' && !draft) select.site=site;
   if (tab==='exchanges') {
     if (!draft) {
@@ -514,6 +537,7 @@ function handleAction(action) {
       const next=clone(model);
       const {cell}=next;
       cell.dimension=i;
+      if (cell.open) cell.open=Array.from({length:i},(_,k)=>!!model.cell.open[k]);
       delete cell.preset;
       cell.vectors=cell.vectors.map((row,j)=>j>=i?[...Model.identity[j]]:row.map((v,l)=>l>=i?0:v));
       try { Model.reciprocal(cell); } catch { cell.vectors=clone(Model.identity); }
@@ -531,6 +555,7 @@ function handleAction(action) {
       else if (Array.isArray(plan.L)) {
         next_plan={...plan,L:i===1?plan.L[0]:Array.from({length:i},(_,j)=>plan.L[j]??plan.L[0])};
       }
+      if (model.cell.open) next_plan=boundary_plan(model.cell,cell,next_plan);
       return replace(next,true,next_plan);
     }
     case 'addSite': {
@@ -564,11 +589,12 @@ function handleAction(action) {
     case 'resetFrame':return edit(m=>m.sites[site].frame=clone(Model.identity));
     case 'supercell':
       tab='lattice';
-      draft={mode:'supercell',method:'repeat',repeat:[2,1,1],vector:[.5,0,0],axis:[0,1,0]};
+      draft={mode:'supercell',method:'repeat',repeat:[2,1,1],vector:[.5,0,0],axis:[0,1,0],
+        open:model.cell.open?.slice()||Array(model.cell.dimension).fill(false)};
       $('panel').scrollTop=0;render();view.fit();return;
     case 'cellMethod':draft.method=k;render();view.fit();return;
     case 'applySupercell': {
-      const next=draft.preview,nextPlan=validatePlan(Supercell.remapPlan(plan,draft.rows));
+      const next=draft.preview,nextPlan=validatePlan(boundary_plan(model.cell,next.cell,Supercell.remapPlan(plan,draft.rows)));
       draft=null;site=group=0;
       replace(next,false,nextPlan);view.fit();return;
     }
@@ -769,7 +795,7 @@ document.addEventListener('focusout',e=>{
   const el=e.target;
   if (!el.matches('input[data-set]')||!el.isConnected) return;
   const group=input_group(el.dataset.set);
-  if (el.closest('.vector') && pending.get(group)?.fields[el.dataset.set]) {
+  if (el.closest('.vector,.repeat-grid') && pending.get(group)?.fields[el.dataset.set]) {
     const vector=read_direction(el.value);
     if (vector) fill_vector(el,vector);
   }
@@ -777,7 +803,7 @@ document.addEventListener('focusout',e=>{
   commit_inputs(el);
 });
 function fill_vector(el,values) {
-  const inputs=[...el.closest('.vector').querySelectorAll('input')];
+  const inputs=[...el.closest('.vector,.repeat-grid').querySelectorAll('input[data-set]')];
   if (inputs.some((input,i)=>input.disabled&&values[i]!==0)) return false;
   inputs.forEach((input,i)=>{
     if (!input.disabled) {input.value=String(values[i]);stage_input(input);}
@@ -785,7 +811,7 @@ function fill_vector(el,values) {
   return true;
 }
 $('panel').addEventListener('paste',e=>{
-  if (!e.target.closest('.vector')) return;
+  if (!e.target.closest('.vector,.repeat-grid')) return;
   const values=read_direction(e.clipboardData.getData('text'));
   if (!values||!fill_vector(e.target,values)) return;
   e.preventDefault();
@@ -804,12 +830,21 @@ $('panel').onclick=e=>{
 };
 $('panel').onchange=e=>{
   const el=e.target;
+  if (el.hasAttribute('data-boundary')) {
+    const i=Number(el.dataset.boundary);
+    if (draft?.mode==='supercell') {draft.open[i]=el.checked;render();view.fit();return;}
+    const next=clone(model);
+    next.cell.open??=Array(next.cell.dimension).fill(false);
+    next.cell.open[i]=el.checked;
+    if (!next.cell.open.some(Boolean)) delete next.cell.open;
+    replace(next,false,validatePlan(boundary_plan(model.cell,next.cell,plan)));view.fit();return;
+  }
   if (el.tagName!=='SELECT'||!el.dataset.set) return;
   try {inputChanged(el,{[el.dataset.set]:el.value});}
   catch (err) {render();message(err);}
 };
 $('panel').onkeydown=e=>{
-  if (e.target.tagName!=='INPUT'||e.isComposing) return;
+  if (!e.target.matches('input[data-set]')||e.isComposing) return;
   if (e.key==='Enter') {e.preventDefault();e.target.blur();}
   if (e.key==='Escape') {
     e.stopPropagation();
@@ -959,7 +994,10 @@ function readProject(json) {
   if (data.version===1) for (const s of data.model.sites) delete s.color;
   if (data.version===2) data.model.spin=data.plan.spin;
   const model=data.model?.symmetry?Symmetry.rebuild(data.model):Model.validate(data.model);
-  return {model,plan:validatePlan(data.plan,model.cell.dimension)};
+  let plan=validatePlan(data.plan,model.cell.dimension);
+  if (plan.kind==='path' && !Model.periodic_axes(model.cell).length)
+    plan=boundary_plan({...model.cell,open:undefined},model.cell,plan);
+  return {model,plan};
 }
 async function openFile(file) {
   if (!file) return;

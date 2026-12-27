@@ -92,13 +92,40 @@ function reciprocal({vectors:[a,b,c]}) {
   return [cross(b,c),cross(c,a),cross(a,b)].map(v => mul(v, 1/det));
 }
 const fractional = (cell,v) => reciprocal(cell).map(r => dot(r,v));
+function periodic_axes(cell) {
+  return [0,1,2].filter(i=>i<cell.dimension && !cell.open?.[i]);
+}
+function cut_bond(cell,link) {
+  return !!cell.open?.some((open,i)=>open && link.shift[i]!==0);
+}
+// Complete the surviving translations with perpendicular vectors. This
+// keeps their reciprocal dual in the physical strip or slab, even for an
+// oblique parent. The solver retains the original index slots with L_i=1
+// along each open axis. The actual site positions stay in the lab frame.
+function momentum_cell(cell) {
+  if (!cell.open?.some(Boolean)) return cell;
+  const vectors=cell.vectors.slice(),axes=periodic_axes(cell),basis=[];
+  for (const i of [...axes,...[0,1,2].filter(i=>cell.open[i])]) {
+    let v=vectors[i];
+    for (const u of basis) v=sub(v,mul(u,dot(u,v)));
+    basis.push(unit(v));
+    if (cell.open[i]) vectors[i]=unit(v);
+  }
+  return {vectors,dimension:cell.dimension};
+}
+function reduced_cell(cell) {
+  if (!cell.open?.some(Boolean)) return cell;
+  const axes=periodic_axes(cell),{vectors}=momentum_cell(cell);
+  const order=[...axes,...[0,1,2].filter(i=>!axes.includes(i))];
+  return {dimension:axes.length,vectors:order.map(i=>vectors[i])};
+}
 // Saved uniform plans use a scalar. Independent lengths follow the primitive
 // translations in cell order, with no samples along nonperiodic directions.
 function grid_lengths(m,p) {
   const d=m.cell.dimension;
-  if (!Array.isArray(p.L)) return Array(d).fill(p.L);
-  ensure(p.L.length===d,'Specify one grid length per periodic direction.');
-  return p.L;
+  const lengths=Array.isArray(p.L)?p.L:Array(d).fill(p.L);
+  ensure(lengths.length===d,'Specify one grid length per lattice direction.');
+  return lengths.map((n,i)=>m.cell.open?.[i]?1:n);
 }
 function grid_rlu(v,L) {
   return v.map((x,i)=>x/(Array.isArray(L)?L[i]??1:L));
@@ -241,6 +268,11 @@ function validate(m) {
   ensure(Number.isFinite(units) && units>0,'Length unit must be positive.');
   ensure(cell && [1,2,3].includes(cell.dimension) && tensor(cell.vectors),'Invalid lattice vectors.');
   const dim=cell.dimension;
+  if (cell.open!==undefined) {
+    ensure(Array.isArray(cell.open)&&cell.open.length===dim&&cell.open.every(x=>typeof x==='boolean'),
+      'Specify one boundary condition per lattice direction.');
+    if (!cell.open.some(Boolean)) delete cell.open;
+  }
   ensure(cell.vectors.every((v,i)=>i<dim ? !v.slice(dim).some(Boolean) : v.every((x,k)=>x===identity[i][k])),
     'Use the x axis for 1D and the xy plane for 2D.');
   ensure(reciprocal(cell).every(triple),'Invalid reciprocal cell.');
@@ -283,13 +315,14 @@ function native(m) {
   validate(m);
   ensure(m.sites.length,'Add a site before exporting.');
   const {cell,units,sites,groups}=m;
-  const terms=groups.reduce((n,g)=>n+2*g.links.length,0);
+  const terms=groups.reduce((n,g)=>n+2*g.links.filter(l=>!cut_bond(cell,l)).length,0);
   const lines=[];
   const row=(...parts)=>lines.push(parts.flat(Infinity).join(' '));
   row(cell.dimension,units,sites.length,terms);
-  row(cell.vectors.slice(0,cell.dimension));
+  row(momentum_cell(cell).vectors.slice(0,cell.dimension));
   for (const s of sites) row(cartesian(cell,s.position),s.frame,s.field,unit(s.order));
   for (const g of groups) for (const l of g.links) {
+    if (cut_bond(cell,l)) continue;
     const J=m.symmetry ? l.J : matrix(g.J);
     row(l.a,l.b,l.shift,J);
     row(l.b,l.a,mul(l.shift,-1),transpose(J));
@@ -311,6 +344,7 @@ function format(x) {
   return String(Number(x.toPrecision(8)));
 }
 return {identity,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
+  periodic_axes,cut_bond,momentum_cell,reduced_cell,
   readNumber,format,site,template,matrix,dm,gamma,components,compose,transpose,key,flip,distance,findShells,validate,ensure,native,triple};
 })();
 if (typeof module!=='undefined') module.exports=Model;

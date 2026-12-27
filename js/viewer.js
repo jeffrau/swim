@@ -2,9 +2,9 @@
 // The stored links are directed representatives of undirected bonds. A
 // boundary bond touches the home cell at each end in two different images.
 function lattice_patch(model,repeat,preview,showBonds=true) {
-  const {cartesian,add,mul}=typeof module!=='undefined'?require('./model.js'):Model;
+  const {cartesian,add,mul,cut_bond}=typeof module!=='undefined'?require('./model.js'):Model;
   const {cell,sites,groups}=model;
-  const nodes=[],rods=[],positions=new Map(),cells=[];
+  const nodes=[],rods=[],cuts=[],positions=new Map(),cells=[];
   const layer=t=>Math.max(...t.map(Math.abs));
   function node(i,t) {
     const id=[i,...t].join('/');
@@ -15,7 +15,7 @@ function lattice_patch(model,repeat,preview,showBonds=true) {
     nodes.push(item);
     return item;
   }
-  const [u,v,w]=cell.vectors.map((_,i)=>i<cell.dimension?repeat:0);
+  const [u,v,w]=cell.vectors.map((_,i)=>i<cell.dimension&&!cell.open?.[i]?repeat:0);
   for (let x=-u;x<=u;x++) for (let y=-v;y<=v;y++) for (let z=-w;z<=w;z++) {
     const t=[x||0,y||0,z||0];
     cells.push(t);
@@ -24,6 +24,14 @@ function lattice_patch(model,repeat,preview,showBonds=true) {
   const visible=preview?[{links:preview}]:showBonds?groups:[];
   visible.forEach((g,index)=>{
     for(const link of g.links) {
+      if (cut_bond(cell,link)) {
+        // A missing link appears at both opposite surfaces. Do not add
+        // phantom particles or hit targets beyond the finite sample.
+        const a=cartesian(cell,sites[link.a].position),b=cartesian(cell,sites[link.b].position);
+        const t=cartesian(cell,link.shift);
+        cuts.push({index,link,ends:[[a,add(b,t)],[b,add(a,mul(t,-1))]]});
+        continue;
+      }
       const connect=(t,end)=>rods.push({a:node(link.a,t),b:node(link.b,end),index,link});
       for(const t of cells) {
         const end=add(t,link.shift);
@@ -33,7 +41,7 @@ function lattice_patch(model,repeat,preview,showBonds=true) {
       if (layer(link.shift)>repeat) connect(mul(link.shift,-1),[0,0,0]);
     }
   });
-  return {nodes,rods};
+  return {nodes,rods,cuts};
 }
 const layer_fade=level=>level===0?0:1-.57*Math.pow(.64,level-1);
 // Vertex maps spin coordinates to a Cartesian moment via F n. Its columns
@@ -115,7 +123,7 @@ function latticeView(canvas, onPick, onHover) {
       corners.push(cartesian(cell,t));
       for (let i=0;i<cell.dimension;i++) if (t[i]) edges.push([corners[mask-(1<<i)],corners[mask]]);
     }
-    const {nodes,rods}=lattice_patch(model,options.repeat,selection.preview,options.bonds);
+    const {nodes,rods,cuts}=lattice_patch(model,options.repeat,selection.preview,options.bonds);
     spacing=Math.min(...cell.vectors.slice(0,cell.dimension).map(norm));
     for (const g of groups) for (const l of g.links) spacing=Math.min(spacing,distance(model,l));
     for (const s of sites) for (const r of sites) if (s!==r)
@@ -125,7 +133,13 @@ function latticeView(canvas, onPick, onHover) {
       const delta=cartesian(cell,sub(add(sites[l.b].position,l.shift),sites[l.a].position));
       return norm(delta)<1.13*spacing && [l.a,l.b].some(i=>Math.abs(dot(unit(delta),unit(sites[i].order)))>.98);
     }));
-    return {nodes,rods,corners,edges,halfLength:aligned ? .46 : .565};
+    const stubs=[];
+    for (const {index,ends} of cuts) if (selection.show_cuts||selection.preview||selection.group===index)
+      for (const [a,b] of ends) {
+        const v=sub(b,a);
+        stubs.push([a,add(a,mul(v,Math.min(.85,spacing/norm(v))))]);
+      }
+    return {nodes,rods,corners,edges,stubs,halfLength:aligned ? .46 : .565};
   }
   function line(a,b,width,stroke,dash=[]) {
     ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);
@@ -192,11 +206,12 @@ function latticeView(canvas, onPick, onHover) {
     }
     ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
     const {sites}=model;
-    const {nodes,rods,corners,edges,halfLength}=buildScene();
-    const extent=nodes.map(n=>n.id).join(';');
+    const {nodes,rods,corners,edges,stubs,halfLength}=buildScene();
+    const extent=nodes.map(n=>n.id).join(';')+'|'+stubs.length;
     if (extentKey!==extent) {extentKey=extent;fitScale=null;}
     if (!fitScale) {
       const bounds=nodes.map(n=>n.p);
+      for (const [,end] of stubs) bounds.push(end);
       if (!sites.length || options.cell&&!options.repeat) bounds.push(...corners);
       if (options.spins) for (const n of nodes) {
         const half=mul(unit(sites[n.i].order),spacing*halfLength);
@@ -216,6 +231,11 @@ function latticeView(canvas, onPick, onHover) {
     const scale=fitScale*zoom, size=spacing*scale, r=size*.145;
     const screen=v=>add(mul(project(sub(v,center)),scale),[w/2+pan[0],h/2+pan[1],0]);
     solids.begin(w,h);
+    for (const [a,b] of stubs) {
+      const v=screen(a),delta=sub(screen(b),v),count=Math.max(3,Math.round(norm(delta)/10));
+      for (let i=0;i<count;i++)
+        solids.cylinder(add(v,mul(delta,i/count)),add(v,mul(delta,(i+.55)/count)),1.25,'#be2727',null);
+    }
     if (options.cell || !sites.length) for (const [from,to] of edges) {
       const a=screen(from),delta=sub(screen(to),a);
       const count=Math.min(300,Math.max(1,Math.round(norm(delta)/9)));

@@ -75,6 +75,7 @@ function build(m,{rows,reps,index},axis) {
   ensure(n>1,'Choose a period larger than the current cell.');
   if (axis && n>2) ensure(norm(axis)>1e-12&&Number.isFinite(norm(axis)),'Choose a nonzero rotation axis.');
   const cell={dimension:m.cell.dimension,vectors:rows.map(row=>cartesian(m.cell,row))};
+  if (m.cell.open) cell.open=[...m.cell.open];
   const dual=M.reciprocal({vectors:rows});
   const convert=t=>dual.map(r=>clean(dot(r,t)));
   const offsets=[],sites=[];
@@ -104,6 +105,7 @@ function remapPlan(plan,rows) {
   const next=clone(plan);
   const q=v=>rows.map(row=>dot(row,v));
   next.path=plan.path.map(([title,...h])=>[title,...q(h)]);
+  delete next.boundary_paths;
   if (plan.plane.basis!=='cartesian')
     for(const key of ['origin','u','v']) next.plane[key]=q(plan.plane[key]);
   return next;

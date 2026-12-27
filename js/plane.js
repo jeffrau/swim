@@ -51,13 +51,15 @@ const Plane=(()=>{
   // cells, walking from its centre. Coordinates run from 0 to 1 along each
   // edge of the patch, independent of both the display basis and solver L.
   function zone_edges(m,p,budget=Infinity) {
-    const a=convert(m,p,'primitive'),sides=bisectors(m.cell);
-    const {min,max}=a,d=m.cell.dimension,mid=(min+max)/2;
-    const start=point(a,min,min).slice(0,d);
-    const seed=nearest_node(m.cell,sides)(point(a,mid,mid).slice(0,d));
+    const cell=M.reduced_cell(m.cell),axes=M.periodic_axes(m.cell);
+    if (!axes.length) return [];
+    const a=convert(m,p,'primitive'),sides=bisectors(cell);
+    const {min,max}=a,mid=(min+max)/2,project=v=>axes.map(i=>v[i]);
+    const start=project(point(a,min,min));
+    const seed=nearest_node(cell,sides)(project(point(a,mid,mid)));
     const queue=[seed],seen=new Set([seed.join()]),edges=[];
     const cuts=sides.map(({normal,offset})=>({normal,offset,
-      u:dot(normal,a.u)*(max-min),v:dot(normal,a.v)*(max-min)}));
+      u:dot(normal,project(a.u))*(max-min),v:dot(normal,project(a.v))*(max-min)}));
     const eps=1e-10;
     for (const centre of queue) {
       const origin=M.sub(start,centre);
@@ -96,15 +98,17 @@ const Plane=(()=>{
     return edges;
   }
   function sampler(m,p) {
-    const L=M.grid_lengths(m,p),d=L.length;
+    const cell=M.reduced_cell(m.cell),axes=M.periodic_axes(m.cell);
+    const lengths=M.grid_lengths(m,p),L=axes.map(i=>lengths[i]),d=L.length;
     const a=convert(m,p.plane,'primitive'),dual={vectors:reciprocal(m.cell)};
-    const nearest=a.sampling==='cells'?nearest_node({
-      dimension:d,vectors:m.cell.vectors.map((v,i)=>mul(v,L[i]??1))
-    }):null;
+    const basis=reciprocal(cell);
+    const nearest=a.sampling!=='cells'?null:!d?()=>[]:nearest_node({
+      dimension:d,vectors:cell.vectors.map((v,i)=>mul(v,L[i]??1))
+    });
     function grid(x,y) {
       const q=[];
       for (let k=0;k<d;k++) {
-        const t=L[k]*(a.origin[k]+x*a.u[k]+y*a.v[k]);
+        const i=axes[k],t=L[k]*(a.origin[i]+x*a.u[i]+y*a.v[i]);
         M.ensure(Number.isSafeInteger(Math.ceil(Math.abs(t))),'Momentum exceeds exact integer grid precision.');
         q.push(Math.abs(t-Math.round(t))<1e-9?Math.round(t):t);
       }
@@ -114,6 +118,13 @@ const Plane=(()=>{
     // polarize at the requested Q. Transverse coordinates stay continuous.
     function vector(x,y,node) {
       const q=point(a,x,y);
+      if (node && m.cell.open) {
+        // Snap only the projection onto the periodic span. The physical
+        // transverse Q still enters interference between finite layers.
+        let v=cartesian(dual,q);
+        for (let k=0;k<d;k++) v=M.add(v,mul(basis[k],node[k]/L[k]-q[axes[k]]));
+        return mul(v,2*Math.PI);
+      }
       if (node) for (let k=0;k<d;k++) q[k]=node[k]/L[k];
       return mul(cartesian(dual,q),2*Math.PI);
     }

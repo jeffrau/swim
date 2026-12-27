@@ -33,7 +33,7 @@ function measurement_settings(p) {
 const rangeFields=(label,low,high,a,b)=>field(label,'<span class="inline">'+num(low,a,label+' minimum',false,String)+' to '+num(high,b,label+' maximum',false,String)+'</span>');
 function precisionNote(m,p) {
   const L=Model.grid_lengths(m,p);
-  if (Math.min(...L)>4 || m.cell.dimension!==3 || m.sites.length!==4 ||
+  if (m.cell.open || Math.min(...L)>4 || m.cell.dimension!==3 || m.sites.length!==4 ||
       p.lo>.01 || p.hi<=0) return '';
   // Custom models have no material identifier. Warn for the matching grid and
   // geometry without assuming that the current couplings are Thompson's.
@@ -67,22 +67,35 @@ function suggested_grid(p) {
     return;
   }
   const L=p.L.slice();
-  for (let i=0;i<L.length;i++) {
+  for (const i of Model.periodic_axes(model.cell)) {
     const fit=compatible_length(p.path.map(row=>row[i+1]),L[i],max_grid(model,{...p,L},i));
     if (!fit) return;
     L[i]=fit;
   }
   if (L.some((n,i)=>n!==p.L[i])) return L;
 }
-const grid_label=L=>Array.isArray(L)?L.join(' × '):'L = '+L;
+function grid_label(m,L) {
+  if (!m.cell.open) return Array.isArray(L)?L.join(' × '):'L = '+L;
+  const lengths=Model.grid_lengths(m,{L});
+  return Model.periodic_axes(m.cell).map(i=>'<i>L</i><sub>'+'abc'[i]+'</sub> = '+lengths[i]).join(' · ')||'Finite cluster';
+}
 function grid_controls(m,p) {
+  const indices=Model.periodic_axes(m.cell),axes=Array.isArray(p.L);
+  if (!indices.length) return '<p class="hint">Finite cluster · no periodic directions</p>';
   if (m.cell.dimension===1) return field('Grid length <i>L</i>',num('L',p.L,'Grid length',false,String));
-  const axes=Array.isArray(p.L);
+  if (indices.length===1) {
+    const i=indices[0],name='abc'[i];
+    return field('Grid length <i>L</i><sub>'+name+'</sub>',
+      num(axes?'L.'+i:'L',axes?p.L[i]:p.L,'Grid length along '+name,false,String));
+  }
   const mode=switches('grid_mode',[['uniform','Uniform'],['axes','Per axis']],axes?'axes':'uniform');
-  const lengths=axes?p.L.map((n,i)=>'<label><span><i>L</i><sub>'+'abc'[i]+'</sub></span>'+
-    num('L.'+i,n,'Grid length along '+'abc'[i],false,String)+'</label>').join(''):
+  const lengths=axes?indices.map(i=>'<label><span><i>L</i><sub>'+'abc'[i]+'</sub></span>'+
+    num('L.'+i,p.L[i],'Grid length along '+'abc'[i],false,String)+'</label>').join(''):
     '<label><i>L</i>'+num('L',p.L,'Grid length',false,String)+'</label>';
   return '<div class="field grid-controls"><div class="inline">Grid'+mode+'</div><div class="grid-lengths">'+lengths+'</div></div>';
+}
+function solver_count(n) {
+  return n.toLocaleString()+(n===1?' solver point':' solver points');
 }
 function grid_note(m,p) {
   const {minimum}=grid_bytes(m,p);
@@ -91,8 +104,9 @@ function grid_note(m,p) {
     const mib=sampling_bytes(m,p)/2**20;
     sampling='<p>Sampling arrays on the page add about '+decimal(mib)+' MiB per run, shared across workers.</p>';
   } catch {} // The invalid path or raster is already marked in the editor.
-  return '<details class="grid-note"><summary>'+grid_count(m,p).toLocaleString()+
-    ' internal momenta · grid + output '+decimal(minimum/2**20)+' MiB/worker</summary>'+
+  const count=grid_count(m,p);
+  return '<details class="grid-note"><summary>'+count.toLocaleString()+
+    ' internal '+(count===1?'momentum':'momenta')+' · grid + output '+decimal(minimum/2**20)+' MiB/worker</summary>'+
     '<p>Grid lengths divide the corresponding primitive reciprocal axes into equal steps. Their product is the number of internal momenta.</p>'+
     '<p>Each worker also needs temporary arrays. Their size depends on the bands, broadening and temperature. Check the peak heap size in Results.</p>'+
     '<p>Each worker can grow within the 4 GiB wasm32 address space. Available memory may be lower. Fewer workers reduce total memory use.</p>'+sampling+
@@ -109,7 +123,7 @@ function plane_panel(p,summary) {
   let counts='';
   if (summary) {
     const {exact,total,solves,match}=summary;
-    counts='<div class="plane-stats"><div class="row"><b>'+(solves===undefined?'Count solver points on run':solves.toLocaleString()+' solver points')+'</b><span>'+total.toLocaleString()+' pixels</span></div>'+
+    counts='<div class="plane-stats"><div class="row"><b>'+(solves===undefined?'Count solver points on run':solver_count(solves))+'</b><span>'+total.toLocaleString()+' pixels</span></div>'+
       '<div class="row">'+(exact===undefined?'':'<span>'+exact.toLocaleString()+' on grid · '+(total-exact).toLocaleString()+(cells?' nearest':' interpolated')+'</span>')+
       (match&&match!==a.n?btn('plane_match:'+match,'Match grid · '+match,'small','title="Use the finest uniform spacing with every pixel on the grid"'):'')+'</div></div>';
   }
@@ -121,26 +135,28 @@ function plane_panel(p,summary) {
     block('Sampling',switches('plane_sampling',[['cells','Grid cells'],['linear','Linear interpolation']],a.sampling)+
     grid_controls(model,p)+
     field('Pixels per axis',num('plane.n',a.n,'Pixels per axis'))+counts+
-    '<p class="hint">Grid spacing is '+Model.grid_lengths(model,p).map(n=>'1/'+n).join(' × ')+
-    ' r.l.u. More pixels '+(cells?'trace cell boundaries more finely.':'sample the same interpolated response.')+'</p>'+grid_note(model,p));
+    (Model.periodic_axes(model.cell).length?'<p class="hint">Grid spacing is '+periodic_lengths(model,p).map(n=>'1/'+n).join(' × ')+
+    ' r.l.u. More pixels '+(cells?'trace cell boundaries more finely.':'sample the same interpolated response.')+'</p>':'')+grid_note(model,p));
 }
 function measurePanel(summary) {
   const p=plan;
   let html=block('Measurement',measurement_settings(p));
   if (p.kind==='path') {
-    const rows=p.path.map(([name,...point],i)=>'<div class="path-row">'+textBox('path.'+i+'.0',name,'Label '+(i+1))+
-      point.map((v,j)=>num('path.'+i+'.'+(j+1),v,'Point '+(i+1)+' '+'hkl'[j])).join('')+
+    const axes=model.cell.open?Model.periodic_axes(model.cell):[0,1,2];
+    const layout=' style="--coords:'+axes.length+'"';
+    const rows=p.path.map(([name,...point],i)=>'<div class="path-row"'+layout+'>'+textBox('path.'+i+'.0',name,'Label '+(i+1))+
+      axes.map(j=>num('path.'+i+'.'+(j+1),point[j],'Point '+(i+1)+' '+'hkl'[j])).join('')+
       tool('remove:'+i,'close','Remove point '+(i+1))+'</div>').join('');
     const markers=zone_geometry?.points.map(({row},i)=>btn('zone_point:'+i,esc(row[0]),'',
       'title="'+esc(coord(row.slice(1)))+'" aria-label="Append '+esc(row[0])+'"')).join('');
     const L=suggested_grid(p);
     html+=block('Waypoints',
       (markers?'<div class="zone-points">'+markers+'</div>':'')+
-      (rows?'<div class="path-row muted"><span>Label</span><i>h</i><i>k</i><i>l</i></div>'+rows:
+      (rows?'<div class="path-row muted"'+layout+'><span>Label</span>'+axes.map(i=>'<i>'+'hkl'[i]+'</i>').join('')+'</div>'+rows:
         '<p class="hint">Click points in the Brillouin zone or enter coordinates below.</p>')+
-      '<div class="row">'+plus('waypoint','Add point')+'<span class="muted">Primitive r.l.u.</span></div>'+
+      '<div class="row">'+plus('waypoint','Add point')+'<span class="muted">'+(model.cell.open?'Periodic axes':'Primitive')+' r.l.u.</span></div>'+
       grid_controls(model,p)+
-      (L?btn('fit_grid','Use compatible grid '+grid_label(L),'small'):'')+grid_note(model,p),
+      (L?btn('fit_grid','Use compatible grid '+grid_label(model,L),'small'):'')+grid_note(model,p),
       btn('clear_path','Clear all','small',rows?'':'disabled'));
   }
   if (p.kind==='plane') html+=plane_panel(p,summary);
@@ -184,6 +200,27 @@ function axis_text(v) {
   if (v && Math.abs(v)<.001) return v.toExponential();
   return String(v);
 }
+// The harmonic thresholds are known even outside the frequency sweep.
+// Extend only the unzoomed view, leaving the actual sampled window intact.
+function full_window(show=Cut.continuum) {
+  const {lo,hi}=result.plan;
+  if (!show||!result.edges) return [lo,hi];
+  if (result.edge_window) return result.edge_window;
+  const a=result.edges[0].reduce((v,x)=>Math.min(v,x),lo);
+  const b=result.edges[1].reduce((v,x)=>Math.max(v,x),hi);
+  const step=10**(Math.floor(Math.log10(b-a))-1);
+  const round=x=>Number((x*step).toPrecision(12));
+  const pad=.025*(b-a);
+  return result.edge_window=[a<lo?round(Math.floor((a-pad)/step)):lo,b>hi?round(Math.ceil((b+pad)/step)):hi];
+}
+function uncomputed(ctx,x,y,w,h) {
+  if (w<=0||h<=0) return;
+  ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
+  ctx.fillStyle='#f6f6f6';ctx.fillRect(x,y,w,h);
+  ctx.strokeStyle='#dedede';ctx.lineWidth=.8;ctx.beginPath();
+  for (let i=-h;i<w;i+=10) {ctx.moveTo(x+i,y+h);ctx.lineTo(x+i+h,y);}
+  ctx.stroke();ctx.restore();
+}
 function axis_controls() {
   const axis=$('axis-window'),colour=$('colour-window');
   axis.hidden=workspace!=='results'||!result||result.plan.kind==='plane';
@@ -191,7 +228,7 @@ function axis_controls() {
   if (axis.hidden) axis.replaceChildren();
   else patch(axis,num('y_max',energy_limits[1],'Y max',false,String)+
     num('y_min',energy_limits[0],'Y min',false,String)+
-    (energy_limits[0]!==result.plan.lo||energy_limits[1]!==result.plan.hi?tool('reset_energy','undo','Reset energy range'):''));
+    (energy_limits.some((x,i)=>x!==full_window()[i])?tool('reset_energy','undo','Reset energy range'):''));
   if (colour.hidden) colour.replaceChildren();
   else {
     const [lo,hi]=current_limits();
@@ -205,6 +242,14 @@ for (const axis of document.querySelectorAll('.axis-window')) {
 }
 $('plot-tools').onchange=e=>{
   if (e.target.id==='show-modes') Cut.overlay=e.target.checked;
+  else if (e.target.id==='show-continuum') {
+    const auto=energy_limits.every((v,i)=>v===full_window()[i]);
+    Cut.continuum=e.target.checked;
+    const [lo,hi]=full_window();
+    energy_limits=auto?[lo,hi]:[Math.max(lo,energy_limits[0]),Math.min(hi,energy_limits[1])];
+    render();
+  }
+  else if (e.target.id==='show-onsets') Cut.onsets=e.target.checked;
   else if (e.target.id==='show-zones') {show_zones=e.target.checked;drawPlot();}
   else $('panel').onchange(e);
 };
@@ -225,8 +270,9 @@ function calculationInput(path,value,values={[path]:value}) {
       const [a,b]=energy_limits;
       const lo=values.y_min??a,hi=values.y_max??b;
       const p=result.plan;
-      ensure(lo>=p.lo && hi<=p.hi && hi>lo,
-        'Choose increasing limits within '+p.lo+' to '+p.hi+' meV. Change the calculation range to go further.');
+      const [start,end]=full_window();
+      ensure(lo>=start && hi<=end && hi>lo && hi>p.lo && lo<p.hi,
+        'Choose increasing limits within '+start+' to '+end+' meV that overlap the calculated range.');
       energy_limits=[lo,hi];
     }
     if (path==='c_min'||path==='c_max') {
@@ -276,14 +322,15 @@ function calculationAction(act,key) {
     case 'grid_mode': {
       if (Array.isArray(plan.L)===(key==='axes')) return;
       for (const field of grid_fields(plan)) pending.delete(field);
-      return calculationInput('L',key==='axes'?Model.grid_lengths(model,plan):plan.L[0]);
+      return calculationInput('L',key==='axes'?Array(model.cell.dimension).fill(plan.L):plan.L[Model.periodic_axes(model.cell)[0]]);
     }
     case 'fit_grid':return calculationInput('L',suggested_grid(plan));
-    case 'reset_energy':energy_limits=[result.plan.lo,result.plan.hi];return render();
+    case 'reset_energy':energy_limits=full_window();return render();
     case 'waypoint': {
       if (!plan.path.length) return append_waypoint(['Γ',0,0,0]);
-      const [,h,k,l]=plan.path.at(-1);
-      return append_waypoint(['Q'+plan.path.length,h+.5,k,l]);
+      const q=plan.path.at(-1).slice(1);
+      q[Model.periodic_axes(model.cell)[0]]+=.5;
+      return append_waypoint(['Q'+plan.path.length,...q]);
     }
     case 'remove':plan=clone(plan);plan.path.splice(Number(key),1);persist();return render();
     case 'run':return run();
@@ -352,7 +399,7 @@ async function run() {
     const lowest=total.reduce((a,b)=>Math.min(a,b),0);
     if (lowest < -1e-8*peak) result.negative=lowest;
     Cut.reset(data);
-    energy_limits=[job.plan.lo,job.plan.hi];
+    energy_limits=full_window();
     running=null;
     if (workspace==='calculation') location.hash='results';
     else render();
@@ -382,13 +429,14 @@ function showCalculation() {
   chart.setAttribute('aria-label',planning && plan.kind==='path'?
     'Brillouin zone. Click a marker to append it or use the waypoint buttons.':'Scattering plot');
   if (planning) {
-    patch(tabs,Object.entries(labels).map(([k,label])=>btn('geometry:'+k,label,'',
+    const dim=Model.periodic_axes(model.cell).length;
+    patch(tabs,Object.entries(labels).filter(([k])=>k!=='path'||dim).map(([k,label])=>btn('geometry:'+k,label,'',
       'aria-pressed="'+(plan.kind===k)+'" '+(running?'disabled':''))).join(''));
     $('title').textContent=geometries[plan.kind];
     $('formula').textContent=model.name;
     let problem,summary;
     patch($('plot-tools'),plan.kind==='path'?btn('zone_reset',icon('fit')+' Reset view'):
-      plan.kind==='plane'?'<label class="inline overlay-choice"><input type="checkbox" id="show-zones" '+
+      plan.kind==='plane'&&dim?'<label class="inline overlay-choice"><input type="checkbox" id="show-zones" '+
         (show_zones?'checked':'')+'> Brillouin zones</label>':'');
     if (plan.kind==='path') {
       $('title').textContent='Brillouin zone';
@@ -404,7 +452,7 @@ function showCalculation() {
       $('counts').textContent=samples(model,plan);
       if (plan.kind==='plane') {
         summary=plane_sampling(model,plan,innerWidth*innerHeight);
-        if (summary.solves!==undefined) $('counts').textContent+=' · '+summary.solves.toLocaleString()+' solver points';
+        if (summary.solves!==undefined) $('counts').textContent+=' · '+solver_count(summary.solves);
       }
       ensure(model.sites.length,'Add a site to the model first.');
     } catch (e) {problem=e;$('counts').textContent='Check inputs';}
@@ -430,8 +478,12 @@ function showCalculation() {
     const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
     const selector='<div id="contribution" role="group" aria-label="Scattering contribution">'+
       switches('channel',contribution_names.map((name,i)=>[i,name]),contribution)+'</div>';
-    const overlay=path?'<label class="inline overlay-choice" title="Show all linear spin-wave energies on the spectrum and cut">'+
-      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'> LSWT</label>':'';
+    const overlay=path?'<div class="inline overlays"><label class="inline overlay-choice" title="Show all linear spin-wave energies on the spectrum and cut">'+
+      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'> LSWT</label>'+
+      '<label class="inline overlay-choice" title="Lower and upper edges of the two-magnon continuum">'+
+      '<input type="checkbox" id="show-continuum" aria-label="Two-magnon continuum" '+(Cut.continuum?'checked':'')+'> Continuum</label>'+
+      (result.onsets?'<label class="inline overlay-choice" title="Dashed thresholds for individual band pairs" '+(Cut.continuum?'':'hidden')+'>'+
+        '<input type="checkbox" id="show-onsets" '+(Cut.onsets?'checked':'')+'> Onsets</label>':'')+'</div>':'';
     patch($('plot-tools'),selector+overlay+(plane?switches('plane_view',plane_bases,plane_view):'')+
       '<div class="inline exports">'+btn('csv',icon('save')+' CSV')+btn('image',icon('save')+' PNG')+'</div>'+intensity_controls());
     chart.setAttribute('aria-label',contribution_names[contribution]+' · '+geometries[p.kind]);
@@ -442,7 +494,7 @@ function showCalculation() {
       '<p class="hint"><i>T</i> = '+decimal(p.temperature/kb_mev_per_k)+' K'+
         (p.temperature?' · <i>k</i><sub>B</sub><i>T</i> = '+decimal(p.temperature)+' meV':'')+
         ' · '+worker_summary(result)+'</p>'+
-      '<p class="hint">'+grid_label(p.L)+' · '+p.nw+' energies · δ = '+p.delta+' meV</p>'+
+      '<p class="hint">'+grid_label(result.model,p.L)+' · '+p.nw+' energies · δ = '+p.delta+' meV</p>'+
       (path?'':'<p class="hint">'+(p.kind==='plane'?'Integrated over ':'Energy window ')+p.lo+' – '+p.hi+' meV · '+result.solves.toLocaleString()+' grid points</p>')+
       (p.pinning?'<p class="hint">Pinning '+p.pinning+' meV · Check low-energy features against smaller pinning.</p>':'')+
       (result.negative && !contribution?'<p class="hint">The nonlinear total reaches '+decimal(result.negative)+
@@ -639,7 +691,8 @@ function draw_plane(view,planning) {
   if (planning) {
     const row=new Array(r),axis=spaced(min,max,r);
     const same=(a,b)=>a&&a.every((x,i)=>x===b[i]);
-    const zone_at=zones===null?Plane.nearest_node(m.cell):null;
+    const zone_at=zones===null?Plane.nearest_node(Model.reduced_cell(m.cell)):null;
+    const lengths=periodic_lengths(m,p);
     const zone_row=[];
     for (let j=0;j<r;j++) for (let i=0;i<r;i++) {
       const q=sampler.grid(axis[i],axis[j]);
@@ -649,7 +702,7 @@ function draw_plane(view,planning) {
       pixels.data.set([shade,shade,shade,255],4*(j*r+i));
       row[i]=node;
       if (zone_at) {
-        const z=zone_at(Model.grid_rlu(q,p.L));
+        const z=zone_at(Model.grid_rlu(q,lengths));
         if ((i&&!same(zone_row[i-1],z))||(j&&!same(zone_row[i],z)))
           pixels.data.set(boundary,4*(j*r+i));
         zone_row[i]=z;
@@ -763,6 +816,8 @@ function drawData(view) {
     c.putImageData(pixels,0,0);
     ctx.imageSmoothingEnabled=false;
     ctx.drawImage(img,left,top,width,height);
+    if (hi>p.hi) uncomputed(ctx,left,top,width,Y(p.hi)-top);
+    if (lo<p.lo) uncomputed(ctx,left,Y(p.lo),width,bottom-Y(p.lo));
     if (result.modes) Cut.draw_modes(ctx,X,Y,left,top,width,height);
     colour_bar(view,left,right,top,bottom,scale,signed);
   }

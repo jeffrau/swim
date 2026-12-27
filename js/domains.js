@@ -21,8 +21,14 @@ const Domains=(()=>{
     let operations=0;
     if (m.symmetry) {
       const bonds=new Map();
-      for (const g of m.groups) for (const l of g.links) bonds.set(M.key(l),l);
+      for (const g of m.groups) for (const l of g.links)
+        if (!M.cut_bond(m.cell,l)) bonds.set(M.key(l),l);
       for (const op of S.context(m)) {
+        // An operation must preserve the periodic span and carry the
+        // entire finite basis into one copy of the same strip or slab.
+        if (m.cell.open?.some((open,k)=>open && (
+          M.periodic_axes(m.cell).some(j=>op.W[k][j]!==0) ||
+          op.sites.some(s=>s.shift[k]!==op.sites[0].shift[k])))) continue;
         const sign=Math.sign(det(op.R));
         const lab=op.R.map(v=>mul(v,sign)),axial=op.spin_rotation.map(v=>mul(v,sign));
         // The frame maps spin components to lab moments. No inverse g is required.

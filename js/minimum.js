@@ -9,6 +9,7 @@ function classical_cell(model) {
   const scale=model.sites.map((_,i)=>Math.hypot(...field.slice(i*3,i*3+3)));
   const bonds=[];
   for (const g of model.groups) for (const link of g.links) {
+    if (M.cut_bond(model.cell,link)) continue;
     const J=M.matrix(model.symmetry?link.J:g.J).flat().map(x=>x*spin*spin);
     const weight=Math.hypot(...J);
     if (!weight) continue;

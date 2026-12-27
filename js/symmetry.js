@@ -225,7 +225,7 @@ function rebuild(m) {
   const d=m.cell.dimension,s=m.symmetry,info=byModel(m);
   ensure(info && Number.isInteger(s.number)&&Array.isArray(s.orbits)&&Array.isArray(s.terms),'Choose a valid symmetry group.');
   const g=geometry(d,info,s.params);
-  m.cell={dimension:d,vectors:g.vectors};
+  m.cell={dimension:d,vectors:g.vectors,...(m.cell.open?{open:m.cell.open}:{})};
   const prior=m.sites;
   m.sites=[];
   for (const [orbit,seed] of s.orbits.entries()) {

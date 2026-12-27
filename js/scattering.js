@@ -28,6 +28,44 @@ function change_geometry(plan,kind) {
   delete windows[kind];
   return {...plan,kind,windows,lo:next.lo,hi:next.hi,nw:next.nw};
 }
+// Remember edited waypoints for each choice of periodic translations.
+// In a strip the path coordinate is q·T/(2π), even in a skew parent.
+function boundary_plan(before,after,source) {
+  const from=Model.periodic_axes(before),axes=Model.periodic_axes(after);
+  if (from.join()===axes.join()) return source;
+  let p=Model.clone(source);
+  const paths=p.boundary_paths??={};
+  if (from.length) paths[from.join()]=p.path;
+  if (!axes.length) {
+    p.path=[];
+    if (p.kind==='path') {p=change_geometry(p,'powder');p.cluster_path=true;}
+    return p;
+  }
+  if (p.cluster_path && p.kind==='powder') p=change_geometry(p,'path');
+  delete p.cluster_path;
+  function point(name,...values) {
+    const q=[0,0,0];
+    values.forEach((x,i)=>q[axes[i]]=x);
+    return [name,...q];
+  }
+  const lengths=periodic_lengths({cell:after},p);
+  const gamma=point('Γ');
+  if (paths[axes.join()]) p.path=paths[axes.join()];
+  else if (axes.length===1) p.path=lengths[0]%2 ?
+    [gamma,point('Γ′',1)]:[point('−π',-.5),gamma,point('π',.5)];
+  else {
+    // Use the markers of the actual slab, including hexagonal planes.
+    // On coarser grids fall back to a full reciprocal period per axis.
+    const zone=typeof module!=='undefined'?require('./zone.js'):Zone;
+    const rows=zone.geometry({cell:after}).points.map(p=>p.row);
+    const loop=rows.filter(row=>row[0]!=='K′');
+    const fits=row=>axes.every((k,i)=>Math.abs(row[k+1]*lengths[i]-Math.round(row[k+1]*lengths[i]))<1e-8);
+    p.path=loop.every(fits)?[...loop,gamma]:
+      [gamma,point('Γ′',1),point('Γ″',1,1),point('Γ‴',0,1),[...gamma]];
+  }
+  delete paths[axes.join()];
+  return p;
+}
 
 // Older saved planes used primitive coordinates and linear interpolation.
 function validatePlan(p,dimension) {
@@ -46,8 +84,9 @@ function validatePlan(p,dimension) {
   delete p.path_mode;delete p.count;delete p.cells;
   for (const w of Object.values(p.windows||{}))
     ensure(w && Number.isFinite(w.lo)&&Number.isFinite(w.hi)&&Number.isFinite(w.hi-w.lo)&&w.hi>w.lo&&bounded(w.nw,2,0x7fffffff),'Invalid saved energy window.');
-  ensure(Array.isArray(p.path) &&
-    p.path.every(v=>Array.isArray(v)&&typeof v[0]==='string'&&triple(v.slice(1))),
+  const valid_path=path=>Array.isArray(path) &&
+    path.every(v=>Array.isArray(v)&&typeof v[0]==='string'&&triple(v.slice(1)));
+  ensure(valid_path(p.path) && Object.values(p.boundary_paths??{}).every(valid_path),
     'Use a label and three coordinates for each waypoint.');
   p.plane.basis??='primitive';
   p.plane.sampling??='linear';
@@ -72,7 +111,11 @@ function validatePlan(p,dimension) {
   return p;
 }
 function reciprocalPoint(m,hkl) {
-  return Model.cartesian({vectors:Model.reciprocal(m.cell)},hkl);
+  return Model.cartesian({vectors:Model.reciprocal(Model.momentum_cell(m.cell))},hkl);
+}
+function periodic_lengths(m,p) {
+  const lengths=Model.grid_lengths(m,p);
+  return Model.periodic_axes(m.cell).map(i=>lengths[i]);
 }
 // Necessary storage, excluding allocator overhead and the temporary
 // moment workspace. Emscripten leaves one page free so the wasm32 byte
@@ -118,7 +161,9 @@ function worker_settings(m,p,device=globalThis.navigator) {
 function max_grid(m,p={},axis) {
   const {per_k,response}=worker_arrays(m.sites.length,1,p.nw||0,p.temperature>0);
   const cells=Math.max(0,heap_bytes-response-1)/per_k;
-  if (axis===undefined) return Math.floor(cells**(1/m.cell.dimension));
+  const dims=Model.periodic_axes(m.cell).length;
+  if (!dims || m.cell.open?.[axis]) return 1;
+  if (axis===undefined) return Math.floor(cells**(1/dims));
   const others=Model.grid_lengths(m,p).reduce((prod,n,i)=>i===axis?prod:prod*n,1);
   return Math.floor(cells/others);
 }
@@ -138,7 +183,7 @@ function path_layout(m,p) {
   const way=p.path.map((row,i)=>{
     const coords=row.slice(1);
     const fields=test=>coords.flatMap((x,k)=>test(x,k)?['path.'+i+'.'+(k+1)]:[]);
-    const transverse=fields((x,k)=>k>=m.cell.dimension&&x!==0);
+    const transverse=fields((x,k)=>(k>=m.cell.dimension||m.cell.open?.[k])&&x!==0);
     require_inputs(!transverse.length,'Use zero for nonperiodic directions on a solver path.',transverse);
     const grid=coords.map((x,k)=>x*(L[k]??1));
     const large=fields((x,k)=>grid[k]<-0x80000000 || grid[k]>0x7fffffff);
@@ -150,7 +195,7 @@ function path_layout(m,p) {
   });
   // Match the plotting scripts in Cartesian Q space. Preserve lifted Q
   // across zone boundaries, including equivalent but distinct Γ points.
-  const vectors=Model.reciprocal(m.cell);
+  const vectors=Model.reciprocal(Model.momentum_cell(m.cell));
   const factor=2*Math.PI/m.units;
   const length=v=>norm(Model.cartesian({vectors},Model.grid_rlu(v,L)))*factor;
   const lengths=way.slice(1).map((to,i)=>length(sub(to,way[i])));
@@ -203,7 +248,7 @@ const spaced=(lo,hi,n)=>Array.from({length:n},(_,i)=>lo+(hi-lo)*i/(n-1));
 // The raw response is periodic. Basis phases and neutron polarization are
 // functions of the full scattering vector, also for layers and chains.
 function check_map(m,p) {
-  const plane=p.kind==='plane',d=m.cell.dimension;
+  const plane=p.kind==='plane',d=Model.periodic_axes(m.cell).length;
   const samples=plane?p.plane.n**2:p.powder.n*p.powder.angles;
   const pixels=plane?samples:p.powder.n*p.nw;
   // Each interpolation entry holds two Int32 indices and one Float64 weight.
@@ -219,9 +264,10 @@ function check_map(m,p) {
 function sampling_bytes(m,p) {
   if (p.kind==='path') {
     const {count}=path_layout(m,p);
-    return 8*(count*(6+4*p.nw+m.sites.length)+p.nw);
+    const n=m.sites.length;
+    return 8*(count*(6+4*p.nw+n+n*(n+1)/2)+p.nw);
   }
-  const samples=check_map(m,p),plane=p.kind==='plane',d=m.cell.dimension;
+  const samples=check_map(m,p),plane=p.kind==='plane',d=Model.periodic_axes(m.cell).length;
   const pixels=plane?samples:p.powder.n*p.nw;
   const per_sample=plane&&p.plane.sampling==='cells'?2+d:2*2**d;
   return 8*(4*pixels+samples*per_sample+(plane?p.plane.n:p.powder.n+p.nw))+4*grid_count(m,p);
@@ -243,13 +289,13 @@ function grid_uses(grid,L,weight,emit) {
 }
 function plane_sampling(m,p,preview_pixels=Infinity) {
   check_grid(m,p);
-  const total=check_map(m,p),{min,max,n}=p.plane,L=Model.grid_lengths(m,p);
+  const total=check_map(m,p),{min,max,n}=p.plane,L=periodic_lengths(m,p);
   const {grid,nearest}=plane_tools.sampler(m,p);
   // With both endpoints included, all steps must be integer grid vectors.
   const corners=[grid(min,min),grid(max,min),grid(min,max),grid(max,max)];
   let match;
   if (corners.flat().every(Number.isInteger)) {
-    const intervals=corners.slice(1,3).flatMap(q=>Model.sub(q,corners[0])).reduce(gcd);
+    const intervals=corners.slice(1,3).flatMap(q=>Model.sub(q,corners[0])).reduce(gcd,0);
     if (intervals>0) {
       try {
         check_map(m,{...p,plane:{...p.plane,n:intervals+1}});
@@ -271,7 +317,7 @@ function plane_sampling(m,p,preview_pixels=Infinity) {
   return {exact,total,solves,match};
 }
 async function map_layout(m,p,progress) {
-  const {dot,mul}=Model,L=Model.grid_lengths(m,p),d=L.length;
+  const {dot,mul}=Model,L=periodic_lengths(m,p),d=L.length,axes=Model.periodic_axes(m.cell);
   const plane=p.kind==='plane',a=plane?p.plane:p.powder;
   const count=check_map(m,p),x=spaced(a.min,a.max,a.n);
   const sampler=plane?plane_tools.sampler(m,p):null;
@@ -299,8 +345,8 @@ async function map_layout(m,p,progress) {
       }
     } else {
       const q=vector_at(i);
-      grid=m.cell.vectors.slice(0,d).map((row,k)=>{
-        const z=dot(row,q)*L[k]/(2*Math.PI);
+      grid=axes.map((axis,k)=>{
+        const z=dot(m.cell.vectors[axis],q)*L[k]/(2*Math.PI);
         Model.ensure(Number.isSafeInteger(Math.ceil(Math.abs(z))),'Momentum exceeds exact integer grid precision.');
         return Math.abs(z-Math.round(z))<1e-9?Math.round(z):z;
       });
@@ -311,7 +357,7 @@ async function map_layout(m,p,progress) {
     });
     if ((i+1)%2048===0) await progress(0,0);
   }
-  return {x,vector_at,phase_at:nodes?phase_at:null,head,next,sample,weight,solves,L};
+  return {x,vector_at,phase_at:nodes?phase_at:null,head,next,sample,weight,solves,L,axes};
 }
 // Keep one request per worker in flight, including any replies waiting for
 // earlier nodes. Merge in grid order so sums do not depend on scheduling.
@@ -340,7 +386,7 @@ async function map_spectrum(p,layout,workers,progress) {
     while (head[++node]===-1) {}
     const grid=[0,0,0];
     for (let k=L.length-1,v=node;k>=0;k--) {
-      grid[k]=v%L[k];
+      grid[layout.axes[k]]=v%L[k];
       v=Math.floor(v/L[k]);
     }
     // Transfer just the uses of this momentum. Both projections and
@@ -398,7 +444,8 @@ async function spectrumRun(m,p,job,progress) {
   // On small jobs avoid spending most of the run starting workers.
   const limit=Math.min(count,available,job.worker_limit||Math.min(auto,Math.ceil(count/4)));
   const {L,lo,hi,nw,delta,temperature}=p;
-  const config={custom:spectrum_cell(m,p),spin:m.spin,grid:L,lo,hi,nw,delta,temperature};
+  const grid=m.cell.open?Model.grid_lengths(m,p):L;
+  const config={custom:spectrum_cell(m,p),spin:m.spin,grid,lo,hi,nw,delta,temperature};
   const workers=[];
   job.close=()=>{for (const worker of workers) worker.close();};
   try {
@@ -423,6 +470,7 @@ async function path_spectrum(m,p,path,workers,progress) {
   const channels=Array.from({length:4},()=>new Float64Array(path.x.length*nw));
   const modes=Array.from({length:m.sites.length},()=>new Float64Array(path.x.length));
   const edges=[new Float64Array(path.x.length),new Float64Array(path.x.length)];
+  let onsets;
   let y,expectations;
   await solve_points(workers,path.points.length,(worker,i)=>worker.point(path.points[i]),(point,i)=>{
     y=point.ws;expectations??=point.expectations;
@@ -431,9 +479,14 @@ async function path_spectrum(m,p,path,workers,progress) {
     const energies=Array.from(point.energies).sort((a,b)=>a-b);
     modes.forEach((branch,j)=>branch[i]=energies[j]);
     edges.forEach((edge,j)=>edge[i]=point.edges[j]);
+    if (point.onsets?.length>1) {
+      // The first (lowest, lowest) pair is already the bottom edge.
+      onsets??=Array.from({length:point.onsets.length-1},()=>new Float64Array(path.x.length));
+      onsets.forEach((row,j)=>row[i]=point.onsets[j+1]);
+    }
     point[p.channel].forEach((row,j)=>row.forEach((value,k)=>channels[j][k*path.x.length+i]=value));
   },progress);
-  return {...path,channels,y,modes,edges,expectations};
+  return {...path,channels,y,modes,edges,onsets,expectations};
 }
 // Partial bins carry only their overlap with the visible energy window.
 function integrate_window({plan:p,channels,x,y},lo,hi) {
@@ -500,4 +553,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};
+if (typeof module!=='undefined') module.exports={largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,boundary_plan,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};
