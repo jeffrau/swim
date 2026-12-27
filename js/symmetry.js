@@ -163,6 +163,42 @@ function evaluate(analysis,values) {
 }
 
 const cache=new WeakMap();
+// A symmetric moment tensor in Cartesian spin coordinates transforms as
+// R g Rᵀ. Project its six entries with the site's own stabilizer, then use
+// the independent Cartesian entries as the parameters of the whole orbit.
+function moment_basis(m,orbit) {
+  const ref=m.sites.findIndex(s=>s.orbit===orbit);
+  const ops=context(m).filter(op=>op.sites[ref].i===ref);
+  const names=['xx','yy','zz','xy','xz','yz'];
+  const unpack=([a,b,c,d,e,f])=>[[a,d,e],[d,b,f],[e,f,c]];
+  const rows=names.map((_,i)=>{
+    const trial=unpack(names.map((_,j)=>Number(i===j)));
+    let sum=Array(6).fill(0);
+    for (const {R} of ops) {
+      const [[a,d,e],[,b,f],[,,c]]=rotate(R,trial);
+      sum=add(sum,[a,b,c,d,e,f]);
+    }
+    return mul(sum,1/ops.length);
+  });
+  return echelon(rows).map(row=>{
+    const k=row.findIndex(x=>x!==0);
+    return {label:'g'+names[k],tensor:unpack(row),initial:Number(k<3)};
+  });
+}
+function expand_moment(m,orbit,values) {
+  const basis=moment_basis(m,orbit);
+  ensure(Array.isArray(values)&&values.length===basis.length&&values.every(Number.isFinite),
+    'Check the independent components of the site g tensor.');
+  const ref=m.sites.findIndex(s=>s.orbit===orbit);
+  const tensor=mat(basis.reduce((v,b,i)=>add(v,mul(b.tensor.flat(),values[i])),Array(9).fill(0)));
+  const done=new Set();
+  for (const op of context(m)) {
+    const {i}=op.sites[ref];
+    if (done.has(i)) continue;
+    m.sites[i].frame=rotate(op.R,tensor);
+    done.add(i);
+  }
+}
 function context(m) {
   if (!cache.has(m)) {
     const info=byModel(m),g=geometry(m.cell.dimension,info,m.symmetry.params);
@@ -201,6 +237,9 @@ function rebuild(m) {
   M.validate(m);
   const ops=mappings(m,g.ops);
   cache.set(m,ops);
+  for (const [i,orbit] of s.orbits.entries()) {
+    if (orbit.g!==undefined) expand_moment(m,i,orbit.g);
+  }
   for (const term of s.terms) {
     const {a,b,shift}=term.ref;
     ensure([a,b].every(i=>Number.isInteger(i)&&m.sites[i]) && M.triple(shift) && shift.every(Number.isSafeInteger),'Invalid reference bond.');
@@ -259,6 +298,6 @@ function detach(model) {
   });
   return M.validate(m);
 }
-return {tables,centering,byModel,fields,defaults,entry,create,expand,geometry,context,transform,analyse,available,imageBasis,evaluate,addExchange,removeOrbit,rebuild,detach};
+return {tables,centering,byModel,fields,defaults,entry,create,expand,geometry,context,transform,analyse,available,imageBasis,evaluate,addExchange,removeOrbit,rebuild,detach,moment_basis};
 })();
 if (typeof module!=='undefined') module.exports=Symmetry;

@@ -89,7 +89,9 @@ function measurePanel() {
   }
   if (dynamic) html+=block('Energy',rangeFields('Range (meV)','lo','hi',p.lo,p.hi)+
     field('Energy points <small>(2–2,048)</small>',num('nw',p.nw,'Energy points'))+field('Broadening δ (meV)',num('delta',p.delta,'Broadening'))+
-    '<p class="hint">The WebAssembly solver uses the supplied order and exchanges. The upper energy limit is excluded.</p>');
+    field('Order pinning (meV)',num('pinning',p.pinning??0,'Order pinning'))+
+    (p.pinning?'<p class="hint">A shift along each ordered spin regularizes zero modes for this run. It can move or add low-energy features. Vary pinning and L to check them.</p>':
+    '<p class="hint">Small positive pinning can regularize gapless modes. The upper energy limit is excluded.</p>'));
   else html+=block('Finite crystal',field('Cells per periodic direction',num('cells',p.cells,'Calculation cells'))+
     '<p class="hint">Uses the current spin directions, spin length and site frames. No minimization or ion form factor is applied.</p>');
   return html+sampling_note(model,p)+precisionNote(model,p);
@@ -122,7 +124,12 @@ function calculationAction(act,key) {
   switch (act) {
     case 'geometry':
       plan=change_geometry(plan,key);persist();return render();
-    case 'intensity':intensity_mode=key;return render();
+    case 'intensity':
+      intensity_mode=key;
+      if (JSON.stringify([model,plan])===JSON.stringify([result.model,result.plan])) {
+        plan={...plan,intensity:key};result.plan.intensity=key;persist();
+      }
+      return render();
     case 'clear_path':plan={...plan,path:[]};persist();return render();
     case 'zone_reset':ZoneView.reset();return drawPlot();
     case 'zone_point':return append_waypoint(zone_geometry.points[+key].row);
@@ -180,6 +187,13 @@ async function run() {
       await elasticRun(job.model,job.plan,progress);
     if (job.cancelled) throw Error('Calculation stopped.');
     result={model:job.model,plan:job.plan,...data};contribution=0;contrast=1;
+    if (data.channels) {
+      const total=data.channels[0];
+      const peak=total.reduce((a,b)=>Math.max(a,Math.abs(b)),0);
+      const lowest=total.reduce((a,b)=>Math.min(a,b),0);
+      if (lowest < -1e-8*peak) result.negative=lowest;
+    }
+    intensity_mode=job.plan.intensity||'linear';
     energy_limits=[job.plan.lo,job.plan.hi];
     running=null;
     if (workspace==='calculation') location.hash='results';
@@ -242,9 +256,12 @@ function showCalculation() {
       (stale?'<p class="error">The model or plan has changed since this run.</p>':'')+precisionNote(result.model,p)+
       '<h3>'+esc(result.model.name)+'</h3><p>'+geometries[p.kind]+' · '+projections[p.channel]+'</p>'+
       '<p class="hint"><i>S</i> = '+fmt(p.spin)+' · '+samples(result.model,p)+'</p>'+
-      (dynamic?'<p class="hint">L = '+p.L+' · '+p.nw+' energies · δ = '+p.delta+' meV</p>':
+      (dynamic?'<p class="hint">L = '+p.L+' · '+p.nw+' energies · δ = '+p.delta+' meV</p>'+
+        (p.pinning?'<p class="hint">Pinning '+p.pinning+' meV · Check low-energy features against smaller pinning.</p>':''):
        '<p class="hint">'+p.cells+' cells per periodic direction. Intensity is normalized by the square of the cell count.</p>'))+
       (dynamic?block('Contribution',switches('channel',channels.map((s,i)=>[i,s]),contribution)+
+        (result.negative && !contribution?'<p class="hint">The nonlinear total reaches '+decimal(result.negative)+
+        '. Negative intensities are unphysical. The colour scale clips them at its minimum. The cursor and CSV retain their signs.</p>':'')+
         '<p class="hint">Total = TT + LL + TL. The mixed term can be negative.</p>'):'')+
       (dynamic?block('Energy range <small>(meV)</small>',
         '<div class="energy-window"><label>Minimum'+num('y_min',energy_limits[0],'Y min',false,String)+'</label>'+
@@ -458,7 +475,16 @@ function drawData({ctx,w,h,label,line}) {
     const i=nearest(x,xAt((px-left)/width)),j=result.channels?energy_bin(vy):y?nearest(y,vy):0;
     const coords=p.kind==='path'?coord(mul(result.points[i],y?1/p.L:1))+' · '+decimal(x[i])+' Å⁻¹'+(y?' · '+decimal(y[j])+' meV':''):
       p.kind==='plane'?coord(planePoint(p.plane,x[i],y[j])):decimal(x[i])+' Å⁻¹';
-    return 'Q = '+coords+'   ·   I = '+decimal(data[j*x.length+i]);
+    let peak='';
+    if (result.channels && !signed && w>525) {
+      let best=-1;
+      for (let k=0;k<y.length;k++) {
+        if (y[k]<lo || y[k]>=hi) continue;
+        if (data[k*x.length+i]>(best<0?0:data[best*x.length+i])) best=k;
+      }
+      if (best>=0) peak=' · Column max at '+decimal(y[best])+' meV';
+    }
+    return 'Q = '+coords+'   ·   I = '+decimal(data[j*x.length+i])+peak;
   };
 }
 chart.onpointermove=e=>{$('readout').textContent=probe?.(e.offsetX,e.offsetY)||'';};

@@ -18,6 +18,7 @@
   <script defer src="js/viewer.js"></script>
   <script defer src="js/placement.js"></script>
   <script defer src="js/scattering.js"></script>
+  <script defer src="js/examples.js"></script>
   <script defer src="js/minimum.js"></script>
   <script defer src="js/domains.js"></script>
   <script defer src="js/minimum-ui.js"></script>
@@ -103,9 +104,20 @@
   <div id="menu" popover></div>
   <div id="context" role="menu" popover></div>
   <dialog id="library" aria-labelledby="library-heading">
-    <div class="row"><h2 id="library-heading">Start a model</h2><button class="icon" aria-label="Close" data-close><span data-icon="close"></span></button></div>
-    <div id="templates"></div>
-    <button id="blank"><span data-icon="plus"></span>Blank unit cell</button>
+    <div class="row">
+      <h2 id="library-heading">Examples</h2>
+      <div class="inline"><button id="blank"><span data-icon="plus"></span>Blank unit cell</button>
+        <button class="icon" aria-label="Close" data-close><span data-icon="close"></span></button></div>
+    </div>
+    <div class="library-tabs">
+      <button id="models-tab" aria-controls="models" aria-pressed="true">Spin-wave models</button>
+      <button id="lattices-tab" aria-controls="templates" aria-pressed="false">Starting lattices</button>
+    </div>
+    <div id="models">
+      <div id="example-list"></div>
+      <details id="sources"><summary>Parameters and references</summary></details>
+    </div>
+    <div id="templates" hidden></div>
   </dialog>
   <dialog id="rename-dialog">
     <form id="rename-form">

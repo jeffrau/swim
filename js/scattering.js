@@ -29,6 +29,8 @@ function validatePlan(p) {
   const {ensure,triple,cross,norm}=Model;
   const bounded=(x,lo,hi=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
   ensure(Number.isFinite(p.spin)&&p.spin>0,'Spin length must be positive.');
+  ensure(p.pinning===undefined || (Number.isFinite(p.pinning)&&p.pinning>=0),'Pinning must be a nonnegative energy.');
+  ensure(p.intensity===undefined || ['linear','log'].includes(p.intensity),'Choose linear or logarithmic intensity.');
   ensure(['path','plane','powder'].includes(p.kind) && ['neutron','trace'].includes(p.channel)
     && ['elastic','inelastic'].includes(p.mode),'Choose a measurement and a projection.');
   ensure(p.mode==='elastic'||p.kind==='path','Inelastic runs currently support momentum paths.');
@@ -218,13 +220,28 @@ async function elasticRun(m,p,progress) {
   }
   return {data,x};
 }
+// The standalone worker reads h = Fᵀ B / S. Implement the native solver's
+// local longitudinal shift h += pinning * n on a calculation-only copy.
+function spectrum_cell(m,p) {
+  if (!p.pinning) return Model.native(m);
+  const cell=Model.clone(m);
+  for (const s of cell.sites) {
+    let inverse_transpose;
+    try {inverse_transpose=Model.reciprocal({vectors:s.frame});}
+    catch {throw Error('Order pinning requires invertible site frames. Check site '+s.name+'.');}
+    const n=Model.unit(s.order);
+    const shift=inverse_transpose.map(row=>Model.dot(row,n)*p.pinning*p.spin);
+    s.field=Model.add(s.field,shift);
+  }
+  return Model.native(cell);
+}
 async function spectrumRun(m,p,job,progress) {
   const {ensure}=Model;
   ensure(typeof SpinWaveSolver!=='undefined','The solver bundle is missing. Elastic calculations are available offline.');
   check_grid(m,p);
   const path=pathSamples(m,p);
   const {L,lo,hi,nw,delta}=p;
-  const worker=new SpinWaveSolver({custom:Model.native(m),S:p.spin,L,lo,hi,nw,delta});
+  const worker=new SpinWaveSolver({custom:spectrum_cell(m,p),S:p.spin,L,lo,hi,nw,delta});
   job.worker=worker;
   const channels=Array.from({length:4},()=>new Float64Array(path.x.length*nw));
   let y;
@@ -255,4 +272,4 @@ function intensity_scale(peak,logarithmic,signed,decades) {
   }
   return {position,intensity};
 }
-if (typeof module!=='undefined') module.exports={defaultPlan,change_geometry,validatePlan,max_grid,check_grid,check_elastic,path_layout,pathSamples,distance_edges,axis_ticks,elasticIntensity,elasticRun,spectrumRun,intensity_scale};
+if (typeof module!=='undefined') module.exports={defaultPlan,change_geometry,validatePlan,max_grid,check_grid,check_elastic,path_layout,pathSamples,distance_edges,axis_ticks,elasticIntensity,elasticRun,spectrum_cell,spectrumRun,intensity_scale};

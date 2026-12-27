@@ -719,11 +719,38 @@ function thumbnail(id) {
   return '<svg viewBox="0 0 120 62" aria-hidden="true">'+lines.map(([p,q])=>`<path d="M${pos(p,0)} ${pos(p,1)}L${pos(q,0)} ${pos(q,1)}" stroke="#a2a2a2" stroke-width="1.6"/>`).join('')+
     points.map(p=>`<circle cx="${pos(p,0)}" cy="${pos(p,1)}" r="3.3" fill="#202020"/>`).join('')+'</svg>';
 }
+function library_tab(lattices) {
+  $('models-tab').setAttribute('aria-pressed',String(!lattices));
+  $('lattices-tab').setAttribute('aria-pressed',String(lattices));
+  $('models').hidden=lattices;$('templates').hidden=!lattices;
+  $('library').scrollTop=0;
+}
+$('models-tab').onclick=()=>library_tab(false);
+$('lattices-tab').onclick=()=>library_tab(true);
 $('examples').onclick=()=>{
-  $('templates').innerHTML=Object.entries(Model.lattices).map(([id,[name]])=>
-    '<button data-model="'+id+'">'+thumbnail(id)+name+'</button>').join('');
-  $('templates').append(blankButton);
+  if (!$('example-list').childElementCount) {
+    $('templates').innerHTML=Object.entries(Model.lattices).map(([id,[name]])=>
+      '<button data-model="'+id+'">'+thumbnail(id)+name+'</button>').join('');
+    $('example-list').innerHTML=Examples.entries.map(e=>
+      '<button data-example="'+e.id+'"><img src="previews/'+e.id+'.png" alt="">'+
+      '<span><b>'+esc(e.name)+'</b><span class="example-meta">'+esc(e.subtitle)+' · <i>S</i> = '+fmt(e.plan.spin)+'</span>'+
+      '<span class="example-cue">'+esc(e.cue)+'</span></span></button>').join('');
+    $('sources').insertAdjacentHTML('beforeend',
+      '<p>Each model includes a symmetry group, spin directions and an editable neutron path. The previews show calculated intensities on a logarithmic scale.</p>'+
+      Examples.entries.map(e=>'<p><b>'+esc(e.name)+'</b> · '+esc(e.notes)+
+        (e.reference?' <a href="'+e.url+'" target="_blank" rel="noopener noreferrer">'+esc(e.reference)+'</a>':'')+'</p>').join(''));
+  }
+  $('sources').open=false;
+  library_tab(false);
   $('library').showModal();
+};
+$('example-list').onclick=e=>{
+  const el=e.target.closest('[data-example]');
+  if (!el) return;
+  const project=Examples.project(el.dataset.example);
+  $('library').close();
+  SymmetryUI.resetSelection();
+  replace(project.model,true,validatePlan(project.plan));$('panel').scrollTop=0;
 };
 function starterId() {
   if (model.symmetry) return;
@@ -737,8 +764,7 @@ function startModel(id) {
   $('library').close();replace(Model.template(id),true,defaultPlan(id));$('panel').scrollTop=0;
 }
 $('templates').onclick=e=>{const el=e.target.closest('[data-model]');if(el)startModel(el.dataset.model);};
-const blankButton=$('blank');
-blankButton.onclick=()=>startModel('blank');
+$('blank').onclick=()=>startModel('blank');
 $('save').onclick=()=>{
   const menu=$('menu');
   menu.innerHTML='<button id="project">'+icon('save')+' Model and plan (.json)</button><button id="native">'+icon('save')+' Solver cell (.txt)</button>';

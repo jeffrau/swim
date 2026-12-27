@@ -84,10 +84,26 @@ function sites() {
       const row=labelOf(s)+s.position.map(x=>'<span>'+fmt(x)+'</span>').join('');
       return adding?'<div class="list">'+row+'</div>':btn('site:'+model.sites.indexOf(s),row,'list','aria-pressed="'+(model.sites[site]===s)+'"');
     }).join(''),'<span class="muted">'+plural(points.length,'site')+'</span>'):'';
-  return (adding?'':orbits())+detail+list+(adding?'':orderSection());
+  return (adding?'':orbits())+detail+list+(adding?'':orderSection()+site_response(i));
 }
 
 const parameter=name=>'<i>'+name[0]+(name.length>1?'<sub>'+name.slice(1)+'</sub>':'')+'</i>';
+function site_response(i) {
+  const selected=model.sites[site],orbit=model.symmetry.orbits[i];
+  const ref=model.sites[orbitIndices(i)[0]],basis=S.moment_basis(model,i);
+  const controls=basis.map(({label,initial},j)=>field(parameter(label),
+    num('moment.'+j,orbit.g?.[j]??initial,label+' at '+ref.name))).join('');
+  const entries=selected.frame.flat().map(x=>'<span title="'+x+'">'+fmt(x)+'</span>').join('');
+  const uniform=model.sites.every(s=>norm(sub(s.field,selected.field))<1e-12);
+  return block('Local field <small>(meV)</small>',axisLabels()+vector('sites.'+site+'.field',selected.field,'B'),
+    '<div class="inline">'+(norm(selected.field)?btn('resetField','Zero','small'):'')+
+    (uniform?'':btn('uniform_field','Apply to all sites','small'))+'</div>')+
+    block('Site frame · <i>g</i> tensor',
+      '<p class="hint">Independent components at '+esc(ref.name)+' in Cartesian axes</p>'+
+      '<div class="parameters">'+controls+'</div><p class="hint">Tensor at '+esc(selected.name)+'</p>'+
+      '<div class="tensor-view" aria-label="Site g tensor">'+entries+'</div>',
+      orbit.g?btn('identity_moment','Identity','small'):'');
+}
 const bond=l=>model.sites[l.a].name+' → '+model.sites[l.b].name+'  '+coord(l.shift);
 function formulaEntry(basis,index) {
   let html='';
@@ -153,7 +169,13 @@ function chooseOrbit(i) {
   resetSelection();render();
 }
 function change(path,value) {
-  if (path==='groupNumber') {
+  if (path.startsWith('moment.')) {
+    edit(m=>{
+      const i=m.sites[site].orbit,orbit=m.symmetry.orbits[i];
+      orbit.g??=S.moment_basis(m,i).map(b=>b.initial);
+      orbit.g[+path.split('.')[1]]=value;
+    });
+  } else if (path==='groupNumber') {
     start(model.cell.dimension,+value);
   } else if (path.startsWith('draft.values.')) {
     const values=[...draft.values];
@@ -167,10 +189,12 @@ function change(path,value) {
   else return false;
   return true;
 }
-const actions=['dim','resetCell','addSite','commitOrbit','cancelOrbit','deleteOrbit','addGroup','commitGroup','deleteGroup','tensorDisplay'];
+const actions=['dim','resetCell','addSite','commitOrbit','cancelOrbit','deleteOrbit','addGroup','commitGroup','deleteGroup','tensorDisplay','identity_moment','uniform_field'];
 function action(act,k) {
   const d=model.cell.dimension;
   switch (act) {
+    case 'identity_moment':return edit(m=>{delete m.symmetry.orbits[m.sites[site].orbit].g;});
+    case 'uniform_field':return edit(m=>{for(const s of m.sites) s.field=[...m.sites[site].field];});
     case 'constraint': {
       if (k==='free') {
         if (model.symmetry) replace(S.detach(model));

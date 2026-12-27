@@ -20,25 +20,25 @@ const Domains=(()=>{
     const zero=fields.every(v=>v.every(x=>x===0));
     let operations=0;
     if (m.symmetry) {
-      const inverse=m.sites.map(s=>transpose(M.reciprocal({vectors:s.frame})));
       const bonds=new Map();
       for (const g of m.groups) for (const l of g.links) bonds.set(M.key(l),l);
       for (const op of S.context(m)) {
         const axial=op.R.map(v=>mul(v,Math.sign(det(op.R))));
-        const T=op.sites.map(({i},j)=>product(inverse[i],product(axial,m.sites[j].frame)));
-        if (T.some((t,j)=>!match(product(t,transpose(t)),M.identity) || det(t)<0 ||
-            !near(apply(t,fields[j]),fields[op.sites[j].i]))) continue;
+        // The symmetry editor uses Cartesian spins, including when the
+        // moment tensor has a null direction. No inverse g is required.
+        if (op.sites.some(({i},j)=>!match(product(axial,m.sites[j].frame),product(m.sites[i].frame,axial)) ||
+            !near(apply(axial,fields[j]),fields[i]))) continue;
         let preserves=true;
         for (const bond of bonds.values()) {
           const image=S.transform(bond,op),target=bonds.get(M.key(image));
           if (!target) {preserves=false;break;}
           const forward=target.a===image.a && near(target.shift,image.shift);
-          const J=product(T[bond.a],product(bond.J,transpose(T[bond.b])));
+          const J=product(axial,product(bond.J,transpose(axial)));
           if (!match(J,forward?target.J:transpose(target.J))) {preserves=false;break;}
         }
         if (!preserves) continue;
         const state=[];
-        op.sites.forEach(({i},j)=>state[i]=unit(apply(T[j],order[j])));
+        op.sites.forEach(({i},j)=>state[i]=unit(apply(axial,order[j])));
         add(state);operations++;
       }
       M.ensure(operations,'No symmetry operation preserved the model.');
