@@ -99,7 +99,9 @@ function build(m,{rows,reps,index},axis) {
     }
     return {...g,J:clone(g.J),links};
   });
-  return M.validate({...m,cell,sites,groups});
+  const expanded={...m,cell,sites,groups};
+  delete expanded.source_symmetry;
+  return M.validate(expanded);
 }
 function remapPlan(plan,rows) {
   const next=clone(plan);

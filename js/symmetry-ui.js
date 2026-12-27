@@ -3,8 +3,6 @@
 // The canvas, planning tab and solver consume the expanded primitive model.
 const SymmetryUI=(()=>{
 const S=Symmetry;
-const seeds={square:[61,'a'],triangular:[80,'a'],honeycomb:[80,'b'],kagome:[80,'d'],
-  cubic:[221,'a'],bcc:[229,'a'],fcc:[225,'a'],hexagonal:[191,'a'],diamond:[227,'a'],pyrochlore:[227,'c']};
 const label=info=>info.hm.replaceAll(' ','').replace(/_(\d)/g,(_,i)=>'₀₁₂₃₄₅₆₇₈₉'[i]);
 const wyLabel=w=>w[0]+w[1];
 const free=w=>[0,1,2].filter(i=>w[2].includes('xyz'[i]));
@@ -16,25 +14,48 @@ function inspect(i) {
   inspected=Math.max(0,i);
   render();
 }
-function start(d,n,seed) {
+function start(d,n) {
   const next=S.create(d,n,model.spin),data=S.byModel(next);
   next.name=label(data)+' model';
-  if (seed) {
-    next.symmetry.orbits.push(newOrbit(seeds[seed][1]));
-    if (seed==='honeycomb') next.symmetry.params.a=Math.sqrt(3);
-    S.rebuild(next);
-    if (seed==='honeycomb'||seed==='diamond') next.sites[1].order[2]=-1;
-  }
   const path={F:'fcc',I:'bcc'}[data.centering]||(['Hexagonal','Trigonal'].includes(data.system)&&data.centering==='P'?'hexagonal':'square');
   resetSelection();
   replace(next,true,defaultPlan(path));
   $('panel').scrollTop=0;
 }
+let incompatible=null;
+function constraint_status() {
+  if (incompatible?.model!==model) return '';
+  return '<div role="status"><p class="error">'+esc(incompatible.message)+' Model unchanged.</p>'+
+    '<div class="row">'+(incompatible.search?btn('constraint:search','Find another group','small'):'')+
+    btn('constraint:new','New symmetry model','small')+'</div></div>';
+}
+function constrain(k) {
+  const d=model.cell.dimension;
+  incompatible=null;
+  if (k==='free') {
+    if (model.symmetry) return replace(S.detach(model,true));
+    return render();
+  }
+  if (model.symmetry) return;
+  if (k==='new') return start(d,d===2?61:221);
+  const source=k==='sym'&&model.source_symmetry;
+  let next;
+  try {
+    next=source?Constraints.restore(model):Constraints.search(model);
+  } catch (e) {
+    const prefix=source?'Group '+source.number+' · ':'';
+    incompatible={model,message:prefix+e.message,search:source&&!source.orbits.some(o=>o.doublet)};
+    return render();
+  }
+  resetSelection();group=0;pickedBond=null;
+  replace(next);
+}
 function cell(reset) {
   const d=model.cell.dimension,g=info(),s=model.symmetry;
   const title=d===3?'Space group':'Layer group';
   const groups=S.tables[d].slice(1).map(x=>[x.number,x.number+'   ·   '+label(x)]);
-  const {slots,extra}=S.parameter_slots(d,g),keys=S.fields(d,g);
+  const keys=S.fields(d,g),setting=s.setting;
+  const {slots,extra}=setting?.orientation||setting?.acute?{slots:{},extra:keys}:S.parameter_slots(d,g);
   const parameter=k=>num('symmetry.params.'+k,s.params[k],'Conventional '+k);
   const rows=model.cell.vectors.slice(0,d).map((v,i)=>
     '<div class="vector"><b>'+tex(bold('abc'[i]))+'</b>'+
@@ -53,21 +74,25 @@ function cell(reset) {
     if (!keys.includes('b')) constraints.push(tex(d===3&&!keys.includes('c')?'a=b=c':'b=a'));
     const right=[...(d===3?'αβγ':'γ')].filter(k=>!keys.includes(k)&&(k!=='γ'||S.fixed_gamma(g)===90));
     if (right.length) constraints.push(tex(right.map(scalar).join('=')+'=90^\\circ'));
-    if (S.fixed_gamma(g)!==90) constraints.push(tex('\\gamma='+S.fixed_gamma(g)+'^\\circ'));
+    if (setting?.acute) constraints.push(tex('\\gamma_{\\mathrm{prim}}=60^\\circ'));
+    else if (S.fixed_gamma(g)!==90) constraints.push(tex('\\gamma='+S.fixed_gamma(g)+'^\\circ'));
   }
+  const placement=(setting?.acute?' · Conventional '+tex('\\gamma=120^\\circ'):'')+
+    (setting?.orientation?' · Lab orientation':'')+
+    (setting?.origin?' · Origin '+math_coord(setting.origin,'O'):'');
   return '<div class="row cell-choice"><span>'+title+'</span>'+choose('groupNumber',groups,g.number,title)+reset+'</div>'+
     '<div class="sym-cell" role="group" aria-label="Primitive cell vectors">'+axisLabels()+rows+'</div>'+
     (more?'<div class="conventional"><span>Conventional</span>'+more+'</div>':'')+
     '<details class="cell-info" '+($('panel').querySelector('.cell-info[open]')?'open':'')+'>'+
     '<summary><span>'+constraints.join(' · ')+'</span>'+icon('down')+'</summary>'+
-    '<p>Hall '+g.hall+(g.setting?' · Setting '+esc(g.setting):'')+'</p></details>';
+    '<p>Hall '+g.hall+(g.setting?' · Setting '+esc(g.setting):'')+placement+'</p></details>';
 }
 // Preview only derived slots. The user can still edit several parameters
 // (including temporarily degenerate angles) before committing one undo step.
 function preview_cell(values) {
   const params={...model.symmetry.params};
   for (const [key,x] of Object.entries(values)) params[key.split('.').at(-1)]=x;
-  const vectors=S.geometry(model.cell.dimension,info(),params).vectors.flat();
+  const vectors=S.geometry(model.cell.dimension,info(),params,model.symmetry.setting).vectors.flat();
   for (const el of $('panel').querySelectorAll('[data-primitive]'))
     el.value=fmt(vectors[el.dataset.primitive]);
 }
@@ -295,16 +320,7 @@ function action(act,k) {
     case 'exchange_axes':local_exchange=k==='local';return render();
     case 'exchange_form':exchange_form=k;return render();
     case 'moment_axes':local_moment=k==='local';return render();
-    case 'constraint': {
-      if (k==='free') {
-        if (model.symmetry) replace(S.detach(model));
-        return;
-      }
-      if (model.symmetry) return;
-      const id=starterId(),seed=seeds[id]?id:null;
-      start(d,seeds[seed]?.[0] || (d===2?61:221),seed);
-      return;
-    }
+    case 'constraint':return constrain(k);
     case 'dim': {
       if (+k===d) return;
       if (+k===1) return startModel('chain',model.spin);
@@ -352,5 +368,5 @@ function action(act,k) {
 function manual_fields(view,form) {
   return '<div class="parameters tensor-fields">'+item_fields(view.items,'manual_coord')+'</div>'+tensor_display(view,form,false);
 }
-return {manual_fields,cell,preview_cell,orbits,sites,exchanges,selection,resetSelection,inspect,change,actions,action};
+return {constraint_status,manual_fields,cell,preview_cell,orbits,sites,exchanges,selection,resetSelection,inspect,change,actions,action};
 })();

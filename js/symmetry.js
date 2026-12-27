@@ -45,7 +45,12 @@ function parameter_slots(d,info) {
   }
   return {slots,extra:keys.filter(k=>!Object.values(slots).includes(k))};
 }
-function geometry(d,info,params) {
+// A fitted cell retains its laboratory axes, primitive indexing and origin.
+// The standard 60-degree layer basis has b' = a + b in the 120-degree setting.
+function primitive(info,setting) {
+  return setting?.acute?[[1,0,0],[1,1,0],[0,0,1]]:centering[info.centering];
+}
+function lattice(d,info,params,setting={}) {
   const keys=fields(d,info);
   for (const k of keys) ensure(Number.isFinite(params[k])&&params[k]>0&&('abc'.includes(k)||params[k]<180),
     'Use positive lengths and angles between 0° and 180°.');
@@ -55,13 +60,21 @@ function geometry(d,info,params) {
   const sg=Math.sqrt(1-cg*cg),cy=(ca-cb*cg)/sg,cz=Math.sqrt(1-cb*cb-cy*cy);
   ensure(cz>1e-8 && sg>1e-8,'The angles must form a nondegenerate cell.');
   const conventional=[[a,0,0],[b*cg,b*sg,0],[c*cb,c*cy,c*cz]];
-  const P=centering[info.centering],vectors=product(P,conventional);
+  const {orientation=identity,origin=[0,0,0],acute}=setting;
+  ensure(M.triple(origin)&&orientation.length===3&&orientation.every(M.triple)&&
+    norm(sub(product(orientation,transpose(orientation)).flat(),identity.flat()))<1e-10&&
+    (!acute||d===2&&fixed_gamma(info)===120&&info.centering==='P'),'Invalid symmetry setting.');
+  return product(primitive(info,setting),product(conventional,orientation));
+}
+function geometry(d,info,params,setting={}) {
+  const vectors=lattice(d,info,params,setting),P=primitive(info,setting);
+  const origin=setting.origin||[0,0,0];
   const fromConventional=reciprocal({vectors:P});
   const A=transpose(vectors),inv=reciprocal({vectors});
   const ops=[];
   for (const raw of info.ops) {
     const W=product(product(fromConventional,mat(raw)),transpose(P)).map(row=>row.map(clean));
-    const t=wrap(apply(fromConventional,raw.slice(9)),d);
+    const t=wrap(add(apply(fromConventional,raw.slice(9)),sub(origin,apply(W,origin))),d);
     // Conventional centring translations are whole primitive translations.
     if (ops.some(op=>same(op.W.flat(),W.flat()) && same(op.t,t))) continue;
     const rotation=product(product(A,W),inv);
@@ -69,7 +82,7 @@ function geometry(d,info,params) {
     // Spin is an axial vector. The two determinant factors cancel in R J Rᵀ.
     ops.push({W,t,R:rotation});
   }
-  return {vectors,fromConventional,ops};
+  return {vectors,fromConventional,ops,origin};
 }
 
 const entry=(info,letter)=>info.sites.find(w=>w[1]===letter);
@@ -84,7 +97,7 @@ function representative(text,xyz) {
 function expand(d,info,geometry,orbit) {
   const wy=entry(info,orbit.letter);
   ensure(wy&&M.triple(orbit.xyz),'Unknown Wyckoff position or invalid coordinate.');
-  const p=apply(geometry.fromConventional,representative(wy[2],orbit.xyz));
+  const p=add(geometry.origin,apply(geometry.fromConventional,representative(wy[2],orbit.xyz)));
   const points=[];
   for (const op of geometry.ops) {
     const image=add(apply(op.W,p),op.t);
@@ -313,7 +326,7 @@ function expand_moment(m,orbit,values) {
 }
 function context(m) {
   if (!cache.has(m)) {
-    const info=byModel(m),g=geometry(m.cell.dimension,info,m.symmetry.params);
+    const info=byModel(m),g=geometry(m.cell.dimension,info,m.symmetry.params,m.symmetry.setting);
     cache.set(m,mappings(m,g.ops));
     site_actions(m,cache.get(m));
   }
@@ -332,18 +345,32 @@ function available(m,shells) {
 function rebuild(m) {
   const d=m.cell.dimension,s=m.symmetry,info=byModel(m);
   ensure(info && Number.isInteger(s.number)&&Array.isArray(s.orbits)&&Array.isArray(s.terms),'Choose a valid symmetry group.');
-  const g=geometry(d,info,s.params);
+  const g=geometry(d,info,s.params,s.setting);
   m.cell={dimension:d,vectors:g.vectors,...(m.cell.open?{open:m.cell.open}:{})};
   const prior=m.sites,shared=!M.local_fields(m)&&prior[0]?.field;
-  m.sites=[];
-  for (const [orbit,seed] of s.orbits.entries()) {
-    const points=expand(d,info,g,seed);
-    for (const [i,p] of points.entries()) {
-      const index=m.sites.length,site=M.site(index,p.position);
-      site.name=String.fromCharCode(65+orbit%26)+(orbit>=26?'_'+(orbit+1)+'_':'')+(points.length>1?i+1:'');
+  // A recognized manual basis can interleave orbits or use sites outside
+  // the primitive parallelepiped. Preserve the IDs and the bond gauge.
+  const points=s.orbits.map(seed=>expand(d,info,g,seed));
+  const count=points.reduce((n,row)=>n+row.length,0);
+  m.sites=Array(count);
+  let sequential=0;
+  const names=new Set(s.orbits.flatMap(o=>o.members?.map(t=>t.name)||[]));
+  for (const [orbit,row] of points.entries()) {
+    const members=s.orbits[orbit].members;
+    ensure(!members||members.length===row.length,'Check the saved site mapping.');
+    for (const [i,p] of row.entries()) {
+      const member=members?.[i],index=member?.index??sequential,shift=member?.shift||[0,0,0];
+      sequential++;
+      ensure(Number.isInteger(index)&&index>=0&&index<count&&!m.sites[index]&&M.triple(shift)&&
+        shift.every(Number.isSafeInteger)&&!shift.slice(d).some(Boolean),'Invalid symmetry site mapping.');
+      const site=M.site(index,add(p.position,shift));
+      const base=String.fromCharCode(65+orbit%26)+(orbit>=26?'_'+(orbit+1)+'_':'')+(row.length>1?i+1:'');
+      site.name=member?member.name:base;
+      if (!member) for (let n=2;names.has(site.name);n++) site.name=base+'_'+n;
+      names.add(site.name);
       site.order=prior[index]?.order||[0,0,1];
       site.field=prior[index]?.field||(shared?[...shared]:[0,0,0]);
-      m.sites.push({...site,orbit,offset:p.offset});
+      m.sites[index]={...site,orbit,offset:sub(p.offset,shift)};
     }
   }
   m.groups=[];
@@ -379,6 +406,7 @@ function removeOrbit(m,i) {
     map[j]=count++;return true;
   });
   m.symmetry.orbits.splice(i,1);
+  for (const o of m.symmetry.orbits) for (const member of o.members||[]) member.index=map[member.index];
   m.symmetry.terms=m.symmetry.terms.filter(({ref})=>{
     if (map[ref.a]==null||map[ref.b]==null) return false;
     ref.a=map[ref.a];ref.b=map[ref.b];return true;
@@ -390,9 +418,10 @@ function create(d,number,spin=.5) {
   return rebuild({name:info.hm.replaceAll(' ', '')+' model',spin,units:1,
     cell:{dimension:d},symmetry,sites:[],groups:[]});
 }
-function detach(model) {
+function detach(model,remember=false) {
   const m=M.clone(model);
   const op=context(model)[0];
+  if (remember) m.source_symmetry=m.symmetry;
   delete m.symmetry;
   m.sites.forEach((s,i)=>{
     if (op.time?.[i]) s.time=op.time[i];
@@ -452,6 +481,6 @@ function set_doublet(m,i,key) {
   m.symmetry.terms=terms;
   return rebuild(m);
 }
-return {spin_map,time_map,site_info,set_doublet,project,tables,centering,byModel,fields,defaults,fixed_gamma,parameter_slots,entry,create,expand,geometry,context,transform,analyse,available,imageBasis,evaluate,addExchange,removeOrbit,rebuild,detach,moment_basis};
+return {lattice,primitive,apply,product,shifts,wrap,representative,centeringCount,spin_map,time_map,site_info,set_doublet,project,tables,centering,byModel,fields,defaults,fixed_gamma,parameter_slots,entry,create,expand,geometry,context,transform,analyse,available,imageBasis,evaluate,addExchange,removeOrbit,rebuild,detach,moment_basis};
 })();
 if (typeof module!=='undefined') module.exports=Symmetry;

@@ -237,7 +237,7 @@ function latticePanel() {
     const cosine=dot(unit(v[0]),unit(v[1]));
     metrics.push('<span>'+tex('\\gamma = '+decimal(Math.acos(Math.min(1,Math.max(-1,cosine)))*180/Math.PI)+'^\\circ')+'</span>');
   }
-  return block('Unit cell',mode+presets+axisLabels()+v.slice(0,d).map((a,i)=>vector('cell.vectors.'+i,a,'abc'[i],d)).join('')+
+  return block('Unit cell',mode+SymmetryUI.constraint_status()+presets+axisLabels()+v.slice(0,d).map((a,i)=>vector('cell.vectors.'+i,a,'abc'[i],d)).join('')+
     '<div class="cell-summary"><div class="metrics">'+metrics.join('')+'</div>'+length+'</div>',dims)+fieldSection()+
     block('Basis sites',siteList(),plus('addSite','Add site'))+exchange;
 }
