@@ -8,9 +8,12 @@ function defaultPlan(id) {
     [['Γ',0,0,0],['M',.5,0,0],['K',2/3,1/3,0],['Γ',0,0,0]]:
     ['chain','ladder'].includes(id)?[['Γ',0,0,0],['X',.5,0,0],['Γ',1,0,0]]:
     [['Γ',0,0,0],['X',.5,0,0],['M',.5,.5,0],['Γ',0,0,0]];
+  // Leave room above the easy-axis starter bands. A custom Hamiltonian
+  // keeps the user's requested range when they change an exchange.
+  const hi=({chain:2.5,ladder:4,honeycomb:2.5,kagome:4,diamond:3,cubic:7,bcc:10,fcc:10,hexagonal:8})[id]??5;
   return {spin:.5,kind:'path',mode:'inelastic',channel:'neutron',path,count:13,
     plane:{origin:[0,0,0],u:[1,0,0],v:[0,1,0],min:-2,max:2,n:161},
-    powder:{min:.1,max:7,n:180,angles:256},cells:7,lo:0,hi:id==='honeycomb'?2.6:5,nw:200,delta:.035,L:id==='honeycomb'?36:6};
+    powder:{min:.1,max:7,n:180,angles:256},cells:7,lo:0,hi,nw:200,delta:.035,L:id==='honeycomb'?36:['fcc','diamond','pyrochlore','bcc'].includes(id)?8:6};
 }
 
 function change_geometry(plan,kind) {
@@ -30,10 +33,10 @@ function validatePlan(p) {
     && ['elastic','inelastic'].includes(p.mode),'Choose a measurement and a projection.');
   ensure(p.mode==='elastic'||p.kind==='path','Inelastic runs currently support momentum paths.');
   ensure(p.path_mode===undefined || ['elastic','inelastic'].includes(p.path_mode),'Invalid path scattering mode.');
-  ensure(Array.isArray(p.path) && p.path.length>=2 && p.path.length<=100 &&
+  ensure(Array.isArray(p.path) && p.path.length<=100 &&
     p.path.every(v=>Array.isArray(v)&&typeof v[0]==='string'&&v[0].length<=20&&triple(v.slice(1))),
-    'Use 2 to 100 labelled waypoints.');
-  ensure(bounded(p.count,2,1001),'Use 2 to 1,001 points per segment.');
+    'Use up to 100 labelled waypoints.');
+  ensure(bounded(p.count,2,1001),'Use 2 to 1,001 points on the longest segment.');
   const {origin,u,v,min,max,n}=p.plane;
   ensure([origin,u,v].every(triple) && norm(cross(u,v))>1e-10,'Choose independent plane directions.');
   ensure(Number.isFinite(max-min) && max>min && bounded(n,2,501),'Choose increasing plane limits and 2 to 501 points per axis.');
@@ -50,6 +53,7 @@ function reciprocalPoint(m,hkl) {
 }
 function pathSamples(m,p) {
   const {norm,add,sub,mul,ensure}=Model;
+  ensure(p.path.length>=2,'Choose at least two waypoints.');
   const discrete=p.mode==='inelastic';
   function gcd(a,b) { return b===0?Math.abs(a):gcd(b,a%b); }
   const way=p.path.map(row=>{
@@ -61,23 +65,48 @@ function pathSamples(m,p) {
       'A waypoint is off the solver grid. Choose L divisible by every coordinate denominator.');
     return grid.map(Math.round);
   });
-  const points=[],x=[],ticks=[];
-  let start=0;
+  // Match the plotting scripts in Cartesian Q space. Preserve lifted Q
+  // across zone boundaries, including equivalent but distinct Γ points.
+  const vectors=Model.reciprocal(m.cell);
+  const factor=2*Math.PI/m.units/(discrete?p.L:1);
+  const length=v=>norm(Model.cartesian({vectors},v))*factor;
+  const lengths=way.slice(1).map((to,i)=>length(sub(to,way[i])));
+  const longest=Math.max(...lengths);
+  const points=[],ticks=[],x=[0];
+  function append(q) {
+    if (points.length) x.push(x.at(-1)+length(sub(q,points.at(-1))));
+    points.push(q);
+  }
+  append(way[0]);ticks.push([p.path[0][0],0]);
   way.slice(1).forEach((to,i)=>{
     const from=way[i],d=sub(to,from);
-    const length=norm(reciprocalPoint(m,d))*(2*Math.PI/m.units)/(discrete?p.L:1);
-    ensure(length>1e-10 && Number.isFinite(length),'Successive waypoints must differ.');
-    ticks.push([p.path[i][0],start]);
-    const count=discrete?d.reduce(gcd):p.count-1;
-    ensure(points.length+count<100001,'This path has too many samples. Reduce the grid or path length.');
-    for (let k=0;k<count;k++) {
+    ensure(lengths[i]>1e-10 && Number.isFinite(lengths[i]),'Successive waypoints must differ.');
+    const count=discrete?d.reduce(gcd):Math.max(1,Math.round((p.count-1)*lengths[i]/longest));
+    ensure(points.length+count<=100001,'This path has too many samples. Reduce the grid or path length.');
+    for (let k=1;k<count;k++) {
       const q=add(from,mul(d,k/count));
-      points.push(discrete?q.map(Math.round):q);x.push(start+length*k/count);
+      append(discrete?q.map(Math.round):q);
     }
-    start+=length;
+    append(to);
+    ticks.push([p.path[i+1][0],x.at(-1)]);
   });
-  points.push(way.at(-1));x.push(start);ticks.push([p.path.at(-1)[0],start]);
   return {points,x,ticks};
+}
+// Boundaries of constant-intensity columns, clipped at the path ends.
+function distance_edges(x) {
+  return [x[0],...x.slice(1).map((v,i)=>(x[i]+v)/2),x.at(-1)];
+}
+function axis_ticks(lo,hi,count=6) {
+  const step=(hi-lo)/count,base=10**Math.floor(Math.log10(step));
+  const delta=base*[1,2,2.5,5,10].find(n=>base*n>=step*(1-1e-12));
+  const first=Math.ceil(lo/delta-1e-9);
+  const ticks=[];
+  for (let i=0;i<=count+1;i++) {
+    const tick=(first+i)*delta;
+    if (tick>hi+delta*1e-9) break;
+    ticks.push(Number(tick.toPrecision(12)));
+  }
+  return ticks;
 }
 function elasticIntensity(m,p) {
   const {dot,unit,mul,norm}=Model;
@@ -187,4 +216,4 @@ function intensity_scale(peak,logarithmic,signed,decades) {
   }
   return {position,intensity};
 }
-if (typeof module!=='undefined') module.exports={defaultPlan,change_geometry,validatePlan,pathSamples,elasticIntensity,elasticRun,spectrumRun,intensity_scale};
+if (typeof module!=='undefined') module.exports={defaultPlan,change_geometry,validatePlan,pathSamples,distance_edges,axis_ticks,elasticIntensity,elasticRun,spectrumRun,intensity_scale};
