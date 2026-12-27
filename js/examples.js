@@ -16,6 +16,7 @@ const Examples=(()=>{
   const kitaev_path=[['Γ′',1,0,0],['M',.5,0,0],gamma,['K',1/3,1/3,0],['M′',.5,.5,0]];
   // Cubic path in examples/yb_cut.py, expressed in the fcc primitive basis.
   const scheie=[['(000)',0,0,0],['(2 −2 0)',-1,1,0],['(200)',0,1,1],['(000)',0,0,0]];
+  const iridium_a=9.663,iridium_extent=2.96*2*Math.PI/iridium_a;
   const neel={number:61,letters:'c',params:{a:Math.SQRT2},bonds:[[0,1,[-1,0,0],[1,0,0,0]]]};
   const triangle={number:80,letters:'ab',params:{a:Math.sqrt(3)},
     bonds:[[0,1,[-1,-1,0],[1,0,0],'J1a'],[1,2,[-1,0,0],[1,0,0],'J1b']]};
@@ -92,6 +93,24 @@ const Examples=(()=>{
       spin:2.5,plan:{path:[gamma,['X',2/3,-1/3,0],['Y',.5,0,0],gamma,
         ['Γ′',1,0,0],['X′',5/3,-1/3,0],['Y′',1.5,0,0],['Γ′',1,0,0]],
         L:72,hi:40,nw:500,delta:.16,pinning:.000334}},
+    // The I-centred tetragonal cell (a,a,2a) is the fcc type-III magnetic
+    // lattice. Cubic (h,k,l) maps to ((k-h)/2+l,(h-k)/2+l,(h+k)/2-l).
+    {id:'k2ircl6',name:'K₂IrCl₆',subtitle:'Type-III antiferromagnet',
+      cue:String.raw`Compare the linear zero modes at $(001)$ with the gap from Solver settings → Use quartic settings.`,
+      notes:String.raw`One $Z$ domain of the fcc Heisenberg–Kitaev model, in cubic coordinates. The four nearest-neighbour orbits share $J=0.74$ and $K=0.15$ meV. The editor separates the isotropic part $J+K/3=0.79$ meV from the traceless anisotropy. Linear mode uses $\eta=10^{-9}$ meV. The harmonic spin reduction is singular as pinning vanishes. The optional quartic run starts at $\mu=0.1$ meV with pinning off. Compare the lowest dressed band at $(001)$ with the notebook gap of $0.6553$ meV. Plane shows $(h,k,0)$ at $1.2\pm0.15$ meV for the same domain.`,
+      reference:'Wang et al. · PRX (2025)',url:'https://doi.org/10.1103/PhysRevX.15.021021',
+      dimension:3,number:139,letters:'abd',params:{a:1,c:2},units:iridium_a,
+      order:[up,down,up,down],
+      bonds:[[0,1,[-1,-1,-1],[.79,-.05,0],'J1a'],
+        [0,2,[-1,-1,-1],[.79,0,-.05,.10,0],'J1b'],
+        [1,2,[-1,0,-1],[.79,0,.10,-.05,0],'J1c'],
+        [2,3,[0,-1,-1],[.79,-.05,0,0],'J1d']],
+      quartic:{mu:.1,mixing:.5,pinning:0},
+      spin:.5,plan:{path:[['(001)',1,1,-1],['(000)',0,0,0],['(010)',.5,-.5,.5],['(110)',0,0,1],
+        ['(000)',0,0,0],['(½½½)',.5,.5,0]],L:12,hi:3.2,nw:320,delta:.07,linear:true,pinning:1e-9,
+        plane:{basis:'cartesian',sampling:'cells',origin:[0,0,0],u:[1,0,0],v:[0,1,0],
+          min:-iridium_extent,max:iridium_extent,n:75},
+        windows:{plane:{lo:1.05,hi:1.35,nw:30}}}},
     {id:'lu',name:'Lu₂V₂O₇',subtitle:'Heisenberg ferromagnet with DM',
       cue:String.raw`At $\Gamma^\prime$ (cubic $020$), turn on LSWT to compare the optical peaks with the harmonic modes.`,
       notes:String.raw`V⁴⁺ on 16c in $Fd\bar{3}m$. One $[111]$ domain at zero field, with $g = 2$ and nearest-neighbour $J = -8.22$ meV. Indirect DM has magnitude 1.50 meV. On A1 → A2, $\mathbf{D} = (1.50/\sqrt{2})(0,1,-1)$ meV. Set $D_y$ to zero to recover the Heisenberg limit.`,
@@ -134,10 +153,15 @@ const Examples=(()=>{
       const analysis=S.analyse({a,b,shift:[...shift]},S.context(m));
       S.addExchange(m,analysis,name||'J'+(i+1),[...values]);
     }
-    const plan={...plan_for('square'),...e.plan,path:e.plan.path.map(q=>[...q])};
-    if (e.quartic) suggestions.set(m,e.quartic);
+    const {path,...settings}=e.plan;
+    const plan={...plan_for('square'),...M.clone(settings),path:path.map(q=>[...q])};
+    if (e.quartic) suggestions.set(m,e);
     return {version:3,model:S.rebuild(m),plan};
   }
-  return {entries,project,quartic_suggestion:m=>suggestions.get(m)};
+  function linear_suggestion(m) {
+    const p=suggestions.get(m)?.plan;
+    if (p?.linear) return {linear:true,pinning:p.pinning??0};
+  }
+  return {entries,project,quartic_suggestion:m=>suggestions.get(m)?.quartic,linear_suggestion};
 })();
 if (typeof module!=='undefined') module.exports=Examples;

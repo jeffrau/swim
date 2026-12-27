@@ -17,16 +17,31 @@ const QuarticUI=(()=>{
       ' couples longitudinal and transverse components. Quartic iteration would omit these three-boson terms.';
   }
   function choice(p) {
-    if (p.linear||!model.sites.length) return '';
+    if (!model.sites.length) return '';
+    if (p.linear) {
+      const linear=Examples.linear_suggestion(model);
+      if (!linear||conflict(model)) return '';
+      const restore=p.pinning!==linear.pinning?linear_button(linear):'<span>Example</span>';
+      return '<div class="field">'+restore+quartic_button(Examples.quartic_suggestion(model))+'</div>';
+    }
     const bond=conflict(model);
     if (bond) return '<details class="cell-info cubic-info"><summary>Self-consistency'+
       '<span>'+tex('H_3\\ne 0')+'</span>'+icon('down')+'</summary><p>'+explain(bond)+'</p></details>';
     return '<div class="field"><span>Self-consistency</span>'+
       switches('sc',[['off','Off'],['quartic','Quartic']],p.self_consistent?'quartic':'off')+'</div>';
   }
-  function disable(linear=false) {
-    for (const k of Object.keys(quartic_defaults)) pending.delete(k);
-    const next={...plan,linear};
+  function linear_button(linear) {
+    return btn('sc:linear','Use linear settings','small','title="Linear, pinning '+linear.pinning+' meV"');
+  }
+  function quartic_button(hint) {
+    const title='Nonlinear, initial shift '+hint.mu+' meV, mixing '+hint.mixing+
+      (hint.pinning===undefined?'':', pinning '+(hint.pinning?hint.pinning+' meV':'off'));
+    const label=hint.pinning===undefined?'Use '+tex('\\mu='+quantity(hint.mu))+' meV, mixing '+hint.mixing:'Use quartic settings';
+    return btn('sc:suggestion',label,'small','title="'+title+'"');
+  }
+  function disable(linear=false,settings={}) {
+    for (const k of [...Object.keys(quartic_defaults),...Object.keys(settings)]) pending.delete(k);
+    const next={...plan,linear,...settings};
     delete next.self_consistent;
     for (const k of Object.keys(quartic_defaults)) delete next[k];
     plan=next;persist();render();
@@ -39,10 +54,13 @@ const QuarticUI=(()=>{
       return render();
     }
     if (value==='off') return disable();
-    if (plan.linear||conflict(model)) return;
+    const linear=Examples.linear_suggestion(model);
+    if (value==='linear'&&linear) return disable(true,linear);
+    if ((plan.linear&&!(linear&&value==='suggestion'))||conflict(model)) return;
     const suggestion=Examples.quartic_suggestion(model);
-    if (value==='suggestion'&&(!plan.self_consistent||!suggestion)) return;
-    const settings=value==='reset'?quartic_defaults:value==='suggestion'?suggestion:quartic_options(plan);
+    if (value==='suggestion'&&!suggestion) return;
+    const settings=value==='reset'?quartic_defaults:value==='suggestion'?
+      {...quartic_options(plan),...suggestion,linear:false}:quartic_options(plan);
     for (const k of Object.keys(settings)) pending.delete(k);
     expanded=true;
     calculationInput('self_consistent',value,{...settings,self_consistent:'quartic'});
@@ -61,8 +79,10 @@ const QuarticUI=(()=>{
     const input=(key,label,aria)=>'<label><span>'+label+'</span>'+num(key,cfg[key],aria,false,String)+'</label>';
     const toggle=btn('sc:toggle',icon('down'),'icon order-toggle',
       'aria-label="Iteration settings" aria-expanded="'+expanded+'"');
-    const suggest=hint?btn('sc:suggestion','Use '+tex('\\mu='+quantity(hint.mu))+' meV, mixing '+hint.mixing,
-      'small','title="Use the suggested initial shift and mixing for this example"'):tex('\\mu')+' seeds the first solve only.';
+    const linear=Examples.linear_suggestion(model);
+    const suggest=linear&&Object.entries(hint).every(([k,v])=>plan[k]===v)?
+      linear_button(linear):
+      hint?quartic_button(hint):tex('\\mu')+' seeds the first solve only.';
     const settings=expanded?
       '<div class="iteration-grid">'+input('mf_iter','Max iterations','Maximum iterations')+
       input('mu','Initial shift '+tex('\\mu')+' (meV)','Initial diagonal shift in meV')+
