@@ -3,7 +3,7 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "vertex"
+name = "swim"
 license = {file = "LICENSE"}
 version = "0.2.0"
 description = "Python measurements and analysis with the native spin-wave solver"
@@ -15,7 +15,7 @@ native = ["pybind11>=2.11"]
 symmetry = ["spglib>=2"]
 
 [tool.setuptools]
-py-modules = ["vertex"]
+py-modules = ["swim"]
 packages = ["spinwaves"]
 
 [tool.setuptools.package-data]

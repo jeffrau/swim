@@ -7,7 +7,7 @@ FLAGS := -std=c++17 -O3 -fexceptions
 CPPFLAGS := -Iinclude -I../include -isystem $(EIGEN) -MMD -MP
 SHARED := common model ewald pyrochlore spin-waves solver bridge
 OBJECTS := $(addprefix $(OBJ)/,$(addsuffix .o,$(SHARED) bubbles thermal bubbles_cpu))
-LINK_FLAGS := --no-entry -sMODULARIZE -sEXPORT_NAME=vertex_module \
+LINK_FLAGS := --no-entry -sMODULARIZE -sEXPORT_NAME=swim_module \
     -sENVIRONMENT=worker,node -sSINGLE_FILE -sALLOW_MEMORY_GROWTH \
     -sSTACK_SIZE=4MB -sINITIAL_MEMORY=32MB -sMAXIMUM_MEMORY=1GB \
     -sEXPORTED_RUNTIME_METHODS=HEAPF64,UTF8ToString,stringToNewUTF8 \
@@ -15,10 +15,10 @@ LINK_FLAGS := --no-entry -sMODULARIZE -sEXPORT_NAME=vertex_module \
 NOTICES := ../LICENSE ../licenses/randutils.txt ../licenses/apache-2.0.txt
 
 .PHONY: worker solver
-worker: $(OUT)/vertex.js
+worker: $(OUT)/swim.js
 solver: $(OBJ)/solver.cjs
 
-$(OUT)/vertex.js: $(OBJ)/solver.cjs engine.js client.js bundle.py $(NOTICES) | $(OUT)
+$(OUT)/swim.js: $(OBJ)/solver.cjs engine.js client.js bundle.py $(NOTICES) | $(OUT)
 	python3 bundle.py $(OBJ)/solver.cjs $@ $(NOTICES)
 
 $(OBJ)/solver.cjs: $(OBJECTS)

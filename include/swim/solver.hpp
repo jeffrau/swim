@@ -6,7 +6,7 @@
 
 struct spin_waves;
 
-namespace vertex {
+namespace swim {
 
 using grid = std::array<int, 3>;
 
@@ -136,4 +136,4 @@ public:
                  int diagnostic_bins = 0);
 };
 
-} // namespace vertex
+} // namespace swim

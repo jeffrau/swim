@@ -1,11 +1,11 @@
-#include <vertex/solver.hpp>
+#include <swim/solver.hpp>
 #include <bubbles.hpp>
 #include "thermal.hpp"
 #include <limits>
 #include <sstream>
 #include <stdexcept>
 
-namespace vertex {
+namespace swim {
 namespace {
 class thread_scope {
 #ifndef __EMSCRIPTEN__
@@ -536,4 +536,4 @@ spectrum solver::point(grid indices, double lo, double hi, int samples, double d
   tie(result.tt, result.ll, result.tl) = batch.parts(k, result.frequencies, delta, true);
   return result;
 }
-} // namespace vertex
+} // namespace swim

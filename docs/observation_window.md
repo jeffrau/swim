@@ -12,7 +12,7 @@ model and its energy-minimized order. Run it from the repository root
 with GSL enabled for minimization.
 
 ```python
-import vertex as sw
+import swim as sw
 from examples.yb_cut import model, order
 
 calc = sw.calculation(
@@ -26,11 +26,11 @@ print(result.source["settings"].get("broadening", "legacy"))  # window
 print(result.intensity().values.shape)                         # (512,)
 ```
 
-In C++ set `options.broadening = "window"` on `vertex::settings` before
+In C++ set `options.broadening = "window"` on `swim::settings` before
 constructing the solver. Pass the width to `solver.point` as usual. The
 standard native commands accept `-broadening window` or `-broadening legacy`.
 Omitting the option reproduces the legacy setting. New Python results
-record both choices explicitly. Vertex reads a missing convention in
+record both choices explicitly. Swim reads a missing convention in
 historical results as `"legacy"`.
 Use `.get("broadening", "legacy")` when loading a recipe that may omit
 the default. `sw.average` requires matching settings even at positive

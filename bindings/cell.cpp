@@ -187,7 +187,7 @@ PYBIND11_MODULE(_spinwaves_model, m) {
     .def(py::init(&cell_from_axes), "a1"_a, "a2"_a=py::none(), "a3"_a=py::none(),
          py::kw_only(), "sites"_a=py::none(), "frames"_a=py::none(),
          "angstrom"_a=py::none(), "hkl"_a=py::none())
-#ifdef vertex_legacy_names
+#ifdef swim_legacy_names
     .def(py::init(&cell_from_axes), "A1"_a, "A2"_a=py::none(), "A3"_a=py::none(),
          py::kw_only(), "sites"_a=py::none(), "frames"_a=py::none(), "angstrom"_a=py::none(), "hkl"_a=py::none())
 #endif
@@ -235,7 +235,7 @@ PYBIND11_MODULE(_spinwaves_model, m) {
     });
 
   auto cell = m.attr("unit_cell");
-#ifdef vertex_legacy_names
+#ifdef swim_legacy_names
   cell.attr("A1") = cell.attr("a1");
   cell.attr("A2") = cell.attr("a2");
   cell.attr("A3") = cell.attr("a3");

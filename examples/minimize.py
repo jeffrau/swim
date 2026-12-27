@@ -1,6 +1,6 @@
 """Follow a two-site antiferromagnet through a field scan without a momentum grid."""
 import numpy as np
-import vertex as sw
+import swim as sw
 
 
 def main():

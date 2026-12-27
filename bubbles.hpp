@@ -3,7 +3,7 @@
 #include "spin-waves.hpp"
 #include <array>
 
-namespace vertex { struct perturbative_data; }
+namespace swim { struct perturbative_data; }
 namespace bubbles {
 class CpuSums;
 void apply_bond_identities(spin_waves &sw, const string &mode);
@@ -75,7 +75,7 @@ private:
   Entry &entry(int k);
 };
 
-vertex::perturbative_data perturbative_averages(const Batch &state, bool matrices);
+swim::perturbative_data perturbative_averages(const Batch &state, bool matrices);
 
 // Reuse the finite-grid Fourier support across quartic-only iterations.
 struct quartic_grid {

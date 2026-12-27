@@ -2,9 +2,9 @@
 #include <cmath>
 
 #ifdef __CUDACC__
-#define vertex_hd __host__ __device__
+#define swim_hd __host__ __device__
 #else
-#define vertex_hd
+#define swim_hd
 #endif
 
 namespace bubbles {
@@ -19,16 +19,16 @@ inline double population(double energy, double temperature, bool classical) {
 // b(q) or b^dagger(-q). Keep the vacuum layout as the first two branches.
 struct signed_pair {
   bool first, second;
-  vertex_hd explicit signed_pair(int branch)
+  swim_hd explicit signed_pair(int branch)
       : first(branch & 1), second(branch == 1 || branch == 2) {}
 
-  vertex_hd double energy(double a, double b) const {
+  swim_hd double energy(double a, double b) const {
     return (first ? -a : a) + (second ? -b : b);
   }
 
   // Numerator for 1/(energy - z), opposite to the retarded commutator.
   // The zero Matsubara value includes the connected degenerate covariance.
-  vertex_hd double weight(double e, double a, double b, double temperature,
+  swim_hd double weight(double e, double a, double b, double temperature,
                           bool is_static = false, bool classical = false) const {
     if (classical) {
       if (first == second) return first ? a + b : -(a + b);
@@ -51,4 +51,4 @@ struct signed_pair {
   }
 };
 } // namespace bubbles
-#undef vertex_hd
+#undef swim_hd

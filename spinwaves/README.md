@@ -1,4 +1,4 @@
-# Vertex in Python
+# Swim in Python
 
 [Python API reference](../docs/python.md) · [Installation](#installation)
 
@@ -9,7 +9,7 @@ You define the lattice, sites, magnetic moments, fields, interactions and order 
 A square-lattice ferromagnet needs one site and two bonds per cell. The two primitive translations are `a1` and `a2`. The field sets the gap to 0.5.
 
 ```python
-import vertex as sw
+import swim as sw
 
 cell = sw.unit_cell(
     a1=[1, 0, 0],
@@ -43,13 +43,13 @@ The first mode along Γ → X → M → Γ runs from 0.5 to 2.5 to 4.5 and back 
 
 ## Installation
 
-Use Python 3.10 or newer, Python development headers, pybind11, NumPy and h5py. Matplotlib draws figures, SciPy smooths spectra and spglib checks domain operations. The C++ build needs CMake, a C++17 compiler, Eigen and OpenMP. Install GSL for the minimization and Yb₂Ti₂O₇ examples. The commands below enable it. Omit `-Dvertex_gsl=on` to work with supplied orders. From the repository root, install in editable mode for use in other directories.
+Use Python 3.10 or newer, Python development headers, pybind11, NumPy and h5py. Matplotlib draws figures, SciPy smooths spectra and spglib checks domain operations. The C++ build needs CMake, a C++17 compiler, Eigen and OpenMP. Install GSL for the minimization and Yb₂Ti₂O₇ examples. The commands below enable it. Omit `-Dswim_gsl=on` to work with supplied orders. From the repository root, install in editable mode for use in other directories.
 
 ```sh
 python3 -m pip install -e '.[native,symmetry]'
 cmake -S . -B build/cpu -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
-    -Dvertex_python=on -Dvertex_gsl=on
+    -Dswim_python=on -Dswim_gsl=on
 cmake --build build/cpu -j 4 \
     --target spinwaves_python
 python3 -m examples.square
@@ -57,7 +57,7 @@ python3 -m examples.square
 
 The CPU build uses the FFT module shipped with Eigen (`unsupported/Eigen/FFT`).
 For CUDA, install the CUDA Toolkit including cuFFT. Configure `build/gpu`
-with `-Dvertex_backend=cuda` and `-Dvertex_python=on -Dvertex_gsl=on`,
+with `-Dswim_backend=cuda` and `-Dswim_python=on -Dswim_gsl=on`,
 then build the same `spinwaves_python` target. CMake links cuFFT automatically.
 To use a different build tree, set the environment variable `spinwaves_build`
 to the build directory or the parent of `cpu` and `gpu` before importing the package.
@@ -174,7 +174,7 @@ resolution, zero-frequency scattering and the stability requirements.
 ## Classical spin waves
 
 Use `statistics="classical"` with positive `temperature`. Set `spin` to
-the spin length. Vertex uses equipartition directly, so the temperature
+the spin length. Swim uses equipartition directly, so the temperature
 can be small compared with the exchange. The spin reduction should stay
 small compared with the spin length.
 
@@ -233,7 +233,7 @@ includes transverse and longitudinal scattering with zero mixed response.
 Check grid convergence separately from the iteration residual. For example,
 doubling both grid lengths to `(32, 16)` gives four times as many momenta.
 For this model the [quartic contraction](../docs/solver.md#quartic-contraction)
-scales linearly with that count. With Ewald dipoles, Vertex uses FFTs by default.
+scales linearly with that count. With Ewald dipoles, Swim uses FFTs by default.
 
 If the initial Hamiltonian is unstable, check the order. A starting
 shift such as `solver=dict(mu=.1)` can stabilize the first iteration.
@@ -287,7 +287,7 @@ transformation. This also works for tilted orders.
 The cubic coupling is checked separately. For example, isotropic exchange
 between exactly antiparallel spins has no cubic term. The same holds for
 spins along ±z when the exchange matrix has no xz, yz, zx or zy entries.
-In `"auto"` mode Vertex enforces these zeros exactly, so roundoff from
+In `"auto"` mode Swim enforces these zeros exactly, so roundoff from
 rotating a reversed spin cannot trigger a double momentum sum. There is
 no numerical cutoff for weak couplings. Harmonic pairing can still be
 present when the cubic term vanishes.
@@ -350,7 +350,7 @@ self-energies end in (frequency, site, site). Both use the calculation's
 ## Harmonic modes between grid points
 
 To follow a band smoothly from Γ to X, choose the number of points on
-the path. Here `warm` still has a 16 × 8 grid. Vertex solves the harmonic
+the path. Here `warm` still has a 16 × 8 grid. Swim solves the harmonic
 problem at all 101 momenta directly.
 
 ```python
@@ -408,7 +408,7 @@ with a small grid because the cubic interaction couples pairs of momenta.
 
 ```python
 import numpy as np
-import vertex as sw
+import swim as sw
 from examples.yb_cut import model, order
 
 c = sw.calculation(model, order=order, grid=(2, 3, 2), temperature=.05)
@@ -472,7 +472,7 @@ for the 3D conversion. See the [sign, normalization and band conventions](../doc
 You can find the spin directions before choosing a momentum grid or energy range. Here is a two-site antiferromagnetic chain in a field along z.
 
 ```python
-import vertex as sw
+import swim as sw
 
 chain = sw.unit_cell(
     a1=[1, 0, 0],

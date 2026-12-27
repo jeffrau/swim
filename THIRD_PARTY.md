@@ -1,6 +1,6 @@
 # Third-party material
 
-[The MIT licence](LICENSE) covers the original Vertex code. Bundled material
+[The MIT licence](LICENSE) covers the original Swim code. Bundled material
 retains its original notices and terms.
 
 | Component | Source and terms |

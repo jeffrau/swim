@@ -1,10 +1,10 @@
-#include <vertex/solver.hpp>
+#include <swim/solver.hpp>
 #include "spin-waves.hpp"
 #include <limits>
 #include <numeric>
 #include <stdexcept>
 
-namespace vertex {
+namespace swim {
 namespace {
 using axes = std::array<int, 2>;
 
@@ -299,4 +299,4 @@ vec3 solver::thermal_hall(curvature_method method) {
   std::iota(all.begin(), all.end(), 0);
   return thermal_hall_spectrum(all, method).colwise().sum().transpose();
 }
-} // namespace vertex
+} // namespace swim

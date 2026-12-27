@@ -1,20 +1,20 @@
-# Vertex solver
+# Swim solver
 
 The C++ solver and JavaScript worker return the full complex spin response
 at a single momentum. The [Python API](python.md) adds energy
 binning, paths, domain averages, neutron observables and file storage.
 To build a model and plot spectra interactively, see the
-[Vertex website](#vertex-website).
+[Swim website](#swim-website).
 
 ## C++
 
-Link to `vertex::solver` in CMake and include `<vertex/solver.hpp>`. This
+Link to `swim::solver` in CMake and include `<swim/solver.hpp>`. This
 example uses a one-site square lattice with unit ferromagnetic exchange.
 
 ```cpp
-#include <vertex/solver.hpp>
+#include <swim/solver.hpp>
 
-vertex::spectrum square() {
+swim::spectrum square() {
   heisenberg_model model;
   model.cell = unit_cell(vec3(1,0,0), vec3(0,1,0));
   model.cell.add_site(vec3::Zero());
@@ -24,10 +24,10 @@ vertex::spectrum square() {
     model.exchanges.push_back(term);
     model.exchanges.push_back(conjugate(term));
   }
-  vertex::settings options;
+  swim::settings options;
   options.size = {16, 16, 1};
   options.spin = .5;
-  vertex::solver solver(model, {vec3(0,0,1)}, options);
+  swim::solver solver(model, {vec3(0,0,1)}, options);
   return solver.point({4, 2, 0}, 0., 6., 256, .025);
 }
 ```
@@ -60,19 +60,19 @@ on an instance. The returned spectra own their arrays.
   The result includes `frequencies`, quadratic mode `energies` and two-magnon
   `edges`. A sixth argument from 2 through the sample count requests
   density-of-states bins in `dos` and on-shell `shifts`.
-- `vertex::solver::backend()` reports `cpu`, `cuda` or `wasm`.
+- `swim::solver::backend()` reports `cpu`, `cuda` or `wasm`.
 
 ## Spectral broadening
 
-Set `vertex::settings::broadening` before constructing a native solver.
+Set `swim::settings::broadening` before constructing a native solver.
 The default is `"legacy"`. For example, use the square model above and
 include both signs of the energy transfer.
 
 ```cpp
-vertex::settings options;
+swim::settings options;
 options.size = {16, 16, 1};
 options.broadening = "window";
-vertex::solver solver(model, {vec3(0,0,1)}, options);
+swim::solver solver(model, {vec3(0,0,1)}, options);
 auto spectrum = solver.point({0, 0, 0}, -2., 2., 400, .1);
 ```
 
@@ -99,12 +99,12 @@ to legacy broadening automatically.
 
 ## Linear spin waves
 
-Set `options.linear = true` on the C++ `vertex::settings` object,
+Set `options.linear = true` on the C++ `swim::settings` object,
 or pass `linear=True` to `sw.calculation` in Python. Both default to false.
 The selected mode is reported by `solver.diagram_path()` in C++ and
 `calc.diagram_path` in Python. Both return `"linear"` for this mode.
 Linear spectra use the same momentum grid and frequency samples.
-Vertex solves only the requested momenta on the CPU, including in a CUDA build.
+Swim solves only the requested momenta on the CPU, including in a CUDA build.
 Site averages, thermodynamics and transport still prepare the full harmonic
 grid on demand.
 
@@ -125,7 +125,7 @@ The `diagrams` setting selects reductions only for nonlinear calculations.
 
 ## Quartic self-consistency
 
-`vertex::settings::self_consistent` defaults to the empty string. Set it
+`swim::settings::self_consistent` defaults to the empty string. Set it
 to `"quartic"` to iterate the full static H₄ correction at fixed order.
 The calculation omits H₃, including the tadpole, decay and mixed response.
 It supports zero and positive temperature. Leave `linear` false and use
@@ -139,7 +139,7 @@ options.self_consistent = "quartic";
 options.quartic_sum = "auto";
 options.temperature = .5;
 options.mu = .1;
-vertex::solver sc(model, {vec3(0,0,1)}, options);
+swim::solver sc(model, {vec3(0,0,1)}, options);
 auto history = sc.convergence();
 auto count = history.iterations();
 double residual = history.residual();
@@ -148,7 +148,7 @@ auto bands = sc.quasiparticles({8, 0, 0}, .025);
 
 The first grid solve starts with the diagonal shift `mu` (default 0).
 This shift seeds the iteration and drops out of the fixed-point equation.
-At each step Vertex recomputes the normal and anomalous corrections from
+At each step Swim recomputes the normal and anomalous corrections from
 the current modes and occupations. It subtracts the current shift and
 records the maximum absolute matrix element of the difference over the
 grid in `history.residuals`. This residual has energy units.
@@ -171,7 +171,7 @@ See the [Python example](python.md#quartic-self-consistency).
 
 ### Quartic contraction
 
-`vertex::settings::quartic_sum` selects how to evaluate H₄. Leave it at
+`swim::settings::quartic_sum` selects how to evaluate H₄. Leave it at
 `"auto"` outside quartic mode. In Python use the same strings in the
 [`solver` dictionary](python.md#quartic-self-consistency).
 
@@ -193,7 +193,7 @@ once for each ordered pair of sites. The direct sum costs O(N²) at fixed
 n. Every method uses the full grid and leaves the other diagrams unchanged.
 
 The CPU build uses Eigen's bundled FFT module. CUDA builds require the
-CUDA Toolkit with cuFFT. CMake links `CUDA::cufft` through `vertex::solver`.
+CUDA Toolkit with cuFFT. CMake links `CUDA::cufft` through `swim::solver`.
 
 ## Native observables
 
@@ -214,7 +214,7 @@ At a dipolar zone centre pass a second Cartesian vector for the direction
 of approach. Both calls solve the bare harmonic problem at Q for either
 value of `settings.linear`. They need no grid indices or frequency samples.
 
-`vertex::mode_data` stores the positive branches in `energies` and the
+`swim::mode_data` stores the positive branches in `energies` and the
 signed negative branches in `gain_energies`, ordered by increasing absolute
 energy within each sign. The latter describe removal at −Q. The positive
 modes occupy rows of `x` and `y` with sites in columns and bosonic norm
@@ -242,7 +242,7 @@ auto moment = sites.moment.row(0);
 
 This call averages over the internal momentum grid. For dipoles call
 `solver.prepare(approach)` first with a nonzero Cartesian direction.
-`vertex::site_data` holds one entry per site in `density` = ⟨a†a⟩,
+`swim::site_data` holds one entry per site in `density` = ⟨a†a⟩,
 `longitudinal` = S − ⟨a†a⟩, `fraction` = `longitudinal` / S,
 `one` = ⟨a⟩ and `pair` = ⟨aa⟩. The last two are complex. The cubic
 correction `one` contributes to the transverse spin and vanishes in
@@ -253,7 +253,7 @@ the site's frame. See [`calc.site_averages`](python.md#site-averages).
 ### Perturbative averages
 
 ```cpp
-vertex::perturbative_data averages = solver.perturbative_averages(true);
+swim::perturbative_data averages = solver.perturbative_averages(true);
 double length = averages.magnitude.at(0);
 const auto &normal_at_gamma = averages.normal.at(0);
 ```
@@ -265,7 +265,7 @@ Cartesian direction.
 
 The calculation keeps a single self-energy insertion in the harmonic
 Green function, including the static quartic term, the cubic tadpole and
-the frequency-dependent cubic self-energy. Vertex evaluates the equal-time
+the frequency-dependent cubic self-energy. Swim evaluates the equal-time
 sums analytically at zero and finite temperature, including the static
 Matsubara contribution of degenerate transitions. There is no spectral
 broadening. The cubic term requires a double momentum sum on CPU threads
@@ -340,7 +340,7 @@ auto omega = solver.berry_curvature();
 double c = solver.chern_number({0});
 auto kappa = solver.thermal_hall();
 auto by_band = solver.thermal_hall_spectrum();
-auto flux_density = solver.berry_curvature({0}, vertex::curvature_method::plaquette);
+auto flux_density = solver.berry_curvature({0}, swim::curvature_method::plaquette);
 ```
 
 The last three components are Cartesian (yz, zx, xy), with only xy active
@@ -381,7 +381,7 @@ velocity method combines equal-energy contributions in the trace.
 
 For Ewald dipoles call `solver.prepare_harmonic(direction)` with a
 nonzero Cartesian direction before using the plaquette methods. The
-velocity at Γ has no unique limit. Pass `vertex::curvature_method::plaquette`
+velocity at Γ has no unique limit. Pass `swim::curvature_method::plaquette`
 to `thermal_hall` or as the second argument to `thermal_hall_spectrum`.
 This quadrature weights each face with the mean of the four corner weights
 and requires individually isolated bands. Check grid and direction
@@ -424,7 +424,7 @@ at finite temperature use Python or C++. The command-line flags `-scinf`,
 ### Classical statistics
 
 ```cpp
-vertex::settings options;
+swim::settings options;
 options.statistics = "classical";
 options.temperature = .016;  // k_B T in exchange units
 options.spin = 1.;
@@ -446,11 +446,11 @@ Bragg peak. See [classical spin waves](classical.md) for the contractions
 and the compass-model gap. For standard command-line spectra, use
 `-statistics classical -temperature 0.016`.
 
-## Vertex website
+## Swim website
 
 ### Quartic iteration on the website
 
-In [Vertex](https://jeffrau.github.io/vertex/), choose **Calculation →
+In [Swim](https://jeffrau.github.io/swim/), choose **Calculation →
 Measurement → Nonlinear**. Under **Solver settings**, set **Self-consistency**
 to **Quartic**. Every example opens with iteration off. Switching to
 **Linear** turns it off again. Paths, planes and powder averages all
@@ -491,17 +491,17 @@ include the Ir⁴⁺ form factor and Gaussian energy resolution.
 
 ### Edit a model and restore symmetry
 
-In [Vertex](https://jeffrau.github.io/vertex/), open **Examples → Spin-wave
+In [Swim](https://jeffrau.github.io/swim/), open **Examples → Spin-wave
 models → Er₂Ti₂O₇**. Choose **Lattice → Unconstrained** to edit individual
 sites and bonds. Select a site, choose **Flip spin**, then return to
 **Lattice → Symmetry**. The exchange controls return, the spin stays
 flipped and the calculation plan stays in place. The group constrains
 the interactions while each spin direction remains independent.
 
-The draft and project JSON remember the original group. Vertex checks
+The draft and project JSON remember the original group. Swim checks
 your edits against it when you switch back. If the fit fails, your edits
 stay intact. Correct the edit, use **Undo** or, for generic spins, try
-**Find another group**. Vertex never infers a doublet.
+**Find another group**. Swim never infers a doublet.
 
 For a cell built by hand, **Symmetry** searches standard settings from
 Moyo. Each candidate must reproduce the lattice, sites, explicit site
@@ -519,7 +519,7 @@ your draft. After a reload, **Results** reopens the last run you viewed.
   displayed run. **Undo** brings back the previous draft.
 - **Export → Model and plan** downloads the displayed run’s inputs as
   JSON. The main **Save** menu uses the current draft. Use **Open** to
-  edit either JSON project in Vertex.
+  edit either JSON project in Swim.
 - To keep the numerical data as well, export **Spectrum CSV** or **Plane CSV**.
 
 History lives in IndexedDB for this site and browser profile. It does
@@ -531,13 +531,13 @@ free space and choose **Save result** to try again.
 
 Run `make -C web worker -j4` with Emscripten, Eigen, GNU Make and Python 3.
 Set `EIGEN=/path/to/eigen3` on the command line if needed. Load
-`build/web/vertex.js` as a classic script. It embeds the WebAssembly
+`build/web/swim.js` as a classic script. It embeds the WebAssembly
 module and worker. The page must permit blob workers and WebAssembly.
 
 ```html
-<script src="vertex.js"></script>
+<script src="swim.js"></script>
 <script type="module">
-  const solver = new vertex.solver({
+  const solver = new swim.solver({
     model: 0, params: [1, 1.5], spin: .5, grid: 36,
     lo: 0, hi: 2.5, nw: 256, delta: .025
   });
@@ -576,7 +576,7 @@ the model, grid or frequency settings.
 ### Quartic settings in the website worker
 
 The website bundles a separate worker in `spin-waves.js`.
-Load that bundle for this example. The standalone `vertex.js` build
+Load that bundle for this example. The standalone `swim.js` build
 above has a different set of options. For an ordinary calculation
 omit `self_consistent`. Quartic iteration requires `custom` model text,
 `linear: false` (the default) and the [bond check](#quartic-iteration-on-the-website).
@@ -594,7 +594,7 @@ const chain = [
   "0 0   1 0 0   -1 0 0 0 -1 0 0 0 -1",
   "0 0  -1 0 0   -1 0 0 0 -1 0 0 0 -1"
 ].join("\n");
-const solver = new vertex.solver({
+const solver = new swim.solver({
   custom: chain, grid: 6, spin: .5, temperature: .5,
   lo: -2, hi: 4, nw: 48, delta: .125,
   self_consistent: "quartic", mu: 0, mixing: .5,

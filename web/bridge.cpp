@@ -1,5 +1,5 @@
 // In-memory interface to the native, unbinned nonlinear response.
-#include <vertex/solver.hpp>
+#include <swim/solver.hpp>
 #include "pyrochlore.hpp"
 #include <emscripten.h>
 #include <array>
@@ -54,7 +54,7 @@ system_input pyrochlore(double zz, double pm, double pp, double pz) {
   return s;
 }
 
-std::unique_ptr<vertex::solver> solver;
+std::unique_ptr<swim::solver> solver;
 vector<double> result, info;
 string error;
 
@@ -145,11 +145,11 @@ int setup(system_input s, int length, double spin, double temperature) {
   check(length >= 1 && length <= 256 && cells * n * n <= 262144 &&
             cells * std::pow(n, 4) <= 2000000,
         "This grid is too large for the browser. Reduce length.");
-  vertex::settings options;
+  swim::settings options;
   options.spin = spin;
   options.temperature = temperature;
   options.size = {length, dim >= 2 ? length : 1, dim == 3 ? length : 1};
-  auto next = std::make_unique<vertex::solver>(s.model, s.order, options);
+  auto next = std::make_unique<swim::solver>(s.model, s.order, options);
   next->prepare();
   solver = std::move(next);
   return n;

@@ -4,7 +4,7 @@ Reproduce the L = 40 column of Fig. S2 of arXiv:2301.11948v2.
 Energies and k_B T are in units of J, with K/J = 5 and unit spins.
 """
 import numpy as np
-import vertex as sw
+import swim as sw
 
 
 def compass_model(j=1., k=5.):

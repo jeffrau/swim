@@ -1,4 +1,4 @@
-// Classic script. Can be inlined in a page or loaded with <script src="vertex.js">.
+// Classic script. Can be inlined in a page or loaded with <script src="swim.js">.
 // One worker per prepared model. Queries share the same C++ tabulation.
 (() => {
   const source = '/* worker */';
@@ -50,5 +50,5 @@
       for (const request of this.#pending.splice(0)) request.reject(reason);
     }
   }
-  globalThis.vertex = Object.freeze({solver});
+  globalThis.swim = Object.freeze({solver});
 })();

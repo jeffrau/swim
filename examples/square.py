@@ -1,6 +1,6 @@
 """A square-lattice ferromagnet specified entirely by arrays."""
 import numpy as np
-import vertex as sw
+import swim as sw
 
 
 def main():

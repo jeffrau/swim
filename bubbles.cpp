@@ -1,5 +1,5 @@
 #include "bubbles.hpp"
-#include <vertex/solver.hpp>
+#include <swim/solver.hpp>
 #include "thermal.hpp"
 #ifndef SW_CUDA
 #include "bubbles_cpu.hpp"
@@ -1117,10 +1117,10 @@ mat connected_correction(const bubbles::Batch &b, int k, bool cubic,
 }
 } // namespace
 
-vertex::perturbative_data bubbles::perturbative_averages(const Batch &b, bool matrices) {
+swim::perturbative_data bubbles::perturbative_averages(const Batch &b, bool matrices) {
   auto &sw = b.sw;
   const int n = sw.ns;
-  vertex::perturbative_data out;
+  swim::perturbative_data out;
   out.one = b.one;
   out.density = b.density;
   out.pair = b.pair;

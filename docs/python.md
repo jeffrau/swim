@@ -1,8 +1,8 @@
-# Vertex Python API
+# Swim Python API
 
 [Installation](../spinwaves/README.md#installation) · [Worked examples](../spinwaves/README.md) · [Solver conventions](solver.md)
 
-Import Vertex with `import vertex as sw`. Build a model once, then use the
+Import Swim with `import swim as sw`. Build a model once, then use the
 same calculation for as many momenta, energy cuts and plots as you need.
 
 - [First calculation](#first-calculation)
@@ -30,7 +30,7 @@ keyword-only.
 
 ```python
 import numpy as np
-import vertex as sw
+import swim as sw
 
 cell = sw.unit_cell(
     a1=[1, 0, 0], a2=[0, 1, 0],
@@ -150,7 +150,7 @@ model.minimize(order=None, *, spin=0.5, starts=1, seed=0,
 
 `energy` returns the classical energy per supplied cell. It uses
 `model.order` if you omit `order`. Minimization requires a build with
-`-Dvertex_gsl=on`. The function form is `sw.minimize(model, ...)`.
+`-Dswim_gsl=on`. The function form is `sw.minimize(model, ...)`.
 
 ```python
 best = model.minimize(starts=4, seed=57, full_output=True)
@@ -215,7 +215,7 @@ the Hamiltonian, order, grid, temperature, statistics or broadening.
   both the module and a device are available. `use_gpu=True` requires
   CUDA and `False` requires CPU. `calc.use_gpu` records the choice.
   `build` selects the solver directory. Set `spinwaves_build` before
-  importing Vertex to locate both the model and solver modules.
+  importing Swim to locate both the model and solver modules.
 - **Solver.** `dipolar=True` enables Ewald sums. The `solver` dictionary
   accepts `ew_cutoff` (8), `ew_lambda` (√(π/|cell volume|)),
   `order_iter` (1,000,000) and `order_tol` (10⁻¹⁴). The last two apply
@@ -271,7 +271,7 @@ the error gives the grid index reduced modulo the grid lengths and,
 when available, the minimum static stiffness. For example, `(0, 0, 0)`
 means Γ even if the requested Q is in another zone. Check the order,
 grid and pinning. Changing `delta` cannot stabilize the static response.
-Vertex keeps all momenta and adds no automatic pinning.
+Swim keeps all momenta and adds no automatic pinning.
 See the [stability examples at Γ](observation_window.md#stability-and-tests).
 
 `sw.average` requires matching broadening conventions even at positive
@@ -279,7 +279,7 @@ temperature. You can [check the setting in a saved run](#saving-loading-and-queu
 
 ## Classical spin waves
 
-Vertex evaluates the classical limit directly on CPU and CUDA. Set
+Swim evaluates the classical limit directly on CPU and CUDA. Set
 `temperature` to the desired k_B T in exchange units. Increasing the
 temperature of a quantum calculation still uses quantum statistics.
 
@@ -328,7 +328,7 @@ print(lswt.diagram_path)  # linear
 print(one_magnon.sf((1, 0, 0)).values.shape)  # (10, 200)
 ```
 
-For `lswt.run`, Vertex solves only the requested grid momenta on the CPU,
+For `lswt.run`, Swim solves only the requested grid momenta on the CPU,
 even with the CUDA backend. The `diagrams` setting applies only to nonlinear
 calculations. Site averages, thermodynamics, Berry curvature and thermal
 Hall calculations prepare the full harmonic grid when needed.
@@ -449,7 +449,7 @@ Every momentum has three components. Multiply a row vector by
 Individual spectra, quasiparticles and self-energies require grid points.
 An off-grid request reports the nearest index and Cartesian offset.
 [Harmonic modes and equal-time correlations](#harmonic-modes-and-equal-time-correlations)
-accept continuous momenta. Vertex uses the physical Q for basis phases
+accept continuous momenta. Swim uses the physical Q for basis phases
 and neutron projection and treats Q and −Q separately.
 
 ## Points, paths, planes and volumes
@@ -643,7 +643,7 @@ neutron energy loss. `angle` bounds the full scattering angle in degrees.
 `weights` accepts radii in Å⁻¹ and energy transfers in meV and returns a
 Boolean acceptance mask and a flux multiplier.
 
-Vertex tests acceptance at bin centres. Rejected points contribute to
+Swim tests acceptance at bin centres. Rejected points contribute to
 neither sum nor count. `"kf_ki"` multiplies accepted intensities by kf/ki
 without changing the count. For a band, each energy gets its own average
 before integration. Empty bins contain NaN and plot blank.
@@ -663,7 +663,7 @@ identity if the reference domain contributes.
 
 Pass those matrices as `rotations` to evaluate inverse-rotated momenta
 in one state and rotate each response back. An operation can leave the
-order unchanged. Vertex makes no automatic choice of populations.
+order unchanged. Swim makes no automatic choice of populations.
 
 For independently calculated states use `sw.average([a, b], weights=[2, 1])`.
 It returns a new result. Use matching tensor or channel data with the same
@@ -763,7 +763,7 @@ cut.chiral(axis, *, part=None)
 ```
 
 These methods return views and require tensor or site data. Use a nonzero
-Cartesian vector for the neutron quantization axis. Vertex normalizes it.
+Cartesian vector for the neutron quantization axis. Swim normalizes it.
 Use `axis="q"` to follow each scattering vector, including each draw
 within a window.
 
@@ -895,11 +895,11 @@ ran, `cut.array("prepared_order")` gives the actual directions used.
 A fully inaccessible measurement may have no prepared order.
 
 Small unsaved results live in memory. Above an estimated 128 MiB for the
-response and working arrays, Vertex uses temporary files. Pass `scratch`
+response and working arrays, Swim uses temporary files. Pass `scratch`
 to choose a temporary directory. The final HDF5 file is staged beside
 its destination on a filesystem that supports hard links.
 
-**ZIP import.** The first Vertex 0.2.0 release raises `UnboundLocalError`
+**ZIP import.** The first Swim 0.2.0 release raises `UnboundLocalError`
 when opening ZIP archives. HDF5 files are unaffected. In builds with the
 ZIP fix, `sw.load` imports a numbered path into temporary HDF5.
 Give the original `supersample` to recover density units. For a complete
@@ -983,7 +983,7 @@ mode prevents normalization, check the order and use a small positive
 calc.site_averages(*, approach=None)
 ```
 
-Vertex averages over the full internal grid to calculate the ordered spin
+Swim averages over the full internal grid to calculate the ordered spin
 and magnetic moment at each site. For dipoles, supply a nonzero **Cartesian**
 `approach`.
 
@@ -1019,7 +1019,7 @@ spectral broadening. Use a stable nonlinear calculation with
 `linear=False` and `self_consistent=None`. For dipoles, pass a nonzero
 Cartesian `approach`. If the model has a cubic interaction, start with
 a small grid. The double momentum sum uses CPU threads on both backends.
-With `diagrams="auto"`, Vertex skips that sum when exact bond symmetries
+With `diagrams="auto"`, Swim skips that sum when exact bond symmetries
 forbid all cubic terms. [The symmetry checks](../spinwaves/README.md#number-conserving-harmonic-models)
 preserve small physical couplings.
 

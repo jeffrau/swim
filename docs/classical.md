@@ -16,7 +16,7 @@ spin reduction small compared with the spin length.
 - Use `self_consistent="quartic"` for the iterated quartic approximation.
   This omits the cubic vertex.
 
-In C++, set `vertex::settings` fields `statistics` and `temperature` to
+In C++, set `swim::settings` fields `statistics` and `temperature` to
 `"classical"` and the desired energy. The standard linear and nonlinear
 command-line runs accept `-statistics classical -temperature 0.016`.
 Use Python or C++ for the finite-temperature quartic iteration.
@@ -29,7 +29,7 @@ excitation energy. For nonreciprocal bands these energies can differ at
 the same Q. The returned intensity already includes this weight.
 
 ```python
-import vertex as sw
+import swim as sw
 
 cell = sw.unit_cell(a1=[1, 0, 0], sites=[[0, 0, 0]])
 model = sw.spin_model(cell, fields=[[0, 0, .7]], order=[[0, 0, 1]])
@@ -61,7 +61,7 @@ The two exchange tensors are $-J I - K \hat{x}\hat{x}^t$ and
 $-J I - K \hat{y}\hat{y}^t$ on the positive $x$ and $y$ bonds.
 
 ```python
-import vertex as sw
+import swim as sw
 from examples.classical_compass import compass_model
 
 calc = sw.calculation(
@@ -80,7 +80,7 @@ The cubic vertex vanishes for this order.
 
 Use `quasiparticles()` for the converged energies. Both `modes()` and
 `thermodynamics()` use the bare harmonic Hamiltonian. An exact zero mode
-makes the bare thermal covariance divergent. Vertex leaves the choice of
+makes the bare thermal covariance divergent. Swim leaves the choice of
 physical pinning to the caller.
 
 ## Classical contractions and spectra

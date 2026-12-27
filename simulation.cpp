@@ -407,13 +407,13 @@ vector<double> simulation::naive_energy_gradient() {
   return den;
 }
 
-#ifdef vertex_without_gsl
+#ifdef swim_without_gsl
 pair<double,int> simulation::direct_minimization(double, double, size_t) {
-  throw std::runtime_error("Classical minimization requires a build with -Dvertex_gsl=on.");
+  throw std::runtime_error("Classical minimization requires a build with -Dswim_gsl=on.");
 }
 
 pair<double,int> simulation::gradient_minimization(double, double) {
-  throw std::runtime_error("Classical minimization requires a build with -Dvertex_gsl=on.");
+  throw std::runtime_error("Classical minimization requires a build with -Dswim_gsl=on.");
 }
 #else
 #include <gsl/gsl_multimin.h>
@@ -646,7 +646,7 @@ classical_minimum simulation::minimize_order(double tolerance, int max_iter, int
   return best;
 }
 
-#ifndef vertex_without_gsl
+#ifndef swim_without_gsl
 pair<double,int> simulation::gradient_minimization(const double ftol,const double niter) {
 
   const int n = 2*nr;

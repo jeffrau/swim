@@ -55,7 +55,7 @@ function solve_point(m, ns, cfg, indices, raw) {
 if (typeof module === 'object') {
   module.exports = {project,prepare_model,solve_point};
 } else {
-  const ready = vertex_module();
+  const ready = swim_module();
   let ns, cfg;
   self.onmessage = async ({data}) => {
     try {

@@ -1,7 +1,7 @@
 """Compare linear and nonlinear spin waves in an easy-axis antiferromagnet."""
 import numpy as np
 
-import vertex as sw
+import swim as sw
 
 
 def main():

@@ -1,7 +1,7 @@
 """Harmonic transport for a kagome ferromagnet with out-of-plane DM exchange."""
 import numpy as np
 
-import vertex as sw
+import swim as sw
 
 
 def kagome(dm=.15):

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.18)
-project(vertex LANGUAGES CXX)
+project(swim LANGUAGES CXX)
 
-include(cmake/vertex.cmake)
+include(cmake/swim.cmake)
 add_executable(main-model main-model.cpp)
-target_link_libraries(main-model PRIVATE vertex::solver)
+target_link_libraries(main-model PRIVATE swim::solver)
 set_target_properties(main-model PROPERTIES SUFFIX ".out")

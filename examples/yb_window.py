@@ -2,7 +2,7 @@
 from pathlib import Path
 
 import numpy as np
-import vertex as sw
+import swim as sw
 
 
 def compare(preview, exact, destination):

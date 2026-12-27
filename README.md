@@ -1,13 +1,13 @@
-# Vertex
+# Swim
 
-Vertex calculates magnon energies, linewidths and neutron scattering
+Swim calculates magnon energies, linewidths and neutron scattering
 intensities in ordered magnets at zero and finite temperature. It uses
 linear and nonlinear spin-wave theory and runs on CPUs and NVIDIA GPUs.
 
-[Open Vertex](https://jeffrau.github.io/vertex/) to build a model
+[Open Swim](https://jeffrau.github.io/swim/) to build a model
 and plot a spectrum in your browser. No installation is needed.
 
-[Website guide](docs/solver.md#vertex-website) · [Python API reference](docs/python.md) · [Python examples](spinwaves/README.md)
+[Website guide](docs/solver.md#swim-website) · [Python API reference](docs/python.md) · [Python examples](spinwaves/README.md)
 
 ## Install the Python interface
 
@@ -17,13 +17,13 @@ these commands in a virtual environment.
 
 ```sh
 python3 -m pip install -e '.[native]'
-cmake -S . -B build/cpu -DCMAKE_BUILD_TYPE=Release -Dvertex_python=on
+cmake -S . -B build/cpu -DCMAKE_BUILD_TYPE=Release -Dswim_python=on
 cmake --build build/cpu --target spinwaves_python -j 4
 ```
 
 The CPU build uses Eigen's FFT module. For a [GPU build](spinwaves/README.md#installation),
 install the CUDA Toolkit with cuFFT.
-For classical energy minimization, install GSL and add `-Dvertex_gsl=on`
+For classical energy minimization, install GSL and add `-Dswim_gsl=on`
 to the CMake configuration command.
 
 ## Calculate a magnon energy
@@ -32,7 +32,7 @@ Start with a spin-½ ferromagnet on a square lattice. Set the nearest-neighbour
 exchange to −1 and the field along z to 0.5. Both are in energy units.
 
 ```python
-import vertex as sw
+import swim as sw
 
 cell = sw.unit_cell(a1=[1, 0, 0], a2=[0, 1, 0], sites=[[0, 0, 0]])
 model = sw.spin_model(cell, fields=[[0, 0, 0.5]], order=[[0, 0, 1]])
@@ -66,7 +66,7 @@ plt.savefig("square.png")
 
 ## Reopen the spectrum and choose a spin axis
 
-Vertex saves the complex spin correlation tensor in HDF5. You can separate
+Swim saves the complex spin correlation tensor in HDF5. You can separate
 the spin-flip and non-spin-flip intensities along any axis without repeating
 the calculation.
 

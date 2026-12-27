@@ -5,12 +5,12 @@
 #include <cstdint>
 #include <mutex>
 #include "input.hpp"
-#include <vertex/solver.hpp>
+#include <swim/solver.hpp>
 
 namespace py = pybind11;
 namespace {
-using vertex::grid;
-using vertex::curvature_method;
+using swim::grid;
+using swim::curvature_method;
 using row_matrix = Eigen::Matrix<complex, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
 
 curvature_method method(bool plaquette) {
@@ -18,7 +18,7 @@ curvature_method method(bool plaquette) {
 }
 
 struct state {
-  std::unique_ptr<vertex::solver> solver;
+  std::unique_ptr<swim::solver> solver;
   std::mutex mutex;
 
   state(model_input model, double spin, grid l, int threads, double pinning,
@@ -29,10 +29,10 @@ struct state {
         string broadening = "legacy") {
     py::gil_scoped_release release;
     validate_exchanges(model.h);
-    vertex::settings options{l, spin, threads, pinning, dipolar, ew_lambda, ew_cutoff,
+    swim::settings options{l, spin, threads, pinning, dipolar, ew_lambda, ew_cutoff,
                              temperature, diagrams, linear, self_consistent, mu, mixing, mf_tol,
                              mf_iter, quartic_sum, statistics, broadening};
-    solver = std::make_unique<vertex::solver>(model.h, model.order, options);
+    solver = std::make_unique<swim::solver>(model.h, model.order, options);
   }
 
   template<class operation>
@@ -138,7 +138,7 @@ struct state {
     const int width = 3*solver->sites().size();
     py::array_t<complex> raw({3,nw,width,width});
     auto data = raw.mutable_data();
-    vertex::spectrum response;
+    swim::spectrum response;
     {
       py::gil_scoped_release release;
       std::lock_guard<std::mutex> lock(mutex);
@@ -190,7 +190,7 @@ PYBIND11_MODULE(SW_MODULE, m) {
     })
     .def_property_readonly("order", [](const state &s) { return s.solver->order(); })
     .def_property_readonly("ep", [](const state &s) { return s.solver->ep(); })
-    .def_property_readonly("backend", [](const state &) { return vertex::solver::backend(); })
+    .def_property_readonly("backend", [](const state &) { return swim::solver::backend(); })
     .def("thermodynamics", &state::thermodynamics)
     .def("site_averages", &state::site_averages)
     .def("perturbative_averages", &state::perturbative_averages)
