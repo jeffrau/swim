@@ -373,7 +373,7 @@ function showCalculation() {
   const planning=workspace==='calculation';
   const tabs=$('tabs'),panel=$('panel'),foot=$('foot');
   $('readout').textContent='';
-  $('readout').classList.toggle('floating',!planning && !!result);
+  $('readout').classList.toggle('floating',!planning && !!result && result.plan.kind!=='path');
   $('readout').removeAttribute('style');
   if (!planning) tabs.replaceChildren();
   panel.inert=!!running && planning;
@@ -779,12 +779,12 @@ function drawData(view) {
   if (!ticks) label('|Q| (Å⁻¹)',(left+right)/2,bottom+42,16);
   ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
   label('Energy (meV)',0,0,16);ctx.restore();
+  // The linked cut already identifies the selected momentum on a path.
+  if (p.kind!=='powder') return;
   probe=(px,py)=>{
     if (px<left||px>right||py<top||py>bottom) return '';
     const vy=lo+(bottom-py)/height*(hi-lo);
     const i=nearest(x,xAt((px-left)/width)),j=energy_bin(vy);
-    const coords=p.kind==='path'?coord(Model.grid_rlu(result.points[i],p.L))+' · '+decimal(x[i])+' Å⁻¹':
-      decimal(x[i])+' Å⁻¹';
     let peak='';
     if (!signed && w>525) {
       let best=-1;
@@ -794,7 +794,7 @@ function drawData(view) {
       }
       if (best>=0) peak='\nColumn max at '+decimal(y[best])+' meV';
     }
-    return (p.kind==='powder'?'|Q| = ':'Q = ')+coords+'\n'+decimal(y[j])+' meV · '+
+    return '|Q| = '+decimal(x[i])+' Å⁻¹\n'+decimal(y[j])+' meV · '+
       'I = '+decimal(data[j*x.length+i])+peak;
   };
 }
