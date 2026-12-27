@@ -423,7 +423,8 @@ async function run() {
     else render();
   } catch(e) {
     running=null;render();
-    if (!job.cancelled) message(e);
+    if (!job.cancelled) message(/supplied order is not stationary/.test(e.message)?
+      e.message+' Go to Model → Magnetic order and select Find minimum.':e);
   }
 }
 function worker_summary({worker_count,worker_heaps}) {

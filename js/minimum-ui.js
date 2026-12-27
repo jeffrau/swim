@@ -38,7 +38,7 @@ function show_order_tools() {
     btn('domains','Domains','small','aria-expanded="'+!!view+'" '+(active||!model.sites.length?'disabled':''))+
     (active?btn('stop_minimum','Stop','small search'):
       btn('find_minimum','Find minimum','small search',(can_run?'':'disabled ')+
-        'title="Relax the periodic spin order from five starting points"'))+
+        'title="Relax the spins using active bonds and fields from five starting points"'))+
     btn('toggle_order',icon('down'),'icon order-toggle','title="Magnetic order settings" aria-label="Magnetic order settings" aria-expanded="'+!compact_order+'"')+
     '</div></div><div class="row order-settings">'+
     '<label class="inline">Spin length <i>S</i>'+num('spin',model.spin,'Spin length',!!active)+'</label>'+
@@ -122,7 +122,9 @@ function find_minimum() {
     const {order,initial_energy,energy,residual,converged}=result;
     if (!converged || energy>initial_energy+Math.abs(initial_energy)*1e-12) {
       show_order_tools();
-      message('No converged improvement. Order unchanged. Residual '+residual.toExponential(2)+'.');
+      message(converged?'The converged order had higher energy. Order unchanged.':
+        'Search did not converge. Order unchanged. Residual '+residual.toExponential(2)+
+        ' after '+result.iteration+' steps in the lowest-energy trial.');
       return;
     }
     try {
