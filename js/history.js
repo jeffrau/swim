@@ -33,7 +33,7 @@ const RunHistory=(()=>{
   function summary({model:m,plan:p,x,y,residuals}) {
     const field=Model.local_fields(m)?null:m.sites[0].field;
     return {when:Date.now(),name:m.name,kind:p.kind,channel:p.channel,linear:p.linear,field,
-      iterations:residuals?.length,mu:p.mu,mixing:p.mixing,
+      domains:p.domains?.weights.filter(w=>w>0).length,iterations:residuals?.length,mu:p.mu,mixing:p.mixing,
       grid:Model.grid_lengths(m,p).filter((_,i)=>!m.cell.open?.[i]),temperature:p.temperature,
       lo:p.lo,hi:p.hi,delta:p.delta,nw:p.nw,width:x.length,height:y.length,
       route:p.kind==='path'?p.path.map(t=>t[0]).join(' → '):''};
@@ -128,12 +128,13 @@ const RunHistory=(()=>{
       const count_label=kind==='plane'?width+' × '+height+' pixels':kind==='path'?plural(width,'point'):width.toLocaleString()+' radii';
       const temp=decimal(temperature/kb_mev_per_k);
       const field=row.field===null?'Local fields':row.field?.some(Boolean)?math_coord(row.field,'B')+' meV':'';
-      const details=[name,row.field?.join(' '),labels[kind],projections[channel],method,row.mu,row.mixing,route,date,grid.join('×'),temp+' K',delta].join(' ');
+      const mixture=row.domains?' · '+plural(row.domains,'domain'):'';
+      const details=[name,mixture,row.field?.join(' '),labels[kind],projections[channel],method,row.mu,row.mixing,route,date,grid.join('×'),temp+' K',delta].join(' ');
       if (!details.toLowerCase().includes(query)) return '';
       count++;
       return '<div class="run-row"><button class="open-run" data-run="'+id+'" aria-current="'+(id===current)+'">'+
         '<span class="run-line"><strong>'+math_title(name)+'</strong><time>'+esc(date)+'</time></span>'+
-        '<span class="run-line"><span>'+labels[kind]+' · '+method+' · '+projections[channel]+'</span>'+
+        '<span class="run-line"><span>'+labels[kind]+' · '+method+' · '+projections[channel]+mixture+'</span>'+
           '<span class="muted">'+count_label+'</span></span>'+
         '<span class="run-settings">'+(grid.length?tex('L = '+grid.join('\\times ')):'Finite cluster')+' · '+
           tex('T = '+quantity(temp))+' K · '+esc(lo+' – '+hi)+' meV · '+nw+' energies · '+

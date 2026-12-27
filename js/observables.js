@@ -22,7 +22,7 @@ function group_averages(sites,expectations) {
   }
   return groups;
 }
-function site_results({model,expectations}) {
+function site_results({model,expectations,plan}) {
   if (!expectations) return '<p class="hint">Reload with the current worker to see site averages.</p>';
   const groups=group_averages(model.sites,expectations);
   const complex=(r,i)=>tex(quantity(r))+(i==='0'?'':'<span class="imag">'+
@@ -31,7 +31,7 @@ function site_results({model,expectations}) {
     '<tr class="site-result"><th scope="row">'+names.map(esc).join(', ')+'</th><td>'+tex(quantity(density))+
     '</td><td>'+complex(x,y)+'</td><td>'+complex(u,v)+'</td></tr>').join('');
   const headings=['\\Delta S = \\langle a^\\dagger a \\rangle','\\langle a \\rangle','\\langle a a \\rangle'];
-  return block('Site averages',
+  return block(plan?.domains?'Site averages <small>· reference domain</small>':'Site averages',
     '<div class="averages"><table aria-label="Site averages"><thead><tr class="site-head"><th scope="col">Site</th>'+
     headings.map(t=>'<th scope="col">'+tex(t)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+
     (groups.length<expectations.length?'<p class="hint">Values agree within '+tex('10^{-12}')+'. The CSV lists each site separately.</p>':'')+

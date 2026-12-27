@@ -77,7 +77,7 @@ function field_error(fields,error,group) {
   // Keep plots unobstructed. Their editable limits carry the same explanation
   // on hover and for screen readers.
   const last=group==='plane.axes'?document.querySelector('[data-set="plane.v.2"]'):controls.at(-1);
-  const anchor=last.closest('.energy-grid,.iteration-grid,.conventional,.sym-cell')||last.closest('.field,.vector,.repeat-grid,.path-row,.matrix,.site-table,.parameters,.order-settings');
+  const anchor=last.closest('.energy-grid,.iteration-grid,.domain-weights,.conventional,.sym-cell')||last.closest('.field,.vector,.repeat-grid,.path-row,.matrix,.site-table,.parameters,.order-settings');
   if (!anchor) return;
   const hint=document.createElement('p');
   if (group) {
@@ -844,6 +844,7 @@ const pending=new Map();
 function input_group(path) {
   if (!path) return;
   if (/^(triad|local_order)\./.test(path)) return path.split('.')[0];
+  if (path.startsWith('domains.axis.')) return 'domains.axis';
   if (/^plane\.(origin|u|v)\./.test(path)) return 'plane.axes';
   if (/^cell\.vectors\./.test(path)) return 'cell.vectors';
   if (/^symmetry\.params\./.test(path)) return 'symmetry.params';

@@ -45,12 +45,17 @@ function show_order_tools() {
     '<div class="order-status muted" role="status">'+status+'</div></div>';
   if (view) {
     const {orders,index,operations,reverse,zero}=view,n=orders.length;
+    const axes=Domains.axis_labels(view.base,view.rotations);
     const description=operations?plural(operations,'spatial operation')+' preserve'+(operations===1?'s':'')+' the model':
       'No symmetry group specified';
     html+='<div class="domain-choices"><div class="row"><b>'+plural(n,'distinct order')+'</b><div class="inline">'+
       btn('domain_step:-1',icon('right'),'icon previous','aria-label="Previous domain" '+(n<2||active?'disabled':''))+
       '<select id="domain-index" aria-label="Domain" '+(n<2||active?'disabled':'')+'>'+
-      orders.map((order,i)=>'<option value="'+i+'" '+(i===index?'selected':'')+'>'+domain_label(order,i)+'</option>').join('')+
+      orders.map((order,i)=>{
+        const axis=axes[i];
+        const label=axis&&view.translations?'Domain '+(i+1)+' · '+axis:domain_label(order,i);
+        return '<option value="'+i+'" '+(i===index?'selected':'')+'>'+label+'</option>';
+      }).join('')+
       '</select>'+btn('domain_step:1',icon('right'),'icon','aria-label="Next domain" '+(n<2||active?'disabled':''))+
       '</div></div><div class="muted">'+description+'</div>'+
       (zero?'<label><input id="reverse-domains" type="checkbox" '+(reverse?'checked ':'')+(active?'disabled':'')+'> Include time reversal</label>':
@@ -78,11 +83,12 @@ function select_domain(delta) {
   if (!view || minimum_job) return;
   const n=view.orders.length,index=(view.index+delta+n)%n;
   if (index===view.index) return;
-  const next=clone(model),info=minima.get(model);
-  next.sites.forEach((s,i)=>s.order=[...view.orders[index][i]]);
+  const next=Domains.select(view.base,view,index),info=minima.get(model);
   domain_views.set(next,{...view,index});
   if (info) minima.set(next,{...info,message:'Symmetry-related order'});
-  replace(next);
+  const next_plan=Domains.change_cell(plan,model,next);
+  Examples.equivalent_order(view.base,next);
+  replace(next,false,next_plan);
 }
 document.getElementById('order-tools').onkeydown=e=>$('panel').onkeydown(e);
 document.getElementById('order-tools').onchange=e=>{

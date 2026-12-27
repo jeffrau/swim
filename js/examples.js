@@ -96,8 +96,8 @@ const Examples=(()=>{
     // The I-centred tetragonal cell (a,a,2a) is the fcc type-III magnetic
     // lattice. Cubic (h,k,l) maps to ((k-h)/2+l,(h-k)/2+l,(h+k)/2-l).
     {id:'k2ircl6',name:'K₂IrCl₆',subtitle:'Type-III antiferromagnet',
-      cue:String.raw`Compare the linear zero modes at $(001)$ with the gap from Solver settings → Use quartic settings.`,
-      notes:String.raw`One $Z$ domain of the fcc Heisenberg–Kitaev model, in cubic coordinates. The four nearest-neighbour orbits share $J=0.74$ and $K=0.15$ meV. The editor separates the isotropic part $J+K/3=0.79$ meV from the traceless anisotropy. Linear mode uses $\eta=10^{-9}$ meV. The harmonic spin reduction is singular as pinning vanishes. The optional quartic run starts at $\mu=0.1$ meV with pinning off. Compare the lowest dressed band at $(001)$ with the notebook gap of $0.6553$ meV. Plane shows $(h,k,0)$ at $1.2\pm0.15$ meV for the same domain.`,
+      cue:String.raw`Use quartic settings for the gap at $(001)$. Choose Domains → Symmetry orbit for all three orientations.`,
+      notes:String.raw`One $Z$ domain of the fcc Heisenberg–Kitaev model, in cubic coordinates. The four nearest-neighbour orbits share $J=0.74$ and $K=0.15$ meV. The editor separates the isotropic part $J+K/3=0.79$ meV from the traceless anisotropy. Linear mode uses $\eta=10^{-9}$ meV. The harmonic spin reduction is singular as pinning vanishes. The optional quartic run starts at $\mu=0.1$ meV with pinning off. Compare the lowest dressed band at $(001)$ with the notebook gap of $0.6553$ meV. Domains → Symmetry orbit averages the $Z$, $X$ and $Y$ orientations. Plane shows $(h,k,0)$ at $1.2\pm0.15$ meV for the same domain.`,
       reference:'Wang et al. · PRX (2025)',url:'https://doi.org/10.1103/PhysRevX.15.021021',
       dimension:3,number:139,letters:'abd',params:{a:1,c:2},units:iridium_a,
       order:[up,down,up,down],
@@ -162,6 +162,9 @@ const Examples=(()=>{
     const p=suggestions.get(m)?.plan;
     if (p?.linear) return {linear:true,pinning:p.pinning??0};
   }
-  return {entries,project,quartic_suggestion:m=>suggestions.get(m)?.quartic,linear_suggestion};
+  function equivalent_order(from,to) {
+    if (suggestions.has(from)) suggestions.set(to,suggestions.get(from));
+  }
+  return {entries,project,equivalent_order,quartic_suggestion:m=>suggestions.get(m)?.quartic,linear_suggestion};
 })();
 if (typeof module!=='undefined') module.exports=Examples;

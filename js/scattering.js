@@ -1,4 +1,7 @@
 "use strict";
+const domain_tools=()=>typeof module!=='undefined'?require('./domains.js'):Domains;
+const members=(m,p)=>domain_tools().resolve(m,p);
+const into_domain=(R,q)=>Model.cartesian({vectors:R},q);
 const plane_tools=typeof module!=='undefined'?require('./plane.js'):Plane;
 // Studio uses meV for energies, including the solver parameter k_B T.
 const kb_mev_per_k=0.08617333262145;
@@ -135,6 +138,7 @@ function validatePlan(p,dimension) {
   const bounded=(x,lo,hi=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
   delete p.spin;
   if (p.linear===undefined) p.linear=false;
+  if (p.domains!=null) domain_tools().validate(p.domains);
   ensure(typeof p.linear==='boolean','Choose linear or nonlinear spin waves.');
   check_quartic(p);
   if (p.self_consistent) Object.assign(p,quartic_options(p));
@@ -252,6 +256,15 @@ function check_grid(m,p) {
     ' MiB, beyond the 4 GiB wasm32 address space. Reduce the grid or energy count.',['nw',...grid_fields(p)]);
 }
 function gcd(a,b) { return b===0?Math.abs(a):gcd(b,a%b); }
+// Rotate lifted Cartesian wavevectors before converting back into the
+// reference magnetic cell. Each orientation may have a different grid.
+function domain_waypoints(m,p,group=members(m,p)) {
+  const cell=Model.momentum_cell(m.cell),dual={vectors:Model.reciprocal(cell)};
+  return group.map(({R})=>p.path.map(row=>{
+    const q=into_domain(R,Model.cartesian(dual,row.slice(1)));
+    return cell.vectors.map(v=>Model.dot(v,q));
+  }));
+}
 function path_layout(m,p) {
   const {norm,sub,ensure}=Model,L=Model.grid_lengths(m,p);
   ensure(p.path.length>=2,'Choose at least two waypoints.');
@@ -274,14 +287,23 @@ function path_layout(m,p) {
   const factor=2*Math.PI/m.units;
   const length=v=>norm(Model.cartesian({vectors},Model.grid_rlu(v,L)))*factor;
   const lengths=way.slice(1).map((to,i)=>length(sub(to,way[i])));
+  const group=members(m,p);
+  const images=p.domains?domain_waypoints(m,p,group).map((path,j)=>path.map((q,i)=>q.map((x,k)=>{
+    const z=x*(L[k]??1),v=Math.round(z);
+    require_inputs(v>=-0x80000000&&v<=0x7fffffff&&Math.abs(v-z)<1e-8&&
+      (!v||k<m.cell.dimension&&!m.cell.open?.[k]),'Waypoint '+(i+1)+' is off the grid in domain '+(group[j].index+1)+
+      '. Choose a grid compatible with all active domains.',grid_fields(p));
+    return v;
+  }))):[way];
   const intervals=lengths.map((l,i)=>{
     require_inputs(l>1e-10 && Number.isFinite(l),'Successive waypoints must differ.',[1,2,3].map(k=>'path.'+(i+1)+'.'+k));
-    return sub(way[i+1],way[i]).reduce(gcd);
+    // Intersect the exact sampling intervals, keeping the lab waypoints.
+    return images.reduce((n,path)=>sub(path[i+1],path[i]).reduce(gcd,n),sub(way[i+1],way[i]).reduce(gcd));
   });
   const count=intervals.reduce((a,b)=>a+b,1);
   require_inputs(count<=0xffffffff && Number.isSafeInteger(count*p.nw*8),
     'This path exceeds JavaScript array indexing. Reduce the path length or grid.',grid_fields(p));
-  return {way,length,intervals,count};
+  return {way,length,intervals,count,images,group};
 }
 function pathSamples(m,p,layout=path_layout(m,p)) {
   const {add,mul,sub}=Model;
@@ -322,13 +344,16 @@ function axis_ticks(lo,hi,count=6) {
 const spaced=(lo,hi,n)=>Array.from({length:n},(_,i)=>lo+(hi-lo)*i/(n-1));
 // The raw response is periodic. Basis phases and neutron polarization are
 // functions of the full scattering vector, also for layers and chains.
+function multiplicity(p) {
+  return p.domains?p.domains.weights.filter(w=>w>0).length:1;
+}
 function check_map(m,p) {
   const plane=p.kind==='plane',d=Model.periodic_axes(m.cell).length;
   const samples=plane?p.plane.n**2:p.powder.n*p.powder.angles;
   const pixels=plane?samples:p.powder.n*p.nw;
   // Each interpolation entry holds two Int32 indices and one Float64 weight.
   // A cell lookup uses one entry and d lifted indices for the basis phase.
-  const entries=plane&&p.plane.sampling==='cells'?samples:samples*2**d;
+  const entries=multiplicity(p)*(plane&&p.plane.sampling==='cells'?samples:samples*2**d);
   require_inputs(entries<=2**31 && Number.isSafeInteger(pixels*8),
     'The interpolation lists use signed 32-bit indices. Reduce the sample count.',
     plane?['plane.n']:['powder.n','powder.angles']);
@@ -338,14 +363,14 @@ function check_map(m,p) {
 // overhead, messages, rendering and exports, which vary by browser.
 function sampling_bytes(m,p) {
   if (p.kind==='path') {
-    const {count}=path_layout(m,p);
+    const {count,group}=path_layout(m,p);
     const n=m.sites.length;
-    return 8*(count*(6+4*p.nw+n+n*(n+1)/2)+p.nw);
+    return 8*(count*(6+4*p.nw+group.length*(n+n*(n+1)/2+(p.domains?3:0)))+p.nw);
   }
   const samples=check_map(m,p),plane=p.kind==='plane',d=Model.periodic_axes(m.cell).length;
   const pixels=plane?samples:p.powder.n*p.nw;
   const per_sample=plane&&p.plane.sampling==='cells'?2+d:2*2**d;
-  return 8*(4*pixels+samples*per_sample+(plane?p.plane.n:p.powder.n+p.nw))+4*grid_count(m,p);
+  return 8*(4*pixels+samples*multiplicity(p)*per_sample+(plane?p.plane.n:p.powder.n+p.nw))+4*grid_count(m,p);
 }
 // Enumerate distinct tensor contributions, wrapping only the solver index.
 function grid_uses(grid,L,weight,emit) {
@@ -362,15 +387,25 @@ function grid_uses(grid,L,weight,emit) {
     if (w) emit(index,w);
   }
 }
+// Plane parameters stay in the laboratory. Rotate the two directions
+// and origin, then let each domain locate its own reciprocal grid cells.
+function plane_samplers(m,p,group) {
+  if (!p.domains) return [plane_tools.sampler(m,p)];
+  const lab=plane_tools.convert(m,p.plane,'cartesian');
+  return group.map(({R})=>{
+    const plane={...lab};
+    for (const k of ['origin','u','v']) plane[k]=into_domain(R,lab[k]);
+    return plane_tools.sampler(m,{...p,plane});
+  });
+}
 function plane_sampling(m,p,preview_pixels=Infinity) {
   check_grid(m,p);
   const total=check_map(m,p),{min,max,n}=p.plane,L=periodic_lengths(m,p);
-  const {grid,nearest}=plane_tools.sampler(m,p);
-  // With both endpoints included, all steps must be integer grid vectors.
-  const corners=[grid(min,min),grid(max,min),grid(min,max),grid(max,max)];
+  const samplers=plane_samplers(m,p,members(m,p));
+  const corners=samplers.map(({grid})=>[grid(min,min),grid(max,min),grid(min,max),grid(max,max)]);
   let match;
-  if (corners.flat().every(Number.isInteger)) {
-    const intervals=corners.slice(1,3).flatMap(q=>Model.sub(q,corners[0])).reduce(gcd,0);
+  if (corners.flat(2).every(Number.isInteger)) {
+    const intervals=corners.flatMap(c=>c.slice(1,3).flatMap(q=>Model.sub(q,c[0]))).reduce(gcd,0);
     if (intervals>0) {
       try {
         check_map(m,{...p,plane:{...p.plane,n:intervals+1}});
@@ -385,26 +420,37 @@ function plane_sampling(m,p,preview_pixels=Infinity) {
   const visit=i=>{if (!seen[i]) {seen[i]=1;solves++;}};
   const axis=spaced(min,max,n);
   for (const y of axis) for (const x of axis) {
-    const q=grid(x,y);
-    if (q.every(Number.isInteger)) exact++;
-    grid_uses(nearest?nearest(q):q,L,1,visit);
+    let on_grid=true;
+    for (const {grid,nearest} of samplers) {
+      const q=grid(x,y);
+      if (!q.every(Number.isInteger)) on_grid=false;
+      grid_uses(nearest?nearest(q):q,L,1,visit);
+    }
+    if (on_grid) exact++;
   }
   return {exact,total,solves,match};
 }
 async function map_layout(m,p,progress) {
   const {dot,mul}=Model,L=periodic_lengths(m,p),d=L.length,axes=Model.periodic_axes(m.cell);
   const plane=p.kind==='plane',a=plane?p.plane:p.powder;
-  const count=check_map(m,p),x=spaced(a.min,a.max,a.n);
-  const sampler=plane?plane_tools.sampler(m,p):null;
-  const nodes=sampler?.nearest?new Float64Array(count*d):null;
+  const group=members(m,p),arms=group.length;
+  const count=check_map(m,p)*arms,x=spaced(a.min,a.max,a.n);
+  const samplers=plane?plane_samplers(m,p,group):null;
+  const nodes=samplers?.[0].nearest?new Float64Array(count*d):null;
+  // Interleave orientations so uses of a pixel/radius remain consecutive
+  // within a grid node. The worker evaluates each periodic tensor once.
+  const sample_at=i=>Math.floor(i/arms);
   // Q is in inverse model length units, matching the worker's site positions.
   function vector_at(i) {
-    if (plane) return sampler.vector(x[i%a.n],x[Math.floor(i/a.n)]);
-    const j=i%a.angles,z=1-2*(j+.5)/a.angles,r=Math.sqrt(1-z*z),phi=j*Math.PI*(3-Math.sqrt(5));
-    return mul([r*Math.cos(phi),r*Math.sin(phi),z],x[Math.floor(i/a.angles)]*m.units);
+    const t=sample_at(i);
+    if (plane) return samplers[i%arms].vector(x[t%a.n],x[Math.floor(t/a.n)]);
+    const j=t%a.angles,z=1-2*(j+.5)/a.angles,r=Math.sqrt(1-z*z),phi=j*Math.PI*(3-Math.sqrt(5));
+    const q=mul([r*Math.cos(phi),r*Math.sin(phi),z],x[Math.floor(t/a.angles)]*m.units);
+    return p.domains?into_domain(group[i%arms].R,q):q;
   }
   function phase_at(i) {
-    return sampler.vector(x[i%a.n],x[Math.floor(i/a.n)],nodes.subarray(i*d,(i+1)*d));
+    const t=sample_at(i);
+    return samplers[i%arms].vector(x[t%a.n],x[Math.floor(t/a.n)],nodes.subarray(i*d,(i+1)*d));
   }
   // Group uses by grid node, in descending sample order within each node.
   const head=new Int32Array(grid_count(m,p)).fill(-1),size=nodes?count:count*2**d;
@@ -413,7 +459,8 @@ async function map_layout(m,p,progress) {
   for (let i=0;i<count;i++) {
     let grid;
     if (plane) {
-      grid=sampler.grid(x[i%a.n],x[Math.floor(i/a.n)]);
+      const sampler=samplers[i%arms],t=sample_at(i);
+      grid=sampler.grid(x[t%a.n],x[Math.floor(t/a.n)]);
       if (nodes) {
         grid=sampler.nearest(grid);
         nodes.set(grid,i*d);
@@ -426,13 +473,13 @@ async function map_layout(m,p,progress) {
         return Math.abs(z-Math.round(z))<1e-9?Math.round(z):z;
       });
     }
-    grid_uses(grid,L,plane?1:1/a.angles,(index,w)=>{
+    grid_uses(grid,L,group[i%arms].weight/(plane?1:a.angles),(index,w)=>{
       if (head[index]===-1) solves++;
       next[used]=head[index];head[index]=used;sample[used]=i;weight[used++]=w;
     });
     if ((i+1)%2048===0) await progress(0,0);
   }
-  return {x,vector_at,phase_at:nodes?phase_at:null,head,next,sample,weight,solves,L,axes};
+  return {x,group,sample_at,vector_at,phase_at:nodes?phase_at:null,head,next,sample,weight,solves,L,axes};
 }
 // Keep one request per worker in flight, including any replies waiting for
 // earlier nodes. Merge in grid order so sums do not depend on scheduling.
@@ -466,17 +513,18 @@ async function map_spectrum(p,layout,workers,progress) {
     }
     // Transfer just the uses of this momentum. Both projections and
     // integration happen in the worker next to the unphased tensor.
-    const cells=!!layout.phase_at,size=cells?8:5;
+    const cells=!!layout.phase_at||!!p.domains,size=cells?8:5;
     let count=0;
     for (let link=head[node];link!==-1;link=next[link]) count++;
     const uses=new Float64Array(size*count);
     let j=0;
     for (let link=head[node];link!==-1;link=next[link]) {
-      const i=sample[link];
-      uses[j]=plane?i:Math.floor(i/p.powder.angles);
+      const i=sample[link],t=layout.sample_at(i),q=vector_at(i);
+      uses[j]=plane?t:Math.floor(t/p.powder.angles);
       uses[j+1]=weight[link];
-      uses.set(vector_at(i),j+2);
-      if (cells) uses.set(layout.phase_at(i),j+5);
+      const origin=p.domains&&Model.norm(q)<1e-12;
+      uses.set(origin?layout.group[i%layout.group.length].R[0]:q,j+2);
+      if (cells) uses.set(layout.phase_at?layout.phase_at(i):q,j+5);
       j+=size;
     }
     return worker.point(grid,{projection:{uses,plane,cells,neutron:p.channel==='neutron'}});
@@ -512,9 +560,11 @@ async function spectrumRun(m,p,job,progress) {
   const {ensure}=Model;
   ensure(typeof vertex!=='undefined'&&vertex.solver,'Reload Studio with the current solver bundle.');
   check_grid(m,p);
-  const path=p.kind==='path'?pathSamples(m,p):null;
+  const route=p.kind==='path'?path_layout(m,p):null;
+  const path=route?pathSamples(m,p,route):null;
   const layout=path?null:await map_layout(m,p,progress);
-  const count=path?path.points.length:layout.solves;
+  const tasks=path?path_tasks(m,p,route,path):null;
+  const count=path?tasks.length:layout.solves;
   const {available,auto}=worker_settings(m,p);
   // On small jobs avoid spending most of the run starting workers.
   const limit=Math.min(count,available,job.worker_limit||Math.min(auto,Math.ceil(count/4)));
@@ -549,7 +599,7 @@ async function spectrumRun(m,p,job,progress) {
     job.worker_count=workers.length;
     await progress(0,count);
     const data=layout?await map_spectrum(p,layout,workers,progress):
-      await path_spectrum(m,p,path,workers,progress);
+      await path_spectrum(m,p,path,workers,progress,route.group,tasks);
     // Wasm memory grows but cannot shrink. Each worker's last reply
     // therefore records its peak heap capacity, including allocator slack.
     if (quartic) {
@@ -559,26 +609,61 @@ async function spectrumRun(m,p,job,progress) {
     return {...data,worker_count:workers.length,worker_heaps:workers.map(w=>w.heap_bytes)};
   } finally {job.close();}
 }
-async function path_spectrum(m,p,path,workers,progress) {
-  const {nw}=p;
-  const channels=Array.from({length:4},()=>new Float64Array(path.x.length*nw));
-  const modes=Array.from({length:m.sites.length},()=>new Float64Array(path.x.length));
-  const edges=[new Float64Array(path.x.length),new Float64Array(path.x.length)];
-  let onsets;
-  let y,expectations;
-  await solve_points(workers,path.points.length,(worker,i)=>worker.point(path.points[i]),(point,i)=>{
+// Reuse repeated lifted momenta. A reciprocal translation may change
+// both phases and polarization, so never wrap the key into the first zone.
+function path_tasks(m,p,route,path) {
+  if (!p.domains) return {length:path.points.length,at:i=>({q:path.points[i],uses:[[0,i]]})};
+  const requests=new Map();
+  route.images.forEach((way,j)=>{
+    const {points}=pathSamples(m,p,{...route,way});
+    points.forEach((q,i)=>{
+      const key=q.join(',');
+      if (!requests.has(key)) requests.set(key,{q,uses:[]});
+      requests.get(key).uses.push([j,i]);
+    });
+  });
+  return Array.from(requests.values());
+}
+// At Q=0 use one lab approach direction (+x), so the neutron projector
+// rotates in domain coordinates. Use the map projector with zero phase
+// to preserve the compact LSWT calculation even for a large basis.
+async function path_request(worker,q,p,group) {
+  const point=await worker.point(q);
+  if (!p.domains||p.channel!=='neutron'||q.some(Boolean)) return point;
+  const uses=Float64Array.from(group.flatMap(({R},j)=>[j,1,...R[0],0,0,0]));
+  const {projected}=await worker.point(q,{projection:{uses,plane:false,cells:true,neutron:true}});
+  point.origin=group.map((_,j)=>{
+    const offset=j*(3*p.nw+1)+1,total=new Float64Array(p.nw);
+    const parts=[0,1,2].map(h=>projected.subarray(offset+h*p.nw,offset+(h+1)*p.nw));
+    for (const part of parts) for (let w=0;w<p.nw;w++) total[w]+=part[w];
+    return [total,...parts];
+  });
+  return point;
+}
+async function path_spectrum(m,p,path,workers,progress,group,tasks) {
+  const {nw}=p,n=path.x.length;
+  const channels=Array.from({length:4},()=>new Float64Array(n*nw));
+  const modes=Array.from({length:m.sites.length*group.length},()=>new Float64Array(n));
+  const edges=[new Float64Array(n).fill(Infinity),new Float64Array(n).fill(-Infinity)];
+  let onsets,y,expectations;
+  await solve_points(workers,tasks.length,(worker,k)=>path_request(worker,tasks.at(k).q,p,group),(point,k)=>{
     y=point.ws;expectations??=point.expectations;
-    // Keep energies ordered at each Q. At crossings the lines indicate
-    // the ordered eigenvalues, without claiming a particular eigenvector.
+    // Sort at each Q without assigning eigenvectors at crossings.
     const energies=Array.from(point.energies).sort((a,b)=>a-b);
-    modes.forEach((branch,j)=>branch[i]=energies[j]);
-    edges.forEach((edge,j)=>edge[i]=point.edges[j]);
-    if (point.onsets?.length>1) {
-      // The first (lowest, lowest) pair is already the bottom edge.
-      onsets??=Array.from({length:point.onsets.length-1},()=>new Float64Array(path.x.length));
-      onsets.forEach((row,j)=>row[i]=point.onsets[j+1]);
+    for (const [j,i] of tasks.at(k).uses) {
+      // Only intensities are averaged. Keep individual branches and
+      // the outer edges of the union of the contributing continua.
+      energies.forEach((e,b)=>modes[j*m.sites.length+b][i]=e);
+      edges[0][i]=Math.min(edges[0][i],point.edges[0]);
+      edges[1][i]=Math.max(edges[1][i],point.edges[1]);
+      if (point.onsets?.length>1) {
+        const skip=group.length===1?1:0,bands=point.onsets.length-skip;
+        onsets??=Array.from({length:group.length*bands},()=>new Float64Array(n));
+        for (let b=0;b<bands;b++) onsets[j*bands+b][i]=point.onsets[b+skip];
+      }
+      const curves=point.origin?.[j]??point[p.channel],weight=group[j].weight;
+      curves.forEach((row,h)=>row.forEach((value,w)=>channels[h][w*n+i]+=weight*value));
     }
-    point[p.channel].forEach((row,j)=>row.forEach((value,k)=>channels[j][k*path.x.length+i]=value));
   },progress);
   return {...path,channels,y,modes,edges,onsets,expectations};
 }

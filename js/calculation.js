@@ -16,7 +16,40 @@ try {
   const saved_count=Number(localStorage.getItem(storage+'.workers'));
   if (Number.isInteger(saved_count)&&saved_count>0) worker_limit=Math.min(saved_count,navigator.hardwareConcurrency||1);
 } catch {} // Local files can be opened with storage disabled.
-function measurement_settings(p) {
+function domain_choices(m,p,error) {
+  const d=p.domains,mode=d?.mode??'single';
+  const options=[['single','Single domain']];
+  if (m.sites.length) options.push(['symmetry','Symmetry orbit']);
+  for (const n of [2,3,4,6]) options.push([String(n),n+'-fold rotation']);
+  const selector=field('Domains',choose('domain_mode',options,mode,'Domains'));
+  if (!d) return selector;
+  const {axis,weights}=d,symmetry=mode==='symmetry';
+  const scale=Math.max(...weights)||1,total=weights.reduce((a,w)=>a+w/scale,0);
+  const axis_row=symmetry?'':'<div class="domain-axis"><span>Cartesian axis</span>'+
+    vector('domains.axis',axis,'n')+'</div>';
+  const axes=symmetry?Domains.axis_labels(m,d.rotations):[];
+  const rows=weights.map((w,i)=>{
+    const label=symmetry?(axes[i]?tex(axes[i]):'Domain '+(i+1)):tex((360*i/weights.length)+'^\\circ');
+    const percent=total?Number((w/scale/total*100).toPrecision(3))+'%':'—';
+    return '<label><span>'+label+'</span>'+num('domains.weights.'+i,w,'Domain '+(i+1)+' weight',false,String)+
+      '<output>'+percent+'</output></label>';
+  }).join('');
+  const title=symmetry?'Order weights':'Rotation weights';
+  return selector+'<div class="domain-mix">'+axis_row+
+    '<div class="row"><span>'+title+'</span>'+btn('domain_weights:equal',symmetry&&error?'Refresh':'Equal','small')+'</div>'+
+    '<div class="domain-weights" style="--columns:'+(weights.length===1?1:weights.length%3===0?3:2)+'">'+rows+'</div>'+
+    (error?'<p role="alert" class="error">'+esc(error.message)+'</p>':
+      symmetry?(axes.length?'':'<p class="hint">'+(weights.length===1?'One spatial orientation.':'Order numbers follow Model → Domains.')+'</p>'):
+      p.kind==='path'?'<p class="hint">Only momenta on every active grid are sampled.</p>':'')+'</div>';
+}
+function set_domains(mode) {
+  for (const k of pending.keys()) if (k.startsWith('domains.')) pending.delete(k);
+  const next={...plan};
+  if (mode==='single') delete next.domains;
+  else next.domains=Domains.settings(model,mode);
+  plan=next;persist();render();
+}
+function measurement_settings(p,domain_error) {
   const {available,auto}=worker_settings(model,p);
   const choices=Array.from({length:available},(_,i)=>[String(i+1),i+1]);
   choices.unshift(['0','Auto · up to '+auto]);
@@ -27,6 +60,7 @@ function measurement_settings(p) {
     '<div class="field"><span>'+(kelvin?'Temperature':'Temperature '+tex('k_{\\mathrm B}T'))+
     '</span><span class="inline">'+num('temperature',displayed,'Temperature',false,String)+
     choose('temperature_unit',[['K','K'],['meV','meV']],temperature_unit,'Temperature units')+'</span></div>'+
+    domain_choices(model,p,domain_error)+
     '<details id="solver-settings" '+($('solver-settings')?.open||pending.get('pinning')?.error?'open':'')+'>'+
     '<summary>Solver settings<span class="muted" id="pin-status">'+pin_status(p.pinning??0)+'</span>'+icon('down')+'</summary>'+
     field('Order pinning '+tex('\\eta')+' (meV)',num('pinning',p.pinning??0,'Order pinning',false,String))+
@@ -97,14 +131,19 @@ function compatible_length(coords,current,budget) {
   for (let L=current-1;L>=1;L--) if (fits(L)) return L;
 }
 function suggested_grid(p) {
+  const coords=p.path.map(row=>row.slice(1));
+  if (p.domains) {
+    try {for (const path of domain_waypoints(model,p)) for (const q of path) coords.push(q);}
+    catch {return;}
+  }
   if (!Array.isArray(p.L)) {
-    const L=compatible_length(p.path.flatMap(row=>row.slice(1)),p.L,max_grid(model,p));
+    const L=compatible_length(coords.flat(),p.L,max_grid(model,p));
     if (L!==p.L) return L;
     return;
   }
   const L=p.L.slice();
   for (const i of Model.periodic_axes(model.cell)) {
-    const fit=compatible_length(p.path.map(row=>row[i+1]),L[i],max_grid(model,{...p,L},i));
+    const fit=compatible_length(coords.map(q=>q[i]),L[i],max_grid(model,{...p,L},i));
     if (!fit) return;
     L[i]=fit;
   }
@@ -177,9 +216,9 @@ function plane_panel(p,summary) {
     (Model.periodic_axes(model.cell).length?'<p class="hint">Grid spacing is '+tex(periodic_lengths(model,p).map(n=>'1/'+n).join('\\times '))+
     ' r.l.u. More pixels '+(cells?'trace cell boundaries more finely.':'sample the same interpolated response.')+'</p>':'')+grid_note(model,p));
 }
-function measurePanel(summary) {
+function measurePanel(summary,domain_error) {
   const p=plan;
-  let html=block('Measurement',measurement_settings(p))+energy_panel(p);
+  let html=block('Measurement',measurement_settings(p,domain_error))+energy_panel(p);
   if (p.kind==='path') {
     const axes=model.cell.open?Model.periodic_axes(model.cell):[0,1,2];
     const layout=' style="--coords:'+axes.length+'"';
@@ -327,6 +366,7 @@ function calculationInput(path,value,values={[path]:value}) {
     }
     render();return;
   }
+  if (path==='domain_mode') return set_domains(value);
   if (path==='workers') {
     worker_limit=Number(value);
     try {localStorage.setItem(storage+'.workers',value);} catch {}
@@ -347,6 +387,11 @@ function calculationAction(act,key) {
       lo.closest('.block').scrollIntoView({block:'nearest'});
       lo.focus({preventScroll:true});
       return;
+    }
+    case 'domain_weights': {
+      if (plan.domains.mode==='symmetry') return set_domains('symmetry');
+      for (const k of pending.keys()) if (k.startsWith('domains.weights.')) pending.delete(k);
+      return calculationInput('domains.weights',plan.domains.weights.map(()=>1));
     }
     case 'sc':return QuarticUI.select(key);
     case 'sc_csv':return QuarticUI.csv();
@@ -427,7 +472,7 @@ function show_progress(job) {
   bar.max=job.total;bar.value=job.done;
   $('percent').textContent=Math.floor(100*job.done/job.total)+'%';
   $('eta').textContent=job.remaining>0?' · '+remaining_time(job.remaining)+' left':'';
-  const unit=job.plan.kind==='path'?'points':'grid points';
+  const unit=job.plan.kind==='path'?(job.plan.domains?'solver points':'points'):'grid points';
   $('progress-label').textContent=job.done.toLocaleString()+' / '+job.total.toLocaleString()+' '+unit;
 }
 async function run() {
@@ -528,7 +573,11 @@ function showCalculation() {
       'aria-pressed="'+(plan.kind===k)+'" '+(running?'disabled':''))).join(''));
     $('title').textContent=geometries[plan.kind];
     $('formula').innerHTML=math_title(model.name);
-    let problem,summary;
+    let problem,summary,domain_error;
+    if (plan.domains) {
+      try {members(model,plan);}
+      catch (e) {domain_error=e;}
+    }
     patch($('plot-tools'),plan.kind==='path'?
       (dim>1?'<label class="inline overlay-choice"><input type="checkbox" id="path-zones" '+
         (ZoneView.neighbours[dim]?'checked':'')+'> Neighbouring zones</label>':'')+btn('zone_reset',icon('fit')+' Reset view'):
@@ -542,7 +591,9 @@ function showCalculation() {
         zone_geometry=next;
       } catch (e) {zone_geometry=null;message(e);}
     }
-    if (plan.kind==='path' && plan.path.length<2) {
+    if (domain_error) {
+      problem=true;$('counts').textContent='Check domains';
+    } else if (plan.kind==='path' && plan.path.length<2) {
       problem=true;$('counts').textContent=plural(plan.path.length,'waypoint')+' · Select at least two';
     } else try {
       $('counts').textContent=samples(model,plan);
@@ -553,7 +604,7 @@ function showCalculation() {
       ensure(model.sites.length,'Add a site to the model first.');
     } catch (e) {problem=e;$('counts').textContent='Check inputs';}
     plane_ready=!!summary;
-    patch(panel,measurePanel(summary));
+    patch(panel,measurePanel(summary,domain_error));
     if (problem?.fields) field_error(problem.fields,problem);
     else if (problem?.message) message(problem);
     // Blurring an input commits it between mousedown and click. Keep the
@@ -595,6 +646,13 @@ function showCalculation() {
       (p.temperature?' · '+tex('k_{\\mathrm B}T = '+quantity(decimal(p.temperature)))+' meV':'');
     const parameters=[spin,temperature,grid_label(result.model,p.L),samples(result.model,p),p.nw+' energies',
       tex('\\delta = '+quantity(p.delta))+' meV',worker_summary(result)];
+    if (p.domains) {
+      const d=p.domains,kind=d.mode==='symmetry'?'Symmetry orbit':d.mode+'-fold '+tex(tuple(d.axis));
+      const axes=d.mode==='symmetry'?Domains.axis_labels(result.model,d.rotations):[];
+      const equal=d.weights.every(w=>w===d.weights[0]);
+      const populations=d.weights.map((w,i)=>(axes[i]?axes[i]+' ':'')+decimal(w)).join(' ∶ ');
+      parameters.push(kind+' · '+(equal?plural(d.weights.length,'domain')+' · equal weights':populations));
+    }
     const title='<div class="run-name"><h2>'+math_title(result.model.name)+'</h2><span class="muted">'+
       (p.linear?'LSWT':'NLSWT')+' · '+projections[p.channel]+'</span></div>';
     const metadata='<div class="run-meta">'+parameters.map(s=>'<span>'+s+'</span>').join('')+'</div>';
@@ -651,7 +709,7 @@ function saveCSV() {
     if (rows.length>=4096) flush();
   }
   flush();
-  download(slug(result.model.name)+(p.linear?'-lswt-':'-')+p.kind+'.csv',new Blob(chunks,{type:'text/csv'}));
+  download(slug(result.model.name)+(p.domains?'-domains':'')+(p.linear?'-lswt-':'-')+p.kind+'.csv',new Blob(chunks,{type:'text/csv'}));
 }
 
 
