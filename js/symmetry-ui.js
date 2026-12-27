@@ -10,17 +10,7 @@ const wyLabel=w=>w[0]+w[1];
 const free=w=>[0,1,2].filter(i=>w[2].includes('xyz'[i]));
 const info=()=>S.byModel(model);
 const newOrbit=letter=>({letter,xyz:[.173,.276,.372]});
-let inspected=0,symbolic=false,paper_view=null;
-function reset_parameters() {paper_view=null;}
-function spin_field(i) {
-  if (!Pyrochlore.eligible(model,i)) return '';
-  const mode=Pyrochlore.spin_basis(model,i);
-  const options=[['global','Global'],['dual','Dual'],['yb','Dual + Yb³⁺ g tensor']];
-  const note=mode==='global'?'For dual couplings, select Dual to see global spins.':
-    'Site frames rotate spins by π about local ⟨111⟩ for fields and scattering.'+
-    (mode==='yb'?' g⊥ = 4.17, g∥ = 2.14.':'');
-  return field('Spin basis',choose('spin_basis.'+i,options,mode,'Spin basis'))+'<p class="hint">'+note+'</p>';
-}
+let inspected=0,symbolic=false;
 const resetSelection=()=>{inspected=0;};
 function inspect(i) {
   inspected=Math.max(0,i);
@@ -86,7 +76,6 @@ function sites() {
   const detail=block(adding?'New Wyckoff position':wyLabel(w)+'   ('+w[2]+')',
     selector+'<p class="hint">'+label(g)+' · Site symmetry '+w[3]+' · '+w[0]+' per conventional cell</p>'+
     (fields?'<div class="parameters">'+fields+'</div>':'')+
-    (adding?'':spin_field(i))+
     (warning?'<p class="error">'+esc(warning)+'</p>':'')+
     (adding?'<div class="row">'+btn('commitOrbit','Add position','primary',warning?'disabled':'')+'</div>':''),
     adding?btn('cancelOrbit','Cancel','small'):tool('deleteOrbit','trash','Remove Wyckoff position and its exchanges'));
@@ -108,7 +97,7 @@ function formulaEntry(basis,index) {
     const sign=x<0?'−':html?'+':'';
     const abs=Math.abs(x);
     const factor=Math.abs(abs-1)<1e-10?'':Math.abs(abs-.5)<1e-10?'½':fmt(abs)+' ';
-    html+=sign+(Math.abs(abs-Math.SQRT1_2)<1e-10?parameter(name)+'/√2':factor+parameter(name));
+    html+=sign+factor+parameter(name);
   }
   return html||'0';
 }
@@ -139,31 +128,16 @@ function exchanges() {
     header=block('Exchange orbits',groupList(),plus('addGroup','Add exchange'));
     if (!term) return header;
   }
-  const original=adding?draft.options[draft.index]:S.analyse_model(model,model.groups[group].links[0]);
+  const analysis=adding?draft.options[draft.index]:S.analyse(model.groups[group].links[0],S.context(model));
   const prefix=adding?'draft':'symmetry.terms.'+group;
-  let analysis=original,values=term.values,input=prefix+'.values.',controls='',note='',spin='';
-  const pyro=original.pyrochlore;
-  if (pyro) {
-    const paper=paper_view??pyro.paper;
-    controls='<div class="exchange-kind">'+switches('coefficients',[['cartesian','Cartesian'],['paper','J, K, Γ, D']],paper?'paper':'cartesian')+'</div>';
-    if (paper!==pyro.paper) {
-      values=(paper?Pyrochlore.to_paper:Pyrochlore.to_cartesian)(term.values);
-      analysis={...original,basis:paper?Pyrochlore.basis():pyro.cartesian};
-      input='converted.';
-    }
-    const dy=paper?-values[3]/Math.SQRT2:values[1];
-    const d=paper?values[3]:-Math.SQRT2*dy;
-    note='<p class="hint">'+(paper?'Dᵧ = −D/√2 = '+decimal(dy):'D = −√2 Dᵧ = '+decimal(d))+' meV on this bond.</p>';
-    if (!adding) spin=spin_field(pyro.index);
-  }
-  const fields=analysis.basis.map(({label},i)=>field(parameter(label),num(input+i,values[i],label+' (meV)'))).join('');
+  const fields=analysis.basis.map(({label},i)=>field(parameter(label),num(prefix+'.values.'+i,term.values[i],label+' (meV)'))).join('');
   const coefficients=block('Independent coefficients',
     field('Name',textBox(prefix+'.name',term.name,'Exchange name',20))+
     '<p class="hint">Reference bond &nbsp; '+esc(bond(analysis.ref))+' &nbsp;·&nbsp; meV</p>'+
-    controls+'<div class="parameters'+(pyro?' pyro-parameters':'')+'">'+fields+'</div>'+note+spin+
+    '<div class="parameters">'+fields+'</div>'+
     (adding?'<div class="row">'+btn('commitGroup','Add exchange','primary')+'</div>':''),
     adding?'':tool('deleteGroup','trash','Remove exchange orbit'));
-  return header+coefficients+matrixPanel(analysis,values);
+  return header+coefficients+matrixPanel(analysis,term.values);
 }
 function selection(select) {
   if (tab==='sites'&&!draft) select.orbit=model.sites[site]?.orbit;
@@ -181,20 +155,6 @@ function chooseOrbit(i) {
 function change(path,value) {
   if (path==='groupNumber') {
     start(model.cell.dimension,+value);
-  } else if (path.startsWith('spin_basis.')) {
-    const i=Number(path.split('.')[1]);
-    $('spin-view').value='global';
-    edit(m=>m.symmetry.orbits[i].spin_basis=value);
-  } else if (path.startsWith('converted.')) {
-    const analysis=draft?draft.options[draft.index]:S.analyse_model(model,model.groups[group].links[0]);
-    const term=draft||model.symmetry.terms[group];
-    const {to_cartesian,to_paper}=Pyrochlore;
-    const shown=(analysis.pyrochlore.paper?to_cartesian:to_paper)(term.values);
-    shown[Number(path.split('.')[1])]=value;
-    const values=(analysis.pyrochlore.paper?to_paper:to_cartesian)(shown);
-    S.evaluate(analysis,values);
-    if (draft) {draft.values=values;render();}
-    else edit(m=>m.symmetry.terms[group].values=values);
   } else if (path.startsWith('draft.values.')) {
     const values=[...draft.values];
     values[+path.split('.').pop()]=value;
@@ -207,11 +167,10 @@ function change(path,value) {
   else return false;
   return true;
 }
-const actions=['coefficients','dim','resetCell','addSite','commitOrbit','cancelOrbit','deleteOrbit','addGroup','commitGroup','deleteGroup','tensorDisplay'];
+const actions=['dim','resetCell','addSite','commitOrbit','cancelOrbit','deleteOrbit','addGroup','commitGroup','deleteGroup','tensorDisplay'];
 function action(act,k) {
   const d=model.cell.dimension;
   switch (act) {
-    case 'coefficients':paper_view=k==='paper';return render();
     case 'constraint': {
       if (k==='free') {
         if (model.symmetry) replace(S.detach(model));
@@ -266,5 +225,5 @@ function action(act,k) {
     case 'tensorDisplay':symbolic=k==='formula';return render();
   }
 }
-return {reset_parameters,cell,orbits,sites,exchanges,selection,resetSelection,inspect,change,actions,action};
+return {cell,orbits,sites,exchanges,selection,resetSelection,inspect,change,actions,action};
 })();

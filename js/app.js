@@ -93,8 +93,6 @@ function replace(next,reset=false,nextPlan=plan) {
   model=next;plan=nextPlan;
   if (reset) {
     tab='lattice';site=group=0;draft=first=pickedBond=null;
-    $('spin-view').value='global';
-    SymmetryUI.reset_parameters();
     workspace='model';location.hash='model';
   }
   refreshShells();persist();render(reset);
@@ -203,14 +201,12 @@ function sitesPanel() {
       norm(s.field)?btn('resetField','Zero','small'):'')+
     block('Site frame',tensor(prefix+'.frame',s.frame,'Site frame'),btn('resetFrame','Identity','small'));
 }
-$('spin-view').onchange=()=>render();
-const spin_display=m=>Pyrochlore.display(m,$('spin-view').value);
 function orderSection() {
   const s=model.sites[site];
-  const colours=Sublattices.classify(spin_display(model).sites);
+  const colours=Sublattices.classify(model.sites);
   const color=view.options.sublattices&&colours.groups.length>1?colours.by_site[site].color:'#395169';
   const direction=vector('sites.'+site+'.order',s.order,'n');
-  return block((Pyrochlore.spin_basis(model,s.orbit)!=='global'?'Dual spin':'Magnetic order')+' <span class="order-name" style="--color:'+color+'">'+esc(s.name)+'</span>',
+  return block('Magnetic order <span class="order-name" style="--color:'+color+'">'+esc(s.name)+'</span>',
     '<div id="direction" title="Enter three components or paste a vector. Press Enter to normalize.">'+axisLabels()+direction+'</div>',
     btn('reverseSite:'+site,icon('flipSpin')+'Flip spin','small'));
 }
@@ -272,10 +268,7 @@ function exchangeFields(g,prefix) {
   return field('Name',textBox(prefix+'.name',g.name,'Exchange name',20))+
     '<div class="exchange-kind">'+switches('kind',[['scalar','Isotropic'],['parts','Components'],['matrix','Matrix']],kind)+'</div>'+
     (kind==='scalar'?field('Coupling '+mathematical(g.name),num(prefix+'.J',g.J,'Coupling')):
-      kind==='parts'?componentFields(g):tensor(prefix+'.J',g.J,'Exchange'))+
-    (kind==='parts' && g.links?.length>1?'<p class="hint">All '+g.links.length+' bonds share this Cartesian tensor.</p>'+
-      (model.sites.length===4 && g.links.length===12 && Model.preset(model)==='fcc'?
-        btn('yb_example','Open Yb₂Ti₂O₇ symmetry example','small'):''):'');
+      kind==='parts'?componentFields(g):tensor(prefix+'.J',g.J,'Exchange'));
 }
 function usedBonds() { return new Set(model.groups.flatMap(g=>g.links.map(Model.key))); }
 function available(s) {
@@ -346,8 +339,7 @@ function showModel(reset=false) {
     draft.mode==='orbit'?plural(select.preview.length,'equivalent bond')+' per cell':
     draft.mode==='shell'?(draft.shell>=0?'Shell '+(draft.shell+1)+' · '+plural(select.preview.length,'unassigned bond'):'Choose a shell'):
     first?'Pick the second site':'Pick two sites or enter the cell offset';
-  $('spin-view').hidden=!Pyrochlore.has_dual(displayed);
-  view.update(spin_display(displayed),select,reset);
+  view.update(displayed,select,reset);
   $('repeat').value=view.options.repeat;
 }
 function render(reset=false) {
@@ -441,7 +433,6 @@ function handleAction(action) {
   switch (act) {
     case 'find_minimum':return find_minimum();
     case 'stop_minimum':stop_minimum();return render();
-    case 'yb_example':return startModel('yb');
     case 'resetCell':return edit(Model.resetCell,true);
     case 'tab': return goTab(k);
     case 'undo': case 'redo': return undoRedo(act==='undo');
@@ -728,7 +719,6 @@ function thumbnail(id) {
 $('examples').onclick=()=>{
   $('templates').innerHTML=Object.entries(Model.lattices).map(([id,[name]])=>
     '<button data-model="'+id+'">'+thumbnail(id)+name+'</button>').join('');
-  $('templates').insertAdjacentHTML('beforeend','<button data-model="yb">'+thumbnail('pyrochlore')+'Yb₂Ti₂O₇ · dual</button>');
   $('templates').append(blankButton);
   $('library').showModal();
 };
@@ -741,12 +731,7 @@ function starterId() {
   if (JSON.stringify(start)===JSON.stringify(model)) return id;
 }
 function startModel(id) {
-  $('library').close();
-  if (id==='yb') {
-    replace(Pyrochlore.example(),true,{...defaultPlan('pyrochlore'),L:8,hi:1.25,delta:.01});
-    goTab('exchanges');
-  } else replace(Model.template(id),true,defaultPlan(id));
-  $('panel').scrollTop=0;
+  $('library').close();replace(Model.template(id),true,defaultPlan(id));$('panel').scrollTop=0;
 }
 $('templates').onclick=e=>{const el=e.target.closest('[data-model]');if(el)startModel(el.dataset.model);};
 const blankButton=$('blank');

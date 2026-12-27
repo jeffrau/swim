@@ -358,12 +358,9 @@ dialog::backdrop {background:#161d2840}
 #context hr {margin:4px 0;border:0;border-top:1px solid var(--line)}
 #context button {width:100%;display:flex;justify-content:flex-start;gap:10px;border:0;padding:7px 10px}
 #context .ico {color:var(--muted)}
-#spin-view {width:auto;padding-block:3px}
 .zone-points {display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
 .zone-points button {min-width:35px;padding:4px 10px;color:#1b5e81}
 .zone-points button:hover {background:#eaf5fb}
 #chart.zone {cursor:grab}
 #plot:has(.zone) #readout {bottom:28px;background:#ffffffd9}
 #plot:has(.zone) #readout:empty {display:none}
-.pyro-parameters {grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}
-.pyro-parameters .field>input.num:not([type=color]) {width:min(78%,134px)}
