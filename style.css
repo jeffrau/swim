@@ -183,6 +183,11 @@ summary {font-weight:bold;padding:3px 0}
 .plane-stats {background:var(--soft);border-radius:5px;margin-top:11px;padding:9px 11px;font-size:14px;font-variant-numeric:tabular-nums}
 .plane-stats .row {flex-wrap:wrap;gap:4px}
 .plane-stats .row+.row {margin-top:5px;color:var(--muted)}
+.grid-controls {flex-wrap:wrap}
+.grid-lengths {display:flex;gap:12px;flex:1 0 100%}
+.grid-lengths label {display:flex;align-items:center;gap:6px;min-width:0;flex:1}
+.grid-lengths label>span {white-space:nowrap}
+.grid-lengths:has(label:only-child) {flex:0 1 115px}
 .grid-note {font-size:14px;margin:7px 0;color:#555}
 .grid-note summary {font-weight:400;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#ccc}
 @container (max-width:745px) {

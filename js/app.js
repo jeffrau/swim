@@ -526,7 +526,12 @@ function handleAction(action) {
         if (!next.sites.length) throw e;
         message(e.message+' Start with a blank cell under Examples to choose another dimension.');return;
       }
-      return replace(next,true,model.sites.length?plan:defaultPlan(i===1?'chain':'square'));
+      let next_plan=plan;
+      if (!model.sites.length) next_plan=defaultPlan(i===1?'chain':'square');
+      else if (Array.isArray(plan.L)) {
+        next_plan={...plan,L:i===1?plan.L[0]:Array.from({length:i},(_,j)=>plan.L[j]??plan.L[0])};
+      }
+      return replace(next,true,next_plan);
     }
     case 'addSite': {
       let n=model.sites.length;
@@ -953,7 +958,8 @@ function readProject(json) {
   ensure([1,2,3].includes(data.version),'Open a Vertex model and plan (.json).');
   if (data.version===1) for (const s of data.model.sites) delete s.color;
   if (data.version===2) data.model.spin=data.plan.spin;
-  return {model:data.model?.symmetry?Symmetry.rebuild(data.model):Model.validate(data.model),plan:validatePlan(data.plan)};
+  const model=data.model?.symmetry?Symmetry.rebuild(data.model):Model.validate(data.model);
+  return {model,plan:validatePlan(data.plan,model.cell.dimension)};
 }
 async function openFile(file) {
   if (!file) return;

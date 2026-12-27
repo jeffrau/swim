@@ -92,6 +92,17 @@ function reciprocal({vectors:[a,b,c]}) {
   return [cross(b,c),cross(c,a),cross(a,b)].map(v => mul(v, 1/det));
 }
 const fractional = (cell,v) => reciprocal(cell).map(r => dot(r,v));
+// Saved uniform plans use a scalar. Independent lengths follow the primitive
+// translations in cell order, with no samples along nonperiodic directions.
+function grid_lengths(m,p) {
+  const d=m.cell.dimension;
+  if (!Array.isArray(p.L)) return Array(d).fill(p.L);
+  ensure(p.L.length===d,'Specify one grid length per periodic direction.');
+  return p.L;
+}
+function grid_rlu(v,L) {
+  return v.map((x,i)=>x/(Array.isArray(L)?L[i]??1:L));
+}
 const pairId = ({a,b,shift}) => [a,b,...shift].join(':');
 const eps = 1e-8;
 
@@ -299,7 +310,7 @@ function format(x) {
   }
   return String(Number(x.toPrecision(8)));
 }
-return {identity,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,
+return {identity,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
   readNumber,format,site,template,matrix,dm,gamma,components,compose,transpose,key,flip,distance,findShells,validate,ensure,native,triple};
 })();
 if (typeof module!=='undefined') module.exports=Model;

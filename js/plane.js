@@ -26,7 +26,7 @@ const Plane=(()=>{
   }
 
   // Fold the residual into the Wigner-Seitz cell of the finite grid.
-  // The same bisectors as the zone construction work in units of 1/L.
+  // Its reciprocal translations are b_i/L_i for each periodic direction.
   // Independent rounding alone fails even on a triangular lattice.
   function nearest_node(cell,sides=bisectors(cell)) {
     const d=cell.dimension;
@@ -96,13 +96,15 @@ const Plane=(()=>{
     return edges;
   }
   function sampler(m,p) {
-    const {L}=p,d=m.cell.dimension;
+    const L=M.grid_lengths(m,p),d=L.length;
     const a=convert(m,p.plane,'primitive'),dual={vectors:reciprocal(m.cell)};
-    const nearest=a.sampling==='cells'?nearest_node(m.cell):null;
+    const nearest=a.sampling==='cells'?nearest_node({
+      dimension:d,vectors:m.cell.vectors.map((v,i)=>mul(v,L[i]??1))
+    }):null;
     function grid(x,y) {
       const q=[];
       for (let k=0;k<d;k++) {
-        const t=L*(a.origin[k]+x*a.u[k]+y*a.v[k]);
+        const t=L[k]*(a.origin[k]+x*a.u[k]+y*a.v[k]);
         M.ensure(Number.isSafeInteger(Math.ceil(Math.abs(t))),'Momentum exceeds exact integer grid precision.');
         q.push(Math.abs(t-Math.round(t))<1e-9?Math.round(t):t);
       }
@@ -112,7 +114,7 @@ const Plane=(()=>{
     // polarize at the requested Q. Transverse coordinates stay continuous.
     function vector(x,y,node) {
       const q=point(a,x,y);
-      if (node) for (let k=0;k<d;k++) q[k]=node[k]/L;
+      if (node) for (let k=0;k<d;k++) q[k]=node[k]/L[k];
       return mul(cartesian(dual,q),2*Math.PI);
     }
     return {grid,nearest,vector};

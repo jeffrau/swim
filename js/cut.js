@@ -38,7 +38,7 @@ const Cut=(()=>{
   function update() {
     const {x,plan:p,ticks}=result;
     const name=ticks?.find(t=>t[1]===x[selected])?.[0];
-    const q=p.kind==='path'?'Q = '+coord(mul(result.points[selected],1/p.L)):
+    const q=p.kind==='path'?'Q = '+coord(Model.grid_rlu(result.points[selected],p.L)):
       '|Q| = '+format(x[selected])+' Å⁻¹';
     $('cut-position').textContent=(name?name+' · ':'')+q;
     $('cut-position').title='Column '+(selected+1)+' of '+x.length;

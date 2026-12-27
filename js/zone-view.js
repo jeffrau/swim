@@ -45,7 +45,7 @@ const ZoneView=(()=>{
     try {
       const layout=path_layout(model,plan);
       if (layout.count<=600) for (const v of pathSamples(model,plan,layout).points)
-        marker(point(reciprocalPoint(model,mul(v,1/plan.L))),2.8,ink);
+        marker(point(reciprocalPoint(model,Model.grid_rlu(v,plan.L))),2.8,ink);
     } catch { /* Incomplete paths are editable. */ }
     const markers=zone.points.slice();
     for (const node of nodes) if (!markers.some(p=>norm(sub(node.q,p.q))<extent*1e-8)) markers.push(node);
