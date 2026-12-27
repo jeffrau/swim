@@ -44,12 +44,11 @@ function lattice_patch(model,repeat,preview,showBonds=true) {
   return {nodes,rods,cuts};
 }
 const layer_fade=level=>level===0?0:1-.57*Math.pow(.64,level-1);
-// Vertex maps spin coordinates to a Cartesian moment via F n. Its columns
-// are the images of the local axes, and can include non-unit g factors.
+// A triad denotes the orthonormal site axes, even for a singular moment map.
 function site_vectors(site,selected) {
-  const {norm,transpose,unit}=typeof module!=='undefined'?require('./model.js'):Model;
+  const {norm,site_axes,unit}=typeof module!=='undefined'?require('./model.js'):Model;
   const arrows=[];
-  if (selected) transpose(site.frame).forEach((v,i)=>{
+  if (selected) site_axes(site).forEach((v,i)=>{
     if (norm(v)) arrows.push({axis:i,v:unit(v),color:['#c62828','#707070','#242424'][i]});
   });
   if (norm(site.field)) arrows.push({field:true,v:unit(site.field),color:'#272727'});
@@ -89,7 +88,7 @@ function latticeView(canvas, onPick, onHover) {
       yaw=model.cell.dimension===3 ? 0.59 : model.cell.dimension===1 ? -0.09 : -.68;
       elevation=model.cell.dimension===3 ? 0.48 : 0.665;
     } else {
-      const [x,y,z]=unit(model.cell.vectors[axis]);
+      const [x,y,z]=unit(Array.isArray(axis)?axis:model.cell.vectors[axis]);
       yaw=Math.hypot(x,y)<1e-8 ? 0 : Math.atan2(x,-y);
       elevation=Math.asin(z);
     }
@@ -157,12 +156,12 @@ function latticeView(canvas, onPick, onHover) {
   // Like Vista's triad, keep the axes in front of a collinear spin. Use a
   // common depth above the lattice for both WebGL and software rendering.
   function draw_vectors(nodes,size,spin_half) {
-    const labels=[],front=nodes.reduce((z,n)=>Math.max(z,n.at[2]),0)+size+250;
-    const axes=Math.min(86,Math.max(36,size*.36));
+    const labels=[],positions=[],front=nodes.reduce((z,n)=>Math.max(z,n.at[2]),0)+size+250;
+    const axes=Math.min(100,Math.max(40,size*.43));
     for (const n of nodes) {
       if (!n.central) continue;
       const s=model.sites[n.i];
-      for (const {axis,field,v,color} of site_vectors(s,n.i===selection.site)) {
+      for (const {axis,field,v,color} of site_vectors(s,n.i===selection.site||selection.local_axes?.includes(n.i))) {
         if (field&&!options.fields) continue;
         const start=[n.at[0],n.at[1],front+(field?105:0)];
         const dir=project(v),[tail,length]=field?field_span(s,size,spin_half):[0,axes];
@@ -189,9 +188,14 @@ function latticeView(canvas, onPick, onHover) {
             if(dir[2]>0) circle(x,y,2.7,color);
             else for(const sign of [-1,1]) line([x-3,y-3*sign],[x+3,y+3*sign],1.8,color);
           }
-          const [x,y]=head_on?add(start,[field?14:-14,-10,0]):add(end,mul(dir,11/planar));
+          const offset=head_on?[1,0,0]:mul(dir,1/planar);
+          const anchor=head_on?add(start,[field?14:-14,-10,0]):add(end,mul(offset,11));
+          const side=[-offset[1],offset[0],0];
+          const [x,y]=[0,18,-18,36,-36].map(t=>add(anchor,mul(side,t)))
+            .find(p=>!positions.some(q=>Math.hypot(p[0]-q[0],p[1]-q[1])<17))||anchor;
+          positions.push([x,y]);
           draw_tex(ctx,label,x,y,field?18:16,color,true);
-          if (field) label_boxes.push({...target,x,y,half:9});
+          label_boxes.push({...target,x,y,half:9});
         });
       }
     }
@@ -273,17 +277,19 @@ function latticeView(canvas, onPick, onHover) {
     solids.present();
     draw_origin(directions.groups,project,options.sublattices&&directions.groups.length>1);
     label_boxes.length=0;
+    for (const label of labels) label();
     if (options.labels) for (const n of nodes) if (n.central) {
       const dy=project(unit(sites[n.i].order))[1]<0 ? 1 : -1;
       const offset=n.i===selection.site?1.55:1;
-      const name=sites[n.i].name,y=n.at[1]+dy*r*offset;
+      const name=sites[n.i].name;
       const font='bold italic '+(w<460?13:16)+'px STIX, serif';
       ctx.font=font;
-      const half=ctx.measureText(name).width/2,x=n.at[0]+r+4+half;
+      const half=ctx.measureText(name).width/2;
+      const candidates=[[1,dy],[1,-dy],[-1,dy],[-1,-dy]].map(([a,b])=>[n.at[0]+a*(r+4+half),n.at[1]+b*r*offset]);
+      const [x,y]=candidates.find(([x,y])=>!label_boxes.some(t=>Math.abs(x-t.x)<half+t.half+3&&Math.abs(y-t.y)<19))||candidates[0];
       text(name,x,y,'#171717',font);
       if (!model.symmetry) label_boxes.push({n,label:true,x,y,half:half+3});
     }
-    for (const label of labels) label();
     if (!sites.length) text(model.symmetry?'Add a Wyckoff position':'Add a site to start the model',w/2,h/2,'#676767','17px STIX, serif');
     if (w>270 && h>160) {
       const origin=[51,h-52,0];

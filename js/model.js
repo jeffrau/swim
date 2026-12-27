@@ -229,6 +229,36 @@ function site(i, position) {
     position:[...position], order:[0,0,1], frame:clone(identity), field:[0,0,0] };
 }
 
+// Keep the solver's per-site fields. Older projects with unequal fields
+// implicitly select site editing, without averaging or losing any values.
+const local_fields=m=>!!m.local_fields||m.sites.some(s=>s.field.some((x,i)=>x!==m.sites[0].field[i]));
+function set_field(m,i,v) {
+  if (local_fields(m)) {m.local_fields=true;m.sites[i].field=v;}
+  else for (const s of m.sites) s.field=[...v];
+}
+function make_axes(x,z) {
+  ensure(triple(x)&&triple(z)&&norm(x)&&norm(z),'Enter nonzero x and z directions.');
+  const n=unit(z),b=cross(n,unit(x));
+  ensure(norm(b)>1e-10,'Choose independent x and z directions.');
+  const y=unit(b);
+  return [cross(y,n),y,n].map(v=>v.map(t=>Math.abs(t)<1e-14?0:t));
+}
+function check_axes(rows) {
+  ensure(tensor(rows)&&rows.every(v=>Math.abs(norm(v)-1)<1e-9)&&
+    norm(sub(cross(rows[0],rows[1]),rows[2]))<1e-9,'Use right-handed orthonormal site axes.');
+  return rows;
+}
+// Older site frames may already be a rotation times diagonal scale
+// factors. A general moment matrix, including a shear, does not define axes.
+function site_axes(s) {
+  if (s.axes) return s.axes;
+  const v=transpose(s.frame);
+  if (v.every(a=>norm(a)>0)) {
+    const [x,y,z]=v.map(unit);
+    if (norm(sub(cross(x,y),z))<1e-10&&Math.abs(dot(x,y))<1e-10) return [x,y,z];
+  }
+  return identity;
+}
 function template(id,spin=.5) {
   const [name,dimension,vectors,positions] = lattices[id==='blank'?'square':id];
   const m = {name, spin, units:1, cell:{dimension, vectors:clone(vectors)}, sites:[], groups:[]};
@@ -282,6 +312,10 @@ function validate(m) {
     ensure(named(s.name) && !names.has(s.name),'Give each site a unique name.');
     names.add(s.name);
     ensure(triple(s.position) && triple(cartesian(cell,s.position)) && triple(s.field) && tensor(s.frame),'Invalid site coordinates, field or frame.');
+    if (s.axes!==undefined) check_axes(s.axes);
+    if (s.time!==undefined) ensure(tensor(s.time)&&s.time.every((row,i)=>
+      norm(sub(s.time.map(v=>dot(row,v)),identity[i]))<1e-8&&norm(sub(row,transpose(s.time)[i]))<1e-8),
+      'Use an orthogonal involution for time reversal.');
     ensure(triple(s.order) && norm(s.order)>1e-12 && Number.isFinite(norm(s.order)),'Choose a nonzero order direction.');
     if (Math.abs(norm(s.order)-1)>1e-15) s.order=unit(s.order);
     for (let j=0;j<i;j++) {
@@ -343,7 +377,7 @@ function format(x) {
   }
   return String(Number(x.toPrecision(8)));
 }
-return {identity,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
+return {identity,local_fields,set_field,make_axes,site_axes,check_axes,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
   periodic_axes,cut_bond,momentum_cell,reduced_cell,
   readNumber,format,site,template,matrix,dm,gamma,components,compose,transpose,key,flip,distance,findShells,validate,ensure,native,triple};
 })();

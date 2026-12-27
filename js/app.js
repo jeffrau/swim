@@ -226,7 +226,7 @@ function latticePanel() {
   const length='<div class="cell-controls">'+
     '<div class="row">'+field('Length unit','<span class="inline">'+num('units',model.units,'Length unit')+' Å</span>')+
     edge_controls(model.cell.open,d)+'</div>'+enlarge+'</div>';
-  if (model.symmetry) return block('Unit cell',mode+SymmetryUI.cell(reset)+length,dims)+SymmetryUI.orbits()+exchange;
+  if (model.symmetry) return block('Unit cell',mode+SymmetryUI.cell(reset)+length,dims)+fieldSection()+SymmetryUI.orbits()+exchange;
   const id=Model.preset(model);
   const choices=Model.presets[d].map(key=>[key,({bcc:'BCC · Body-centred cubic',fcc:'FCC · Face-centred cubic'})[key]||Model.lattices[key][0]]);
   if (!id) choices.unshift(['','Custom']);
@@ -237,7 +237,7 @@ function latticePanel() {
     metrics.push('<span>'+tex('\\gamma = '+decimal(Math.acos(Math.min(1,Math.max(-1,cosine)))*180/Math.PI)+'^\\circ')+'</span>');
   }
   return block('Unit cell',mode+presets+axisLabels()+v.slice(0,d).map((a,i)=>vector('cell.vectors.'+i,a,'abc'[i],d)).join('')+
-    '<div class="cell-summary"><div class="metrics">'+metrics.join('')+'</div>'+length+'</div>',dims)+
+    '<div class="cell-summary"><div class="metrics">'+metrics.join('')+'</div>'+length+'</div>',dims)+fieldSection()+
     block('Basis sites',siteList(),plus('addSite','Add site'))+exchange;
 }
 function sitesPanel() {
@@ -246,10 +246,39 @@ function sitesPanel() {
   const list=block('Basis sites',siteList(),plus('addSite','Add site'));
   if (!s) return list;
   const prefix='sites.'+site;
-  return list+orderSection()+
-    block('Local field <small>(meV)</small>',axisLabels()+vector(prefix+'.field',s.field,'B'),
-      norm(s.field)?btn('resetField','Zero','small'):'')+
+  return list+orderSection()+fieldSection()+axesSection()+
     block('Site frame',tensor(prefix+'.frame',s.frame,'Site frame'),btn('resetFrame','Identity','small'));
+}
+function fieldSection() {
+  const s=model.sites[site],local=Model.local_fields(model);
+  if (!s) return '';
+  const toggle=switches('field_scope',[['global','Global'],['local','Local']],local?'local':'global');
+  const row=axisLabels()+vector('sites.'+site+'.field',s.field,'B');
+  return block('Field <small>(meV)</small>',row+
+    (local||norm(s.field)?'<div class="row field-actions">'+
+      (local?'<span class="muted">'+esc(s.name)+' · laboratory axes</span>':'<span class="muted">All sites</span>')+
+      (norm(s.field)?btn('resetField','Zero','small'):'')+'</div>':''),toggle);
+}
+let axes_open=false,local_order=false;
+const rounded=x=>Math.abs(x)<1e-13?'0':fmt(x);
+function axesSection(extra='') {
+  const s=model.sites[site],reference=model.symmetry?model.sites.find(t=>t.orbit===s.orbit):s;
+  const axes=Model.site_axes(reference),own=Model.site_axes(s);
+  const directions=own.map((v,i)=>'<span>'+tex('\\hat{'+bold('xyz'[i])+'}='+tuple(v.map(rounded_decimal)))+'</span>').join('');
+  const body=extra+'<details id="local-axes" '+(axes_open?'open':'')+'><summary>Local axes · '+esc(s.name)+'</summary>'+
+    '<div class="axis-values">'+directions+'</div>'+
+    '<div class="row"><b>Reference · '+esc(reference.name)+'</b><div class="inline">'+
+    btn('flip_axes','Flip','small','title="Reverse the local y and z directions"')+
+    btn('auto_axes',model.symmetry?'Automatic':'Reset','small')+'</div></div>'+
+    axisLabels()+vector('triad.2',axes[2],'z')+vector('triad.0',axes[0],'x')+
+    '<p class="hint">'+tex('\\hat{z}')+' is fixed first. '+tex('\\hat{x}')+' is made perpendicular to it.</p></details>';
+  return block('Site axes',body,btn('view_axes',icon('cube')+'View axes','small','title="View along the sum of the three local axes"'));
+}
+const rounded_decimal=x=>Math.abs(x)<1e-13?0:Number(x.toPrecision(5));
+$('panel').addEventListener('toggle',e=>{if(e.target.id==='local-axes')axes_open=e.target.open;},true);
+function set_axes(next,axes) {
+  const s=next.sites[site],target=next.symmetry?next.symmetry.orbits[s.orbit]:s;
+  if (axes) target.axes=axes;else delete target.axes;
 }
 function display_sites(m) {
   if (!m.spin_axes) return m.sites;
@@ -259,11 +288,12 @@ function orderSection() {
   const s=model.sites[site];
   const colours=Sublattices.classify(display_sites(model));
   const color=Sublattices.moment_colour(colours.by_site[site],view.options.sublattices&&colours.groups.length>1);
-  const direction=vector('sites.'+site+'.order',s.order,'n');
+  const order=local_order?Coordinates.apply(Coordinates.spin(model,site),s.order).map(x=>Math.abs(x)<1e-13?0:x):s.order;
+  const direction=vector(local_order?'local_order':'sites.'+site+'.order',order,'n');
   return block('Spin direction <span class="order-name" style="--color:'+color+'">'+esc(s.name)+'</span>',
-    (model.spin_axes?'<p class="hint">Order in spin axes · field in laboratory axes</p>':'')+
-    '<div id="direction" title="Enter three components or paste a vector. Press Enter to normalize.">'+axisLabels()+direction+'</div>',
-    btn('reverseSite:'+site,icon('flipSpin')+'Flip spin','small'));
+    '<div class="row direction-tools">'+switches('order_axes',[['spin',model.spin_axes?'Spin':'Global'],['local','Local']],local_order?'local':'spin')+
+    btn('reverseSite:'+site,icon('flipSpin')+'Flip spin','small')+'</div>'+
+    '<div id="direction" title="Enter three components or paste a vector. Press Enter to normalize.">'+axisLabels()+direction+'</div>');
 }
 function supercellPanel() {
   const d=model.cell.dimension,repeat=draft.method==='repeat';
@@ -322,12 +352,31 @@ function componentFields(g) {
 function exchangeKind(g) {
   return Number.isFinite(g.J)?'scalar':g.editor==='parts'?'parts':'matrix';
 }
+let manual_local=false,manual_form='cartesian';
+function manual_reference(g) {
+  const links=g.links||(g.mode==='shell'?(g.shell<0?[]:available(shells[g.shell])):[g.link]);
+  return links.find(l=>Model.key(l)===pickedBond?.key)||links[0];
+}
+function manual_view(g) {
+  const link=manual_reference(g);
+  const basis=g.J.flat().map((_,i)=>({tensor:Coordinates.matrix(g.J.flat().map((_,j)=>Number(i===j)))}));
+  const analysis={basis,members:[{link,R:Model.identity}]};
+  return Coordinates.exchange(model,analysis,g.J.flat(),manual_local&&!!link,manual_form);
+}
+function manual_matrix(g,prefix) {
+  const link=manual_reference(g),local=manual_local&&!!link;
+  const body=local||manual_form==='spherical'?SymmetryUI.manual_fields(manual_view(g),manual_form):tensor(prefix+'.J',g.J,'Exchange');
+  return '<div class="row exchange-frame">'+
+    (link?switches('manual_axes',[['global','Global'],['local','Local']],local?'local':'global'):'')+
+    switches('manual_form',[['cartesian','Cartesian'],['spherical','Spherical']],manual_form)+'</div>'+
+    (local?'<p class="hint">Reference '+linkTitle(link)+' · one shared exchange matrix</p>':'')+body;
+}
 function exchangeFields(g,prefix) {
   const kind=exchangeKind(g);
   return field('Name',textBox(prefix+'.name',g.name,'Exchange name'))+
     '<div class="exchange-kind">'+switches('kind',[['scalar','Isotropic'],['parts','Components'],['matrix','Matrix']],kind)+'</div>'+
     (kind==='scalar'?field('Coupling '+math_name(g.name),num(prefix+'.J',g.J,'Coupling')):
-      kind==='parts'?componentFields(g):tensor(prefix+'.J',g.J,'Exchange'));
+      kind==='parts'?componentFields(g):manual_matrix(g,prefix));
 }
 function usedBonds() { return new Set(model.groups.flatMap(g=>g.links.map(Model.key))); }
 function available(s) {
@@ -402,6 +451,11 @@ function showModel(reset=false) {
   }
   const hint=$('hint');
   if (model.symmetry) SymmetryUI.selection(select);
+  else if (tab==='exchanges'&&manual_local) {
+    const target=draft||model.groups[group];
+    const ref=target?.J&&exchangeKind(target)==='matrix'&&manual_reference(target);
+    if (ref) select.local_axes=[ref.a,ref.b];
+  }
   hint.hidden=!draft || ['wyckoff','supercell'].includes(draft.mode)&&!draft.preview;
   if (!hint.hidden) hint.textContent=draft.mode==='supercell'?'Magnetic supercell · preview':
     draft.mode==='wyckoff'?'Preview · '+plural(draft.preview.sites.length-model.sites.length,'new site')+' per cell':
@@ -488,6 +542,9 @@ function pick(hit) {
   if (hit?.n) {
     selectSite(hit.n.i,hit.spin);
     if (hit.label) $('panel').querySelector('[data-set="sites.'+site+'.name"]')?.select();
+    if (hit.axis!=null && $('local-axes')) {
+      $('local-axes').open=true;$('local-axes').scrollIntoView({block:'nearest'});
+    }
     if (hit.field) {
       const input=$('panel').querySelector('[data-set="sites.'+site+'.field.0"]');
       input?.select();input?.scrollIntoView({block:'nearest'});
@@ -512,7 +569,7 @@ function hover(hit,p) {
     const s=(draft?.preview||model).sites[hit.n.i];
     if (!s) {tip.hidden=true;return;}
     tip.innerHTML=esc(s.name)+' · '+(hit.field?math_coord(s.field,'B')+' meV':
-      hit.axis!=null?tex('\\hat{'+bold('xyz'[hit.axis])+'} = '+tuple(unit(Model.transpose(s.frame)[hit.axis]))):
+      hit.axis!=null?tex('\\hat{'+bold('xyz'[hit.axis])+'} = '+tuple(Model.site_axes(s)[hit.axis])):
       math_coord(add(s.position,hit.n.t)));
   } else {
     const displayed=draft?.preview||model,g=displayed.groups[hit.rod.index];
@@ -533,6 +590,10 @@ function handleAction(action) {
   if (act==='coords'&&pending.has('position')) return guard_inputs();
   if (act==='resetField') pending.delete('sites.'+site+'.field');
   if (act==='resetFrame') pending.delete('sites.'+site+'.frame');
+  if (act==='manual_axes'||act==='manual_form') {
+    if (act==='manual_axes') manual_local=k==='local';else manual_form=k;
+    return render();
+  }
   if (act==='auto_colour'||act==='colour_scale'||act==='channel') pending.delete('c_range');
   if (act==='reset_energy') pending.delete('y_range');
   if (act==='fit_cut'||act==='reset_cut'||act==='channel') pending.delete('cut_range');
@@ -593,6 +654,7 @@ function handleAction(action) {
       let n=model.sites.length;
       const s=Model.site(n,[0,0,0]);
       if (model.spin_axes) s.frame=clone(model.spin_axes);
+      if (model.sites.length&&!Model.local_fields(model)) s.field=[...model.sites[0].field];
       while (model.sites.some(r=>r.name===s.name)) s.name=Model.site(++n,[]).name;
       for (let d=1;;d++) {
         s.position=[d===1?0:1/d,0,0];
@@ -616,7 +678,26 @@ function handleAction(action) {
         group=0;
       },true);
     }
-    case 'resetField':return edit(m=>m.sites[site].field=[0,0,0]);
+    case 'field_scope':
+      if ((k==='local')===Model.local_fields(model)) return;
+      return edit(m=>{
+        if (k==='local') m.local_fields=true;
+        else {
+          delete m.local_fields;
+          for (const s of m.sites) s.field=[...m.sites[site].field];
+        }
+      });
+    case 'order_axes':
+      if (pending.has('local_order')||pending.has('sites.'+site+'.order')) return guard_inputs();
+      local_order=k==='local';return render();
+    case 'view_axes':return view.orient(Model.site_axes(model.sites[site]).reduce(add));
+    case 'auto_axes':pending.delete('triad');return edit(m=>set_axes(m,null));
+    case 'flip_axes':return edit(m=>{
+      const s=m.sites[site],first=m.symmetry?m.sites.find(t=>t.orbit===s.orbit):s;
+      const [x,y,z]=Model.site_axes(first);
+      set_axes(m,[x,mul(y,-1),mul(z,-1)]);
+    });
+    case 'resetField':return edit(m=>Model.set_field(m,site,[0,0,0]));
     case 'resetFrame':return edit(m=>m.sites[site].frame=clone(Model.identity));
     case 'supercell':
       tab='lattice';
@@ -697,7 +778,29 @@ function inputChanged(el,values) {
     el.value=Model.preset(model);
     return;
   }
+  if (path.startsWith('triad.')) return edit(m=>{
+    const s=m.sites[site],first=m.symmetry?m.sites.find(t=>t.orbit===s.orbit):s;
+    const state={triad:clone(Model.site_axes(first))};
+    for (const [key,v] of Object.entries(values)) setValue(state,key,v);
+    set_axes(m,Model.make_axes(state.triad[0],state.triad[2]));
+  });
+  if (path.startsWith('local_order.')) return edit(m=>{
+    const A=Coordinates.spin(m,site),state={local_order:Coordinates.apply(A,m.sites[site].order)};
+    for (const [key,v] of Object.entries(values)) setValue(state,key,v);
+    m.sites[site].order=Coordinates.apply(Model.transpose(A),state.local_order);
+  });
+  if (/^sites\.\d+\.field\./.test(path)) return edit(m=>{
+    const i=+path.split('.')[1],v=[...m.sites[i].field];
+    for (const [key,x] of Object.entries(values)) v[+key.split('.').pop()]=x;
+    Model.set_field(m,i,v);
+  });
   if (model.symmetry && SymmetryUI.change(path,value)) return;
+  if (path.startsWith('manual_coord.')) {
+    const target=draft||model.groups[group],view=manual_view(target);
+    const next=Coordinates.matrix(Coordinates.update(target.J.flat(),view.items[+path.split('.')[1]],value));
+    if (draft) {draft.J=next;return render();}
+    return edit(m=>m.groups[group].J=next);
+  }
   if (path.startsWith('parts.')) {
     const target=draft||model.groups[group],parts=Model.components(target.J,target.isotropic);
     setValue(parts,path.slice(6),value);
@@ -738,6 +841,7 @@ function read_direction(text) {
 const pending=new Map();
 function input_group(path) {
   if (!path) return;
+  if (/^(triad|local_order)\./.test(path)) return path.split('.')[0];
   if (/^plane\.(origin|u|v)\./.test(path)) return 'plane.axes';
   if (/^cell\.vectors\./.test(path)) return 'cell.vectors';
   if (/^symmetry\.params\./.test(path)) return 'symmetry.params';

@@ -389,6 +389,23 @@ dialog::backdrop {background:#1d1d1d40}
 
 /* Crystal and bond editors */
 .cell-choice select, .orbit-select select {flex:1;width:100%}
+.direction-tools,.field-actions,.exchange-frame,.exchange-format {margin-block:8px}
+.direction-tools,.exchange-frame {flex-wrap:wrap}
+.field-actions {font-size:14px}
+#local-axes,.g-values {margin-block:8px}
+#local-axes summary,.g-values summary {cursor:pointer;color:var(--muted);padding-block:4px}
+#local-axes .row {margin-top:10px}
+.axis-values {display:grid;gap:5px;padding:8px;background:var(--subtle);font-size:15px}
+.exchange-format button {padding-inline:5px}
+.operator-wrap {max-width:100%;overflow:auto;margin-block:12px}
+.operator-matrix {display:grid;grid-template-columns:30px repeat(3,minmax(max-content,1fr));text-align:center;align-items:center}
+.operator-matrix>* {padding:6px 4px}
+.operator-matrix b {font-weight:400;color:var(--muted)}
+.operator-matrix span:not(:first-child) {background:var(--subtle);border:1px solid white}
+.parameters.tensor-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+@container (max-width:330px) {
+  .exchange-format button {font-size:14px;padding-inline:3px}
+}
 .parameters {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px}
 .parameters .field {gap:6px}
 .parameters .field>span {white-space:nowrap}

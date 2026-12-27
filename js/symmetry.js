@@ -3,6 +3,7 @@
 // and every directed bond in one primitive basis before export.
 const Symmetry=(()=>{
 const M=typeof module!=='undefined'?require('./model.js'):Model;
+const vista=typeof module!=='undefined'?require('./vista-site.js'):VistaSite;
 const tables=typeof module!=='undefined'?require('./groups.js'):MoyoGroups;
 const {add,sub,mul,dot,norm,ensure,transpose,reciprocal,identity}=M;
 const apply=(a,v)=>a.map(row=>dot(row,v));
@@ -114,6 +115,67 @@ function mappings(m,ops) {
     return {...op,sites,spin_rotation};
   });
 }
+// Site axes are rows in the laboratory frame. Transport an orbit's
+// reference triad with a proper carrier, preferring lab-axis preserving
+// operations when the site stabilizer permits more than one choice.
+const proper=R=>dot(R[0],M.cross(R[1],R[2]))<0?R.map(v=>mul(v,-1)):R;
+const clean_matrix=A=>A.map(row=>row.map(clean));
+const representation_cache=new Map();
+function site_info(m,orbit,full=true) {
+  const ref=m.sites.findIndex(s=>s.orbit===orbit);
+  const rotations=context(m).filter(op=>op.sites[ref].i===ref).map(op=>clean_matrix(op.R));
+  const key=rotations.flat(2).map(x=>x.toFixed(10)).join(',');
+  let info=representation_cache.get(key);
+  if (!info||full&&!info.doublets) {
+    info=full?vista.siteRepresentations(rotations):vista.localPointGroup(rotations);
+    representation_cache.set(key,info);
+  }
+  return info;
+}
+function site_actions(m,ops) {
+  const U=m.spin_axes||identity,carriers=[],scores=[];
+  for (const [i,orbit] of m.symmetry.orbits.entries()) {
+    const ref=m.sites.findIndex(s=>s.orbit===i);
+    const info=site_info(m,i,!!orbit.doublet);
+    const axes=orbit.axes?M.check_axes(orbit.axes):info.axes;
+    for (const op of ops) {
+      const j=op.sites[ref].i,R=proper(op.R);
+      const score=R.reduce((s,r,k)=>s+Math.abs(r[k]),0);
+      if (j===ref) carriers[j]=identity;
+      else if (!carriers[j]||score>scores[j]+1e-9) {carriers[j]=R;scores[j]=score;}
+    }
+    const indices=m.sites.flatMap((s,k)=>s.orbit===i?[k]:[]);
+    for (const j of indices) m.sites[j].axes=clean_matrix(product(axes,transpose(carriers[j])));
+    if (!orbit.doublet) continue;
+    const state=info.doublets().find(d=>d.key===orbit.doublet);
+    ensure(state,'Choose a doublet of the current site group.');
+    // Vista's doublet rotations use its natural frame, independent of
+    // the editable display convention. Embed tau in the solver spin basis.
+    const local=j=>product(info.axes,product(transpose(carriers[j]),U));
+    const parity=identity.map((v,k)=>mul(v,state.parity[k]));
+    for (const j of indices) {
+      const A=local(j),inv=transpose(A);
+      for (const op of ops) {
+        const k=op.sites[j].i,B=local(k);
+        const R=product(product(transpose(U),proper(op.R)),U);
+        const operation=product(B,product(R,inv));
+        const g=info.pointGroup.elements.findIndex(e=>same(proper(e.cartesian).flat(),operation.flat()));
+        ensure(g>=0,'Cannot match the site operation to this doublet.');
+        op.tau??=[];
+        op.tau[j]=clean_matrix(product(transpose(B),product(state.rotations[g],A)));
+        op.time??=[];
+        op.time[j]=clean_matrix(product(inv,product(parity,A)));
+      }
+    }
+  }
+}
+const odd=identity.map(row=>mul(row,-1));
+const spin_map=(op,i)=>op.tau?.[i]||proper(op.spin_rotation||op.R);
+const time_map=(op,i)=>op.time?.[i]||odd;
+const carry=(A,X,B)=>product(product(A,X),transpose(B));
+function transform_tensor({R,left,right},J) {
+  return left?carry(left,J,right):rotate(R,J);
+}
 function transform({a,b,shift},op) {
   const from=op.sites[a],to=op.sites[b];
   return {a:from.i,b:to.i,shift:add(apply(op.W,shift),sub(to.shift,from.shift)).map(clean)};
@@ -155,22 +217,41 @@ function allowed(stabilizer) {
   block(['Γxx','Γyy','Γxy','Γxz','Γyz'],gamma,j=>[j[0][0],j[1][1],j[0][1],j[0][2],j[1][2]]);
   return basis;
 }
+// Project the nine independent entries, including time reversal. The
+// rotations of two pseudospins need not be the same even within an orbit.
+function projected_basis(stabilizer,ta,tb,letter) {
+  const rows=identity.flat().map((_,i)=>{
+    const trial=mat(Array.from({length:9},(_,k)=>Number(k===i)));
+    const even=mat(mul(add(trial.flat(),carry(ta,trial,tb).flat()),.5));
+    let sum=Array(9).fill(0);
+    for (const op of stabilizer) {
+      const image=transform_tensor(op,even);
+      sum=add(sum,(op.swapped?transpose(image):image).flat());
+    }
+    return mul(sum,1/stabilizer.length);
+  });
+  return echelon(rows).map(row=>{
+    const i=row.findIndex(x=>x!==0);
+    return {label:letter+'xyz'[Math.floor(i/3)]+'xyz'[i%3],tensor:mat(row),initial:0};
+  });
+}
 function analyse({a,b,shift},ops) {
-  const ref={a,b,shift};
+  const ref={a,b,shift},pseudo=!!(ops[0].tau?.[a]||ops[0].tau?.[b]);
   const members=new Map(),stabilizer=[],key=M.key(ref);
   members.set(key,{link:ref,R:identity});
   for (const op of ops) {
     const link=transform(ref,op),id=M.key(link);
-    const R=op.spin_rotation??op.R;
-    if (!members.has(id)) members.set(id,{link,R});
-    if (key===id) stabilizer.push({R,swapped:ref.a!==link.a||!same(ref.shift,link.shift)});
+    const map=pseudo?{left:spin_map(op,a),right:spin_map(op,b)}:{R:op.spin_rotation??op.R};
+    if (!members.has(id)) members.set(id,{link,...map});
+    if (key===id) stabilizer.push({...map,swapped:ref.a!==link.a||!same(ref.shift,link.shift)});
   }
-  return {ref,basis:allowed(stabilizer),members:[...members.values()]};
+  const basis=pseudo?projected_basis(stabilizer,time_map(ops[0],a),time_map(ops[0],b),'J'):allowed(stabilizer);
+  return {ref,basis,pseudo,members:[...members.values()]};
 }
 function imageBasis({basis,members},index) {
-  const {R}=members[index];
+  const member=members[index];
   // Clean roundoff on the dimensionless coefficients, never on an energy.
-  return basis.map(({label,tensor})=>[label,rotate(R,tensor).flat().map(clean)]);
+  return basis.map(({label,tensor})=>[label,transform_tensor(member,tensor).flat().map(clean)]);
 }
 function evaluate(analysis,values) {
   ensure(Array.isArray(values)&&values.length===analysis.basis.length&&values.every(Number.isFinite),'Check the independent exchange parameters.');
@@ -184,12 +265,22 @@ function evaluate(analysis,values) {
 }
 
 const cache=new WeakMap();
-// A symmetric moment tensor in Cartesian spin coordinates transforms as
-// R g Rᵀ. Project its six entries with the site's own stabilizer, then use
-// the independent Cartesian entries as the parameters of the whole orbit.
+// Generic spins have a symmetric Cartesian moment tensor R g Rᵀ.
+// A doublet instead intertwines the axial-vector and pseudospin actions.
+// Keep the laboratory field on the left, and compose U only on export
+// to the expanded site frame.
+function moment_action(m,op,ref) {
+  if (!op.tau?.[ref]) return {R:op.R};
+  const U=m.spin_axes||identity;
+  return {left:proper(op.R),right:carry(U,spin_map(op,ref),U)};
+}
 function moment_basis(m,orbit) {
   const ref=m.sites.findIndex(s=>s.orbit===orbit);
   const ops=context(m).filter(op=>op.sites[ref].i===ref);
+  if (ops[0].tau?.[ref]) {
+    const U=m.spin_axes||identity;
+    return projected_basis(ops.map(op=>moment_action(m,op,ref)),odd,carry(U,time_map(ops[0],ref),U),'g');
+  }
   const names=['xx','yy','zz','xy','xz','yz'];
   const unpack=([a,b,c,d,e,f])=>[[a,d,e],[d,b,f],[e,f,c]];
   const rows=names.map((_,i)=>{
@@ -216,7 +307,7 @@ function expand_moment(m,orbit,values) {
   for (const op of context(m)) {
     const {i}=op.sites[ref];
     if (done.has(i)) continue;
-    m.sites[i].frame=rotate(op.R,tensor);
+    m.sites[i].frame=transform_tensor(moment_action(m,op,ref),tensor);
     done.add(i);
   }
 }
@@ -224,6 +315,7 @@ function context(m) {
   if (!cache.has(m)) {
     const info=byModel(m),g=geometry(m.cell.dimension,info,m.symmetry.params);
     cache.set(m,mappings(m,g.ops));
+    site_actions(m,cache.get(m));
   }
   return cache.get(m);
 }
@@ -242,7 +334,7 @@ function rebuild(m) {
   ensure(info && Number.isInteger(s.number)&&Array.isArray(s.orbits)&&Array.isArray(s.terms),'Choose a valid symmetry group.');
   const g=geometry(d,info,s.params);
   m.cell={dimension:d,vectors:g.vectors,...(m.cell.open?{open:m.cell.open}:{})};
-  const prior=m.sites;
+  const prior=m.sites,shared=!M.local_fields(m)&&prior[0]?.field;
   m.sites=[];
   for (const [orbit,seed] of s.orbits.entries()) {
     const points=expand(d,info,g,seed);
@@ -250,7 +342,7 @@ function rebuild(m) {
       const index=m.sites.length,site=M.site(index,p.position);
       site.name=String.fromCharCode(65+orbit%26)+(orbit>=26?'_'+(orbit+1)+'_':'')+(points.length>1?i+1:'');
       site.order=prior[index]?.order||[0,0,1];
-      site.field=prior[index]?.field||[0,0,0];
+      site.field=prior[index]?.field||(shared?[...shared]:[0,0,0]);
       m.sites.push({...site,orbit,offset:p.offset});
     }
   }
@@ -258,8 +350,10 @@ function rebuild(m) {
   M.validate(m);
   const ops=mappings(m,g.ops);
   cache.set(m,ops);
+  site_actions(m,ops);
   for (const [i,orbit] of s.orbits.entries()) {
     if (orbit.g!==undefined) expand_moment(m,i,orbit.g);
+    else if (orbit.doublet) expand_moment(m,i,project(moment_basis(m,i),identity));
   }
   if (m.spin_axes) for (const site of m.sites) site.frame=product(site.frame,m.spin_axes);
   for (const term of s.terms) {
@@ -298,8 +392,12 @@ function create(d,number,spin=.5) {
 }
 function detach(model) {
   const m=M.clone(model);
+  const op=context(model)[0];
   delete m.symmetry;
-  m.sites.forEach(s=>{delete s.orbit;delete s.offset;});
+  m.sites.forEach((s,i)=>{
+    if (op.time?.[i]) s.time=op.time[i];
+    delete s.orbit;delete s.offset;
+  });
   const names=new Set(m.groups.map(g=>g.name));
   m.groups=m.groups.flatMap(g=>{
     const distinct=[];
@@ -320,6 +418,40 @@ function detach(model) {
   });
   return M.validate(m);
 }
-return {tables,centering,byModel,fields,defaults,fixed_gamma,parameter_slots,entry,create,expand,geometry,context,transform,analyse,available,imageBasis,evaluate,addExchange,removeOrbit,rebuild,detach,moment_basis};
+// Least-squares coefficients of a reference tensor in a new allowed
+// subspace. Orthogonalize the small independent basis, retaining its
+// coordinate transform. This also handles a completely forbidden tensor.
+function project(basis,tensor) {
+  const result=basis.map(()=>0),orthogonal=[];
+  for (const [i,b] of basis.entries()) {
+    let v=b.tensor.flat(),weights=basis.map((_,j)=>Number(i===j));
+    for (const q of orthogonal) {
+      const c=dot(v,q.v);
+      v=sub(v,mul(q.v,c));weights=sub(weights,mul(q.weights,c));
+    }
+    const scale=1/norm(v);
+    v=mul(v,scale);weights=mul(weights,scale);
+    orthogonal.push({v,weights});
+    const value=dot(v,tensor.flat());
+    weights.forEach((w,j)=>result[j]+=value*w);
+  }
+  return result;
+}
+function set_doublet(m,i,key) {
+  const orbit=m.symmetry.orbits[i],ref=m.sites.find(s=>s.orbit===i);
+  const g=product(ref.frame,transpose(m.spin_axes||identity)),prior=m.groups,terms=m.symmetry.terms;
+  if (key) orbit.doublet=key;else delete orbit.doublet;
+  delete orbit.g;
+  m.symmetry.terms=[];rebuild(m);
+  orbit.g=project(moment_basis(m,i),g);
+  for (const [k,term] of terms.entries()) {
+    const l=prior[k].links[0];
+    if (m.sites[l.a].orbit===i||m.sites[l.b].orbit===i)
+      term.values=project(analyse(l,context(m)).basis,l.J);
+  }
+  m.symmetry.terms=terms;
+  return rebuild(m);
+}
+return {spin_map,time_map,site_info,set_doublet,project,tables,centering,byModel,fields,defaults,fixed_gamma,parameter_slots,entry,create,expand,geometry,context,transform,analyse,available,imageBasis,evaluate,addExchange,removeOrbit,rebuild,detach,moment_basis};
 })();
 if (typeof module!=='undefined') module.exports=Symmetry;

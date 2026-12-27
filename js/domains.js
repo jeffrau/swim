@@ -30,27 +30,30 @@ const Domains=(()=>{
           M.periodic_axes(m.cell).some(j=>op.W[k][j]!==0) ||
           op.sites.some(s=>s.shift[k]!==op.sites[0].shift[k])))) continue;
         const sign=Math.sign(det(op.R));
-        const lab=op.R.map(v=>mul(v,sign)),axial=op.spin_rotation.map(v=>mul(v,sign));
+        const lab=op.R.map(v=>mul(v,sign)),axial=j=>S.spin_map(op,j);
         // The frame maps spin components to lab moments. No inverse g is required.
-        if (op.sites.some(({i},j)=>!match(product(lab,m.sites[j].frame),product(m.sites[i].frame,axial)) ||
-            !near(apply(axial,fields[j]),fields[i]))) continue;
+        if (op.sites.some(({i},j)=>!match(product(lab,m.sites[j].frame),product(m.sites[i].frame,axial(j))) ||
+            !near(apply(axial(j),fields[j]),fields[i]))) continue;
         let preserves=true;
         for (const bond of bonds.values()) {
           const image=S.transform(bond,op),target=bonds.get(M.key(image));
           if (!target) {preserves=false;break;}
           const forward=target.a===image.a && near(target.shift,image.shift);
-          const J=product(axial,product(bond.J,transpose(axial)));
+          const J=product(axial(bond.a),product(bond.J,transpose(axial(bond.b))));
           if (!match(J,forward?target.J:transpose(target.J))) {preserves=false;break;}
         }
         if (!preserves) continue;
         const state=[];
-        op.sites.forEach(({i},j)=>state[i]=unit(apply(axial,order[j])));
+        op.sites.forEach(({i},j)=>state[i]=unit(apply(axial(j),order[j])));
         add(state);operations++;
       }
       M.ensure(operations,'No symmetry operation preserved the model.');
     }
     const spatial=orders.length;
-    if (zero && reverse) for (const state of orders.slice()) add(state.map(v=>mul(v,-1)));
+    if (zero && reverse) {
+      const op=m.symmetry?S.context(m)[0]:null;
+      for (const state of orders.slice()) add(state.map((v,j)=>op?apply(S.time_map(op,j),v):m.sites[j].time?apply(m.sites[j].time,v):mul(v,-1)));
+    }
     return {orders,operations,spatial,zero};
   }
   return {orbit};

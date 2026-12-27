@@ -20,7 +20,8 @@ const Examples=(()=>{
   const triangle={number:80,letters:'ab',params:{a:Math.sqrt(3)},
     bonds:[[0,1,[-1,-1,0],[1,0,0],'J1a'],[1,2,[-1,0,0],[1,0,0],'J1b']]};
   const triangle_path=[gamma,['K',1,0,0],['M',1,-.5,0],gamma];
-  const titanate={dimension:3,number:227,letters:'d'};
+  // Explicit local convention of the tabulated exchange parameters.
+  const titanate={dimension:3,number:227,letters:'d',axes:M.make_axes([-2,1,1],[1,1,1])};
   // In Cartesian spin coordinates g = g_perp I + (g_parallel - g_perp) z zᵀ.
   // The representative local z axis is [111]. The editor propagates g.
   const trigonal=(perp,parallel)=>[(2*perp+parallel)/3,(parallel-perp)/3];
@@ -119,7 +120,7 @@ const Examples=(()=>{
     m.units=e.units??1;
     if (e.spin_axes) m.spin_axes=M.clone(e.spin_axes);
     Object.assign(m.symmetry.params,e.params);
-    m.symmetry.orbits=[...e.letters].map(letter=>({letter,xyz:[...zero],...(e.g?{g:[...e.g]}:{})}));
+    m.symmetry.orbits=[...e.letters].map(letter=>({letter,xyz:[...zero],...(e.axes?{axes:M.clone(e.axes)}:{}),...(e.g?{g:[...e.g]}:{})}));
     S.rebuild(m);
     m.sites.forEach((site,i)=>{
       site.order=M.unit(e.order[i]);
