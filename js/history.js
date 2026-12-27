@@ -1,7 +1,7 @@
 "use strict";
 // The compact catalogue and the full binary snapshots commit together.
 // IndexedDB's structured clone preserves typed arrays, including non-finite
-// samples. Listing previous runs never has to load the spectra themselves.
+// samples. Keep sizes in the catalogue so listing runs stays inexpensive.
 const RunHistory=(()=>{
   const last_key=storage+'.last_run',modal=$('runs'),list=$('runs-list'),filter=$('runs-filter');
   const status=$('runs-status'),undo=$('undo-remove');
@@ -30,6 +30,33 @@ const RunHistory=(()=>{
       };
     });
   }
+  // Estimate saved payload, excluding browser-specific indexing, compression
+  // and object headers. Structured clone keeps a shared buffer only once.
+  function saved_bytes(data) {
+    const seen=new Set();
+    function size(value) {
+      if (value==null) return 0;
+      if (typeof value==='string') return value.length*2;
+      if (typeof value==='number') return 8;
+      if (typeof value==='boolean') return 1;
+      if (ArrayBuffer.isView(value)) return size(value.buffer);
+      if (seen.has(value)) return 0;
+      seen.add(value);
+      if (value instanceof ArrayBuffer) return value.byteLength;
+      if (Array.isArray(value)) return value.reduce((total,v)=>total+size(v),0);
+      let bytes=0;
+      for (const key of Object.keys(value)) bytes+=size(key)+size(value[key]);
+      return bytes;
+    }
+    return size(data);
+  }
+  function size_label(bytes) {
+    if (bytes==null) return '…';
+    const units=['B','KiB','MiB','GiB'];
+    let i=0;
+    while (bytes>=1024&&i<units.length-1) {bytes/=1024;i++;}
+    return '≈ '+Number(bytes.toPrecision(3))+' '+units[i];
+  }
   function summary({model:m,plan:p,x,y,residuals}) {
     const field=Model.local_fields(m)?null:m.sites[0].field;
     return {when:Date.now(),name:m.name,kind:p.kind,channel:p.channel,linear:p.linear,field,
@@ -39,6 +66,7 @@ const RunHistory=(()=>{
       route:p.kind==='path'?p.path.map(t=>t[0]).join(' → '):''};
   }
   function store_run(data,record=summary(data)) {
+    record.bytes??=saved_bytes(data);
     return transaction('readwrite',(catalogue,spectra,done)=>{
       // A failed structured clone must also roll back the catalogue entry.
       const add=catalogue.add(record);
@@ -135,7 +163,7 @@ const RunHistory=(()=>{
       return '<div class="run-row"><button class="open-run" data-run="'+id+'" aria-current="'+(id===current)+'">'+
         '<span class="run-line"><strong>'+math_title(name)+'</strong><time>'+esc(date)+'</time></span>'+
         '<span class="run-line"><span>'+labels[kind]+' · '+method+' · '+projections[channel]+mixture+'</span>'+
-          '<span class="muted">'+count_label+'</span></span>'+
+          '<span class="muted">'+count_label+' · <span class="run-size" title="Estimated saved data, excluding browser overhead">'+size_label(row.bytes)+'</span></span></span>'+
         '<span class="run-settings">'+(grid.length?tex('L = '+grid.join('\\times ')):'Finite cluster')+' · '+
           tex('T = '+quantity(temp))+' K · '+esc(lo+' – '+hi)+' meV · '+nw+' energies · '+
           tex('\\delta = '+quantity(delta))+' meV'+(field?' · '+field:'')+'</span>'+
@@ -153,6 +181,29 @@ const RunHistory=(()=>{
     catch {status.textContent='Could not access this calculation. Check browser storage and try again.';}
     finally {list.inert=undo.disabled=filter.disabled=false;}
   }
+  // Upgrade older runs one at a time, only while History is open. Recheck
+  // both records in one transaction in case another tab removed the run.
+  async function fill_sizes() {
+    for (const row of entries) {
+      if (!modal.open) return;
+      if (row.bytes!=null||!entries.includes(row)) continue;
+      row.bytes=await transaction('readwrite',(catalogue,spectra,done)=>{
+        const get=catalogue.get(row.id);
+        get.onsuccess=()=>{
+          const record=get.result;
+          if (!record||record.bytes!=null) return done(record?.bytes);
+          const run=spectra.get(row.id);
+          run.onsuccess=()=>{
+            if (!run.result) return;
+            record.bytes=saved_bytes(run.result);
+            catalogue.put(record);done(record.bytes);
+          };
+        };
+      });
+      const label=list.querySelector('[data-run="'+row.id+'"] .run-size');
+      if (label) label.textContent=size_label(row.bytes);
+    }
+  }
   async function show() {
     removed=null;filter.value='';list.replaceChildren();undo.hidden=true;
     status.textContent='Opening history…';modal.showModal();
@@ -163,6 +214,9 @@ const RunHistory=(()=>{
         rows.onsuccess=()=>done(rows.result.reverse());
       });
       draw_list();
+      fill_sizes().catch(()=>{
+        if (modal.open) status.textContent='Some saved sizes are unavailable.';
+      });
     });
     list.scrollTop=0;
   }

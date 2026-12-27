@@ -209,7 +209,10 @@ aside.energy-below .energy-jump {display:flex}
 #plot-tools.result-tools {width:100%;display:grid;grid-template-columns:auto 1fr auto auto;gap:12px}
 .result-tools .switch {width:max-content}
 .overlay-choice {font-size:15px;gap:6px}
-.overlays {gap:12px}
+.overlays {gap:4px 12px;flex-wrap:wrap}
+.overlays .overlay-choice {flex:none}
+.dressed-key,.linear-key {width:18px;border-top:2px dashed #131313}
+.linear-key {border-top:2px solid #1958ad}
 .colour-tools {grid-column:-3;grid-row:1;justify-self:end}
 .colour-tools select,#export-plot,.colour-tools [data-act=auto_colour] {font-size:15px;padding:4px 9px}
 .colour-tools [data-act=auto_colour] {gap:3px}

@@ -365,7 +365,8 @@ function sampling_bytes(m,p) {
   if (p.kind==='path') {
     const {count,group}=path_layout(m,p);
     const n=m.sites.length;
-    return 8*(count*(6+4*p.nw+group.length*(n+n*(n+1)/2+(p.domains?3:0)))+p.nw);
+    const bands=p.self_consistent==='quartic'?2*n:n;
+    return 8*(count*(6+4*p.nw+group.length*(bands+n*(n+1)/2+(p.domains?3:0)))+p.nw);
   }
   const samples=check_map(m,p),plane=p.kind==='plane',d=Model.periodic_axes(m.cell).length;
   const pixels=plane?samples:p.powder.n*p.nw;
@@ -643,17 +644,22 @@ async function path_request(worker,q,p,group) {
 async function path_spectrum(m,p,path,workers,progress,group,tasks) {
   const {nw}=p,n=path.x.length;
   const channels=Array.from({length:4},()=>new Float64Array(n*nw));
-  const modes=Array.from({length:m.sites.length*group.length},()=>new Float64Array(n));
+  const bands=()=>Array.from({length:m.sites.length*group.length},()=>new Float64Array(n));
+  const modes=bands(),linear_modes=p.self_consistent==='quartic'?bands():null;
   const edges=[new Float64Array(n).fill(Infinity),new Float64Array(n).fill(-Infinity)];
   let onsets,y,expectations;
   await solve_points(workers,tasks.length,(worker,k)=>path_request(worker,tasks.at(k).q,p,group),(point,k)=>{
     y=point.ws;expectations??=point.expectations;
     // Sort at each Q without assigning eigenvectors at crossings.
     const energies=Array.from(point.energies).sort((a,b)=>a-b);
+    if (linear_modes) Model.ensure(point.linear_energies?.length===m.sites.length,
+      'Reload Vertex to load the solver with linear comparison bands.');
     for (const [j,i] of tasks.at(k).uses) {
       // Only intensities are averaged. Keep individual branches and
       // the outer edges of the union of the contributing continua.
       energies.forEach((e,b)=>modes[j*m.sites.length+b][i]=e);
+      // The harmonic eigensolver already returns energies in ascending order.
+      if (linear_modes) point.linear_energies.forEach((e,b)=>linear_modes[j*m.sites.length+b][i]=e);
       edges[0][i]=Math.min(edges[0][i],point.edges[0]);
       edges[1][i]=Math.max(edges[1][i],point.edges[1]);
       if (point.onsets?.length>1) {
@@ -665,7 +671,7 @@ async function path_spectrum(m,p,path,workers,progress,group,tasks) {
       curves.forEach((row,h)=>row.forEach((value,w)=>channels[h][w*n+i]+=weight*value));
     }
   },progress);
-  return {...path,channels,y,modes,edges,onsets,expectations};
+  return {...path,channels,y,modes,linear_modes,edges,onsets,expectations};
 }
 // Partial bins carry only their overlap with the visible energy window.
 function integrate_window({plan:p,channels,x,y},lo,hi) {

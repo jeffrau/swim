@@ -19,7 +19,7 @@ try {
 function domain_choices(m,p,error) {
   const d=p.domains,mode=d?.mode??'single';
   const options=[['single','Single domain']];
-  if (m.sites.length) options.push(['symmetry','Symmetry orbit']);
+  if (m.sites.length) options.push(['symmetry','Domain average']);
   for (const n of [2,3,4,6]) options.push([String(n),n+'-fold rotation']);
   const selector=field('Domains',choose('domain_mode',options,mode,'Domains'));
   if (!d) return selector;
@@ -318,6 +318,7 @@ $('exports-menu').onclick=e=>{
 };
 $('plot-tools').onchange=e=>{
   if (e.target.id==='show-modes') Cut.overlay=e.target.checked;
+  else if (e.target.id==='show-linear-modes') Cut.linear=e.target.checked;
   else if (e.target.id==='show-continuum') {
     const auto=energy_limits.every((v,i)=>v===full_window()[i]);
     Cut.continuum=e.target.checked;
@@ -629,8 +630,12 @@ function showCalculation() {
     const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
     const selector=p.linear?'<b>LSWT</b>':'<div id="contribution" role="group" aria-label="Scattering contribution">'+
       switches('channel',contribution_names.map((name,i)=>[i,name]),contribution)+'</div>';
-    const overlay=path?'<div class="inline overlays"><label class="inline overlay-choice" title="Show '+(p.self_consistent?'self-consistent':'linear')+' spin-wave energies on the spectrum and cut">'+
-      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'>'+(p.self_consistent?' Dressed bands':p.linear?' Bands':' LSWT')+'</label>'+
+    const compare=path&&p.self_consistent==='quartic';
+    const overlay=path?'<div class="inline overlays"><label class="inline overlay-choice" title="Show '+(compare?'self-consistent':'linear')+' spin-wave energies on the spectrum and cut">'+
+      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'>'+(compare?'<span class="dressed-key"></span>Dressed bands':p.linear?' Bands':' LSWT')+'</label>'+
+      (compare?'<label class="inline overlay-choice" title="Show the original harmonic energies on the spectrum and cut">'+
+        '<input type="checkbox" id="show-linear-modes" '+(!result.linear_modes?'disabled':Cut.linear?'checked':'')+'>'+
+        '<span class="linear-key"></span>Linear spin-wave bands</label>':'')+
       '<label class="inline overlay-choice" title="Lower and upper edges of the two-magnon continuum">'+
       '<input type="checkbox" id="show-continuum" aria-label="Two-magnon continuum" '+(Cut.continuum?'checked':'')+'> Continuum</label>'+
       (result.onsets?'<label class="inline overlay-choice" title="Dashed thresholds for individual band pairs" '+(Cut.continuum?'':'hidden')+'>'+
@@ -647,7 +652,7 @@ function showCalculation() {
     const parameters=[spin,temperature,grid_label(result.model,p.L),samples(result.model,p),p.nw+' energies',
       tex('\\delta = '+quantity(p.delta))+' meV',worker_summary(result)];
     if (p.domains) {
-      const d=p.domains,kind=d.mode==='symmetry'?'Symmetry orbit':d.mode+'-fold '+tex(tuple(d.axis));
+      const d=p.domains,kind=d.mode==='symmetry'?'Domain average':d.mode+'-fold '+tex(tuple(d.axis));
       const axes=d.mode==='symmetry'?Domains.axis_labels(result.model,d.rotations):[];
       const equal=d.weights.every(w=>w===d.weights[0]);
       const populations=d.weights.map((w,i)=>(axes[i]?axes[i]+' ':'')+decimal(w)).join(' ∶ ');
@@ -657,6 +662,8 @@ function showCalculation() {
       (p.linear?'LSWT':'NLSWT')+' · '+projections[p.channel]+'</span></div>';
     const metadata='<div class="run-meta">'+parameters.map(s=>'<span>'+s+'</span>').join('')+'</div>';
     const warnings=QuarticUI.report(result)+RunHistory.notice()+(stale?'<p class="hint">This run uses different inputs from the current draft.</p>':'')+precisionNote(result.model,p)+
+      (compare&&!result.linear_modes?'<p class="hint">This saved run predates linear band overlays. Run it again to include them.</p>':'')+
+      (result.linear_modes?.some(row=>row.some(Number.isNaN))?'<p class="hint">Linear bands are omitted at momenta where the harmonic spectrum is unstable or unavailable.</p>':'')+
       (p.pinning?'<p class="hint">Pinning '+tex('\\eta = '+quantity(p.pinning))+' meV · Check low-energy features against smaller pinning.</p>':'')+
       (result.negative && !contribution?'<p class="hint">The total intensity reaches '+decimal(result.negative)+
         '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':'');

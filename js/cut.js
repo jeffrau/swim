@@ -3,7 +3,7 @@
 const Cut=(()=>{
   const map=$('chart'),cursor=$('map-cursor'),canvas=$('cut');
   let selected=0,geometry=null,drag=null,read=null,overlay=false;
-  let continuum=false,onsets=false;
+  let linear=false,continuum=false,onsets=false;
   let manual=[],shared=null,integral=null;
   const radial=()=>result.plan.kind==='powder' && $('powder-cut').value==='integral';
   $('powder-cut').onchange=()=>{manual=[];shared=null;setup();drawPlot();};
@@ -81,20 +81,26 @@ const Cut=(()=>{
   // Trace only the physical edges. The shaded spectrum can have gaps
   // between different band pairs, so leave the intensities untouched.
   function draw_modes(ctx,X,Y,left,top,width,height) {
-    if (!overlay&&!continuum) return;
+    if (!overlay&&!continuum&&!(linear&&result.linear_modes)) return;
     ctx.save();
     ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();
     ctx.lineJoin='round';
     function curves(rows,dash,thickness,ink,halo) {
       ctx.setLineDash(dash);ctx.beginPath();
       for (const row of rows) {
-        ctx.moveTo(X(result.x[0]),Y(row[0]));
-        for(let i=1;i<row.length;i++) ctx.lineTo(X(result.x[i]),Y(row[i]));
+        let start=true;
+        for (let i=0;i<row.length;i++) {
+          if (!Number.isFinite(row[i])) {start=true;continue;}
+          if (start) ctx.moveTo(X(result.x[i]),Y(row[i]));
+          else ctx.lineTo(X(result.x[i]),Y(row[i]));
+          start=false;
+        }
       }
       ctx.lineWidth=thickness+1.6;ctx.strokeStyle=halo;ctx.stroke();
       ctx.lineWidth=thickness;ctx.strokeStyle=ink;ctx.stroke();
     }
     if (continuum&&onsets&&result.onsets) curves(result.onsets,[2,4],1.1,'#222222aa','#ffffff80');
+    if (linear&&result.linear_modes) curves(result.linear_modes,[],1.4,'#1958ad','#ffffffe0');
     if (overlay) curves(result.modes,[5,4],1.4,'#131313','#ffffffcb');
     if (continuum) curves(result.edges,[],1.65,'#212121','#ffffffdd');
     ctx.restore();
@@ -194,6 +200,11 @@ const Cut=(()=>{
       ctx.setLineDash([]);
       for (const edge of result.edges) grid(X(edge[selected]),top,X(edge[selected]),bottom,'#333');
     }
+    if (linear&&result.linear_modes) {
+      ctx.setLineDash([]);
+      for (const row of result.linear_modes) if (Number.isFinite(row[selected]))
+        grid(X(row[selected]),top,X(row[selected]),bottom,'#1958adbb');
+    }
     if (result.modes&&overlay) {
       ctx.setLineDash([3,4]);
       for(const mode of result.modes) grid(X(mode[selected]),top,X(mode[selected]),bottom,'#2229');
@@ -239,6 +250,7 @@ const Cut=(()=>{
   new ResizeObserver(draw).observe(canvas);
   return {setup,reset,set_geometry,draw,draw_modes,fit,auto,set_limit,get overlay(){return overlay;},
     set overlay(show){overlay=show;drawPlot();},get index(){return selected;},
+    get linear(){return linear;},set linear(show){linear=show;drawPlot();},
     get continuum(){return continuum;},set continuum(show){continuum=show;},
     get onsets(){return onsets;},set onsets(show){onsets=show;drawPlot();}};
 })();
