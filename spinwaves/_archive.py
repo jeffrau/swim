@@ -96,6 +96,10 @@ class reduction:
 
     def add(self, m, read, direction=None, point_ms=None):
         model = {key: m[key] for key in MODEL_KEYS}
+        if m.get("broadening", "legacy") != "legacy":
+            model["broadening"] = m["broadening"]
+        if m.get("statistics", "quantum") != "quantum":
+            model["statistics"] = m["statistics"]
         if m.get("temperature", 0):
             model["temperature"] = m["temperature"]
         if not self.rows:
@@ -157,10 +161,10 @@ def convert(archive, destination, *, keep="channels", powder=None, supersample=N
         with result_file(destination, source) as f:
             if f is None:
                 return
-            reduction = reduction(f, len(manifests), keep, powder, supersample)
+            reducer = reduction(f, len(manifests), keep, powder, supersample)
             for i, name in enumerate(manifests):
                 m = json.loads(z.read(name))
                 if i == 0 and m.get("file_order") in z.NameToInfo:
                     f["order_bytes"] = np.frombuffer(z.read(m["file_order"]), dtype="u1")
-                reduction.add(m, z.read)
-            reduction.finish()
+                reducer.add(m, z.read)
+            reducer.finish()

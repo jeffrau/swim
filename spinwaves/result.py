@@ -66,6 +66,11 @@ class result:
             self.available = tuple(f.keys())
             self.model = json.loads(f["model"][()]) if "model" in f else None
             self.source = json.loads(f["source"][()] if "source" in f else f.attrs["source"])
+            # Files predating the observation window always used legacy broadening.
+            if self.model is not None:
+                self.model.setdefault("broadening", "legacy")
+                if "settings" in self.source:
+                    self.source["settings"].setdefault("broadening", self.model["broadening"])
             self.nraw = f.attrs.get("nw_raw")
             self.legacy = schema == "spin-waves/1"
             self.averaged = bool(f.attrs.get("averaged", self.kind == "powder"))
@@ -308,7 +313,7 @@ def average(results, weights=None):
         for k in ("at", "band", "form_factor", "instrument", "angstrom", "hkl", "window", "grid"):
             if r.source.get(k) != first.source.get(k):
                 raise ValueError(f"Mismatched domain setting {k}")
-        for k in ("l1", "l2", "l3", "b1", "b2", "b3", "del", "temperature"):
+        for k in ("l1", "l2", "l3", "b1", "b2", "b3", "del", "temperature", "statistics", "broadening"):
             if r.model.get(k) != first.model.get(k):
                 raise ValueError(f"Mismatched domain setting {k}")
         if r.axes.keys() != first.axes.keys() or any(

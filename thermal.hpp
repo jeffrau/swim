@@ -8,6 +8,13 @@
 #endif
 
 namespace bubbles {
+// A classical normal mode has the same occupation for both orderings.
+inline double population(double energy, double temperature, bool classical) {
+  if (classical) return temperature / energy;
+  const double x = energy / temperature;
+  return x > 40. ? std::exp(-x) : 1. / std::expm1(x);
+}
+
 // The two Fourier momenta always sum to k. Each leg independently uses
 // b(q) or b^dagger(-q). Keep the vacuum layout as the first two branches.
 struct signed_pair {
@@ -22,7 +29,14 @@ struct signed_pair {
   // Numerator for 1/(energy - z), opposite to the retarded commutator.
   // The zero Matsubara value includes the connected degenerate covariance.
   vertex_hd double weight(double e, double a, double b, double temperature,
-                          bool is_static = false) const {
+                          bool is_static = false, bool classical = false) const {
+    if (classical) {
+      if (first == second) return first ? a + b : -(a + b);
+      // n_out - n_in = -E n_out n_in / T. Keep the degenerate
+      // covariance at zero Matsubara frequency only.
+      if (e == 0.) return is_static ? -a * (b / temperature) : 0.;
+      return -e * (a / temperature) * b;
+    }
     if (first == second)
       return first ? (1. + a + b) : -(1. + a + b);
     if (e == 0.)

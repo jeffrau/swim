@@ -1,0 +1,1174 @@
+# Vertex Python API
+
+[Installation](../spinwaves/README.md#installation) · [Worked examples](../spinwaves/README.md) · [Solver conventions](solver.md)
+
+Import Vertex with `import vertex as sw`. Build a model once, then use the
+same calculation for as many momenta, energy cuts and plots as you need.
+
+- [First calculation](#first-calculation)
+- [Unit cells and bonds](#unit-cells-and-bonds) · [Spin models](#spin-models) · [Minimization](#minimization)
+- [Calculation settings](#calculation-settings) · [Observation window](#observation-window) · [Classical spin waves](#classical-spin-waves) · [Linear spin waves](#linear-spin-waves) · [Quartic self-consistency](#quartic-self-consistency)
+- [Momentum coordinates](#momentum-coordinates)
+- [Points, paths, planes and volumes](#points-paths-planes-and-volumes)
+- [Plans and measurements](#plans-and-measurements) · [What to keep](#what-to-keep)
+- [Momentum windows and powder](#momentum-windows-and-powder)
+- [Form factors and kinematics](#form-factors-and-kinematics) · [Domains](#domains)
+- [Result arrays](#result-arrays) · [Polarization](#polarization) · [Plots and images](#plots-and-images)
+- [Saving, loading and queues](#saving-loading-and-queues)
+- [Harmonic modes and equal-time correlations](#harmonic-modes-and-equal-time-correlations)
+- [Site averages](#site-averages) · [Perturbative averages](#perturbative-averages)
+- [Energies and linewidths](#energies-and-linewidths) · [Free energy](#free-energy)
+- [Berry curvature and thermal Hall conductivity](#berry-curvature-and-thermal-hall-conductivity)
+
+## First calculation
+
+This spin-½ square-lattice ferromagnet has one site per cell. The exchange
+is −1 meV and the field along z opens a 0.5 meV gap. Run this block once
+before trying the examples below. You can skip the minimization example
+if you built without GSL. In the signatures, arguments after `*` are
+keyword-only.
+
+```python
+import numpy as np
+import vertex as sw
+
+cell = sw.unit_cell(
+    a1=[1, 0, 0], a2=[0, 1, 0],
+    sites=[[0, 0, 0]], angstrom=3.0,
+)
+model = sw.spin_model(
+    cell, fields=[[0, 0, 0.5]], order=[[0, 0, 1]],
+)
+for bond in cell.neighbours():
+    model.add_exchange(bond, -1.0)
+
+calc = sw.calculation(
+    model, grid=8, energy=(0, 5),
+    bins=100, delta=0.025, threads=2,
+)
+line = sw.path(
+    [(0, 0, 0), (0.5, 0, 0), (0.5, 0.5, 0)],
+    labels=["Γ", "X", "M"],
+)
+cut = calc.run(line)
+print(cut.intensity().values.shape)  # (10, 100)
+print(cut.tensor().shape)            # (10, 100, 3, 3)
+```
+
+Each segment contains five momenta. X appears twice so that each segment
+has its own endpoint. Use [`calc.modes(q)`](#harmonic-modes-and-equal-time-correlations)
+for bare energies and weights at any momentum, or
+[`calc.quasiparticles(line)`](#energies-and-linewidths) for energy shifts
+and linewidths on the grid.
+
+## Unit cells and bonds
+
+```text
+sw.unit_cell(a1, a2=None, a3=None, *,
+             sites=None, frames=None, angstrom=None, hkl=None)
+sw.unit_cell(vectors, sites=None, frames=None, *,
+             angstrom=None, hkl=None)
+cell.add_site(position, frame=1.0)
+cell.neighbours(shell=1)
+sw.neighbours(cell, shell=1)
+cell.delta(bond)
+```
+
+Supply one to three independent Cartesian translations, individually or as
+rows of `vectors`. Use the x axis for a chain and the xy plane for a layer.
+All positions and translations have three components.
+
+- `sites` has shape `(n, 3)` for **n** magnetic sites. Positions are Cartesian
+  in the same units as the translations. `add_site` returns the new site index.
+- `frames` has shape `(n, 3, 3)`. Each matrix maps a local spin to a
+  Cartesian magnetic moment. Its columns can include the g tensor.
+  A scalar frame multiplies the identity. The default is the identity.
+- `angstrom` gives the length of one model unit in Å. For positions
+  already in Å, use `angstrom=1`.
+- `hkl` sets the three conventional reciprocal basis vectors as rows in
+  radians per model length. See [momentum coordinates](#momentum-coordinates).
+
+Read the geometry from `cell.dim`, `cell.a1`, `cell.a2`, `cell.a3`,
+`cell.vectors`, `cell.sites`, `cell.frames`, `cell.reciprocal`,
+`cell.volume`, `cell.angstrom` and `cell.hkl`. Unused direct axes are
+`None`. The reciprocal basis has three rows even for a chain or layer.
+
+`neighbours` lists each bond once per cell, omitting the reverse direction.
+Shells start at 1 for the nearest neighbours and go up to 100.
+`cell.neighbors()` and `sw.neighbors(cell)` are equivalent spellings.
+
+- `bond.i` and `bond.j` are zero-based site indices.
+- `bond.index` is the three-integer translation of the cell containing j.
+- `cell.delta(bond)` is the Cartesian displacement from i to the translated j.
+
+## Spin models
+
+```text
+sw.spin_model(cell, *, fields=None, order=None)
+sw.spin_model(vectors, *, angstrom=None, hkl=None)
+model.add_site(position, *, order=None, frame=1.0, field=(0, 0, 0))
+model.add_exchange(bond, exchange, *, reverse=True)
+model.add_exchange(i, j, index, exchange, *, reverse=True)
+model.copy()
+```
+
+`sw.model` is an alias for `sw.spin_model`. The first form copies a cell.
+The second starts with an empty cell. When adding sites individually,
+supply an order for every site or assign the full array afterwards.
+
+- `model.fields` contains one Cartesian field per site in energy units
+  before applying the moment frame. The default is zero.
+- `model.order` contains one **unit vector in local spin coordinates** per
+  site. The spin length is a separate calculation setting.
+- Both arrays have shape `(n, 3)` when supplied. Assign the complete array
+  to change it. The getters return copies. Use `model.copy()` for an
+  independent model and `model.cell` for a copy of its cell. Read the
+  supplied length scale and conventional basis from `model.angstrom` and
+  `model.hkl`.
+
+For isotropic exchange, give a scalar J. Positive J favours antiparallel
+spins. For anisotropic exchange, give a real 3 × 3 matrix in the local
+spin bases at i and j. The default adds the reverse term with translation
+`-index` and matrix `exchange.T`. On-site terms appear once. Use
+`reverse=False` when entering both directions yourself. Unused translation
+components must be zero.
+
+`model.exchanges` lists the directed terms as `(i, j, index, exchange)`.
+For the square lattice above, two bonds give four directed terms.
+To check which symmetry constraints fit a cell and its exchanges in the
+browser, see [Edit a model and restore symmetry](solver.md#edit-a-model-and-restore-symmetry).
+
+## Minimization
+
+```text
+model.energy(order=None, *, spin=0.5, dipolar=False,
+             ew_lambda=None, ew_cutoff=8)
+model.minimize(order=None, *, spin=0.5, starts=1, seed=0,
+               tol=1e-14, max_iter=10000, dipolar=False,
+               ew_lambda=None, ew_cutoff=8, full_output=False)
+```
+
+`energy` returns the classical energy per supplied cell. It uses
+`model.order` if you omit `order`. Minimization requires a build with
+`-Dvertex_gsl=on`. The function form is `sw.minimize(model, ...)`.
+
+```python
+best = model.minimize(starts=4, seed=57, full_output=True)
+print(best.converged, best.energy)  # True, about -0.75
+print(best.order, best.max_torque)
+```
+
+The first trial uses the supplied order, then falls back to `model.order`
+or a random start. Further starts are random. The lowest-energy trial
+wins. The magnetic cell fixes the allowed period, and convergence alone
+does not establish a global minimum.
+
+The default return is an `(n, 3)` array. With `full_output=True` you get
+`order`, `energy`, `initial_energy`, zero-based `start`, `iterations`,
+`max_torque`, `residual` and `converged`. The residual is the largest
+site torque relative to that site's field and coupling scale. The array
+form warns if the winning trial reaches `max_iter` without converging.
+
+The input model stays unchanged. Use `order=best.order` in a calculation
+or assign `model.order = best.order`. Match `spin` and the dipolar settings
+when comparing energies and spectra.
+
+## Calculation settings
+
+```text
+sw.calculation(model, *, grid=32, spin=0.5, order="ansatz",
+               energy=(0.0, 2.0), bins=1024, delta=0.001,
+               supersample=2, threads=8, use_gpu=None,
+               build=None, dipolar=False, pinning=0.0,
+               solver=None, temperature=0.0, diagrams="auto",
+               linear=False, self_consistent=None, statistics="quantum",
+               broadening="legacy")
+```
+
+A calculation copies its model. Create a new calculation after changing
+the Hamiltonian, order, grid, temperature, statistics or broadening.
+
+- **Grid.** One integer repeats in every active direction. In 2D,
+  `grid=32` gives `calc.grid == (32, 32, 1)`. Use `grid=(32, 24)` for
+  different lengths or `(32, 24, 8)` in 3D. Inactive lengths must be 1.
+  Internal sums use the full unshifted periodic grid, including Γ and
+  any other soft points.
+- **Order.** `"ansatz"` uses `model.order`. An array overrides it.
+  `"minimize"` runs one classical minimization, starting from the stored
+  order or a random state with seed 0. `calc.order` gives the prepared
+  directions. `pinning` acts only in the spin-wave calculation.
+- **Energy.** `energy=(lo, hi)` and `bins` define uniform output bins on
+  `[lo, hi)`, with at least two bins. `delta` is the positive Lorentzian half width
+  in energy units. `supersample` controls the internal frequency spacing,
+  approximately `delta / supersample`. `calc.edges` gives output edges and
+  `calc.nraw` the internal sample count. Sample `i` contributes to bin
+  `i * bins // calc.nraw`. An integer number of samples per bin gives
+  uniform coverage. Plot smoothing is separate.
+- **Broadening.** `"legacy"` (default) and `"window"` specify when to apply
+  the Lorentzian at zero temperature. See [observation window](#observation-window).
+- **Temperature.** Use k_B T in the same energy units as the exchange.
+  Set a negative lower bound for energy gain. The response already
+  includes thermal populations. See [finite temperature](solver.md#finite-temperature).
+- **Statistics.** `"quantum"` is the default. [Classical spin waves](#classical-spin-waves)
+  use `statistics="classical"`, positive `temperature` and `spin` as the spin length.
+- **Backend.** `threads` controls CPU threads. The default uses CUDA when
+  both the module and a device are available. `use_gpu=True` requires
+  CUDA and `False` requires CPU. `calc.use_gpu` records the choice.
+  `build` selects the solver directory. Set `spinwaves_build` before
+  importing Vertex to locate both the model and solver modules.
+- **Solver.** `dipolar=True` enables Ewald sums. The `solver` dictionary
+  accepts `ew_cutoff` (8), `ew_lambda` (√(π/|cell volume|)),
+  `order_iter` (1,000,000) and `order_tol` (10⁻¹⁴). The last two apply
+  to `order="minimize"`. Quartic calculations also accept the iteration
+  settings below.
+- **Linear spin waves.** Set `linear=True` for the
+  [one-magnon response](#linear-spin-waves). The default is nonlinear.
+- **Self-consistency.** The default `None` leaves the harmonic reference
+  unchanged. Set `self_consistent="quartic"` to [iterate the static quartic
+  correction](#quartic-self-consistency).
+- **Diagrams.** For the default nonlinear calculation, `"auto"` checks for number
+  conservation on the full grid. `"full"` evaluates all diagrams.
+  `"number_conserving"` requires the
+  check to pass. Read `calc.diagram_path` for the
+  [selected reduction](../spinwaves/README.md#number-conserving-harmonic-models).
+
+The first request prepares the calculation. `calc.prepare()` does this
+early and returns `calc`. Reuse it for successive calls, one at a time.
+`calc.close()` releases native tables. A later call prepares them again.
+Existing results remain usable.
+
+## Observation window
+
+At zero temperature, the order of projection and broadening changes
+the spectrum near zero energy. Choose the convention on `sw.calculation`.
+
+| `broadening` | Zero-temperature spectrum |
+| --- | --- |
+| `"legacy"` (default) | Broaden the signed response first, then keep nonnegative frequencies. |
+| `"window"` | Select the positive-energy transitions first, then broaden them. |
+
+For a spectrum with both signs of energy transfer, use
+`sw.calculation(model, grid=8, energy=(-1., 1.), bins=512, delta=.01, broadening="window")`.
+For the [square ferromagnet](#first-calculation), the zone-centre mode
+at energy 0.5 gives a small negative-frequency tail in window mode.
+
+A finite observation time ℏ/δ gives a Lorentzian tail below zero even
+when the energy-gain pole has zero weight. Integrate both tails and
+increase the energy range and resolution when checking a sum rule.
+The window preserves the connected weight on the whole real line.
+
+The setting applies to linear, nonlinear and self-consistent quartic
+spectra. At positive temperature both choices give the same thermal
+projection. At fixed `delta`, changing `broadening` leaves
+`quasiparticles()` and `self_energy()` unchanged. A momentum
+[window](#momentum-windows-and-powder) on `run` and Gaussian smoothing
+with `sigma` are independent choices.
+
+The projection requires a stable response. A harmonic zero mode or a
+nonpositive dressed static matrix can cause a failure even when the
+legacy calculation returns a spectrum. Vertex keeps all momenta and
+adds no automatic pinning. See [the stability example at Γ](observation_window.md#stability-and-tests).
+
+Read `cut.source["settings"].get("broadening", "legacy")` to check
+a saved run. `sw.average` requires matching broadening conventions.
+
+## Classical spin waves
+
+Vertex evaluates the classical limit directly on CPU and CUDA. Set
+`temperature` to the desired k_B T in exchange units. Increasing the
+temperature of a quantum calculation still uses quantum statistics.
+
+For unit-length spins at k_B T = 0.05, use
+`sw.calculation(model, spin=1., statistics="classical", temperature=.05)`.
+In the [square ferromagnet example](#first-calculation)
+the zone-centre energy is 0.5, so the occupation is 0.1.
+
+Each loss or gain pole carries k_B T / ε for its own positive
+excitation energy ε. There is no vacuum contribution. The nonlinear
+response includes connected fluctuations at zero frequency from
+degenerate transitions. It excludes the disconnected Bragg peak.
+
+- `linear=True` gives the bare one-magnon spectrum.
+- With default nonlinear settings the solver includes the perturbative
+  cubic and quartic terms. `perturbative_averages()` uses the same statistics.
+- [Quartic self-consistency](#quartic-self-consistency) iterates the quartic
+  terms and omits cubic interactions. For an unpinned zero mode,
+  `solver=dict(mu=.1)` gives the first iteration a positive shift.
+  Read converged energies with `quasiparticles()`. Both `modes()`
+  and `thermodynamics()` use the original harmonic spectrum.
+
+The thermal covariance requires positive energies. Check the spin
+reduction with `site_averages()`. Large fluctuations undermine the
+expansion about the ordered state. For a worked example with a thermally
+generated gap, see [the square compass model](classical.md#thermal-gap-of-the-square-lattice-compass-ferromagnet).
+
+Saved classical runs store `"classical"` in the recipe and model
+header. Read `cut.source["settings"].get("statistics", "quantum")`
+to include files that omit the default.
+
+## Linear spin waves
+
+Use `linear=True` to calculate a one-magnon spectrum for any ordered
+model. The same points, paths, planes, volumes, windows, powder averages
+and neutron polarization methods work at zero and finite temperature.
+For example, reuse the [square lattice and path](#first-calculation).
+
+```python
+lswt = sw.calculation(
+    model, linear=True, grid=8, temperature=0.2,
+    energy=(-5, 5), bins=200, delta=0.025, threads=2,
+)
+one_magnon = lswt.run(line)
+print(lswt.diagram_path)  # linear
+print(one_magnon.sf((1, 0, 0)).values.shape)  # (10, 200)
+```
+
+For `lswt.run`, Vertex solves only the requested grid momenta on the CPU,
+even with the CUDA backend. The `diagrams` setting applies only to nonlinear
+calculations. Site averages, thermodynamics, Berry curvature and thermal
+Hall calculations prepare the full harmonic grid when needed.
+
+- Only the transverse term (`"tt"`) contributes. The longitudinal
+  (`"ll"`) and mixed (`"tl"`) tensors are zero.
+  At positive temperature, energy gain and loss already include their
+  thermal weights. See the [frequency conventions](solver.md#linear-spin-waves).
+- `lswt.quasiparticles(q).energies` equals the bare dispersion. Shifts,
+  intrinsic linewidths and both self-energy matrices are zero. The
+  spectrum still has the broadening set by `delta`.
+- When retained, the two-magnon density of states and continuum edges
+  are zero placeholders. Use a nonlinear calculation for these diagnostics.
+
+HDF5 preserves the mode. Check `cut.source["settings"].get("linear", False)`
+on a loaded result. Reusing those settings reproduces the same choice.
+
+## Quartic self-consistency
+
+Set `self_consistent="quartic"` to solve for the quadratic Hamiltonian
+including the full static quartic interaction (H₄) at zero or finite
+temperature. This approximation omits the cubic interaction (H₃) even
+when the model has one. Use `linear=False` and `diagrams="auto"` or
+`"full"`. The selected `diagram_path` is `"quartic"`.
+
+The [website](solver.md#quartic-iteration-on-the-website) checks for
+vanishing H₃ on every active bond before enabling iteration. Python
+allows the quartic approximation even when H₃ is present. For a
+comparison using the same Hamiltonian and grid in both interfaces,
+see [K₂IrCl₆ in notebook 07](solver.md#compare-notebook-07).
+
+```python
+sc = sw.calculation(
+    model, grid=6, temperature=0.5, self_consistent="quartic",
+    solver=dict(mu=0.1, mixing=0.5, mf_tol=1e-8, mf_iter=1000),
+    threads=2,
+)
+history = sc.convergence()
+print(history.iterations, history.residual)
+x = (0.5, 0, 0)
+print(sc.modes(x).energies)            # [2.5]
+print(sc.quasiparticles(x).energies)   # [2.45229081]
+```
+
+```text
+calc.convergence(*, approach=None)
+```
+
+`run`, `site_averages`, `quasiparticles` and `self_energy` solve
+automatically. Use `convergence()` to inspect the iteration in quartic
+mode. For dipoles pass a nonzero Cartesian `approach`.
+
+| `solver` key | Default | Meaning |
+| --- | --- | --- |
+| `mu` | `0.0` | Initial diagonal shift in energy units. A positive value can stabilize the first solve. Only `pinning` adds a persistent pinning field. |
+| `mixing` | `0.5` | Fraction of the proposed correction applied at each step, greater than zero and at most one. |
+| `mf_tol` | `1e-8` | Positive absolute tolerance in energy units. |
+| `mf_iter` | `1000` | Maximum number of grid solves, a positive integer. |
+| `quartic_sum` | `"auto"` | How to evaluate the static quartic correction. Choose `"auto"`, `"fft"` or `"direct"`. |
+
+`history.residuals` contains one number per solve, the largest absolute
+element of the proposed change across all momenta and both normal and
+anomalous matrices, **before mixing**. `iterations` counts the solves and
+`residual` is the final value. The solver stops at `residual <= mf_tol`.
+An unstable iterate or failure to converge within `mf_iter` raises
+`RuntimeError`. Check the order and initial `mu` for an unstable first
+step. Smaller `mixing` can help if subsequent steps oscillate.
+
+**Choosing the sum.** With `self_consistent="quartic"` the default uses
+double-precision complex FFTs for Ewald dipoles (`dipolar=True`) and
+on-site and bond correlations for finite-range exchange on a periodic
+grid. Pass `solver=dict(quartic_sum="direct")` to check a small grid
+against the original momentum sum, or `solver=dict(quartic_sum="fft")`
+to force FFTs even for finite-range exchange. Only quartic calculations
+accept this key. See the [dipolar example](../spinwaves/README.md#checking-a-dipolar-calculation).
+
+Each iteration diagonalizes the Hamiltonian at every grid point, even
+for one requested Q. With N grid points and n sites per cell the FFT
+[contraction costs O(n² N log N)](solver.md#quartic-contraction).
+The choice of sum leaves `ew_cutoff`, `ew_lambda` and the directional
+limit at Γ unchanged.
+
+The same calculation gives access to two dispersions.
+
+- **Converged.** `quasiparticles(q).bare` and `.energies`, the saved
+  `en0` array and `cut.modes()` all use the converged Hamiltonian.
+  Additional shifts and intrinsic linewidths are zero. `self_energy`
+  gives the static normal and anomalous corrections relative to the
+  original Hamiltonian, repeated at every requested frequency.
+- **Original harmonic.** `modes`, `harmonic_structure_factor`,
+  thermodynamics and transport still use the original harmonic problem.
+  These calls can fail if that problem is unstable, even if the quartic
+  iteration converges.
+
+Spectra include the transverse (`"tt"`) and longitudinal (`"ll"`)
+channels with the usual `delta` broadening. The mixed channel (`"tl"`)
+is zero. Site averages use the converged modes and `one` is zero.
+HDF5 recipes preserve `self_consistent` and the iteration settings.
+
+## Momentum coordinates
+
+Every momentum has three components. Multiply a row vector by
+`calc.frame(name)` to convert it to Cartesian radians per model length.
+
+| `frame` | Meaning of the three numbers |
+| --- | --- |
+| `"hkl"` | Conventional reciprocal coefficients. The default basis is 2π times the identity. Set `hkl` on the unit cell to override it. |
+| `"primitive"` | Coefficients of the reciprocal primitive vectors, the rows of `calc.basis`. |
+| `"grid"` | Signed grid indices. Each row of `calc.step` is a primitive reciprocal vector divided by its grid length. |
+| `"cartesian"` | Cartesian components in radians per model length. |
+| `"inverse_angstrom"` | Cartesian components in Å⁻¹. Requires `angstrom`. |
+
+`calc.length()` returns the number of Å per model unit and raises
+`ValueError` if the scale is missing. For the example above, X is
+`(0.5, 0, 0)` in `"hkl"`, `(4, 0, 0)` in `"grid"` and `(π, 0, 0)` in
+`"cartesian"`.
+
+Individual spectra, quasiparticles and self-energies require grid points.
+An off-grid request reports the nearest index and Cartesian offset.
+[Harmonic modes and equal-time correlations](#harmonic-modes-and-equal-time-correlations)
+accept continuous momenta. Vertex uses the physical Q for basis phases
+and neutron projection and treats Q and −Q separately.
+
+## Points, paths, planes and volumes
+
+```text
+sw.point(q, *, frame="hkl", approach=None)
+sw.path(points, *, frame="hkl", count=None, labels=None)
+sw.plane(pattern=None, *, u=None, v=None, u_range, v_range,
+         origin=(0, 0, 0), frame="hkl", approach=None)
+sw.volume(*, h, k, l, frame="hkl", approach=None)
+```
+
+These geometries work with `calc.run`, `calc.plan`, `calc.modes` and
+`calc.harmonic_structure_factor`. Supply a nonzero `approach` in the
+geometry's frame for neutron projection at Q = 0 and for dipolar limits
+at any zone centre.
+Paths take the direction from each segment.
+
+- **Point.** One momentum gives one spectrum.
+- **Path.** Supply two or more waypoints and optionally one label per
+  waypoint. The default visits every grid node on each segment, including
+  both ends. `count` sets the number of equally spaced centres on a
+  two-point path. The path coordinate is cumulative Cartesian distance.
+- **Plane.** Each centre is `origin + x*u + y*v`. Give `u` and `v`
+  explicitly, or use a pattern such as `"hk0"` or `"hhk"`. For `"hhk"`,
+  the directions are (1, 1, 0) and (0, 0, 1). The two letters in
+  alphabetical order select the horizontal and vertical axes.
+- **Volume.** The three ranges give the first, second and third coordinates
+  in the selected frame.
+
+All ranges use `(start, stop, count)` with increasing bounds, both
+endpoints included and at least two centres.
+
+```python
+gamma = sw.point((0, 0, 0), approach=(1, 0, 0))
+print(calc.run(gamma).intensity().values.shape)  # (100,)
+
+plane = sw.plane(
+    "hk0", u_range=(-0.5, 0.5, 9),
+    v_range=(-0.5, 0.5, 9), approach=(1, 0, 0),
+)
+peak = calc.run(plane, band=(2.4, 2.6))
+print(peak.intensity().values.shape)  # (9, 9)
+```
+
+## Plans and measurements
+
+```text
+calc.plan(geometry, *, window=None, method="exact", keep=None,
+          at=None, band=None, form_factor=None, instrument=None,
+          rotations=None, weights=None)
+calc.run(geometry, *, save=None, scratch=None, **options)
+job.summary()
+job.source()
+job.run(*, save=None, scratch=None)
+```
+
+`calc.run` accepts all the options of `calc.plan` and returns a result.
+Use a plan first to check grid compatibility and estimate the amount of
+work before solving.
+
+```python
+job = calc.plan(line, at=2.5)
+print(job.summary()["solver_points"])  # 9
+fixed = job.run()
+print(fixed.edges)  # [2.5  2.55]
+```
+
+`job.summary()` reports the eligible and sampled momentum counts, distinct
+solver points, batches, grid, backend choice, retention level and estimated
+`response_bytes`. This estimate excludes solver tables, diagnostics and
+temporary storage. `job.source()` gives the input model, settings, geometry,
+sampling choices and build information.
+
+Choose one energy selection per measurement.
+
+- Omit `at` and `band` to keep a spectrum at each momentum.
+- `at=energy` keeps the density in the bin containing that energy.
+  The lower edge belongs to the bin and the upper edge to the next bin.
+- `band=(lo, hi)` keeps the integral over that interval. Partial bins
+  contribute in proportion to their overlap.
+
+Both selections remove the energy axis from the returned values and
+reduce storage. The solver still evaluates the spectrum. Use
+[`cut.integrate`](#plots-and-images) to try several bands after a run.
+
+## What to keep
+
+Every choice retains unpolarized intensity split into three contributions.
+
+| `keep` | What you can recover |
+| --- | --- |
+| `"tensor"` | Default for a crystal. The full complex 3 × 3 response at individual Q, or the mean projected matrix for a window. Choose the neutron spin axis later. |
+| `"channels"` | Scalar intensities only. Required and selected automatically for powder. |
+| `"sites"` | Complex matrices with both site indices. Also supports the tensor and polarization methods. Requires individual Q and a single unrotated state. |
+
+A full tensor costs 456 bytes per momentum and energy bin including
+the three scalar intensities. For 99 momenta and 1,024 bins that is
+about 44 MiB before diagnostics and metadata. Site matrix storage grows
+as the square of the number of sites.
+
+## Momentum windows and powder
+
+```text
+sw.box(*directions, axes=None, half_width=None)
+sw.sample(n, seed=0)
+sw.powder(*, q, bins)
+```
+
+A box moves with each measurement centre. Pass one to three
+`(direction, half_width)` pairs in the geometry's frame. One direction
+gives a line, two a rectangle and three a volume. The axes must be
+perpendicular in Cartesian reciprocal space. An omitted direction has
+zero thickness. You can also give `axes` and a scalar or list of half-widths.
+
+```python
+scan = sw.path([(0, 0, 0), (0.5, 0, 0)])
+window = sw.box(((0, 1, 0), 0.25))
+mean = calc.run(scan, window=window)
+sampled = calc.run(
+    scan, window=window, method=sw.sample(3, seed=57),
+)
+print(mean.array("drawn"))  # [5 5 5 5 5]
+print(sampled.stderr().values.shape)  # (5, 100)
+```
+
+Here each h averages five k values from −0.25 to 0.25 inclusive at l = 0.
+Widths measure distance along the normalized direction in the chosen
+coordinates. Multiplying a direction by two leaves the box unchanged.
+Window centres can fall between nodes. For a path with off-grid endpoints,
+give an explicit `count`.
+
+`method="exact"` averages every eligible grid point. `sw.sample(n, seed)`
+draws up to n points uniformly without replacement per centre or shell.
+All energy bins use the same draws. Phases, neutron projection, form
+factors and kinematic acceptance are evaluated at each physical Q
+before averaging.
+
+For powder, pass a positive radial interval in Å⁻¹ and the number of
+equal-width shells. Each shell includes its lower edge and excludes
+its upper edge. Use a 3D cell with `angstrom`, `dipolar=False` and no
+additional window.
+
+```python
+cubic = sw.unit_cell(
+    a1=[1, 0, 0], a2=[0, 1, 0], a3=[0, 0, 1],
+    sites=[[0, 0, 0]], angstrom=3.0,
+)
+bulk = sw.spin_model(
+    cubic, fields=[[0, 0, 0.5]], order=[[0, 0, 1]],
+)
+for bond in cubic.neighbours():
+    bulk.add_exchange(bond, -1.0)
+
+calc3 = sw.calculation(
+    bulk, grid=4, energy=(0, 7), bins=70, delta=0.05, threads=2,
+)
+shells = sw.powder(q=(0.4, 1.6), bins=4)
+powder = calc3.run(shells)
+print(powder.intensity().values.shape)  # (4, 70)
+```
+
+## Form factors and kinematics
+
+```text
+sw.ions
+sw.ion(name, *, g=None)
+sw.form_factor(j0, source, j2=None, g=2.0, name="custom")
+sw.direct(ei, angle=(0.0, 180.0), flux=None)
+instrument.weights(q, energy)
+```
+
+`sw.ions` lists available names. `sw.ion("fe2+")` returns a callable
+amplitude F(|Q|) with a `.source` record. Pass a name or an amplitude
+as `form_factor` to apply a common |F|² once. Set `angstrom` on the cell.
+
+For a custom amplitude, supply the seven coefficients
+`(A, a, B, b, C, c, D)` and a source string. With Q in Å⁻¹ and
+`x = (Q / (4π))²`, each tuple gives `R(x) = A exp(−ax) + B exp(−bx) + C exp(−cx) + D`.
+The amplitude is `R₀(x) + (2/g − 1) x R₂(x)`. Supply `j2` when `g != 2`.
+See the [coefficient sources and ion defaults](../spinwaves/README.md#form-factors).
+
+```python
+instrument = sw.direct(ei=4.0, angle=(5, 135), flux="kf_ki")
+measured = calc.run(line, instrument=instrument, form_factor="fe2+")
+print(measured.coverage().values.shape)  # (10, 100)
+```
+
+Use meV for `ei` and all model energies. Positive energy transfer means
+neutron energy loss. `angle` bounds the full scattering angle in degrees.
+`weights` accepts radii in Å⁻¹ and energy transfers in meV and returns a
+Boolean acceptance mask and a flux multiplier.
+
+Vertex tests acceptance at bin centres. Rejected points contribute to
+neither sum nor count. `"kf_ki"` multiplies accepted intensities by kf/ki
+without changing the count. For a band, each energy gets its own average
+before integration. Empty bins contain NaN and plot blank.
+
+## Domains
+
+```text
+calc.symmetries()
+calc.run(geometry, rotations=..., weights=...)
+sw.average(results, weights=None)
+```
+
+`calc.symmetries()` uses spglib to find Cartesian 3 × 3 operations that
+preserve the grid, sites, moment frames, fields and exchanges. Choose
+the operations that connect distinct ordered states. Include the
+identity if the reference domain contributes.
+
+Pass those matrices as `rotations` to evaluate inverse-rotated momenta
+in one state and rotate each response back. An operation can leave the
+order unchanged. Vertex makes no automatic choice of populations.
+
+For independently calculated states use `sw.average([a, b], weights=[2, 1])`.
+It returns a new result. Use matching tensor or channel data with the same
+coordinates, energy bins, sampling, temperature, statistics, broadening
+and acceptance in a common Cartesian frame. Keep the originals to change the populations later.
+Both interfaces normalize nonnegative weights with positive sum and
+default to equal populations.
+
+## Result arrays
+
+`calc.run`, `job.run` and `sw.load` return a result, called `cut` here.
+`cut.shape` describes only the momentum axes. A full spectrum appends
+the energy axis. A tensor appends two more axes in Cartesian x, y, z order.
+
+| Measurement | `cut.intensity().values.shape` for a spectrum |
+| --- | --- |
+| Point | `(bins,)` |
+| Path | `(rows, bins)` |
+| Plane | `(nu, nv, bins)` |
+| Volume | `(nh, nk, nl, bins)` |
+| Powder | `(shells, bins)` |
+
+With `at` or `band`, drop the final `bins` dimension. A point then gives
+a scalar value with shape `()`.
+
+- `cut.kind`, `cut.axes` and `cut.labels` identify the geometry.
+  `cut.q` gives Cartesian centres with shape `cut.shape + (3,)`.
+  For powder it gives the radial centres in Å⁻¹.
+- `cut.edges` gives the retained energy bounds. `cut.energy` gives bin
+  centres, including a length-one array for `at`. A band has only bounds.
+- `cut.summary()` reports shape, energy range, bins, retention level,
+  elapsed seconds and file size. `cut.source` holds the recipe and
+  `cut.model` the solver header.
+- `cut.available` lists stored keys. `cut.array(key, row=None)` reads
+  a dataset or a selection directly. Raw response arrays use flattened
+  momentum rows, then part, then energy, even for a single energy.
+  For site matrices each final index is `3 * site + component`.
+
+```text
+cut.intensity(part=None, *, scale=None, form_factor=None, angstrom=None)
+cut.tensor(part=None, *, row=None, scale=None)
+cut.magnetic(part=None, *, row=None, scale=None)
+cut.coverage()
+cut.stderr()
+cut.modes()
+cut.dos()
+```
+
+`intensity()` returns a view of unpolarized magnetic scattering. Access
+its NumPy array with `.values`. For individual momenta with no previous
+form factor you can apply one to this view, supplying `angstrom` if missing.
+
+`tensor()` returns the complex NumPy array S including the moment frames
+and site phases. `magnetic()` returns P S P with P the projector perpendicular
+to Q. A window retains the mean of P S P and supports `magnetic()` only.
+Use `row` to read one flattened momentum row without loading the full array.
+
+```python
+xy = cut.tensor("tt", row=2)[:, 0, 1]
+print(xy.imag.shape)  # (100,)
+projected = cut.magnetic()
+np.testing.assert_allclose(
+    projected.trace(axis1=-2, axis2=-1).real,
+    cut.intensity().values, atol=1e-12,
+)
+```
+
+`part` selects transverse–transverse (`"tt"`), longitudinal–longitudinal
+(`"ll"`) or mixed (`"tl"`) terms relative to the ordered spins. Omit it
+to add all three once. These are separate from neutron polarization.
+
+Spectra default to density per unit energy. Use `scale="native"` for the
+solver's bin sums. A band already contains an integral.
+
+- `coverage()` gives the accepted fraction of draws, weighted by energy
+  overlap for a band. For raw counts read `eligible`, `drawn` and `accepted`.
+- `stderr()` estimates the sampling error of total unpolarized intensity
+  for a single sampled domain. It is unavailable for a band with an
+  instrument mask. A fully enumerated nonempty sample has zero sampling
+  error. Otherwise fewer than two accepted draws give NaN.
+- `cut.modes()` reads the energies saved in `en0` along a path. These
+  are harmonic by default and converged for [quartic self-consistency](#quartic-self-consistency).
+  `dos()` gives the two-magnon density of states with its own histogram
+  edges. These diagnostics require a full, unaveraged spectrum from one domain.
+  Related datasets include `en0`, `sigma_re`, `sigma_im`, `en2_min` and
+  `en2_max`. At total momentum k, the last two give the smallest and
+  largest sums of mode energies over pairs (q, k − q) and all band
+  combinations. Linear calculations store zeros for these bounds.
+  Check `cut.available` before reading optional data.
+
+## Polarization
+
+```text
+cut.sf(axis, *, part=None, incident=None)
+cut.nsf(axis, *, part=None)
+cut.chiral(axis, *, part=None)
+```
+
+These methods return views and require tensor or site data. Use a nonzero
+Cartesian vector for the neutron quantization axis. Vertex normalizes it.
+Use `axis="q"` to follow each scattering vector, including each draw
+within a window.
+
+```python
+axis = (1, 0, 0)
+sf = cut.sf(axis).values
+nsf = cut.nsf(axis).values
+np.testing.assert_allclose(sf + nsf, cut.intensity().values, atol=1e-12)
+```
+
+The default spin-flip signal averages over the two incident signs.
+`incident="+"` selects incident polarization along the axis and
+`incident="-"` selects the opposite direction. The signed chiral
+signal is half their difference.
+
+```python
+along_z = calc.run(sw.point((0, 0, 0), approach=(0, 0, 1)))
+plus = along_z.sf("q", incident="+").values
+minus = along_z.sf("q", incident="-").values
+chiral = along_z.chiral("q").values
+np.testing.assert_allclose(chiral, (plus - minus) / 2, atol=1e-12)
+```
+
+The two non-spin-flip intensities coincide for purely magnetic scattering.
+These channels exclude nuclear scattering and nuclear–magnetic interference.
+
+## Plots and images
+
+```text
+cut.integrate(lo, hi, *, sigma=0)
+cut.image(sigma=0)
+cut.plot(ax=None, **kwargs)
+view.integrate(lo, hi, *, sigma=0)
+view.slice(**where)
+view.image(sigma=0)
+view.plot(ax=None, *, sigma=0, **kwargs)
+image.plot(ax=None, **kwargs)
+sw.plot(data, ax=None, **kwargs)
+```
+
+`cut.plot()` and `cut.image()` use `cut.intensity()`. A view contains
+`values`, `axes`, `kind`, `edges`, `labels` and `aspect`. Use
+`view.integrate` to integrate a particular channel. The return is a
+new view with the energy dimension removed. A positive `sigma` smooths
+along energy with a Gaussian of that standard deviation in energy units
+before display or integration.
+
+```python
+import matplotlib.pyplot as plt
+
+plt.style.use("default")
+image = cut.sf((1, 0, 0)).image(sigma=0.05)
+fig, ax = plt.subplots()
+mesh = ax.pcolormesh(
+    image.x_edges, image.y_edges, image.data, cmap="magma",
+)
+ax.set_xticks(image.ticks, image.labels)
+ax.set_ylabel("Energy (meV)")
+fig.colorbar(mesh, ax=ax)
+fig.tight_layout()
+fig.savefig("spin-flip.png")
+```
+
+`image.data` is a masked array in **vertical, horizontal** order. For the
+example it has shape `(100, 10)`. The two edge arrays are one element
+longer than their respective dimensions. Path and plane cells are centred
+on the requested coordinates and clipped at the endpoints. At each path
+corner, the two half-cells meet on the tick. For manual `imshow` plots,
+use the [segment data and extents](../spinwaves/README.md#control-every-pixel)
+in `image.panels`.
+
+`sw.plot(cut, ax=ax)`, `cut.plot(ax=ax)` and `view.plot(ax=ax)` return
+Matplotlib axes. Omit `ax` to create a figure. Pass styling arguments to
+the underlying `pcolormesh`, `plot` or `stairs` call. For a plane, select
+an energy or integrate a band first. For a volume, select one exact
+coordinate to obtain a plane. This example uses [the cubic calculation](#momentum-windows-and-powder).
+
+```python
+cube = sw.volume(
+    h=(-0.5, 0.5, 5), k=(-0.5, 0.5, 5),
+    l=(-0.5, 0.5, 5), approach=(0, 0, 1),
+)
+volume = calc3.run(cube, band=(2.4, 2.6))
+layer = volume.intensity().slice(l=0)
+print(layer.values.shape)  # (5, 5)
+```
+
+## Saving, loading and queues
+
+```text
+cut.save(path)
+sw.load(path, *, supersample=None, powder=None)
+sw.info(path)
+cut.spin_model()
+sw.queue(jobs, *, out, scratch=None)
+```
+
+`cut.save` writes a new HDF5 file. Use `calc.run(..., save=path)` to write
+as you go. Both refuse to overwrite an existing file. `sw.info` returns
+the summary and `sw.load` opens a result with data read on demand. You
+can inspect and plot HDF5 results without a native build.
+
+The [website’s calculation history](solver.md#reopen-a-calculation)
+is separate. Open exported **Model and plan** JSON files in the website
+editor. `sw.load` cannot read these projects or the website’s CSV exports.
+
+```python
+cut.save("square.h5")
+saved = sw.load("square.h5")
+np.testing.assert_allclose(saved.tensor(), cut.tensor())
+
+restored = saved.spin_model()
+finer = sw.calculation(
+    restored, grid=16, **saved.source["settings"],
+)
+print(finer.plan(line).summary()["samples"])  # 18
+```
+
+`spin_model()` reconstructs the input model and initial order from a
+single measurement and requires the native model module. When the solver
+ran, `cut.array("prepared_order")` gives the actual directions used.
+A fully inaccessible measurement may have no prepared order.
+
+Small unsaved results live in memory. Above an estimated 128 MiB for the
+response and working arrays, Vertex uses temporary files. Pass `scratch`
+to choose a temporary directory. The final HDF5 file is staged beside
+its destination on a filesystem that supports hard links.
+
+**ZIP import.** The first Vertex 0.2.0 release raises `UnboundLocalError`
+when opening ZIP archives. HDF5 files are unaffected. In builds with the
+ZIP fix, `sw.load` imports a numbered path into temporary HDF5.
+Give the original `supersample` to recover density units. For a complete
+powder grid, pass a `powder` dictionary with `qmin`, `qmax`, `bins`,
+`angstrom` and `form_factor` (`"none"` or `"Yb3+"`). These two import
+options apply only to ZIP files.
+
+```python
+jobs = {
+    "path": calc.plan(line),
+    "point": calc.plan(sw.point((0.5, 0, 0))),
+}
+results = sw.queue(jobs, out="measurements")
+print(results["point"].intensity().values.shape)  # (100,)
+```
+
+The queue runs named plans sequentially and returns a dictionary of
+results. It writes `<name>.h5` under `out` and reuses prepared tables
+for adjacent plans on the same calculation. A second call skips complete
+files with matching recipes and builds. A conflicting file raises
+`FileExistsError`. An interrupted measurement starts over.
+
+## Harmonic modes and equal-time correlations
+
+```text
+calc.modes(q, *, frame="hkl", approach=None)
+calc.harmonic_structure_factor(q, *, frame="hkl", approach=None)
+```
+
+Both calls solve the bare harmonic problem directly at Q, including in
+quartic mode. They use no energy bins or broadening. For example, these
+two momenta lie between nodes of the [square lattice grid](#first-calculation).
+
+```python
+q = np.array([[0.137, 0, 0], [0.271, 0, 0]])
+poles = calc.modes(q)
+print(poles.energies.shape)     # (2, 1)
+print(poles.intensity()[:, 0])  # neutron weight of the first band
+
+equal_time = calc.harmonic_structure_factor(q)
+np.testing.assert_allclose(equal_time, poles.equal_time)
+```
+
+Pass a single three-vector, an array of shape `(..., 3)`, or a point,
+path, plane or volume. For arrays, `approach` uses the same [frame](#momentum-coordinates)
+as `q`. For geometries, set both on the geometry. Use `count` on a straight
+path to sample between grid nodes. The default path follows the grid.
+
+`calc.modes` returns the following arrays. Momentum axes come first.
+For `n` sites there are `n` bands. A single Q has no leading momentum axes.
+
+| Field | Shape at one Q | Meaning |
+| --- | --- | --- |
+| `q`, `approach` | `(3,)` | Cartesian Q and unit approach direction, or a zero direction if omitted. |
+| `energies`, `gain_energies` | `(n,)` | Positive loss energies ε(Q) and negative gain energies −ε(−Q), each sorted by increasing magnitude. |
+| `x`, `y` | `(n, n)` | Particle and hole components of each positive mode, with bands in rows and sites in columns. Each row has ‖x‖² − ‖y‖² = 1. |
+| `amplitudes` | `(n, 3)` | Complex Cartesian amplitudes of the positive modes before thermal weighting. |
+| `weights`, `gain_weights` | `(n, 3, 3)` | Complex loss and gain tensors per band, including site frames, basis phases and Bose or equipartition factors. |
+| `equal_time` | `(3, 3)` | Sum of the loss and gain tensors over all bands. |
+
+`poles.intensity()` projects each loss tensor perpendicular to Q and takes
+the trace. Use `poles.intensity(gain=True)` for gain. Both return one
+unpolarized weight per band without a magnetic form factor. Gain weights
+vanish at zero temperature. For a nonreciprocal band, the gain and loss
+energies at the same Q can differ in magnitude.
+
+Use `calc.harmonic_structure_factor(q)` when you only need the connected
+equal-time one-magnon tensor. If you already have the modes, read
+`poles.equal_time` to avoid a second solve. Both exclude elastic Bragg
+peaks, the longitudinal continuum, form factors and neutron projection.
+
+At Q = 0, `intensity()` needs an approach direction. For dipoles, supply
+one at every zone centre, even for the raw modes. At a degeneracy only
+the sum of the weights over the degenerate bands is unique. If a zero
+mode prevents normalization, check the order and use a small positive
+`pinning` to open a gap.
+
+## Site averages
+
+```text
+calc.site_averages(*, approach=None)
+```
+
+Vertex averages over the full internal grid to calculate the ordered spin
+and magnetic moment at each site. For dipoles, supply a nonzero **Cartesian**
+`approach`.
+
+```python
+warm = sw.calculation(model, grid=8, temperature=0.2, threads=2)
+sites = warm.site_averages()
+print(sites.fraction[0])  # fraction of S along the ordered direction
+print(sites.moment[0])    # Cartesian magnetic moment
+```
+
+- `density` is the mean boson number ⟨a†a⟩. The ordered component
+  `longitudinal` is `S - density` and `fraction` is `longitudinal / S`.
+- `one` and `pair` are the complex local averages ⟨a⟩ and ⟨aa⟩. The
+  cubic interaction contributes a transverse spin correction through
+  `one`. Both linear and quartic calculations set `one` to zero.
+- These five arrays have shape `(n,)`. The vectors `spin` and `moment`
+  have shape `(n, 3)`. For site `i`, `spin[i]` uses the same coordinates
+  as the order and `moment[i]` is `cell.frames[i] @ spin[i]`.
+
+For the next correction to the **length** of the ordered spin, use
+[`perturbative_averages`](#perturbative-averages). The two calls return
+separate results.
+
+## Perturbative averages
+
+```text
+calc.perturbative_averages(*, matrices=False, approach=None)
+```
+
+Compute the ordered spin magnitude, boson density and local pair average
+through absolute order 1/S. The calculation uses no energy bins or
+spectral broadening. Use a stable nonlinear calculation with
+`linear=False` and `self_consistent=None`. For dipoles, pass a nonzero
+Cartesian `approach`. If the model has a cubic interaction, start with
+a small grid. The double momentum sum uses CPU threads on both backends.
+With `diagrams="auto"`, Vertex skips that sum when exact bond symmetries
+forbid all cubic terms. [The symmetry checks](../spinwaves/README.md#number-conserving-harmonic-models)
+preserve small physical couplings.
+
+Reuse `warm` and `sites` from [site averages](#site-averages).
+
+```python
+corrected = warm.perturbative_averages(matrices=True)
+print(corrected.magnitude[0])  # about 0.497064
+print(corrected.normal.shape)  # (8, 8, 1, 1)
+np.testing.assert_allclose(
+    corrected.magnitude, sites.longitudinal + corrected.magnitude_correction,
+)
+```
+
+Each site array has shape `(n,)` for n sites. The totals already include
+the corrections in the last column.
+
+| Total | Starting value from `site_averages()` | Additive correction |
+| --- | --- | --- |
+| `magnitude`, ordered spin length | `longitudinal` | `magnitude_correction` |
+| `density`, ⟨a†a⟩ | `density` | `density_correction` |
+| `pair`, ⟨aa⟩ | `pair` | `pair_correction` |
+
+`one` is the leading complex ⟨a⟩ from `site_averages()`. The spin length
+before applying the g tensor is `S - density + abs(one)**2`. The last
+term removes the disconnected part of the density. Only the leading
+⟨a⟩ is needed for the magnitude at this order. The call returns no
+corrected spin direction. See [which terms enter the expansion](solver.md#perturbative-averages).
+
+### Momentum matrices
+
+By default `normal`, `anomalous`, `normal_correction` and
+`anomalous_correction` are `None`. With `matrices=True` each is a complex
+array with the active grid axes followed by `(n, n)`. A 2D grid has two
+momentum axes. The last two indices i and j label sites.
+
+The `_correction` arrays hold the additive changes to the harmonic
+matrices. At Γ both the totals and the corrections include a disconnected
+term proportional to the number of grid points N.
+
+| Matrix element | Average | Disconnected term at Γ |
+| --- | --- | --- |
+| `normal[..., i, j]` | ⟨a†(k,i) a(k,j)⟩ | `N * one[i].conj() * one[j]` |
+| `anomalous[..., i, j]` | ⟨a(k,i) a(−k,j)⟩ | `N * one[i] * one[j]` |
+
+Averaging the diagonals over momentum gives `density` and `pair`. The
+same operation on the corrections gives `density_correction` and
+`pair_correction`. See the [four-site example](../spinwaves/README.md#perturbative-averages).
+
+### Ordered moment at zero temperature
+
+Two checks illustrate how to interpret `magnitude_correction` for
+nearest-neighbour Heisenberg antiferromagnets in zero field.
+
+- **Square lattice.** The absolute order 1/S correction vanishes even
+  though the magnon energies shift. The harmonic spin reduction remains.
+- **Triangular lattice, 120° order.** Extrapolating to zero field and
+  infinite size gives approximately +0.011026/(2S). For S = ½ this
+  gives an ordered spin length of about 0.249723.
+
+On matched grids, the triangular result agrees with independent direct
+and FFT evaluations of the vacuum-energy derivative. The FFT check is
+specific to this model.
+
+[Chernyshev and Zhitomirsky, Eq. (53)](https://arxiv.org/pdf/0901.4803#page=9)
+report +0.011045(5)/(2S). The difference in the numerator, about
+1.9 × 10⁻⁵, exceeds their quoted uncertainty. Its cause is unresolved.
+
+## Energies and linewidths
+
+```text
+calc.quasiparticles(q, *, frame="hkl", approach=None)
+calc.self_energy(q, frequencies, *, frame="hkl", approach=None)
+```
+
+Use these calls when you need individual modes or self-energies without
+a neutron spectrum. Pass a three-vector, point, path, plane or volume.
+For geometry objects set `frame` and `approach` on the geometry. Both
+methods use exact grid points and the calculation's `delta`.
+
+```python
+modes = calc.quasiparticles((0.5, 0, 0))
+print(modes.energies)  # [2.5]
+sigma = calc.self_energy(line, [0.5, 1.0, 2.5])
+print(sigma.normal.shape)  # (10, 3, 1, 1)
+```
+
+Mode arrays have the momentum axes followed by a band axis. `bare`
+contains the harmonic energies by default or the converged energies
+for [quartic self-consistency](#quartic-self-consistency).
+`shifts` contains complex on-shell
+corrections. The corrected `energies` are `bare + shifts.real` and the
+half widths `linewidths` are `-shifts.imag`.
+
+Supply a nonempty vector of real frequencies for the retarded self-energy.
+The complex `normal` and `anomalous` matrices use the local boson basis
+and end in `(frequency, site, site)`.
+
+## Free energy
+
+```text
+calc.thermodynamics(*, approach=(0, 0, 0))
+calc.zero_point_energy(**options)
+calc.thermal_free_energy(**options)
+calc.free_energy(**options)
+```
+
+All four calls use energies per magnetic cell. `thermodynamics()` returns
+`classical`, `normal_ordering`, `zero_point`, `thermal` and their sum
+`total`. The three scalar calls return the zero-point half-sum, thermal
+part and total respectively. They accept the same Cartesian `approach`.
+For classical statistics, `normal_ordering` and `zero_point` vanish
+and the thermal contribution per cell is (τ/N) Σₖₙ log(εₖₙ/τ), with
+τ = k_B T and N grid points. The `classical` field is the energy of
+the chosen order for either choice of statistics.
+See the [energy conventions](solver.md#thermodynamics).
+
+```python
+warm = sw.calculation(model, grid=8, temperature=0.2, threads=2)
+terms = warm.thermodynamics()
+print(terms.thermal, terms.total)
+```
+
+## Berry curvature and thermal Hall conductivity
+
+`thermal_hall` and `thermal_hall_spectrum` require quantum statistics.
+
+```text
+calc.berry_curvature(bands=None, *, method="velocity", approach=None)
+calc.chern_number(bands, *, axes=(0, 1), slice=0, approach=None)
+calc.thermal_hall(*, si=False, method="velocity", approach=None)
+calc.thermal_hall_spectrum(bands=None, *, si=False,
+                           method="velocity", approach=None)
+```
+
+Use a 2D or 3D cell. Cartesian components are ordered **(yz, zx, xy)**.
+Only xy is active in 2D.
+
+- `berry_curvature()` gives squared model lengths. Its axes are the
+  active grid lengths, band, then component. For the square example
+  this gives `(8, 8, 1, 3)`.
+- `bands=0` selects the lowest positive band. A list such as
+  `bands=[0, 1]` sums a group. Either selection removes the band axis
+  in the curvature and Hall spectrum. Group touching bands together.
+- `chern_number` returns the oriented Chern number of one band or group.
+  `axes` selects two ordered primitive directions. Reversing their order
+  changes the sign. In 3D, `slice` is the grid index on the remaining axis.
+- `thermal_hall()` gives three components. `thermal_hall_spectrum()`
+  includes grid weights. Sum over the grid and band axes for the total.
+  The default sets k_B = ℏ = 1. With energies in meV, `si=True` returns
+  W/K per layer in 2D or W/(K m) in 3D. The 3D conversion needs `angstrom`.
+
+```python
+parts = warm.thermal_hall_spectrum()
+np.testing.assert_allclose(
+    parts.sum(axis=(0, 1, 2)), warm.thermal_hall(), atol=1e-12,
+)
+```
+
+The default method uses analytic velocities. Use `method="plaquette"`
+for a mesh-based check. Chern numbers always use plaquettes. Dipolar
+calculations require plaquettes and a nonzero Cartesian `approach`.
+Plaquette Hall sums require individually isolated bands. Check convergence
+on finer grids. See the [sign and normalization conventions](solver.md#berry-curvature-and-thermal-hall-conductivity).

@@ -2,6 +2,7 @@
 #include <pybind11/eigen.h>
 #include <pybind11/stl.h>
 #include <pybind11/numpy.h>
+#include <cstdint>
 #include <mutex>
 #include "input.hpp"
 #include <vertex/solver.hpp>
@@ -22,10 +23,15 @@ struct state {
 
   state(model_input model, double spin, grid l, int threads, double pinning,
         bool dipolar, double ew_lambda, int ew_cutoff, double temperature = 0.,
-        string diagrams = "auto") {
+        string diagrams = "auto", bool linear = false, string self_consistent = "",
+        double mu = 0., double mixing = .5, double mf_tol = 1.e-8, int mf_iter = 1000,
+        string quartic_sum = "auto", string statistics = "quantum",
+        string broadening = "legacy") {
     py::gil_scoped_release release;
     validate_exchanges(model.h);
-    vertex::settings options{l, spin, threads, pinning, dipolar, ew_lambda, ew_cutoff, temperature, diagrams};
+    vertex::settings options{l, spin, threads, pinning, dipolar, ew_lambda, ew_cutoff,
+                             temperature, diagrams, linear, self_consistent, mu, mixing, mf_tol,
+                             mf_iter, quartic_sum, statistics, broadening};
     solver = std::make_unique<vertex::solver>(model.h, model.order, options);
   }
 
@@ -42,6 +48,42 @@ struct state {
       return s.thermodynamics();
     });
     return py::make_tuple(e.classical, e.normal_ordering, e.zero_point, e.thermal, e.total());
+  }
+
+  auto convergence(vec3 approach) {
+    return locked([&](auto &s) {
+      s.prepare(approach);
+      return s.convergence().residuals;
+    });
+  }
+
+  auto site_averages(vec3 approach) {
+    auto m = locked([&](auto &s) {
+      s.prepare(approach);
+      return s.site_averages();
+    });
+    return py::make_tuple(m.density, m.longitudinal, m.fraction, m.one, m.pair, m.spin, m.moment);
+  }
+
+  auto perturbative_averages(vec3 approach, bool matrices) {
+    auto m = locked([&](auto &s) {
+      s.prepare(approach);
+      return s.perturbative_averages(matrices);
+    });
+    return py::make_tuple(m.magnitude, m.density, m.pair, m.one, m.magnitude_correction,
+                          m.density_correction, m.pair_correction, std::move(m.normal),
+                          std::move(m.anomalous), std::move(m.normal_correction),
+                          std::move(m.anomalous_correction));
+  }
+
+  auto modes(vec3 q, vec3 approach) {
+    auto m = locked([&](auto &s) { return s.modes(q, approach); });
+    return py::make_tuple(m.energies, m.gain_energies, m.x, m.y, m.amplitudes,
+                          m.weights, m.gain_weights, m.equal_time);
+  }
+
+  mat3c harmonic_structure_factor(vec3 q, vec3 approach) {
+    return locked([&](auto &s) { return s.harmonic_structure_factor(q, approach); });
   }
 
   auto quasiparticles(grid q, vec3 approach, double delta) {
@@ -102,13 +144,13 @@ struct state {
       std::lock_guard<std::mutex> lock(mutex);
       solver->prepare(approach);
       response = solver->point(q, lo, hi, nraw, delta, diagnostics ? nw : 0);
-      // Match the solver's half-open bin rule, keeping row and column order.
+      // Both grids span [lo, hi). Map by index so roundoff at an exact
+      // boundary cannot move a sample into the preceding bin.
       const size_t stride = size_t(width)*width;
       std::fill_n(data, 3*size_t(nw)*stride, complex{});
       const vector<mat> *channels[] = {&response.tt, &response.ll, &response.tl};
       for (int i = 0; i < nraw; ++i) {
-        const int w = nw * (response.frequencies[i] - lo) / (hi - lo);
-        if (w < 0 || w >= nw) continue;
+        const int w = std::int64_t(i) * nw / nraw;
         for (size_t c = 0; c < 3; ++c) {
           Eigen::Map<row_matrix> out(data+(c*nw+w)*stride,width,width);
           out += (*channels[c])[i];
@@ -135,9 +177,14 @@ struct state {
 
 PYBIND11_MODULE(SW_MODULE, m) {
   py::class_<state>(m,"state",py::module_local())
-    .def(py::init<model_input,double,grid,int,double,bool,double,int>())
-    .def(py::init<model_input,double,grid,int,double,bool,double,int,double>())
-    .def(py::init<model_input,double,grid,int,double,bool,double,int,double,string>())
+    .def(py::init<model_input,double,grid,int,double,bool,double,int,double,string,bool,
+                  string,double,double,double,int,string,string,string>(),
+         py::arg("model"), py::arg("spin"), py::arg("grid"), py::arg("threads"),
+         py::arg("pinning"), py::arg("dipolar"), py::arg("ew_lambda"), py::arg("ew_cutoff"),
+         py::arg("temperature") = 0., py::arg("diagrams") = "auto", py::arg("linear") = false,
+         py::arg("self_consistent") = "", py::arg("mu") = 0., py::arg("mixing") = .5,
+         py::arg("mf_tol") = 1.e-8, py::arg("mf_iter") = 1000, py::arg("quartic_sum") = "auto",
+         py::arg("statistics") = "quantum", py::arg("broadening") = "legacy")
     .def_property_readonly("diagram_path", [](state &s) {
       return s.locked([](auto &solver) { return solver.diagram_path(); });
     })
@@ -145,6 +192,11 @@ PYBIND11_MODULE(SW_MODULE, m) {
     .def_property_readonly("ep", [](const state &s) { return s.solver->ep(); })
     .def_property_readonly("backend", [](const state &) { return vertex::solver::backend(); })
     .def("thermodynamics", &state::thermodynamics)
+    .def("site_averages", &state::site_averages)
+    .def("perturbative_averages", &state::perturbative_averages)
+    .def("convergence", &state::convergence)
+    .def("modes", &state::modes)
+    .def("harmonic_structure_factor", &state::harmonic_structure_factor)
     .def("quasiparticles", &state::quasiparticles)
     .def("self_energy", &state::self_energy)
     .def("berry_curvature", &state::berry_curvature)

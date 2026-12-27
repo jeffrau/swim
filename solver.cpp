@@ -1,6 +1,8 @@
 #include <vertex/solver.hpp>
 #include <bubbles.hpp>
+#include "thermal.hpp"
 #include <limits>
+#include <sstream>
 #include <stdexcept>
 
 namespace vertex {
@@ -27,6 +29,24 @@ void validate(const heisenberg_model &model, const vector<vec3> &order,
     throw std::invalid_argument("Check the spin, pinning field and thread count.");
   if (!(options.temperature >= 0. && std::isfinite(options.temperature)))
     throw std::invalid_argument("Temperature must be finite and nonnegative.");
+  if (options.broadening != "legacy" && options.broadening != "window")
+    throw std::invalid_argument("Use legacy or window broadening.");
+  if (options.statistics != "quantum" && options.statistics != "classical")
+    throw std::invalid_argument("Use quantum or classical statistics.");
+  if (options.statistics == "classical" && options.temperature == 0.)
+    throw std::invalid_argument("Classical spin waves require a positive temperature.");
+  if (options.quartic_sum != "auto" &&
+      (options.self_consistent != "quartic" ||
+       (options.quartic_sum != "direct" && options.quartic_sum != "fft")))
+    throw std::invalid_argument("Use quartic_sum auto, direct or fft with quartic self-consistency.");
+  if (!options.self_consistent.empty()) {
+    if (options.self_consistent != "quartic" || options.linear ||
+        options.diagrams == "number_conserving")
+      throw std::invalid_argument("Quartic self-consistency requires nonlinear mode and auto or full diagrams.");
+    if (!(options.mixing > 0. && options.mixing <= 1. && options.mf_tol > 0. &&
+          std::isfinite(options.mf_tol) && std::isfinite(options.mu) && options.mf_iter > 0))
+      throw std::invalid_argument("Check mu, mixing, mf_tol and mf_iter.");
+  }
   if (options.dipolar && (options.ew_cutoff < 1 || !std::isfinite(options.ew_lambda) ||
                           options.ew_lambda < 0))
     throw std::invalid_argument("Check the Ewald cutoff and splitting parameter.");
@@ -62,21 +82,40 @@ void validate(const heisenberg_model &model, const vector<vec3> &order,
 
 struct solver::state {
   spin_waves sw;
+  const grid size;
+  const bool linear;
   const double temperature;
   const string diagrams;
+  const settings options;
+  convergence_data history;
   bubbles::diagram_set active = bubbles::diagram_set::full;
   // Destroy the batch before the tables it references.
   std::unique_ptr<bubbles::Batch> batch;
   vec3 direction = vec3::Zero();
-  bool harmonic_ready = false;
+  bool grid_ready = false;
+  bool quartic() const { return options.self_consistent == "quartic"; }
 
   int index(grid q) const {
     return indr(q[0], q[1], q[2], sw.l1, sw.l2, sw.l3);
   }
 
+  vec3 momentum(grid q, bool wrap) {
+    if (wrap)
+      for (int i = 0; i < 3; ++i) q[i] = sh(q[i], size[i]);
+    return sw.get_q(q[0], q[1], q[2], size[0], size[1], size[2]);
+  }
+
+  void tabulate() {
+    sw.tabulate_ks(size[0], size[1], size[2]);
+    sw.tabulate_Js();
+  }
+
   state(const heisenberg_model &model, const vector<vec3> &order, const settings &options)
-      : sw(options.spin, model, order), temperature(options.temperature), diagrams(options.diagrams) {
+      : sw(options.spin, model, order), size(options.size), linear(options.linear),
+        temperature(options.temperature), diagrams(options.diagrams), options(options) {
     sw.num_threads = options.threads;
+    sw.classical = options.statistics == "classical";
+    sw.observation_window = options.broadening == "window";
     bubbles::apply_bond_identities(sw, diagrams);
 #ifndef __EMSCRIPTEN__
     if (options.dipolar) {
@@ -87,9 +126,74 @@ struct solver::state {
 #endif
     for (auto &h : sw.local_fields)
       h += options.pinning * vec3(0, 1, 0);
-    const auto &l = options.size;
-    sw.tabulate_ks(l[0], l[1], l[2]);
-    sw.tabulate_Js();
+  }
+
+  void diagonalize(bool dressed) {
+    Eigen::LLT<mat> chol;
+    mat shifted;
+    for (int k = 0; k < sw.nk; ++k) {
+      if (dressed) shifted = sw.tM[k] + sw.tdM[k];
+      const mat &h = dressed ? shifted : sw.tM[k];
+      if (!h.allFinite() || !h.isApprox(h.adjoint(), 1e-10) ||
+          chol.compute(h).info() != Eigen::Success) {
+        std::ostringstream message;
+        message << "Hamiltonian is not positive definite or Hermitian at grid index " << k;
+        if (dressed)
+          message << " in quartic iteration " << history.iterations()+1
+                  << ". Check the initial mu, mixing and order.";
+        else
+          message << ". Check order, fields and pinning.";
+        throw std::runtime_error(message.str());
+      }
+    }
+    sw.tabulate_eig0();
+    for (int k = 0; k < sw.nk; ++k) {
+      if (!sw.tX[k].allFinite() || !sw.tY[k].allFinite())
+        throw std::runtime_error("Nonfinite modes. Check order, fields and pinning.");
+      for (double e : sw.tE[k])
+        if (!(e >= 0 && std::isfinite(e)))
+          throw std::runtime_error("Unstable spectrum. Check order, fields and pinning.");
+    }
+  }
+
+  void iterate_quartic() {
+    const int n = sw.ns;
+    history.residuals.clear();
+    // A stabilizing initial guess. No chemical potential enters the target.
+    for (auto &shift : sw.tdM) shift.diagonal().setConstant(options.mu);
+    bubbles::quartic_grid grid(sw, options.quartic_sum);
+    vector<mat> normal, anomalous;
+    for (int step = 0; step < options.mf_iter; ++step) {
+      diagonalize(true);
+      auto trial = std::make_unique<bubbles::Batch>(sw, temperature,
+                                                    bubbles::diagram_set::full, false);
+      grid.residual(*trial, normal, anomalous);
+      double residual = 0.;
+      for (int k = 0; k < sw.nk; ++k) {
+        if (!normal[k].allFinite() || !anomalous[k].allFinite())
+          throw std::runtime_error("Nonfinite quartic self-energy.");
+        residual = std::max({residual, normal[k].cwiseAbs().maxCoeff(),
+                            anomalous[k].cwiseAbs().maxCoeff()});
+      }
+      history.residuals.push_back(residual);
+      if (residual <= options.mf_tol) {
+        // Keep the modes, covariance and Hamiltonian from this same solve.
+        trial->dressed = true;
+        batch = std::move(trial);
+        return;
+      }
+      for (int k = 0; k < sw.nk; ++k) {
+        mat &shift = sw.tdM[k];
+        shift.topLeftCorner(n,n) += options.mixing * normal[k];
+        shift.bottomRightCorner(n,n) += options.mixing * normal[sw.ineg(k)].transpose();
+        shift.topRightCorner(n,n) += options.mixing * anomalous[k];
+        shift.bottomLeftCorner(n,n) += options.mixing * anomalous[k].adjoint();
+      }
+    }
+    std::ostringstream message;
+    message << "Quartic iteration did not converge after " << options.mf_iter
+            << " solves. Residual " << history.residual() << " exceeds mf_tol " << options.mf_tol;
+    throw std::runtime_error(message.str());
   }
 };
 
@@ -137,39 +241,47 @@ mat solver::ep() const {
 }
 
 void solver::prepare_harmonic(vec3 approach) {
+  prepare_grid(approach, false);
+}
+
+void solver::prepare_grid(vec3 approach, bool quartic) {
   if (!approach.allFinite())
     throw std::invalid_argument("The approach direction must be finite.");
   auto &sw = data->sw;
-  if (data->harmonic_ready && (!sw.ew_dipolar || approach == data->direction))
+  if (data->grid_ready && sw.no_decay == quartic && (!sw.ew_dipolar || approach == data->direction))
     return;
   thread_scope scope(sw.num_threads);
   data->batch.reset();
-  data->harmonic_ready = false;
+  data->grid_ready = false;
+  sw.no_decay = quartic;
+  if (sw.tK.empty()) data->tabulate();
 #ifndef __EMSCRIPTEN__
   if (sw.ew_dipolar)
     sw.tabulate_zone_center(approach);
 #endif
   sw.tabulate_ham0(approach);
-  Eigen::LLT<mat> chol;
-  for (const auto &h : sw.tM)
-    if (!h.allFinite() || !h.isApprox(h.adjoint(), 1e-10) ||
-        chol.compute(h).info() != Eigen::Success)
-      throw std::runtime_error("Hamiltonian is not positive definite or Hermitian. Check order, fields and pinning.");
-  sw.tabulate_eig0();
-  for (int k = 0; k < sw.nk; ++k) {
-    if (!sw.tX[k].allFinite() || !sw.tY[k].allFinite())
-      throw std::runtime_error("Nonfinite modes. Check order, fields and pinning.");
-    for (double e : sw.tE[k])
-      if (!(e >= 0 && std::isfinite(e)))
-        throw std::runtime_error("Unstable spectrum. Check order, fields and pinning.");
+  if (quartic) {
+    data->iterate_quartic();
+  } else {
+    data->diagonalize(false);
+    if (!data->linear)
+      data->active = bubbles::select_diagrams(sw, data->temperature, data->diagrams);
   }
-  data->active = bubbles::select_diagrams(sw, data->temperature, data->diagrams);
   data->direction = approach;
-  data->harmonic_ready = true;
+  data->grid_ready = true;
 }
 
 void solver::prepare(vec3 approach) {
-  prepare_harmonic(approach);
+  if (data->linear) {
+    // Only grid observables (thermodynamics and transport) need the tables.
+    if (!approach.allFinite())
+      throw std::invalid_argument("The approach direction must be finite.");
+    if (data->sw.ew_dipolar && approach != data->direction)
+      data->grid_ready = false;
+    data->direction = approach;
+    return;
+  }
+  prepare_grid(approach, data->quartic());
   if (!data->batch) {
     thread_scope scope(data->sw.num_threads);
     data->batch = std::make_unique<bubbles::Batch>(data->sw, data->temperature, data->active);
@@ -177,8 +289,123 @@ void solver::prepare(vec3 approach) {
 }
 
 const char *solver::diagram_path() {
+  if (data->linear) return "linear";
+  if (data->quartic()) return "quartic";
   prepare_harmonic(data->direction);
   return bubbles::diagram_name(data->active);
+}
+
+convergence_data solver::convergence() {
+  if (!data->quartic())
+    throw std::invalid_argument("Convergence requires quartic self-consistency.");
+  prepare(data->direction);
+  return data->history;
+}
+
+site_data solver::site_averages() {
+  auto &sw = data->sw;
+  thread_scope scope(sw.num_threads);
+  if (data->linear) {
+    prepare_harmonic(data->direction);
+    if (!data->batch)
+      data->batch = std::make_unique<bubbles::Batch>(sw, data->temperature,
+                                                    bubbles::diagram_set::full, false);
+  } else {
+    prepare(data->direction);
+  }
+  const auto &batch = *data->batch;
+  site_data out;
+  out.density = batch.density;
+  out.one = batch.one;
+  out.pair = batch.pair;
+  out.spin.resize(sw.ns, 3);
+  out.moment.resize(sw.ns, 3);
+  for (int a = 0; a < sw.ns; ++a) {
+    const double l = sw.S - batch.density[a];
+    out.longitudinal.push_back(l);
+    out.fraction.push_back(l / sw.S);
+    const vec3 spin = l * sw.ez[a].real() +
+                      2 * std::sqrt(sw.S) * (sw.em[a] * batch.one[a]).real();
+    out.spin.row(a) = spin.transpose();
+    out.moment.row(a) = (sw.model.cell.frames[a] * spin).transpose();
+  }
+  return out;
+}
+
+perturbative_data solver::perturbative_averages(bool matrices) {
+  if (data->linear || data->quartic())
+    throw std::invalid_argument("Perturbative averages require a nonlinear calculation without self-consistency.");
+  prepare(data->direction);
+  thread_scope scope(data->sw.num_threads);
+  return bubbles::perturbative_averages(*data->batch, matrices);
+}
+
+mode_data solver::modes(vec3 q, vec3 approach) {
+  if (!q.allFinite() || !approach.allFinite())
+    throw std::invalid_argument("Momentum and approach must be finite.");
+  auto &sw = data->sw;
+  thread_scope scope(sw.num_threads);
+  const auto &cell = sw.model.cell;
+  vec3 k = q;
+  if (sw.ew_dipolar) {
+    // Use the same primitive cell as tabulate_ks for the finite Ewald sum.
+    k.setZero();
+    for (const auto &axis : {std::make_pair(cell.a1,cell.b1), std::make_pair(cell.a2,cell.b2),
+                             std::make_pair(cell.a3,cell.b3)}) {
+      const double f = axis.first.dot(q) / (2*pi);
+      if (std::abs(f - std::round(f)) > 1e-12) k += (f - std::floor(f)) * axis.second;
+    }
+    if (k.isZero() && approach.isZero())
+      throw std::invalid_argument("A dipolar zone center needs an approach direction.");
+    if (!approach.isZero()) approach.normalize();
+  }
+  const mat h = sw.M(k, approach);
+  if (!h.allFinite() || !h.isApprox(h.adjoint(), 1e-10) || h.llt().info() != Eigen::Success)
+    throw std::domain_error("Normalized modes require a positive definite Hamiltonian. Check order and pinning.");
+  auto &eig = sw.eigensolver;
+  eig.compute(sw.eta, h, Eigen::ABx_lx | Eigen::ComputeEigenvectors);
+  if (eig.info() != Eigen::Success)
+    throw std::runtime_error("Could not determine the spin-wave modes.");
+  mode_data out;
+  const int n = sw.ns;
+  out.x.resize(n, n);
+  out.y.resize(n, n);
+  out.amplitudes.resize(n, 3);
+  mat projection(3, 2*n);
+  for (int a = 0; a < n; ++a) {
+    const complex phase = std::sqrt(sw.S) * std::exp(-I * q.dot(cell.sites[a]));
+    projection.col(a) = phase * (cell.frames[a] * sw.em[a]);
+    projection.col(a+n) = phase * (cell.frames[a] * sw.ep[a]);
+  }
+  for (int i = 0; i < n; ++i) {
+    // Negative poles at Q describe removal at -Q. Reversing only the sign
+    // of a positive pole would give the wrong answer for nonreciprocal bands.
+    for (bool gain : {false, true}) {
+      const int j = gain ? n-1-i : n+i;
+      const double e = eig.eigenvalues()[j];
+      if (!std::isfinite(e) || !(gain ? e < 0. : e > 0.))
+        throw std::domain_error("Invalid harmonic mode. Check order and pinning.");
+      const vec leg = std::sqrt(std::abs(e)) * eig.eigenvectors().col(j);
+      const vec3c a = projection * leg;
+      const double f = data->temperature > 0.
+          ? bubbles::population(std::abs(e), data->temperature, sw.classical) : 0.;
+      const mat3c weight = (f + (!gain && !sw.classical)) * (a * a.adjoint());
+      if (!weight.allFinite())
+        throw std::domain_error("Nonfinite harmonic weight. Check temperature and pinning.");
+      if (gain) {
+        out.gain_energies.push_back(e);
+        out.gain_weights.push_back(weight);
+      } else {
+        out.energies.push_back(e);
+        out.weights.push_back(weight);
+        out.x.row(i) = leg.head(n).transpose();
+        out.y.row(i) = leg.tail(n).transpose();
+        out.amplitudes.row(i) = a.transpose();
+      }
+      out.equal_time += weight;
+    }
+  }
+  return out;
 }
 
 double solver::zero_point_energy() {
@@ -201,6 +428,8 @@ energy_terms solver::thermodynamics() {
   // The field, including any pinning, is stored in units of S.
   double classical = .5 * sw.tJ_ZZ_true_0.sum().real();
   for (const auto &h : sw.local_fields) classical -= h[iZ].real();
+  if (sw.classical)
+    return {sw.S * sw.S * classical, 0., 0., thermal_free_energy()};
   double trace = 0.;
   for (const auto &h : sw.tM) trace += h.topLeftCorner(sw.ns, sw.ns).trace().real();
   // Normal ordering a single-ion term also contracts a_i a_i^dagger.
@@ -216,12 +445,22 @@ energy_terms solver::thermodynamics() {
 mode_shifts solver::quasiparticles(grid indices, double delta) {
   if (!(delta > 0. && std::isfinite(delta)))
     throw std::invalid_argument("Broadening must be finite and positive.");
+  if (data->linear) {
+    auto &sw = data->sw;
+    thread_scope scope(sw.num_threads);
+    auto bare = sw.linear_spectrum(data->momentum(indices, true), data->direction,
+                                   {}, delta, data->temperature).first;
+    return {bare, bare, vector<double>(sw.ns), vector<complex>(sw.ns)};
+  }
   prepare(data->direction);
   const auto &sw = data->sw;
   thread_scope scope(sw.num_threads);
   const int k = data->index(indices);
   mode_shifts out;
   out.bare = sw.tE[k];
+  // In scinf the reference dispersion is already dressed. No H3 shifts.
+  if (data->quartic())
+    return {out.bare, out.bare, vector<double>(sw.ns), vector<complex>(sw.ns)};
   out.shifts = data->batch->shifts(k, delta);
   for (int b = 0; b < sw.ns; ++b) {
     out.energies.push_back(out.bare[b] + out.shifts[b].real());
@@ -240,9 +479,20 @@ self_energies solver::self_energy(grid indices, const vector<double> &frequencie
     if (!std::isfinite(w)) throw std::invalid_argument("Frequencies must be finite.");
     z.emplace_back(delta, -w); // internal convention i*z = w + i*delta
   }
+  if (data->linear) {
+    const int n = data->sw.ns;
+    vector<mat> zero(frequencies.size(), mat::Zero(n,n));
+    return {zero, std::move(zero)};
+  }
   prepare(data->direction);
   thread_scope scope(data->sw.num_threads);
   const int k = data->index(indices);
+  if (data->quartic()) {
+    const int n = data->sw.ns;
+    const mat &shift = data->sw.tdM[k];
+    return {vector<mat>(z.size(), shift.topLeftCorner(n,n)),
+            vector<mat>(z.size(), shift.topRightCorner(n,n))};
+  }
   auto &batch = *data->batch;
   batch.prepare_sweep(k, z.size(), delta);
   return {batch.mp(k, z), batch.mm(k, z)};
@@ -254,22 +504,34 @@ spectrum solver::point(grid indices, double lo, double hi, int samples, double d
       !(delta > 0 && std::isfinite(delta)) || diagnostic_bins < 0 ||
       diagnostic_bins == 1 || diagnostic_bins > samples)
     throw std::invalid_argument("Invalid frequency grid or broadening.");
-  if (!data->batch)
-    prepare(data->direction);
   auto &sw = data->sw;
-  auto &batch = *data->batch;
   thread_scope scope(sw.num_threads);
-  const auto [i, j, l] = indices;
-  const int k = data->index(indices);
   spectrum result;
-  result.q = sw.get_q(i, j, l);
+  result.q = data->momentum(indices, false);
   result.frequencies = linspace(lo, hi, samples);
+  if (data->linear) {
+    tie(result.energies, result.tt) = sw.linear_spectrum(
+        data->momentum(indices, true), data->direction, result.frequencies, delta, data->temperature);
+    result.ll.assign(samples, mat::Zero(3*sw.ns, 3*sw.ns));
+    result.tl = result.ll;
+    // Preserve the native -linear output layout without a two-magnon sum.
+    result.edges = {0., 0.};
+    if (diagnostic_bins) {
+      result.dos.resize(diagnostic_bins);
+      result.shifts.resize(sw.ns);
+    }
+    return result;
+  }
+  if (!data->batch) prepare(data->direction);
+  auto &batch = *data->batch;
+  const int k = data->index(indices);
   batch.prepare_sweep(k, samples, delta);
   result.energies = sw.tE[k];
   result.edges = sw.two_magnon_edges(k);
   if (diagnostic_bins) {
     result.dos = sw.two_magnon_dos(k, linspace(lo, hi, diagnostic_bins));
-    result.shifts = batch.shifts(k, delta);
+    if (data->quartic()) result.shifts.resize(sw.ns);
+    else result.shifts = batch.shifts(k, delta);
   }
   tie(result.tt, result.ll, result.tl) = batch.parts(k, result.frequencies, delta, true);
   return result;

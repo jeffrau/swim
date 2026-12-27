@@ -288,6 +288,8 @@ double solver::chern_number(const vector<int> &bands, axes plane, int slice) {
 
 matd solver::thermal_hall_spectrum(const vector<int> &bands, curvature_method method) {
   auto &sw = transport_modes();
+  if (sw.classical)
+    throw std::invalid_argument("Thermal Hall conductivity currently requires quantum statistics.");
   if (method == curvature_method::plaquette) return plaquette_hall(sw, bands, temperature());
   return velocity_field(sw, selection(sw, bands), true, temperature());
 }

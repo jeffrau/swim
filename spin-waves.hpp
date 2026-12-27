@@ -34,6 +34,8 @@ struct spin_waves {
   
   double lambda;
   bool no_decay;
+  bool classical = false;
+  bool observation_window = false;
 
   rng_t rng;
   
@@ -47,7 +49,8 @@ struct spin_waves {
   Eigen::SelfAdjointEigenSolver<mat> h_eigensolver;
 
   vector<vec3> tK; int l1,l2,l3,nk;
-  double shift_x,shift_y,shift_z;
+  // Legacy inputs. The periodic momentum algebra requires all three to be zero.
+  double shift_x = 0., shift_y = 0., shift_z = 0.;
   vector<vector<double> > tE;
   vector<mat> tX,tY;
 
@@ -236,6 +239,9 @@ struct spin_waves {
   vector<mat> structure_factor0(vec3 q,vec3 approach,vector<double> ws,double delta,
                                  double temperature = 0.);
   vector<mat> structure_factor0(vec3 q,vector<double> ws,double delta);
+  // Energies and transverse response from one harmonic solve at q.
+  pair<vector<double>,vector<mat>> linear_spectrum(
+      vec3 q, vec3 approach, const vector<double>& ws, double delta, double temperature);
   
   ////////////////////////////////////////////////////////////////////////////////
   

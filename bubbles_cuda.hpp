@@ -11,6 +11,19 @@ enum class Channel { Normal, Anomalous, LL, PM, PP };
 // generate anomalous and mixed responses even when the bare Y is zero.
 enum class diagram_set { full, vacuum, decay, density, thermal };
 
+// Double-complex circular convolution on the native momentum grid. Each
+// backend keeps the transformed exchange for the lifetime of the iteration.
+class quartic_fft {
+  struct implementation;
+  std::unique_ptr<implementation> data;
+
+public:
+  quartic_fft(int l1, int l2, int l3, size_t pairs, int threads);
+  ~quartic_fft();
+  void prepare(size_t pair, const std::complex<double> *exchange);
+  void convolve(size_t pair, std::complex<double> *field);
+};
+
 // A packed table also contains the normal residue at -k. Under momentum
 // reversal both the energy and the weight change sign. At zero frequency
 // this leaves only the matrix transformations below.
@@ -39,7 +52,8 @@ class Device {
 public:
   Device(int n, int nk, double spin, const double *energies, const Complex *x,
          const Complex *y, const Complex *j, double temperature = 0.,
-         const double *occupation = nullptr, diagram_set diagrams = diagram_set::full);
+         const double *occupation = nullptr, diagram_set diagrams = diagram_set::full,
+         bool classical = false);
   ~Device();
   bool contains(int k) const;
   int moment_bins() const;

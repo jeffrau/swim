@@ -1,8 +1,10 @@
 # Vertex solver
 
-The C++ and browser interfaces return the full complex spin response at a
-single momentum. The [Python interface](../spinwaves/README.md) adds energy
+The C++ solver and JavaScript worker return the full complex spin response
+at a single momentum. The [Python API](python.md) adds energy
 binning, paths, domain averages, neutron observables and file storage.
+To build a model and plot spectra interactively, see the
+[Vertex website](#vertex-website).
 
 ## C++
 
@@ -32,12 +34,16 @@ vertex::spectrum square() {
 
 Supply a stationary order in local spin coordinates and both directions
 of every exchange. The reverse uses the transposed matrix. The solver
-copies the model, builds the tables and prepares the modes at the first
-request. Reuse the instance for successive points. Make one call at a time
+copies the model and builds grid tables as needed. Reuse the instance
+for successive points. Make one call at a time
 on an instance. The returned spectra own their arrays.
 
 - `settings.size` sets the three grid lengths. Set unused lengths to one.
+  The full periodic grid includes Γ and every other soft point.
+  The legacy `spin_waves::tabulate_ks` rejects nonzero grid shifts.
   `threads` defaults to one. `pinning` defaults to zero.
+- `statistics` defaults to `"quantum"`. To use [classical spin waves](classical.md),
+  set `statistics = "classical"` and supply a positive `temperature` in energy units.
 - For dipoles set `dipolar = true`. The default `ew_lambda = 0` selects
   √(π/|cell volume|). The default `ew_cutoff` is 8. Call
   `solver.prepare(approach)` to specify or change the Cartesian direction
@@ -49,23 +55,243 @@ on an instance. The returned spectra own their arrays.
   momentum and preserves the requested Cartesian `q` across zones.
 - Each of `tt`, `ll` and `tl` contains one complex matrix per frequency
   before basis phases. Rows and columns use index `3*site + component`.
-  The result includes `frequencies`, linear `energies` and two-magnon
+  For total momentum k the nonlinear continuum bounds are the extrema
+  of the energy sum over all bands and all grid pairs (q, k − q).
+  The result includes `frequencies`, quadratic mode `energies` and two-magnon
   `edges`. A sixth argument from 2 through the sample count requests
   density-of-states bins in `dos` and on-shell `shifts`.
 - `vertex::solver::backend()` reports `cpu`, `cuda` or `wasm`.
 
+## Spectral broadening
+
+Set `vertex::settings::broadening` before constructing a native solver.
+The default is `"legacy"`. For example, use the square model above and
+include both signs of the energy transfer.
+
+```cpp
+vertex::settings options;
+options.size = {16, 16, 1};
+options.broadening = "window";
+vertex::solver solver(model, {vec3(0,0,1)}, options);
+auto spectrum = solver.point({0, 0, 0}, -2., 2., 400, .1);
+```
+
+The final argument is the Lorentzian half width δ. The standard native
+commands accept `-broadening legacy` or `-broadening window`. Python takes
+`broadening` directly on `sw.calculation`.
+
+At zero temperature, `"legacy"` broadens the signed response and keeps
+nonnegative frequencies. `"window"` selects positive transitions before
+applying the Lorentzian. Integrating the latter over the whole real
+axis preserves the connected spectral weight. At positive temperature
+both settings use the same thermal response, including the connected
+zero-frequency term.
+
+The choice applies to linear, nonlinear and self-consistent quartic
+spectra, including every nonzero TT, LL and TL contribution. At fixed
+δ it leaves `quasiparticles` and `self_energy` unchanged. The
+[observation window](observation_window.md) requires a stable response.
+Singular harmonic modes or a nonpositive dressed static matrix can
+prevent the projection. The solver reports the failure without adding
+pinning or dropping a momentum.
+
+## Linear spin waves
+
+Set `options.linear = true` on the C++ `vertex::settings` object,
+or pass `linear=True` to `sw.calculation` in Python. Both default to false.
+The selected mode is reported by `solver.diagram_path()` in C++ and
+`calc.diagram_path` in Python. Both return `"linear"` for this mode.
+Linear spectra use the same momentum grid and frequency samples.
+Vertex solves only the requested momenta on the CPU, including in a CUDA build.
+Site averages, thermodynamics and transport still prepare the full harmonic
+grid on demand.
+
+### Default frequency convention
+
+The transverse tensor contains the one-magnon response. At zero temperature
+the solver broadens the signed spectrum and keeps nonnegative frequencies,
+as in the original `-linear` command. At positive temperature the solver
+weights creation at q and annihilation at −q before broadening. Quantum
+weights are 1 + n and n with Bose occupations. Classical weights are
+k_B T / ε for both processes. Each uses its own positive excitation
+energy ε. A thermal zero mode requires regularization.
+
+`quasiparticles` returns the bare energies with zero shifts and intrinsic
+linewidths. The self-energies, longitudinal and mixed tensors are zero.
+As in `-linear`, two-magnon edges and DOS are zero placeholders.
+The `diagrams` setting selects reductions only for nonlinear calculations.
+
+## Quartic self-consistency
+
+`vertex::settings::self_consistent` defaults to the empty string. Set it
+to `"quartic"` to iterate the full static H₄ correction at fixed order.
+The calculation omits H₃, including the tadpole, decay and mixed response.
+It supports zero and positive temperature. Leave `linear` false and use
+`diagrams` set to `"auto"` or `"full"`. `solver.diagram_path()` returns
+`"quartic"`.
+
+Reuse the square lattice and `options` from the [C++ example](#c).
+
+```cpp
+options.self_consistent = "quartic";
+options.quartic_sum = "auto";
+options.temperature = .5;
+options.mu = .1;
+vertex::solver sc(model, {vec3(0,0,1)}, options);
+auto history = sc.convergence();
+auto count = history.iterations();
+double residual = history.residual();
+auto bands = sc.quasiparticles({8, 0, 0}, .025);
+```
+
+The first grid solve starts with the diagonal shift `mu` (default 0).
+This shift seeds the iteration and drops out of the fixed-point equation.
+At each step Vertex recomputes the normal and anomalous corrections from
+the current modes and occupations. It subtracts the current shift and
+records the maximum absolute matrix element of the difference over the
+grid in `history.residuals`. This residual has energy units.
+
+The solver stops when the residual is at most `mf_tol` (default `1e-8`).
+Otherwise it adds `mixing` times the difference to the shift. The default
+is `0.5` and the allowed interval is (0, 1]. An unstable Hamiltonian or
+failure to converge in `mf_iter` solves (default 1000) raises
+`std::runtime_error`. For dipoles call `sc.prepare(approach)` with a
+nonzero Cartesian direction before inspecting convergence.
+
+`point`, `site_averages`, `quasiparticles` and `self_energy` solve
+automatically. The transverse and longitudinal responses use the converged
+modes. The mixed response vanishes. Both `bare` and `energies` in
+`mode_shifts` contain the converged dispersion with zero additional shifts
+and intrinsic widths. `self_energy` returns the static corrections to the
+original quadratic Hamiltonian. Continuous `modes`, `harmonic_structure_factor`,
+thermodynamics and transport use the original harmonic Hamiltonian.
+See the [Python example](python.md#quartic-self-consistency).
+
+### Quartic contraction
+
+`vertex::settings::quartic_sum` selects how to evaluate H₄. Leave it at
+`"auto"` outside quartic mode. In Python use the same strings in the
+[`solver` dictionary](python.md#quartic-self-consistency).
+
+| Setting | Method |
+| --- | --- |
+| `"auto"` (default) | FFTs for Ewald dipoles, on-site and bond correlations for finite-range exchange on an unshifted periodic grid. |
+| `"fft"` | Force double-precision complex FFTs for the momentum convolutions. |
+| `"direct"` | Sum over momentum pairs directly for a reference calculation. |
+
+For N grid points and n sites per cell, the FFT contraction costs
+O(n² N log N) per iteration. The solver caches one transformed exchange
+per ordered site pair during the iteration. Changing the Cartesian
+approach to Γ rebuilds the cache with the new directional Ewald value.
+The cutoff and splitting parameter retain their usual meanings.
+
+For B distinct directed exchange bonds the bond contraction costs
+O(N(B + n²)). Translations that coincide modulo the grid lengths count
+once for each ordered pair of sites. The direct sum costs O(N²) at fixed
+n. Every method uses the full grid and leaves the other diagrams unchanged.
+
+The CPU build uses Eigen's bundled FFT module. CUDA builds require the
+CUDA Toolkit with cuFFT. CMake links `CUDA::cufft` through `vertex::solver`.
+
 ## Native observables
 
-These C++ and Python calls use the order, grid and temperature of the
-calculation. The harmonic operations run on the host with either backend.
-They need no frequency grid or nonlinear response. The direct self-energies
-and mode shifts use the selected nonlinear backend.
+These C++ and Python calls use the order and temperature of the calculation.
+The harmonic operations run on the host with either backend. The direct
+self-energies and mode shifts use the selected nonlinear backend.
+
+### Harmonic modes
+
+```cpp
+const vec3 q(0.86, 0., 0.);
+auto poles = solver.modes(q);
+auto tensor = solver.harmonic_structure_factor(q);
+```
+
+Both calls take a continuous **Cartesian** Q in radians per model length.
+At a dipolar zone centre pass a second Cartesian vector for the direction
+of approach. Both calls solve the bare harmonic problem at Q for either
+value of `settings.linear`. They need no grid indices or frequency samples.
+
+`vertex::mode_data` stores the positive branches in `energies` and the
+signed negative branches in `gain_energies`, ordered by increasing absolute
+energy within each sign. The latter describe removal at −Q. The positive
+modes occupy rows of `x` and `y` with sites in columns and bosonic norm
+‖x‖² − ‖y‖² = 1. Each row of `amplitudes` gives the three Cartesian
+components A after applying the site frames and phases exp(−iQ·r).
+
+For each band, `weights` contains (1 + n) A A†. The corresponding gain
+tensor in `gain_weights` uses the negative branch's amplitude and occupation
+n at its absolute energy. Sum both sets of 3 × 3 matrices over bands to
+obtain `poles.equal_time`. This is exactly what `harmonic_structure_factor`
+returns. The connected one-magnon tensor excludes Bragg peaks, the
+longitudinal continuum, magnetic form factors and neutron projection.
+
+Only the summed weight of a degenerate subspace is unique. Normalization
+requires a positive definite harmonic Hamiltonian. Check the order and
+use `settings.pinning` to regularize a singular zero mode if needed.
+See the [Python array shapes](python.md#harmonic-modes-and-equal-time-correlations).
+
+### Site averages
+
+```cpp
+auto sites = solver.site_averages();
+auto moment = sites.moment.row(0);
+```
+
+This call averages over the internal momentum grid. For dipoles call
+`solver.prepare(approach)` first with a nonzero Cartesian direction.
+`vertex::site_data` holds one entry per site in `density` = ⟨a†a⟩,
+`longitudinal` = S − ⟨a†a⟩, `fraction` = `longitudinal` / S,
+`one` = ⟨a⟩ and `pair` = ⟨aa⟩. The last two are complex. The cubic
+correction `one` contributes to the transverse spin and vanishes in
+linear and quartic modes. Rows of `spin` give the ordered spin in the model's local
+coordinates. Rows of `moment` give the Cartesian moment after applying
+the site's frame. See [`calc.site_averages`](python.md#site-averages).
+
+### Perturbative averages
+
+```cpp
+vertex::perturbative_data averages = solver.perturbative_averages(true);
+double length = averages.magnitude.at(0);
+const auto &normal_at_gamma = averages.normal.at(0);
+```
+
+`solver.perturbative_averages(bool matrices = false)` requires stable
+positive harmonic energies, `linear = false` and an empty `self_consistent`
+setting. For dipoles first call `solver.prepare(approach)` with a nonzero
+Cartesian direction.
+
+The calculation keeps a single self-energy insertion in the harmonic
+Green function, including the static quartic term, the cubic tadpole and
+the frequency-dependent cubic self-energy. Vertex evaluates the equal-time
+sums analytically at zero and finite temperature, including the static
+Matsubara contribution of degenerate transitions. There is no spectral
+broadening. The cubic term requires a double momentum sum on CPU threads
+in both CPU and CUDA builds.
+
+The site vectors `magnitude`, `density` and `pair` include corrections
+through absolute order 1/S. Their `_correction` fields add to `longitudinal`,
+`density` and `pair` from `site_averages()`, respectively. The spin length
+before the g tensor is S − ⟨a†a⟩ + |⟨a⟩|². The solver retains only the
+leading `one` = ⟨a⟩ and returns no corrected spin direction.
+
+The leading ⟨a⟩ is of order 1/√S. Its squared magnitude enters the spin
+length at order 1/S. The next term in ⟨a⟩, of order 1/(S√S), would require a single
+H₅ insertion, a mixed H₃ H₄ contribution and three H₃ insertions.
+Computing the spin direction at that order also requires the correction
+to the transverse spin operator.
+
+Passing `true` fills `normal`, `anomalous`, `normal_correction` and
+`anomalous_correction`. Each vector contains one complex site matrix
+per momentum in grid order, last index fastest, starting at Γ. By default
+these vectors are empty. See the [matrix definitions and Γ terms](python.md#momentum-matrices)
+and the [square and triangular lattice checks](python.md#ordered-moment-at-zero-temperature).
 
 ### Thermodynamics
 
 `solver.thermodynamics()` returns four double-precision energies **per
 magnetic cell**. Call `total()` on the result for their sum. For grid
-size N, positive energies ε and τ = k_B T, the terms are
+size N, positive energies ε and τ = k_B T, the quantum terms are
 
 | Member | Contribution |
 | --- | --- |
@@ -83,6 +309,11 @@ S(Jxx + Jyy)/4 in the local frame of the ordered spin. Pinning contributes
 respectively. Supply each order separately to compare a family of states.
 Use a stable spectrum with positive energies. No zero mode is dropped.
 
+With `statistics = "classical"` the energy of the supplied order is
+unchanged. Both `normal_ordering` and `zero_point` vanish and `thermal`
+is (τ/N) Σₖₙ log(εₖₙ/τ). Thermodynamics uses the bare harmonic spectrum
+even after quartic self-consistency.
+
 ### Direct diagnostics
 
 ```cpp
@@ -99,6 +330,8 @@ matrices evaluated at each ω + iδ in the local boson basis. Both include
 the static corrections. Neither call computes a neutron spectrum.
 
 ### Berry curvature and thermal Hall conductivity
+
+`thermal_hall` and `thermal_hall_spectrum` require quantum statistics.
 
 ```cpp
 auto omega = solver.berry_curvature();
@@ -161,8 +394,8 @@ Hamiltonian. For example, `temperature = 0.1` with exchanges in meV means
 k_B T = 0.1 meV. The default is zero. Use a negative lower energy bound to
 include energy-gain scattering.
 
-At positive temperature the fixed-order calculation uses Bose occupations
-in the normal and anomalous contractions, the tadpole, the quartic
+At positive temperature the default quantum calculation uses Bose
+occupations in the normal and anomalous contractions, the tadpole, the quartic
 self-energy and the spin vertices. Pair creation and annihilation have
 weight 1 + n₁ + n₂ in the retarded response, with opposite signs. Scattering
 between thermally occupied modes adds poles at energy differences.
@@ -174,16 +407,123 @@ Apply no further Bose factor. The solver imposes detailed balance on the
 spectral measure before Lorentzian broadening. This retains the connected
 zero-frequency fluctuation of a degenerate transition. The disconnected
 Bragg peak is excluded. After broadening, intensities at opposite energies
-need not obey the unbroadened ratio point by point. Exactly zero temperature
-preserves the original positive-frequency projection, including its
-finite-width convention.
+need not obey the unbroadened ratio point by point. At exactly zero
+temperature the [broadening setting](#spectral-broadening) determines
+when the solver selects positive transitions.
 
 Use a stable ordered state with strictly positive harmonic energies.
 Temperature changes the response about that order. Classical minimization
 still minimizes the classical energy. The approximation becomes unreliable
 when the thermal spin reduction is large. The native `-linear` mode
-populates the harmonic peaks directly. The self-consistent options remain
-restricted to zero temperature.
+populates the harmonic peaks directly. For [quartic self-consistency](#quartic-self-consistency)
+at finite temperature use Python or C++. The command-line flags `-scinf`,
+`-sc0`, `-scen` and `-scpole` require zero temperature.
+
+### Classical statistics
+
+```cpp
+vertex::settings options;
+options.statistics = "classical";
+options.temperature = .016;  // k_B T in exchange units
+options.spin = 1.;
+options.size = {40, 40, 1};
+options.self_consistent = "quartic";
+options.mu = .1;
+options.mf_tol = 1.e-12;
+```
+
+Classical statistics require positive temperature. They work with
+linear spectra, perturbative cubic and quartic terms, and the quartic
+iteration on CPU and CUDA. The iteration omits the cubic vertex.
+`mu` shifts the initial quadratic Hamiltonian only. Use `quasiparticles`
+to read the converged bands. The continuous `modes` call stays harmonic.
+
+The response includes thermal weights and the connected zero-frequency
+contribution from degenerate transitions. It excludes the disconnected
+Bragg peak. See [classical spin waves](classical.md) for the contractions
+and the compass-model gap. For standard command-line spectra, use
+`-statistics classical -temperature 0.016`.
+
+## Vertex website
+
+### Quartic iteration on the website
+
+In [Vertex](https://jeffrau.github.io/vertex/), choose **Calculation →
+Measurement → Nonlinear**. Under **Solver settings**, set **Self-consistency**
+to **Quartic**. Every example opens with iteration off. Switching to
+**Linear** turns it off again. Paths, planes and powder averages all
+support iteration at zero and positive temperature.
+
+The website checks each active bond for three-boson terms in both
+directions. For spins nᵢ and nⱼ it requires Jᵢⱼ nⱼ parallel to nᵢ and
+Jᵢⱼᵀ nᵢ parallel to nⱼ, allowing a zero vector. A stationary order can
+still fail this check because torques from different bonds can cancel.
+Open **H₃ ≠ 0** to find the first conflicting bond. The [Python and C++
+iteration](#quartic-self-consistency) allows cubic terms in the model
+and omits them from the calculation.
+
+Passing the bond check does not guarantee convergence. The zero-field
+square Néel and stripe examples offer optional starting values after
+you select Quartic. **Run** keeps the spin directions fixed. In
+**Results**, expand the convergence summary or choose **Export →
+Convergence CSV** for the residual at each iteration.
+
+### Compare notebook 07
+
+Open **Examples → Spin-wave models → K₂IrCl₆**. Run the initial **Linear**
+calculation with 10⁻⁹ meV pinning. The lowest band at the first waypoint,
+cubic (001), is nearly gapless.
+
+Under **Calculation → Measurement → Solver settings**, choose **Use
+quartic settings**, then **Run**. This selects Nonlinear, enables
+iteration, removes pinning and sets the initial shift to 0.1 meV with
+mixing 0.5. At zero temperature on the supplied 12³ grid, look for
+**50 iterations**, a **0.655303 meV** gap in **Dressed bands** at (001)
+and a spin reduction of **0.09224** per site. **Use linear settings**
+restores the original comparison.
+
+Compare the band energies with the notebook’s Z domain. The website
+uses this single domain and Lorentzian broadening. The notebook’s
+neutron plots average three domains and finite momentum windows and
+include the Ir⁴⁺ form factor and Gaussian energy resolution.
+
+### Edit a model and restore symmetry
+
+In [Vertex](https://jeffrau.github.io/vertex/), open **Examples → Spin-wave
+models → Er₂Ti₂O₇**. Choose **Lattice → Unconstrained** to edit individual
+sites and bonds. Select a site, choose **Flip spin**, then return to
+**Lattice → Symmetry**. The exchange controls return, the spin stays
+flipped and the calculation plan stays in place. The group constrains
+the interactions while each spin direction remains independent.
+
+The draft and project JSON remember the original group. Vertex checks
+your edits against it when you switch back. If the fit fails, your edits
+stay intact. Correct the edit, use **Undo** or, for generic spins, try
+**Find another group**. Vertex never infers a doublet.
+
+For a cell built by hand, **Symmetry** searches standard settings from
+Moyo. Each candidate must reproduce the lattice, sites, explicit site
+axes, magnetic response and every directed exchange, including the
+transpose on reversed bonds. The search uses the supplied basis and
+tries a limited set of origins, so it may find a subgroup.
+
+### Reopen a calculation
+
+**Results → History** automatically keeps completed path, plane and powder
+calculations. Select a run to inspect it without recalculating or changing
+your draft. After a reload, **Results** reopens the last run you viewed.
+
+- **Load inputs** replaces the draft model and plan with those of the
+  displayed run. **Undo** brings back the previous draft.
+- **Export → Model and plan** downloads the displayed run’s inputs as
+  JSON. The main **Save** menu uses the current draft. Use **Open** to
+  edit either JSON project in Vertex.
+- To keep the numerical data as well, export **Spectrum CSV** or **Plane CSV**.
+
+History lives in IndexedDB for this site and browser profile. It does
+not sync across devices. Clearing site data or browser eviction can
+remove runs. If the storage quota is full, export the open result or
+free space and choose **Save result** to try again.
 
 ## Browser
 
@@ -231,6 +571,49 @@ the model, grid or frequency settings.
   `[3, nw, 3*ns, 3*ns, 2]` in C order. The axes are TT/LL/TL, frequency,
   row, column and real/imaginary. The data precede the basis phases.
 
+### Quartic settings in the website worker
+
+The website bundles a separate worker in `spin-waves.js`.
+Load that bundle for this example. The standalone `vertex.js` build
+above has a different set of options. For an ordinary calculation
+omit `self_consistent`. Quartic iteration requires `custom` model text,
+`linear: false` (the default) and the [bond check](#quartic-iteration-on-the-website).
+
+This module script runs a ferromagnetic chain with unit exchange in a
+field of 0.75. With the default iteration parameters shown here the
+calculation converges in 28 steps and gives a zone-boundary energy
+of about 2.65460.
+
+```js
+const chain = [
+  "1 1 1 2",
+  "1 0 0",
+  "0 0 0   1 0 0 0 1 0 0 0 1   0 0 .75   0 0 1",
+  "0 0   1 0 0   -1 0 0 0 -1 0 0 0 -1",
+  "0 0  -1 0 0   -1 0 0 0 -1 0 0 0 -1"
+].join("\n");
+const solver = new vertex.solver({
+  custom: chain, grid: 6, spin: .5, temperature: .5,
+  lo: -2, hi: 4, nw: 48, delta: .125,
+  self_consistent: "quartic", mu: 0, mixing: .5,
+  mf_iter: 1000, mf_tol: 1e-8, pinning: 0,
+  on_iteration: (i, residual) => console.log(i, residual)
+});
+try {
+  const point = await solver.point([3, 0, 0]);
+  console.log(point.energies);
+} finally {
+  solver.close();
+}
+```
+
+The first request starts the iteration. The optional `on_iteration`
+callback receives the one-based iteration number and the largest
+absolute residual matrix element in energy units before mixing. The
+worker stops when the residual is at most `mf_tol`. A failed solve
+rejects the request. Subsequent points on a converged worker reuse
+the same grid. The returned `energies` are the converged bands.
+
 ### Native model text
 
 Pass the text as `custom` and omit `model` to supply your own cell.
@@ -258,3 +641,23 @@ It omits Ewald dipoles and classical minimization. Use stable, gapped
 models. The Hamiltonian check covers the sampled momenta only. Near zero
 frequency at Γ, small Thompson grids (lengths 3 and 4) have shown sensitivity
 to rounding in the transverse channel.
+
+## Command line
+
+Build the reader with `cmake --build build/cpu --target main-model`. Put
+`build/cpu` on your path and open a fresh directory containing your
+[model file](#native-model-text), here named `cell.txt`.
+
+For a layer with known order, the first command prepares a 16 × 16 grid.
+The second computes a spectrum at grid indices (4, 2, 0).
+
+```sh
+main-model.out -model cell.txt -l1 16 -l2 16 -prep -ansatz
+main-model.out -model cell.txt -l1 16 -l2 16 -q1 4 -q2 2 -nw 256 -del .025
+```
+
+The reader writes the prepared order, exchange tables and spectra in the
+working directory. Change `-q1` and `-q2` to reuse the tables at another
+momentum. Use a distinct `-prefix` for each spectrum you want to keep.
+A build with GSL can minimize the initial order during preparation if you
+omit `-ansatz`.

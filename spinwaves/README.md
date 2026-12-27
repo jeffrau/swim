@@ -1,5 +1,7 @@
 # Vertex in Python
 
+[Python API reference](../docs/python.md) · [Installation](#installation)
+
 You define the lattice, sites, magnetic moments, fields, interactions and order with arrays. Python passes the model straight to the C++ solver in the same process. You can change a cut, reuse the prepared calculation and plot the result without creating any files.
 
 ## From arrays to a spectrum
@@ -53,7 +55,12 @@ cmake --build build/cpu -j 4 \
 python3 -m examples.square
 ```
 
-For CUDA, configure `build/gpu` with `-Dvertex_backend=cuda` and `-Dvertex_python=on -Dvertex_gsl=on`, then build the same `spinwaves_python` target. It links only the general solver. To use a different build tree, set the environment variable `spinwaves_build` to the build directory or the parent of `cpu` and `gpu` before importing the package.
+The CPU build uses the FFT module shipped with Eigen (`unsupported/Eigen/FFT`).
+For CUDA, install the CUDA Toolkit including cuFFT. Configure `build/gpu`
+with `-Dvertex_backend=cuda` and `-Dvertex_python=on -Dvertex_gsl=on`,
+then build the same `spinwaves_python` target. CMake links cuFFT automatically.
+To use a different build tree, set the environment variable `spinwaves_build`
+to the build directory or the parent of `cpu` and `gpu` before importing the package.
 
 By default a calculation uses CUDA when a GPU module and a usable device are present, then falls back to CPU. Specify `use_gpu=True` or `False` to require one backend. An explicit GPU request fails if CUDA is unavailable. You can open and plot saved HDF5 results with just the Python package.
 
@@ -75,7 +82,74 @@ for bond in sw.neighbours(cell, 2):
 
 **Counting bonds.** The loop visits each bond once per cell. `model.add_exchange(bond, exchange)` adds its reverse with the transposed matrix and opposite offset. This gives four directed terms from two nearest-neighbour bonds on the square lattice. A scalar exchange means that scalar times the identity. You can still enter an individual bond with `model.add_exchange(i, j, shift, exchange)`. Set unused shift entries to zero. An on-site term appears once. Use `reverse=False` only when entering the directed terms yourself.
 
-**Reuse.** A calculation takes a snapshot. Editing the original model or array leaves earlier calculations unchanged. The first run prepares the order and exchange tables automatically. Call `fm.prepare()` to do that ahead of time. The first spectrum builds the modes and response tables. Later cuts share these tables until a dipolar approach changes or you call `fm.close()`. A later run can prepare the calculation again.
+**Reuse.** A calculation takes a snapshot. Editing the original model or array leaves earlier calculations unchanged. The first run prepares the order automatically. Call `fm.prepare()` to do that ahead of time. For nonlinear calculations the first spectrum builds the modes and response tables. Later cuts share these tables until a dipolar approach changes or you call `fm.close()`. A later run can prepare the calculation again.
+
+## Linear spin waves
+
+Set `linear=True` to compute the one-magnon intensity for any ordered model.
+Use the same paths, planes, powder averages and polarization analysis as for
+nonlinear spectra. For example, reuse the square lattice and scan above.
+
+```python
+linear = sw.calculation(
+    square, order=[[0, 0, 1]], linear=True, grid=(16, 8),
+    energy=(0, 6), bins=256, delta=.025,
+)
+cut = linear.run(scan)
+print(linear.diagram_path)  # linear
+print(cut.sf((0, 0, 1)).values.shape)  # (19, 256)
+```
+
+The default is `linear=False`. For spectra at zero and finite temperature,
+the linear solver evaluates only the requested grid momenta on the CPU, even in CUDA
+builds. The transverse channel carries the signal. The longitudinal and
+mixed channels, interaction corrections and two-magnon diagnostics are
+zero. The saved recipe records `linear=True`.
+See the [linear solver conventions](../docs/solver.md#linear-spin-waves).
+
+To see where interactions matter, run `python3 -m examples.linear`.
+It compares the same spin-1 antiferromagnetic chain in both modes at
+q = (¼, 0, 0). The magnon energy shifts from about 2.646 to 2.678.
+Only the nonlinear spectrum has longitudinal weight between 4 and 7.
+All energies are in units of the transverse exchange.
+
+## Observation time and broadening
+
+At zero temperature, `broadening="window"` selects the positive-energy
+transitions first, then broadens each with a Lorentzian of half width
+`delta`. A peak close to zero can leave a visible tail at negative
+energy. The default `broadening="legacy"` broadens the signed response
+first and sets the negative-energy part to zero.
+
+Reuse the square ferromagnet above. Its zone-centre mode has energy 0.5
+and unpolarized weight 0.5 for an approach along the ordered spin.
+Choose a large width here to make the tails easy to see.
+
+```python
+import numpy as np
+
+q = sw.point([0, 0, 0], approach=[0, 0, 1])
+for convention in ("legacy", "window"):
+    calc = sw.calculation(
+        square, order=[[0, 0, 1]], spin=.5, grid=8, linear=True,
+        energy=(-2., 2.), bins=400, delta=.1, supersample=10,
+        broadening=convention,
+    )
+    cut = calc.run(q)
+    signal = cut.intensity().values
+    area = np.dot(signal, np.diff(cut.edges))
+    print(convention, round(area, 4))
+```
+
+The areas are about 0.4329 and 0.4830. Widening the energy interval
+and refining the bins recovers the full 0.5 in window mode. Keep both
+tails when checking integrated weight. The tail below zero comes from
+the finite observation time. The unbroadened mode has zero gain weight.
+
+Both conventions give the same response at positive temperature. The
+[observation window](../docs/observation_window.md) also applies to nonlinear
+and quartic spectra. Use `window=sw.box(...)` on `run` separately to
+average over momentum. Plot smoothing with `sigma` is another operation.
 
 ## Finite-temperature spectra
 
@@ -91,19 +165,132 @@ print(cut.source["settings"]["temperature"])
 ```
 
 Here `temperature` means k_B T in exchange energy units. At positive
-temperature the longitudinal signal includes scattering of thermal magnons,
-even for a collinear ferromagnet. The output includes the Bose factors.
+temperature the nonlinear longitudinal signal includes scattering of thermal magnons,
+even for a collinear ferromagnet. The default `statistics="quantum"`
+includes the Bose factors.
 See the [solver conventions](../docs/solver.md#finite-temperature) for
 resolution, zero-frequency scattering and the stability requirements.
 
+## Classical spin waves
+
+Use `statistics="classical"` with positive `temperature`. Set `spin` to
+the spin length. Vertex uses equipartition directly, so the temperature
+can be small compared with the exchange. The spin reduction should stay
+small compared with the spin length.
+
+For the square ferromagnet above, the zone-centre energy is 0.5.
+At k_B T = 0.05 each sign of the energy transfer carries an occupation
+of 0.05 / 0.5 = 0.1.
+
+```python
+classical = sw.calculation(
+    square, order=[[0, 0, 1]], spin=1., grid=(16, 8),
+    statistics="classical", temperature=.05, linear=True,
+    energy=(-10, 10), bins=500, delta=.025,
+)
+poles = classical.modes([0, 0, 0])
+print(poles.energies)                  # [0.5]
+print(round(poles.weights[0, 0, 0].real, 3))  # 0.05
+cut = classical.run(scan)
+print(cut.source["settings"]["statistics"])  # classical
+```
+
+Omit `linear=True` for the perturbative calculation with cubic and
+quartic interactions. It includes the connected zero-frequency signal
+from thermal scattering. Use `self_consistent="quartic"` to iterate the
+quartic terms alone. The [compass example](../docs/classical.md#thermal-gap-of-the-square-lattice-compass-ferromagnet)
+shows how to obtain a thermal gap from `quasiparticles` even when the
+original harmonic model has a zero mode.
+
+## Quartic self-consistency
+
+To see how thermal magnons change the dispersion, use the square lattice
+and `scan` from the first example. The solver iterates the static quartic
+correction at fixed order. It omits all cubic terms. This works at zero
+and finite temperature.
+
+```python
+sc = sw.calculation(
+    square, order=[[0, 0, 1]], grid=(16, 8),
+    self_consistent="quartic", temperature=.5,
+    energy=(-6, 6), bins=512, delta=.025,
+)
+sc_cut = sc.run(scan)
+history = sc.convergence()
+print(history.iterations, history.residual)
+
+x = (.5, 0, 0)
+print(sc.modes(x).energies)           # [2.5]
+print(sc.quasiparticles(x).energies)  # about [2.4512]
+```
+
+The run solves for the correction automatically. On this 16 × 8 grid the
+energy at X changes from 2.5 to about 2.4512. To compare the whole path, plot
+`sc.modes(scan).energies` and `sc_cut.modes().values`.
+The latter reads the converged dispersion from the result. The spectrum
+includes transverse and longitudinal scattering with zero mixed response.
+
+Check grid convergence separately from the iteration residual. For example,
+doubling both grid lengths to `(32, 16)` gives four times as many momenta.
+For this model the [quartic contraction](../docs/solver.md#quartic-contraction)
+scales linearly with that count. With Ewald dipoles, Vertex uses FFTs by default.
+
+If the initial Hamiltonian is unstable, check the order. A starting
+shift such as `solver=dict(mu=.1)` can stabilize the first iteration.
+It leaves the target Hamiltonian unchanged. See the
+[iteration settings and convergence checks](../docs/python.md#quartic-self-consistency).
+
+### Checking a dipolar calculation
+
+On a small grid you can check the default FFT result against the direct
+momentum sum. Here the field opens a gap in a cubic ferromagnet. The
+approach direction sets the Ewald limit at the internal Γ point even
+though the requested energy is at X.
+
+```python
+import numpy as np
+
+cubic = sw.unit_cell(
+    a1=[1, 0, 0], a2=[0, 1, 0], a3=[0, 0, 1],
+    sites=[[0, 0, 0]], angstrom=3.,
+)
+bulk = sw.spin_model(cubic, fields=[[0, 0, .5]], order=[[0, 0, 1]])
+for bond in cubic.neighbours():
+    bulk.add_exchange(bond, -1.)
+
+def energy_at_x(method):
+    c = sw.calculation(
+        bulk, grid=4, temperature=.5, dipolar=True,
+        self_consistent="quartic", solver=dict(quartic_sum=method),
+    )
+    x = sw.point((.5, 0, 0), approach=(1, 0, 0))
+    return c.quasiparticles(x).energies
+
+reference = energy_at_x("direct")
+np.testing.assert_allclose(energy_at_x("auto"), reference)
+np.testing.assert_allclose(energy_at_x("fft"), reference)
+print(reference)  # [2.49399922]
+```
+
+For production calculations you can omit `quartic_sum`. The default uses
+the same Ewald cutoff, splitting parameter and directional limit as the
+direct sum.
+
 ## Number-conserving harmonic models
 
-`diagrams="auto"` checks the harmonic pairing, hole amplitudes and
+For the default nonlinear solver, `diagrams="auto"` checks the harmonic pairing, hole amplitudes and
 counterterms on the full internal grid. The check uses exact zeros.
 For parallel spins coupled by Heisenberg and antisymmetric DM exchange,
 the solver imposes the exact bond identity e₊ᵀ J e₊ = 0 before Fourier
-transformation. This also works for tilted orders. The cubic coupling
-is checked separately.
+transformation. This also works for tilted orders.
+
+The cubic coupling is checked separately. For example, isotropic exchange
+between exactly antiparallel spins has no cubic term. The same holds for
+spins along ±z when the exchange matrix has no xz, yz, zx or zy entries.
+In `"auto"` mode Vertex enforces these zeros exactly, so roundoff from
+rotating a reversed spin cannot trigger a double momentum sum. There is
+no numerical cutoff for weak couplings. Harmonic pairing can still be
+present when the cubic term vanishes.
 
 ```python
 from examples.kagome_hall import kagome
@@ -146,10 +333,12 @@ sigma = warm.self_energy((.25, 0, 0), [.1, .2, .3])
 print(sigma.normal[:, 0, 0], sigma.anomalous[:, 0, 0])
 ```
 
-`zero_point_energy()` returns the half-sum per magnetic cell,
+With quantum statistics, `zero_point_energy()` returns the half-sum per magnetic cell,
 `thermal_free_energy()` the thermal contribution, and `free_energy()`
 their sum with the classical and normal-ordering terms. Set `order` on
 each calculation to supply states along a manifold.
+With classical statistics the normal-ordering and zero-point terms
+vanish. Both choices use the bare harmonic energies for thermodynamics.
 
 Both diagnostics accept a vector with an optional `frame`, or a point,
 path, plane or volume on the exact grid. The geometry axes come first.
@@ -158,7 +347,98 @@ on-shell energy correction and minus the half width. The retarded
 self-energies end in (frequency, site, site). Both use the calculation's
 `delta`.
 
+## Harmonic modes between grid points
+
+To follow a band smoothly from Γ to X, choose the number of points on
+the path. Here `warm` still has a 16 × 8 grid. Vertex solves the harmonic
+problem at all 101 momenta directly.
+
+```python
+dense = sw.path([(0, 0, 0), (.5, 0, 0)], count=101)
+poles = warm.modes(dense)
+energy = poles.energies[:, 0]
+loss = poles.intensity()[:, 0]
+gain = poles.intensity(gain=True)[:, 0]
+print(energy[[0, -1]])  # [0.5 2.5]
+print(loss[0], gain[0])
+```
+
+Each intensity is the unpolarized neutron weight of the first band,
+including its Bose factor. The path supplies the direction of approach
+at Γ. Plot `gain` at `poles.gain_energies[:, 0]`, which uses the dispersion
+at −Q. These are bare modes for either setting of `linear`.
+
+For an equal-time map you can sum both signs of the energy transfer
+without choosing an energy range or a linewidth. This example takes the
+xx component of the connected one-magnon tensor.
+
+```python
+hk = sw.plane("hk0", u_range=(-.5, .5, 51), v_range=(-.5, .5, 51))
+tensor = warm.harmonic_structure_factor(hk)
+xx = tensor[..., 0, 0].real
+print(xx.shape)  # (51, 51)
+```
+
+For the path above, the same tensor is already in `poles.equal_time`.
+See the [mode arrays and normalization](../docs/python.md#harmonic-modes-and-equal-time-correlations).
+
+## Ordered moments
+
+To find how much of the spin remains along the ordered direction, average
+over the full internal grid. Changing the path or plane has no effect.
+
+```python
+sites = warm.site_averages()
+print(sites.fraction[0])  # ordered fraction at site 0
+print(sites.spin[0])      # spin in the model's local coordinates
+print(sites.moment[0])    # magnetic moment in Cartesian coordinates
+```
+
+The square lattice has identity site frames, so the last two vectors
+coincide. If a frame includes a g tensor, `moment` includes it too.
+For dipoles pass a Cartesian direction, for example
+`warm.site_averages(approach=(1, 0, 0))`. See [site averages](../docs/python.md#site-averages).
+
+## Perturbative averages
+
+To see the effect of interactions on the ordered spin length, compare
+the leading value with the result through order 1/S. This example uses
+the [four-site model](#a-four-site-example) at k_B T = 0.05 meV. Start
+with a small grid because the cubic interaction couples pairs of momenta.
+
+```python
+import numpy as np
+import vertex as sw
+from examples.yb_cut import model, order
+
+c = sw.calculation(model, order=order, grid=(2, 3, 2), temperature=.05)
+leading = c.site_averages()
+a = c.perturbative_averages(matrices=True)
+print(leading.longitudinal[0], a.magnitude[0])
+print(a.normal.shape)  # (2, 3, 2, 4, 4)
+```
+
+On this small grid the spin length at site 0 changes from about 0.404
+to 0.361 before applying the g tensor. Check convergence with grid size
+before using those values. Omit `matrices=True` if you only need site
+averages.
+
+To recover each site's density and pair average, take the diagonal in
+the two site indices and average over the three grid axes. Keep Γ in
+the sum because it carries the contribution from the mean boson field.
+
+```python
+for matrix, local in [(a.normal, a.density), (a.anomalous, a.pair)]:
+    diagonal = np.diagonal(matrix, axis1=-2, axis2=-1)
+    np.testing.assert_allclose(diagonal.mean(axis=(0, 1, 2)), local)
+```
+
+See [perturbative averages](../docs/python.md#perturbative-averages)
+for the individual corrections and matrix conventions.
+
 ## Berry curvature and thermal Hall conductivity
+
+`thermal_hall` and `thermal_hall_spectrum` require quantum statistics.
 
 Run `python3 -m examples.kagome_hall` for a three-band ferromagnet with
 out-of-plane Dzyaloshinskii–Moriya exchange.
@@ -260,7 +540,9 @@ The full 32³ path has 99 measurement rows and 94 distinct solver momenta. On th
 
 A scalar grid repeats along active dimensions. A 2D cell gets (32, 32, 1) from `grid=32`. Use `grid=(32, 24)` in 2D or `grid=(32, 24, 8)` in 3D. The C++ cell constructors use x for 1D and xy for 2D.
 
-Pass a direction array directly with `order=order`, or set `model.order` and use the default `order="ansatz"`. Choose `order="minimize"` to relax the model's initial directions automatically. With no stored order this uses one random start with seed 0. Inspect the prepared order with `calc.order`. This native version uses the non-self-consistent solver. The optional `solver` dictionary accepts `order_iter`, `order_tol`, `ew_lambda` and `ew_cutoff`. Use `dipolar=True` to enable Ewald interactions. The linewidth `delta` enters the solve. The display width `sigma` is an energy standard deviation.
+Pass a direction array directly with `order=order`, or set `model.order` and use the default `order="ansatz"`. Choose `order="minimize"` to relax the model's initial directions automatically. With no stored order this uses one random start with seed 0. Inspect the prepared order with `calc.order`.
+
+The optional `solver` dictionary accepts `order_iter`, `order_tol`, `ew_lambda` and `ew_cutoff`. [Quartic self-consistency](#quartic-self-consistency) adds `mu`, `mixing`, `mf_tol`, `mf_iter` and `quartic_sum`. Use `dipolar=True` to enable Ewald interactions. The linewidth `delta` enters the solve. The display width `sigma` is an energy standard deviation.
 
 All frames use three components.
 
@@ -278,7 +560,7 @@ q = sw.point(
 spectrum = calc.run(q)
 ```
 
-An approach is a direction in the same frame. At Q = 0 it determines the neutron projector. Dipolar zone centers also require a direction. Each path segment keeps both endpoints so a corner can have two different limits. Off-grid queries report the nearest node and offset. There is no interpolation.
+An approach is a direction in the same frame. At Q = 0 it determines the neutron projector. Dipolar zone centers also require a direction. Each path segment keeps both endpoints so a corner can have two different limits. For individual spectra, quasiparticles and self-energies, off-grid queries report the nearest node and offset. [Harmonic modes](#harmonic-modes-between-grid-points) accept continuous Q without interpolation.
 
 ## Reopen and analyze
 

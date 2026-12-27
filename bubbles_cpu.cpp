@@ -2,6 +2,7 @@
 #include "thermal.hpp"
 #include "solver_profile.hpp"
 #include <array>
+#include <unsupported/Eigen/FFT>
 #include <cstring>
 #ifdef __linux__
 #include <unistd.h>
@@ -14,6 +15,119 @@
 #endif
 
 namespace bubbles {
+namespace {
+// Eigen supplies the double-complex mixed-radix FFT. For lengths containing
+// other prime factors use Bluestein's convolution, so even a prime-length
+// axis needs only O(L log L) work. No padding of the physical grid occurs.
+struct fft_axis {
+  int length, stride;
+  vector<complex> chirp, kernel;
+
+  fft_axis(int n, int stride) : length(n), stride(stride) {
+    int rest = n;
+    for (int radix : {2,3,5}) while (rest % radix == 0) rest /= radix;
+    if (rest == 1) return;
+    int padded = 1;
+    while (padded < 2LL*n-1) {
+      if (padded > std::numeric_limits<int>::max()/2)
+        throw std::length_error("FFT axis exceeds the supported index range.");
+      padded *= 2;
+    }
+    chirp.resize(n);
+    vector<complex> tmp(padded);
+    for (int j = 0; j < n; ++j) {
+      chirp[j] = std::polar(1., -pi * ((1LL*j*j) % (2LL*n)) / n);
+      tmp[j] = conj(chirp[j]);
+      if (j) tmp[padded-j] = tmp[j];
+    }
+    Eigen::FFT<double> fft;
+    fft.fwd(kernel,tmp);
+  }
+};
+
+struct fft_worker {
+  Eigen::FFT<double> fft;
+  vector<complex> input, output;
+
+  void transform(const fft_axis &axis, complex *line, bool inverse) {
+    const int n = axis.length, step = axis.stride;
+    if (axis.chirp.empty()) {
+      for (int j = 0; j < n; ++j) input[j] = line[j*step];
+      if (inverse) fft.inv(output.data(),input.data(),n);
+      else fft.fwd(output.data(),input.data(),n);
+      for (int j = 0; j < n; ++j) line[j*step] = output[j];
+      return;
+    }
+    const int padded = int(axis.kernel.size());
+    for (int j = 0; j < n; ++j)
+      input[j] = axis.chirp[j] * (inverse ? conj(line[j*step]) : line[j*step]);
+    std::fill(input.begin()+n,input.begin()+padded,complex{});
+    fft.fwd(output.data(),input.data(),padded);
+    for (int j = 0; j < padded; ++j) output[j] *= axis.kernel[j];
+    fft.inv(input.data(),output.data(),padded);
+    for (int j = 0; j < n; ++j) {
+      const complex v = input[j] * axis.chirp[j];
+      line[j*step] = inverse ? conj(v)/double(n) : v;
+    }
+  }
+};
+} // namespace
+
+struct quartic_fft::implementation {
+  const int nk, threads;
+  std::array<fft_axis,3> axes;
+  vector<fft_worker> workers;
+  vector<complex> kernels;
+
+  implementation(int a, int b, int c, size_t pairs, int threads)
+      : nk(a*b*c), threads(threads), axes{fft_axis(c,1),fft_axis(b,c),fft_axis(a,b*c)},
+        workers(threads), kernels(pairs*nk) {
+    size_t width = 0;
+    for (const auto &axis : axes)
+      width = std::max({width,size_t(axis.length),axis.kernel.size()});
+    for (auto &worker : workers) {
+      worker.input.resize(width);
+      worker.output.resize(width);
+    }
+  }
+
+  void transform(complex *field, bool inverse) {
+#pragma omp parallel num_threads(threads) if (threads > 1)
+    {
+      auto &worker = workers[omp_get_thread_num()];
+      for (const auto &axis : axes) {
+        if (axis.length == 1) continue;
+        const int lines = nk / axis.length;
+#pragma omp for
+        for (int i = 0; i < lines; ++i) {
+          const int first = (i/axis.stride)*axis.length*axis.stride + i%axis.stride;
+          worker.transform(axis,field+first,inverse);
+        }
+      }
+    }
+  }
+};
+
+quartic_fft::quartic_fft(int a, int b, int c, size_t pairs, int threads)
+    : data(std::make_unique<implementation>(a,b,c,pairs,threads)) {}
+quartic_fft::~quartic_fft() = default;
+
+void quartic_fft::prepare(size_t pair, const complex *exchange) {
+  auto *kernel = data->kernels.data() + pair*data->nk;
+  std::copy_n(exchange,data->nk,kernel);
+  data->transform(kernel,false);
+  // Eigen normalizes the inverse. This factor is the momentum average.
+  for (int k = 0; k < data->nk; ++k) kernel[k] /= double(data->nk);
+}
+
+void quartic_fft::convolve(size_t pair, complex *field) {
+  const auto *kernel = data->kernels.data() + pair*data->nk;
+  data->transform(field,false);
+#pragma omp parallel for num_threads(data->threads) if (data->threads > 1)
+  for (int k = 0; k < data->nk; ++k) field[k] *= kernel[k];
+  data->transform(field,true);
+}
+
 namespace {
 // Limit the additional moment workspace independently of the original
 // tabulation. On Linux use installed memory, with a conservative fallback
@@ -167,6 +281,7 @@ struct CpuSums::Impl {
   int k = -1, mk = -1, only = all;
   double width = 0;
   int stride = 0, leaves = 0;
+  bool axis_safe = false;
   vector<int> lookup;
   // One contiguous record per (momentum, band), reused for the entire batch.
   std::unique_ptr<double[]> legs;
@@ -323,6 +438,10 @@ bool CpuSums::Impl::partition() {
       offset += nodes.back().size();
     }
   }
+  // An imaginary-axis probe can reuse a real-frequency tree even
+  // arbitrarily close to zero if every expansion is separated from zero.
+  axis_safe = temperature == 0. && std::all_of(nodes.begin(), nodes.end(),
+      [](const Node &b) { return b.raw || std::abs(b.center) >= 4.01 * b.radius; });
   leaves = int(nodes.size());
   if (!leaves)
     return false;
@@ -444,7 +563,7 @@ void CpuSums::Impl::make_residues(int index, double *v, double &energy,
   // Keep both orderings when q=p, each at half weight.
   const double w = temperature == 0. ? (signs.first ? 1. : -1.) :
       signs.weight(energy, occupation[size_t(q)*n+r], occupation[size_t(p)*n+s],
-                   temperature, !zero.empty());
+                   temperature, !zero.empty(), sw.classical);
   const double weight = w / sw.nk * (pair.q == pair.p ? 0.5 : 1.);
   const auto &K = sw.tJ_PZ[k], &mK = sw.tJ_PZ[mk];
   std::array<complex, 3 * sites> local;
@@ -775,14 +894,17 @@ bool CpuSums::Impl::add(Channel channel, int q, const vector<complex> &ws,
       }
     return true;
   }
+  const bool on_axis = axis_safe && leaves && (q == k || q == mk) && only == all &&
+      std::all_of(ws.begin(), ws.end(), [](complex z) { return z.imag() == 0.; });
   double d = 1e100;
   for (auto z : ws) {
+    if (on_axis) break;
     if (!(std::abs(z.real()) >= 1e-100 && std::abs(z.real()) <= 1e100 &&
           std::abs(z.imag()) <= 1e100))
       return false;
     d = std::min(d, std::abs(z.real()));
   }
-  if (channel == Channel::Normal || channel == Channel::Anomalous)
+  if (!on_axis && (channel == Channel::Normal || channel == Channel::Anomalous))
     prepare(q, ws.size(), d, int(channel));
   if (!leaves || width > d || (q != k && q != mk) ||
       (only != all && (q != k || only != int(channel))))

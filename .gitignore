@@ -7,9 +7,11 @@
 *.h5
 *.pdf
 *.png
+!/docs/spin-flip.png
 *.log
 *.pyc
 __pycache__/
+.ipynb_checkpoints/
 *~
 *.egg-info/
 /output/

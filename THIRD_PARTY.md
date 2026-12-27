@@ -9,7 +9,8 @@ retains its original notices and terms.
 | Random-number utilities | Copyright 2015 Melissa E. O’Neill. [MIT](licenses/randutils.txt). |
 | Magnetic form factors | See [sources and conventions](spinwaves/README.md#form-factors) and the per-ion source returned by `ion(...).source`. |
 
-The build uses externally supplied Eigen headers. Native builds use OpenMP
-and can use CUDA, pybind11 and the GNU Scientific Library. GSL is a GPL
-dependency of the optional classical minimizer. Check the terms of each
-dependency before redistributing linked binaries.
+The build uses externally supplied Eigen headers, including Eigen's FFT
+module for the CPU solver. CUDA builds link cuFFT from the CUDA Toolkit.
+Native builds use OpenMP and can use pybind11 and the GNU Scientific
+Library. GSL is a GPL dependency of the optional classical minimizer.
+Check the terms of each dependency before redistributing linked binaries.

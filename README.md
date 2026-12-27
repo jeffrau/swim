@@ -1,72 +1,90 @@
 # Vertex
 
-Vertex computes nonlinear spin-wave spectra for ordered magnets. Give it a
-unit cell, moment frames, exchange matrices, fields and spin directions.
-At each momentum it returns the transverse, longitudinal and mixed complex
-structure factors, linear energies and two-magnon continuum bounds.
+Vertex calculates magnon energies, linewidths and neutron scattering
+intensities in ordered magnets at zero and finite temperature. It uses
+linear and nonlinear spin-wave theory and runs on CPUs and NVIDIA GPUs.
 
-The CPU and CUDA backends use double precision. CUDA accelerates the
-two-magnon sums. The CPU handles the eigensystems and final spin projections.
-A serial WebAssembly build runs in a dedicated browser worker.
+[Open Vertex](https://jeffrau.github.io/vertex/) to build a model
+and plot a spectrum in your browser. No installation is needed.
 
-## Start with Python
+[Website guide](docs/solver.md#vertex-website) · [Python API reference](docs/python.md) · [Python examples](spinwaves/README.md)
 
-Install a C++17 compiler with OpenMP, Eigen 3, CMake 3.18 or newer, Python
-3.10 or newer and the Python development headers. From this directory, in
-a virtual environment, run
+## Install the Python interface
+
+You need Python 3.10 or newer with development headers, CMake 3.18 or newer,
+Eigen 3 and a C++17 compiler with OpenMP. From the repository root, run
+these commands in a virtual environment.
 
 ```sh
 python3 -m pip install -e '.[native]'
 cmake -S . -B build/cpu -DCMAKE_BUILD_TYPE=Release -Dvertex_python=on
-cmake --build build/cpu -j4
-python3 -m examples.square
+cmake --build build/cpu --target spinwaves_python -j 4
 ```
 
-[The square lattice example](examples/square.py) builds a ferromagnet from
-arrays and prints its dispersion along Γ–X–M–Γ. See the
-[Python guide](spinwaves/README.md) for cuts, polarized spectra, powder
-averages and HDF5 output. Use `import vertex as sw`.
+The CPU build uses Eigen's FFT module. For a [GPU build](spinwaves/README.md#installation),
+install the CUDA Toolkit with cuFFT.
+For classical energy minimization, install GSL and add `-Dvertex_gsl=on`
+to the CMake configuration command.
 
-To use CUDA, build a second module alongside the CPU module with an
-architecture supported by your GPU and toolkit. For example, use 80 for
-an A30 or 120 for an RTX 5060 Ti.
+## Calculate a magnon energy
 
-```sh
-cmake -S . -B build/gpu -DCMAKE_BUILD_TYPE=Release -Dvertex_python=on \
-  -Dvertex_backend=cuda -DCMAKE_CUDA_ARCHITECTURES=80
-cmake --build build/gpu -j4
+Start with a spin-½ ferromagnet on a square lattice. Set the nearest-neighbour
+exchange to −1 and the field along z to 0.5. Both are in energy units.
+
+```python
+import vertex as sw
+
+cell = sw.unit_cell(a1=[1, 0, 0], a2=[0, 1, 0], sites=[[0, 0, 0]])
+model = sw.spin_model(cell, fields=[[0, 0, 0.5]], order=[[0, 0, 1]])
+for bond in cell.neighbours(1):
+    model.add_exchange(bond, -1)
+
+calc = sw.calculation(
+    model, spin=0.5, grid=64, energy=(0, 5), bins=256, delta=0.025
+)
+print(calc.quasiparticles((0.5, 0, 0)).energies)  # [2.5]
 ```
 
-Classical minimization is optional. Install GSL and add `-Dvertex_gsl=on`
-when configuring the build to run [the minimization example](examples/minimize.py)
-and the Yb₂Ti₂O₇ [path](examples/yb_cut.py) and [window](examples/yb_window.py)
-examples. The square lattice example supplies the order directly.
+## Plot a neutron spectrum
 
-## C++ and the command line
+In the same Python session, follow the path Γ → X → M → Γ. The coordinates
+are in reciprocal lattice units. The magnon energy rises from 0.5 at Γ to
+4.5 at M and returns to 0.5.
 
-Use `-Dvertex_python=off` for a native-only build. Link the CMake target
-`vertex::solver` and include `<vertex/solver.hpp>`. The
-[solver guide](docs/solver.md) covers the C++ API and the model text format.
+```python
+import matplotlib.pyplot as plt
 
-The command-line reader prepares a model once, then reuses files in the
-working directory. In a fresh directory with your model file, run
-
-```sh
-main-model.out -model cell.txt -l1 16 -l2 16 -prep -ansatz
-main-model.out -model cell.txt -l1 16 -l2 16 -q1 4 -q2 2 -nw 256 -del .025
+path = sw.path(
+    [(0, 0, 0), (0.5, 0, 0), (0.5, 0.5, 0), (0, 0, 0)],
+    labels=["Γ", "X", "M", "Γ"],
+)
+cut = calc.run(path)
+plt.style.use("default")
+cut.plot(sigma=0.05)
+plt.savefig("square.png")
 ```
 
-Use the executable in your build directory. This example uses a layer
-with a known order. Omit `-ansatz` to minimize first in a GSL build.
+## Reopen the spectrum and choose a spin axis
 
-## Browser
+Vertex saves the complex spin correlation tensor in HDF5. You can separate
+the spin-flip and non-spin-flip intensities along any axis without repeating
+the calculation.
 
-With Emscripten, GNU Make, Python and Eigen installed, run `make -C web -j4`.
-Load `build/web/vertex.js` in a classic script tag. The
-[browser example](docs/solver.md#browser) shows how to request the full
-complex tensors and the neutron intensity.
+```python
+cut.save("square.h5")
+saved = sw.load("square.h5")
+axis = (1, 0, 0)
+spin_flip = saved.sf(axis).values
+non_spin_flip = saved.nsf(axis).values
+```
 
-## Licence
+## More examples
 
-Vertex is available under the [MIT licence](LICENSE). See the
-[third-party notices](THIRD_PARTY.md) for bundled material and dependencies.
+- [Find harmonic modes between grid points and calculate ordered moments](spinwaves/README.md#harmonic-modes-between-grid-points)
+- [Compare linear and nonlinear spin waves in an antiferromagnetic chain](examples/linear.py)
+- [Plot momentum planes and powder spectra](spinwaves/README.md)
+- [Average over a finite momentum window](examples/yb_window.py)
+- [Calculate Chern numbers and thermal Hall conductivity on a kagome lattice](examples/kagome_hall.py)
+- [Use the solver from C++, the command line or JavaScript](docs/solver.md)
+
+[MIT licence](LICENSE) · [Third-party notices](THIRD_PARTY.md)

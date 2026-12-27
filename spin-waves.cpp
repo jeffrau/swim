@@ -1,5 +1,6 @@
 #include "spin-waves.hpp"
 #include "bubbles.hpp"
+#include "thermal.hpp"
 #include "solver_profile.hpp"
 #include <cstdint>
 
@@ -104,10 +105,6 @@ spin_waves::spin_waves(double S, spin_model<mat3, vec3> model, vector<vec3> orde
     local_fields[is][iZ] = ez[is].conjugate().dot(h);
     local_fields[is][iM] = em[is].conjugate().dot(h);
   }
-
-  ////////////////////////////////////////////////////////////////////////////////
-
-  shift_x = shift_y = shift_z = 0.0;
 
   ////////////////////////////////////////////////////////////////////////////////
 
@@ -240,13 +237,13 @@ spin_waves::spin_waves(double S, spin_model<mat3, vec3> model,
 
   ////////////////////////////////////////////////////////////////////////////////
   ew_dipolar = false;
-  shift_x = shift_y = shift_z = 0.0;
 
   ////////////////////////////////////////////////////////////////////////////////
 }
 
 double spin_waves::zero_point_energy()
 {
+  if (classical) return 0.;
   double ret = 0.0;
   for (int ik = 0; ik < nk; ik++)
   {
@@ -281,7 +278,8 @@ double spin_waves::free_energy(double tau)
   {
     for (int is = 0; is < ns; is++)
     {
-      ret += tau * free_en_fcn(tE[ik][is] / tau);
+      ret += tau * (classical ? std::log(tE[ik][is]) - std::log(tau)
+                              : free_en_fcn(tE[ik][is] / tau));
     }
   }
   ret /= nk;
@@ -2005,25 +2003,16 @@ vector<householder> spin_waves::Gi(int ik, vector<double> ws, double delta)
 
 void spin_waves::tabulate_ks(int _l1, int _l2, int _l3)
 {
+  // iadd, ineg and the uniform response all assume a group with Gamma at 0.
+  if (shift_x || shift_y || shift_z)
+    throw std::invalid_argument("Periodic spin waves require an unshifted momentum grid.");
 
   l1 = _l1;
   l2 = _l2;
   l3 = _l3;
 
-  const vec3 a1 = model.cell.a1;
-  const vec3 a2 = model.cell.a2;
-  const vec3 a3 = model.cell.a3;
-
-  const vec3 b1 = model.cell.b1;
-  const vec3 b2 = model.cell.b2;
-  const vec3 b3 = model.cell.b3;
-
   nk = l1 * l2 * l3;
   tK.resize(nk);
-
-  const double sh1 = shift_x;
-  const double sh2 = shift_y;
-  const double sh3 = shift_z;
 
   for (int ik1 = 0; ik1 < l1; ik1++)
   {
@@ -2032,10 +2021,7 @@ void spin_waves::tabulate_ks(int _l1, int _l2, int _l3)
       for (int ik3 = 0; ik3 < l3; ik3++)
       {
         const int ik = indr(ik1, ik2, ik3, l1, l2, l3);
-        const double f1 = (sh1 + (double)ik1) / (double)l1;
-        const double f2 = (sh2 + (double)ik2) / (double)l2;
-        const double f3 = (sh3 + (double)ik3) / (double)l3;
-        tK[ik] = f1 * b1 + f2 * b2 + f3 * b3;
+        tK[ik] = get_q(ik1, ik2, ik3);
       }
     }
   }
@@ -2246,7 +2232,8 @@ TwoMagnonStats two_magnon_stats(spin_waves &sw, int k,
                                 const vector<double> &ws) {
   const int nw = ws.size();
   const double lo = nw ? ws.front() : 0., hi = nw ? ws.back() : 0.;
-  const double initial = 2. * sw.tE[k][0];
+  // Seed with an allowed pair. Two magnons at k generally carry 2k.
+  const double initial = sw.tE[0][0] + sw.tE[k][0];
   TwoMagnonStats stats{initial, initial, vector<double>(nw)};
   const double weight = 1. / sw.nk;
   const int threads = omp_in_parallel() ? 1 : std::max(1, std::min(sw.num_threads, sw.nk / 256));
@@ -2587,8 +2574,11 @@ bubbles::Parts spin_waves::structure_factor_parts(int i, int j, int l,
 
 bubbles::Parts bubbles::Batch::parts(int k, const vector<double> &ws,
                                      double delta, bool spectral) {
-  if (temperature > 0. && spectral && !ws.empty())
-    return thermal_parts(k, ws, delta);
+  if (spectral && !ws.empty()) {
+    if (temperature > 0.) return thermal_parts(k, ws, delta);
+    if (sw.observation_window && diagrams != diagram_set::vacuum)
+      return window_parts(k, ws, delta);
+  }
   return assemble(k, ws, delta, spectral);
 }
 
@@ -2597,6 +2587,9 @@ bubbles::Parts bubbles::Batch::assemble(int k, const vector<double> &ws,
                                         const vector<double> *widths) {
   const int n = sw.ns, nw = ws.size();
   solver_profile::Timer profile;
+  // In a number-conserving vacuum with no cubic interaction the upper
+  // block contains exactly the creation poles. No contour integral is needed.
+  const bool creation_only = spectral && sw.observation_window && diagrams == diagram_set::vacuum;
   const auto resp = response(k, ws, delta, widths);
   profile.split("response.mixed_ll");
   vector<mat> advanced;
@@ -2619,7 +2612,7 @@ bubbles::Parts bubbles::Batch::assemble(int k, const vector<double> &ws,
     tt[i] = mat::Zero(3 * n, 3 * n);
     ll[i] = mat::Zero(3 * n, 3 * n);
     tl[i] = mat::Zero(3 * n, 3 * n);
-    if (spectral && ws[i] < 0.)
+    if (spectral && !creation_only && ws[i] < 0.)
       continue;
     // F stacks the PP and PM mixed vertices. Include the site-diagonal
     // tadpoles before multiplying so the internal site sum is done once,
@@ -2648,6 +2641,7 @@ bubbles::Parts bubbles::Batch::assemble(int k, const vector<double> &ws,
     mat g = gr[i], d = resp.ll[i];
     if (spectral) {
       g -= advanced[i];
+      if (creation_only) g.bottomRightCorner(n,n).setZero();
       // The density residue is D D^dagger at each real pole.
       d -= resp.ll[i].adjoint();
     }
@@ -2847,6 +2841,24 @@ double read_temperature(const map<string, string> &args) {
     throw std::invalid_argument("Temperature must be a finite nonnegative energy.");
   return tau;
 }
+
+bool read_window(const map<string, string> &args) {
+  const auto mode = args.find("broadening");
+  if (mode == args.end() || mode->second == "legacy") return false;
+  if (mode->second != "window")
+    throw std::invalid_argument("Use -broadening legacy or -broadening window.");
+  return true;
+}
+
+bool read_classical(const map<string, string> &args, double temperature) {
+  const auto mode = args.find("statistics");
+  if (mode == args.end() || mode->second == "quantum") return false;
+  if (mode->second != "classical")
+    throw std::invalid_argument("Use -statistics quantum or -statistics classical.");
+  if (temperature == 0.)
+    throw std::invalid_argument("Classical spin waves require a positive temperature.");
+  return true;
+}
 } // namespace
 
 void standard_run(spin_model<mat3, vec3> &model,
@@ -2906,6 +2918,7 @@ void standard_run(spin_model<mat3, vec3> &model,
 
   const bool linear = parse_arg<bool>(args, "linear");
   const double temperature = read_temperature(args);
+  const bool classical = read_classical(args, temperature);
   if (temperature > 0. && (scinf || sc0 || scen || scpole))
     throw std::invalid_argument("Finite-temperature self-consistency is not implemented.");
 
@@ -3018,6 +3031,8 @@ void standard_run(spin_model<mat3, vec3> &model,
 
   // spin_waves sw(S,model,order);
   sw.num_threads = num_threads;
+  sw.classical = classical;
+  sw.observation_window = read_window(args);
   const auto mode = parse_arg<string>(args, "diagrams", "auto");
   bubbles::apply_bond_identities(sw, mode);
   sw.ew_dipolar = ew_dipolar;
@@ -3265,6 +3280,8 @@ void standard_run(spin_model<mat3, vec3> &model,
     output["S"] = format_value<double>(S);
     if (temperature > 0.)
       output["temperature"] = format_value<double>(temperature);
+    if (classical) output["statistics"] = format_value<string>("classical");
+    if (sw.observation_window) output["broadening"] = format_value<string>("window");
     output["order"] = format_vector<vec3>(order);
 
     output["pinning"] = format_value<double>(pinning_field);
@@ -3387,6 +3404,7 @@ void standard_linear_run(spin_model<mat3, vec3> &model,
   const bool prep = parse_arg<bool>(args, "prep");
   const bool ansatz = parse_arg<bool>(args, "ansatz");
   const double temperature = read_temperature(args);
+  const bool classical = read_classical(args, temperature);
 
   const double mf_mu = parse_arg<double>(args, "mu", 0.0);
   const double mf_lambda = parse_arg<double>(args, "lambda", 0.5);
@@ -3478,6 +3496,8 @@ void standard_linear_run(spin_model<mat3, vec3> &model,
   }
 
   sw.num_threads = num_threads;
+  sw.classical = classical;
+  sw.observation_window = read_window(args);
   sw.ew_dipolar = ew_dipolar;
   if (ew_dipolar)
   {
@@ -3618,6 +3638,8 @@ void standard_linear_run(spin_model<mat3, vec3> &model,
   output["S"] = format_value<double>(S);
   if (temperature > 0.)
     output["temperature"] = format_value<double>(temperature);
+  if (classical) output["statistics"] = format_value<string>("classical");
+  if (sw.observation_window) output["broadening"] = format_value<string>("window");
   output["order"] = format_vector<vec3>(order);
 
   output["pinning"] = format_value<double>(pinning_field);
@@ -3760,40 +3782,75 @@ vector<mat> spin_waves::spin_spin0(vec3 q, vector<complex> ws)
   return spin_spin0(q, vec3(0, 0, 0), ws);
 }
 
+pair<vector<double>, vector<mat>> spin_waves::linear_spectrum(
+    vec3 q, vec3 approach, const vector<double> &ws, double delta, double temperature)
+{
+  if (!(temperature >= 0. && std::isfinite(temperature) && delta > 0. && std::isfinite(delta)))
+    throw std::invalid_argument("Check temperature and linewidth.");
+  const mat h = M(q, approach);
+  if (!h.allFinite() || !h.isApprox(h.adjoint(), 1e-10))
+    throw std::domain_error("The harmonic Hamiltonian must be finite and Hermitian.");
+  vector<double> energies(ns);
+  if (h.llt().info() != Eigen::Success) {
+    if (temperature > 0.)
+      throw std::domain_error("Thermal spectra require a positive definite Hamiltonian.");
+    if (observation_window && !ws.empty())
+      throw std::domain_error("Window spectra need positive mode energies. Check order and pinning.");
+    // At a Goldstone point the mode normalization can be singular. Obtain
+    // the energies from sqrt(h) eta sqrt(h), then use the broadened resolvent.
+    h_eigensolver.compute(h);
+    const double roundoff = 64 * ns * std::numeric_limits<double>::epsilon()
+                            * h.cwiseAbs().maxCoeff();
+    if (h_eigensolver.info() != Eigen::Success || h_eigensolver.eigenvalues().minCoeff() < -roundoff)
+      throw std::domain_error("Unstable harmonic Hamiltonian. Check order and pinning.");
+    const mat root = h_eigensolver.eigenvectors() *
+                     h_eigensolver.eigenvalues().cwiseMax(0.).cwiseSqrt().asDiagonal();
+    h_eigensolver.compute(root.adjoint() * eta * root, Eigen::EigenvaluesOnly);
+    if (h_eigensolver.info() != Eigen::Success)
+      throw std::runtime_error("Could not determine the spin-wave modes.");
+    for (int i = 0; i < ns; ++i)
+      energies[i] = std::max(0., h_eigensolver.eigenvalues()[ns+i]);
+    return {std::move(energies), structure_factor0(q, approach, ws, delta, 0.)};
+  }
+  eigensolver.compute(eta, h, Eigen::ABx_lx | (ws.empty() ? Eigen::EigenvaluesOnly
+                                                         : Eigen::ComputeEigenvectors));
+  if (eigensolver.info() != Eigen::Success)
+    throw std::runtime_error("Could not determine the spin-wave modes.");
+  // Both signs come from the same Nambu problem, including nonreciprocal bands.
+  vector<mat> output(ws.size(), mat::Zero(3*ns, 3*ns));
+  for (int i = 0; i < 2*ns; ++i) {
+    const double e = eigensolver.eigenvalues()[i];
+    if (!(std::isfinite(e) && (i < ns ? e < 0. : e > 0.)))
+      throw std::domain_error("Invalid harmonic mode. Check order and pinning.");
+    if (i >= ns) energies[i-ns] = e;
+    if (ws.empty() || (observation_window && temperature == 0. && e < 0.)) continue;
+    // At T=0 the original structure_factor0 takes the signed spectral
+    // difference before cutting off negative frequencies. At T>0 the Bose
+    // factors instead act on the two poles before broadening.
+    double weight = e;
+    if (classical) weight = temperature;
+    else if (temperature > 0.)
+      weight = std::abs(e) * (bubbles::population(std::abs(e), temperature, false) + (e > 0.));
+    const auto leg = eigensolver.eigenvectors().col(i);
+    vec moment(3*ns);
+    for (int a = 0; a < ns; ++a)
+      moment.segment<3>(3*a) = model.cell.frames[a] * (em[a]*leg[a] + ep[a]*leg[a+ns]);
+    const mat pole = (I * S * weight * delta / pi) * (moment * moment.adjoint());
+    for (size_t j = 0; j < ws.size(); ++j) {
+      if (!observation_window && temperature == 0. && ws[j] < 0.) continue;
+      const double distance = ws[j] - e;
+      output[j] += pole / (distance * distance + delta * delta);
+    }
+  }
+  return {std::move(energies), std::move(output)};
+}
+
 vector<mat> spin_waves::structure_factor0(vec3 q, vec3 approach, vector<double> ws,
                                           double delta, double temperature)
 {
+  if (temperature != 0. || (observation_window && !ws.empty()))
+    return linear_spectrum(q, approach, ws, delta, temperature).second;
   const int nw = ws.size();
-  if (temperature != 0.) {
-    if (!(temperature > 0. && std::isfinite(temperature) && delta > 0. && std::isfinite(delta)))
-      throw std::invalid_argument("Check temperature and linewidth.");
-    const mat h = M(q, approach);
-    if (!h.allFinite() || !h.isApprox(h.adjoint(), 1e-10) || h.llt().info() != Eigen::Success)
-      throw std::domain_error("Thermal spectra require a positive definite Hamiltonian.");
-    eigensolver.compute(eta, h, Eigen::ABx_lx | Eigen::ComputeEigenvectors);
-    if (eigensolver.info() != Eigen::Success)
-      throw std::runtime_error("Could not determine the spin-wave modes.");
-    // Both signs come from the same Nambu problem, including nonreciprocal bands.
-    vector<mat> output(nw, mat::Zero(3*ns, 3*ns));
-    for (int i = 0; i < 2*ns; ++i) {
-      const double e = eigensolver.eigenvalues()[i];
-      if (!(std::abs(e) > 0. && std::isfinite(e)))
-        throw std::domain_error("Invalid thermal mode. Check order and pinning.");
-      const double x = std::abs(e) / temperature;
-      const double f = x > 40. ? std::exp(-x) : 1. / std::expm1(x);
-      const auto leg = eigensolver.eigenvectors().col(i);
-      vec moment(3*ns);
-      for (int a = 0; a < ns; ++a)
-        moment.segment<3>(3*a) = model.cell.frames[a] * (em[a]*leg[a] + ep[a]*leg[a+ns]);
-      const mat pole = (I * S * std::abs(e) * (f + (e > 0.)) * delta / pi) *
-                       (moment * moment.adjoint());
-      for (int j = 0; j < nw; ++j) {
-        const double distance = ws[j] - e;
-        output[j] += pole / (distance * distance + delta * delta);
-      }
-    }
-    return output;
-  }
 
   vector<complex> ws_R(nw);
   vector<complex> ws_A(nw);

@@ -1,9 +1,12 @@
 #include "bubbles.hpp"
+#include <vertex/solver.hpp>
 #include "thermal.hpp"
 #ifndef SW_CUDA
 #include "bubbles_cpu.hpp"
 #endif
 #include "solver_profile.hpp"
+#include <cstdint>
+#include <numeric>
 #include <stdexcept>
 
 void bubbles::apply_bond_identities(spin_waves &sw, const string &mode) {
@@ -17,14 +20,19 @@ void bubbles::apply_bond_identities(spin_waves &sw, const string &mode) {
     const auto &bond = sw.model.exchanges[i];
     const auto &j = bond.t;
     const auto &axis = sw.order[bond.site1];
-    if (axis != sw.order[bond.site2] ||
-        j(0,0) != j(1,1) || j(0,0) != j(2,2) ||
-        j(0,1) != -j(1,0) || j(0,2) != -j(2,0) || j(1,2) != -j(2,1))
-      continue;
+    const auto &other = sw.order[bond.site2];
+    if (axis != other && axis != -other) continue;
+    const bool isotropic = j(0,0) == j(1,1) && j(0,0) == j(2,2) &&
+        j(0,1) == -j(1,0) && j(0,2) == -j(2,0) && j(1,2) == -j(2,1);
     auto &local = sw.local_exchanges[i].t;
-    local(iP,iP) = local(iM,iM) = 0.;
+    if (isotropic && axis == other) local(iP,iP) = local(iM,iM) = 0.;
+    // Both parallel and antiparallel bonds can forbid the cubic vertex.
+    // In particular sin(pi) in a reversed spin frame must not generate
+    // a spurious double momentum sum. Never threshold a small coupling.
     const vec3 dm(j(1,2), j(2,0), j(0,1));
-    if (dm.cross(axis) == vec3::Zero()) {
+    const bool axial = axis.x() == 0. && axis.y() == 0. &&
+        j(0,2) == 0. && j(1,2) == 0. && j(2,0) == 0. && j(2,1) == 0.;
+    if (axial || (isotropic && dm.cross(axis) == vec3::Zero())) {
       local(iP,iZ) = local(iM,iZ) = 0.;
       local(iZ,iP) = local(iZ,iM) = 0.;
     }
@@ -87,7 +95,7 @@ bubbles::Device &bubbles::Batch::device(int k) {
       std::copy_n(sw.tJ_PZ[q].data(), n * n, j.data() + off);
     }
     auto gpu = std::make_unique<Device>(n, sw.nk, sw.S, energy.data(), x.data(),
-                                        y.data(), j.data(), temperature, occupation.data(), diagrams);
+                                        y.data(), j.data(), temperature, occupation.data(), diagrams, sw.classical);
     backend = std::make_unique<Backend>();
     backend->gpu = std::move(gpu);
   }
@@ -135,8 +143,7 @@ bubbles::EqualTime::EqualTime(spin_waves &solver, double tau, diagram_set active
       for (double energy : bands) {
         if (!(energy > 0. && std::isfinite(energy)))
           throw std::domain_error("Finite temperature needs positive mode energies. Check order and pinning.");
-        const double x = energy / tau;
-        const double f = x > 40. ? std::exp(-x) : 1. / std::expm1(x);
+        const double f = bubbles::population(energy, tau, sw.classical);
         if (!std::isfinite(f))
           throw std::domain_error("Divergent thermal occupation.");
         occupation.push_back(f);
@@ -152,8 +159,13 @@ bubbles::EqualTime::EqualTime(spin_waves &solver, double tau, diagram_set active
       yx[q] = mat::Zero(sw.ns, sw.ns);
       continue;
     }
-    yy[q].noalias() = sw.tY[q].adjoint() * sw.tY[q];
-    yx[q].noalias() = sw.tY[q].adjoint() * sw.tX[q];
+    if (sw.classical) {
+      yy[q] = mat::Zero(sw.ns, sw.ns);
+      yx[q] = mat::Zero(sw.ns, sw.ns);
+    } else {
+      yy[q].noalias() = sw.tY[q].adjoint() * sw.tY[q];
+      yx[q].noalias() = sw.tY[q].adjoint() * sw.tX[q];
+    }
     if (tau > 0.) {
       // yy_ab(q) = <a^dagger_{-q,b} a_{-q,a}>, yx_ab(q) = <a_{q,b} a_{-q,a}>.
       // The two sets of modes need not have the same dispersion or gauge.
@@ -504,8 +516,206 @@ vector<mat> bubbles::Batch::corrections(bool anomalous) const {
   return result;
 }
 
-bubbles::Batch::Batch(spin_waves &solver, double temperature, diagram_set active)
-    : EqualTime(solver, temperature, active), one(expectations()), pair(sw.ns), density(sw.ns) {
+bubbles::quartic_grid::quartic_grid(spin_waves &sw, const string &method) {
+  if (method == "direct") return;
+  if (method == "fft" || (method == "auto" && sw.ew_dipolar)) {
+    const int n = sw.ns;
+    fft = std::make_unique<quartic_fft>(sw.l1,sw.l2,sw.l3,size_t(n)*n,sw.num_threads);
+    y.resize(sw.nk);
+    x.resize(sw.nk);
+    // Only the ZZ exchange occurs at a momentum transfer. Keep the two
+    // directed terms and the actual directional Ewald value at k = 0.
+    for (int a = 0; a < n; ++a)
+      for (int b = 0; b < n; ++b) {
+        for (int k = 0; k < sw.nk; ++k)
+          y[k] = .5 * (sw.tJ_ZZ[k](a,b) + sw.tJ_ZZ[sw.ineg(k)](b,a));
+        fft->prepare(size_t(a)*n+b, y.data());
+      }
+    return;
+  }
+  if (method != "auto") throw std::invalid_argument("Unknown quartic sum.");
+  const int lengths[] = {sw.l1, sw.l2, sw.l3};
+  const int period = std::lcm(std::lcm(sw.l1, sw.l2), sw.l3);
+  using key = std::array<int,5>;
+  auto reverse = [period](const key &r) -> key {
+    return {r[1],r[0],sh(-r[2],period),sh(-r[3],period),sh(-r[4],period)};
+  };
+  struct exchange { complex zz, pm, pp; };
+  map<key,exchange> sums;
+  for (int i = 0; i < sw.nt; ++i) {
+    const auto &ex = sw.local_exchanges[i];
+    key r{ex.site1, ex.site2};
+    for (int d = 0; d < 3; ++d) {
+      const double offset = sw.model.exchanges[i].index[d];
+      if (std::trunc(offset) != offset) return;
+      const int reduced = sh(int(std::fmod(offset, lengths[d])), lengths[d]);
+      r[d+2] = reduced * (period / lengths[d]);
+    }
+    // Coincident bonds, including different translations aliased by a
+    // short grid, multiply exactly the same character.
+    auto &s = sums[r];
+    s.zz += ex.t(iZ,iZ);
+    s.pm += ex.t(iP,iM);
+    s.pp += ex.t(iP,iP);
+    sums.try_emplace(reverse(r));
+  }
+  for (const auto &[r, f] : sums) {
+    const auto &g = sums.at(reverse(r));
+    links.push_back({r[0],r[1],{r[2],r[3],r[4]},.5*(f.zz+g.zz),f.pm,f.pp,g.pm,g.pp,
+                     {},{},{},{}});
+  }
+  // One table of roots, at most nk entries. No momenta-by-bonds array.
+  roots.resize(period);
+  roots[0] = 1.;
+  for (int i = 1; i <= (period-1)/2; ++i) {
+    roots[i] = std::polar(1., 2*pi*i/period);
+    roots[period-i] = conj(roots[i]);
+  }
+  if (period % 2 == 0) roots[period/2] = -1.;
+}
+
+complex bubbles::quartic_grid::phase(const link &bond, int i, int j, int k) const {
+  const auto &s = bond.step;
+  const auto index = std::uint64_t(i)*s[0] + std::uint64_t(j)*s[1] + std::uint64_t(k)*s[2];
+  return roots[index % roots.size()];
+}
+
+void bubbles::quartic_grid::fft_residual(const Batch &state, vector<mat> &normal,
+                                         vector<mat> &anomalous) {
+  auto &sw = state.sw;
+  const int n = sw.ns, nk = sw.nk, threads = sw.num_threads;
+  const auto &pm = sw.tJ_PM, &pp = sw.tJ_PP;
+  const auto &density = state.density;
+  const auto &pair = state.pair;
+  normal.resize(nk);
+  anomalous.resize(nk);
+  // The terms with both external legs at the same site are independent
+  // of k. Sum in fixed blocks so changing thread count preserves rounding.
+  constexpr int width = 1024;
+  const int blocks = 1 + (nk-1)/width;
+  vector<std::array<complex,2>> partial(blocks);
+#pragma omp parallel for num_threads(threads) if (threads > 1)
+  for (int k = 0; k < nk; ++k) {
+    normal[k].resize(n,n);
+    anomalous[k].resize(n,n);
+  }
+  for (int a = 0; a < n; ++a) {
+    complex onsite = 0., onsite_pair = 0.;
+    for (int b = 0; b < n; ++b) {
+      // Write both transfers k-q and k+q as a single circular convolution
+      // by reversing q in the second term. No reciprocity of the bands
+      // or choice of eigenvector gauge is assumed.
+#pragma omp parallel for num_threads(threads) if (threads > 1 && blocks > 1)
+      for (int i = 0; i < blocks; ++i) {
+        complex u = 0., v = 0.;
+        const int start = i*width, end = start + std::min(width,nk-start);
+        for (int q = start; q < end; ++q) {
+          const int mq = sw.ineg(q);
+          y[q] = state.yy[mq](a,b);
+          x[q] = .5 * (state.yx[mq](a,b) + state.yx[q](b,a));
+          u -= .5 * (pm[q](a,b)*state.yy[mq](b,a) + pm[q](b,a)*y[q])
+             + std::real(conj(pp[mq](b,a))*x[q]);
+          v -= .5 * (pm[mq](a,b)*x[q] + pp[q](b,a)*y[q]);
+        }
+        partial[i] = {u,v};
+      }
+      onsite += .5 * (sw.tJ_ZZ[0](a,b) + sw.tJ_ZZ[0](b,a)) * density[b];
+      for (const auto &p : partial) {
+        onsite += p[0] / double(nk);
+        onsite_pair += p[1] / double(nk);
+      }
+      const size_t index = size_t(a)*n+b;
+      fft->convolve(index,y.data());
+      fft->convolve(index,x.data());
+#pragma omp parallel for num_threads(threads) if (threads > 1)
+      for (int k = 0; k < nk; ++k) {
+        const int mk = sw.ineg(k);
+        normal[k](a,b) = y[k] - .5 * pm[k](a,b) * (density[a] + density[b])
+            - .25 * (conj(pp[k](b,a))*pair[a] + pp[k](a,b)*conj(pair[b]))
+            - sw.tdM[k](a,b);
+        anomalous[k](a,b) = x[k] - .25 * (pm[mk](b,a)*pair[a] + pm[k](a,b)*pair[b])
+            - .5 * (pp[mk](b,a)*density[a] + pp[k](a,b)*density[b])
+            - sw.tdM[k](a,n+b);
+      }
+    }
+    for (int k = 0; k < nk; ++k) {
+      normal[k](a,a) += onsite;
+      anomalous[k](a,a) += onsite_pair;
+    }
+  }
+}
+
+void bubbles::quartic_grid::residual(const Batch &state, vector<mat> &normal,
+                                     vector<mat> &anomalous) {
+  if (uses_fft()) {
+    fft_residual(state,normal,anomalous);
+    return;
+  }
+  if (!uses_bonds()) {
+    normal = state.corrections(false);
+    anomalous = state.corrections(true);
+    return;
+  }
+  const auto &sw = state.sw;
+  const int n = sw.ns, count = int(links.size());
+  const double scale = 1. / sw.nk;
+  const auto &density = state.density;
+  const auto &pair = state.pair;
+  // J(k-q) = sum_R J(R) exp(ikR) exp(-iqR). The tables yy and yx in
+  // StaticColumns are indexed by -q, hence the positive phase below.
+  // Retain both orientations of every contraction, even at k = -k.
+#pragma omp parallel for num_threads(sw.num_threads) if (sw.num_threads > 1)
+  for (int t = 0; t < count; ++t) {
+    auto &e = links[t];
+    const int a = e.a, b = e.b;
+    complex ab = 0., ba = 0., p = 0.;
+    for (int q = 0; q < sw.nk; ++q) {
+      const int ij = q / sw.l3;
+      const complex z = phase(e, ij / sw.l2, ij % sw.l2, q % sw.l3);
+      ab += z * state.yy[q](a,b);
+      ba += conj(z) * state.yy[q](b,a);
+      p += z * state.yx[q](a,b) + conj(z) * state.yx[q](b,a);
+    }
+    ab *= scale;
+    ba *= scale;
+    p *= .5 * scale;
+    // Two external legs on different endpoints carry exp(ikR).
+    e.normal = e.zz * ab - .5 * e.pm * (density[a] + density[b])
+             - .25 * (conj(e.reverse_pp) * pair[a] + e.pp * conj(pair[b]));
+    e.anomalous = e.zz * p - .25 * (e.reverse_pm * pair[a] + e.pm * pair[b])
+                - .5 * (e.reverse_pp * density[a] + e.pp * density[b]);
+    // Legs on the same endpoint give the constant diagonal terms. Both
+    // parts contribute for single-ion terms and translated same-site bonds.
+    e.onsite_normal = e.zz * density[b] - .5 * (e.pm * ba + e.reverse_pm * ab)
+                    - std::real(conj(e.reverse_pp) * p);
+    e.onsite_anomalous = -.5 * (e.pm * p + e.reverse_pp * ab);
+  }
+  vec onsite = vec::Zero(n), onsite_pair = vec::Zero(n);
+  for (const auto &e : links) {
+    onsite[e.a] += e.onsite_normal;
+    onsite_pair[e.a] += e.onsite_anomalous;
+  }
+  normal.resize(sw.nk);
+  anomalous.resize(sw.nk);
+#pragma omp parallel for num_threads(sw.num_threads) if (sw.num_threads > 1)
+  for (int k = 0; k < sw.nk; ++k) {
+    const int ij = k / sw.l3;
+    mat &a = normal[k], &b = anomalous[k];
+    a = onsite.asDiagonal();
+    b = onsite_pair.asDiagonal();
+    for (const auto &e : links) {
+      const complex z = phase(e, ij / sw.l2, ij % sw.l2, k % sw.l3);
+      a(e.a,e.b) += z * e.normal;
+      b(e.a,e.b) += z * e.anomalous;
+    }
+    a -= sw.tdM[k].topLeftCorner(n,n);
+    b -= sw.tdM[k].topRightCorner(n,n);
+  }
+}
+
+bubbles::Batch::Batch(spin_waves &solver, double temperature, diagram_set active, bool cubic)
+    : EqualTime(solver, temperature, active),
+      one(cubic ? expectations() : vector<complex>(sw.ns)), pair(sw.ns), density(sw.ns) {
   if (vacuum()) return;
   for (int q = 0; q < sw.nk; ++q)
     for (int a = 0; a < sw.ns; ++a) {
@@ -615,6 +825,8 @@ void accumulate_cpu(const Poles &p, const vector<complex> &ws, vector<mat> &out,
   }
 }
 
+#endif
+
 // L = A + B + C, omitting the common -sqrt(S). A is the XX contraction
 // with conj(T), B and C the two XY contractions with T. The deltas in
 // tT collapse each double site sum to a single sum. For the hole branch
@@ -644,7 +856,20 @@ void amplitude(spin_waves &sw, int k, int q, int p, int r, int s,
   }
 }
 
-#endif
+// Equal signs have two interchangeable legs. For a difference pole
+// enumerate the incoming/outgoing pair once, with full weight.
+template <int code, class F>
+void each_pair(spin_waves &sw, int k, F consume) {
+  const int mk = sw.ineg(k);
+  for (int q = 0; q < sw.nk; ++q) {
+    const int p = code == 2 ? sw.iadd(q, mk) : sw.iadd(code == 1 ? mk : k, sw.ineg(q));
+    if (code != 2 && p < q) continue;
+    const bool same = code != 2 && p == q;
+    for (int r = 0; r < sw.ns; ++r)
+      for (int s = same ? r : 0; s < sw.ns; ++s)
+        consume(q, p, r, s, (same && r == s) ? .5 : 1.);
+  }
+}
 
 template <Channel channel>
 vector<mat> evaluate(bubbles::Batch &batch, int k, const vector<complex> &ws) {
@@ -655,6 +880,8 @@ vector<mat> evaluate(bubbles::Batch &batch, int k, const vector<complex> &ws) {
   mat base = mat::Zero(n, n);
   constexpr bool sigma =
       channel == Channel::Normal || channel == Channel::Anomalous;
+  if (sigma && batch.dressed)
+    return vector<mat>(ws.size(), base);
   if constexpr (sigma)
     base = batch.base(k, channel == Channel::Anomalous);
   vector<mat> out(ws.size(), base);
@@ -682,8 +909,6 @@ vector<mat> evaluate(bubbles::Batch &batch, int k, const vector<complex> &ws) {
     poles.count = 0;
   };
 
-  // Equal signs have two interchangeable legs. For the difference
-  // continuum enumerate the incoming/outgoing pair once with full weight.
   const bool is_static = batch.temperature > 0. &&
       std::all_of(ws.begin(), ws.end(), [](complex w) { return w == complex{}; });
   vector<complex> left(n), right(n);
@@ -691,55 +916,47 @@ vector<mat> evaluate(bubbles::Batch &batch, int k, const vector<complex> &ws) {
     constexpr int code = decltype(branch)::value;
     constexpr bool hq = code == 1, hp = code != 0;
     const bubbles::signed_pair signs(code);
-    for (int q = 0; q < sw.nk; ++q) {
-      const int total = hq ? mk : k;
-      const int p = code == 2 ? sw.iadd(q, mk) : sw.iadd(total, sw.ineg(q));
-      if (code != 2 && p < q)
-        continue;
-      const bool same = code != 2 && p == q;
-      for (int r = 0; r < n; ++r)
-        for (int s = same ? r : 0; s < n; ++s) {
-          if constexpr (!sigma) {
-            for (int a = 0; a < n; ++a) {
-              const complex x = hq ? conj(sw.tY[q](r,a)) : sw.tX[q](r,a);
-              const complex y = hq ? conj(sw.tX[q](r,a)) : sw.tY[q](r,a);
-              const complex u = hp ? conj(sw.tY[p](s,a)) : sw.tX[p](s,a);
-              const complex v = hp ? conj(sw.tX[p](s,a)) : sw.tY[p](s,a);
-              right[a] = conj(y * u + x * v);
-            }
-          }
-          if constexpr (channel == Channel::LL) {
-            for (int a = 0; a < n; ++a)
-              left[a] = conj(right[a]);
-          } else if constexpr (channel == Channel::PM) {
-            amplitude<!hq,!hp>(sw, mk, q, p, r, s, left);
-            for (auto &v : left)
-              v = conj(v);
-          } else {
-            amplitude<hq,hp>(sw, k, q, p, r, s, left);
-          }
-          if constexpr (channel == Channel::Normal) {
-            for (int b = 0; b < n; ++b)
-              right[b] = conj(left[b]);
-          } else if constexpr (channel == Channel::Anomalous) {
-            amplitude<!hq,!hp>(sw, mk, q, p, r, s, right);
-          }
-          const int j = poles.count++;
-          const double e = signs.energy(sw.tE[q][r], sw.tE[p][s]);
-          poles.energy[j] = is_static && e == 0. ? 1. : e;
-          const double weight = batch.temperature == 0. ? (hq ? 1. : -1.) :
-              signs.weight(e, batch.occupation[size_t(q)*n+r],
-                           batch.occupation[size_t(p)*n+s], batch.temperature, is_static);
-          const double scale = weight * (channel == Channel::LL ? 1. : sw.S) /
-                               sw.nk * ((same && r == s) ? 0.5 : 1.);
-          for (int a = 0; a < n; ++a)
-            for (int b = 0; b < n; ++b)
-              poles.residue[(a * n + b) * poles.capacity + j] =
-                  scale * left[a] * right[b];
-          if (poles.count == poles.capacity)
-            flush();
+    each_pair<code>(sw, k, [&](int q, int p, int r, int s, double symmetry) {
+      if constexpr (!sigma) {
+        for (int a = 0; a < n; ++a) {
+          const complex x = hq ? conj(sw.tY[q](r,a)) : sw.tX[q](r,a);
+          const complex y = hq ? conj(sw.tX[q](r,a)) : sw.tY[q](r,a);
+          const complex u = hp ? conj(sw.tY[p](s,a)) : sw.tX[p](s,a);
+          const complex v = hp ? conj(sw.tX[p](s,a)) : sw.tY[p](s,a);
+          right[a] = conj(y * u + x * v);
         }
-    }
+      }
+      if constexpr (channel == Channel::LL) {
+        for (int a = 0; a < n; ++a)
+          left[a] = conj(right[a]);
+      } else if constexpr (channel == Channel::PM) {
+        amplitude<!hq,!hp>(sw, mk, q, p, r, s, left);
+        for (auto &v : left)
+          v = conj(v);
+      } else {
+        amplitude<hq,hp>(sw, k, q, p, r, s, left);
+      }
+      if constexpr (channel == Channel::Normal) {
+        for (int b = 0; b < n; ++b)
+          right[b] = conj(left[b]);
+      } else if constexpr (channel == Channel::Anomalous) {
+        amplitude<!hq,!hp>(sw, mk, q, p, r, s, right);
+      }
+      const int j = poles.count++;
+      const double e = signs.energy(sw.tE[q][r], sw.tE[p][s]);
+      poles.energy[j] = is_static && e == 0. ? 1. : e;
+      const double weight = batch.temperature == 0. ? (hq ? 1. : -1.) :
+          signs.weight(e, batch.occupation[size_t(q)*n+r],
+                       batch.occupation[size_t(p)*n+s], batch.temperature, is_static, sw.classical);
+      const double scale = weight * (channel == Channel::LL ? 1. : sw.S) /
+                           sw.nk * symmetry;
+      for (int a = 0; a < n; ++a)
+        for (int b = 0; b < n; ++b)
+          poles.residue[(a * n + b) * poles.capacity + j] =
+              scale * left[a] * right[b];
+      if (poles.count == poles.capacity)
+        flush();
+    });
   };
   // Y=0 leaves an XX creation vertex in the normal self-energy only.
   // Every other surviving residue is a difference pole.
@@ -754,6 +971,227 @@ vector<mat> evaluate(bubbles::Batch &batch, int k, const vector<complex> &ws) {
   return out;
 }
 } // namespace
+
+namespace {
+// For G0 = V diag(sign(e)/(z-e)) V^dagger, the equal-time sum
+// -T sum_z G0 Sigma G0 contains f[a,b] for a static insertion and
+// w f[a,b,E] for w/(z-E). Here f is the Bose function on signed energies.
+// Use positive-energy populations and never form f(E) at a zero transfer.
+struct bose_node {
+  double energy, population;
+};
+
+double phi(double x) {
+  return x == 0. ? 1. : -std::expm1(-x) / x;
+}
+
+// Second divided difference of exp(-x) on 0, s, s+t, including repeated nodes.
+double exponential_second(double s, double t) {
+  const double x = s + t;
+  if (x >= .1) return (phi(s) - std::exp(-s)*phi(t)) / x;
+  double power = 1., h = 1., coefficient = .5, sum = .5;
+  for (int j = 1; j <= 10; ++j) {
+    power *= x;
+    h = s*h + power;
+    coefficient /= -(j + 2.);
+    sum += h*coefficient;
+  }
+  return sum;
+}
+
+double bose_first(bose_node a, bose_node b, double tau) {
+  if ((a.energy < 0.) != (b.energy < 0.))
+    return (1. + a.population + b.population) / (std::abs(a.energy) + std::abs(b.energy));
+  if (tau == 0.) return 0.;
+  if (std::abs(a.energy) > std::abs(b.energy)) std::swap(a, b);
+  return -a.population * (1. + b.population) * phi(std::abs(a.energy-b.energy)/tau) / tau;
+}
+
+struct pair_pole {
+  double energy, weight, weighted_population;
+
+  double second(bose_node x, bose_node y, double tau) const {
+    // At E=0 the difference channel lives only at Matsubara index zero.
+    // Its exact contribution is n(1+n)/(xy), including the external signs.
+    if (energy == 0.) return weighted_population / x.energy / y.energy;
+    const double w = std::abs(weight);
+    struct node { double e, n, wn; };
+    node a{x.energy,x.population,w*x.population}, b{y.energy,y.population,w*y.population};
+    node c{energy,w == 0. ? 0. : weighted_population / w,weighted_population};
+    // Put the two like signs first. When E is near zero it is the
+    // smallest like-signed pole, so only the bounded product |w| n(E)
+    // is needed. Detailed balance supplies this product directly.
+    if ((a.e < 0.) != (b.e < 0.)) {
+      if ((a.e < 0.) == (c.e < 0.)) std::swap(b,c);
+      else std::swap(a,c);
+    }
+    if (std::abs(a.e) > std::abs(b.e)) std::swap(a,b);
+    if ((a.e < 0.) != (c.e < 0.)) {
+      const double ab = tau == 0. ? 0. : -a.wn * (1. + b.n) * phi(std::abs(a.e-b.e)/tau) / tau;
+      const double bc = (w + b.wn + c.wn) / (std::abs(b.e) + std::abs(c.e));
+      return (energy < 0. ? -1. : 1.) * (ab - bc) / (a.e - c.e);
+    }
+    if (tau == 0.) return 0.;
+    if (std::abs(b.e) > std::abs(c.e)) std::swap(b,c);
+    if (std::abs(a.e) > std::abs(b.e)) std::swap(a,b);
+    if (a.wn == 0.) return 0.;
+    // f = h/(1-h), h = exp(-|e|/T). Product differences avoid a
+    // subtraction of two almost equal Bose derivatives at resonance.
+    const double s = std::abs(b.e-a.e)/tau, t = std::abs(c.e-b.e)/tau;
+    return a.wn * (1. + c.n) * (exponential_second(s,t) + b.n*phi(s)*phi(t)) / tau / tau;
+  }
+};
+
+double population(const bubbles::Batch &b, int k, int a) {
+  return b.temperature == 0. ? 0. : b.occupation[size_t(k)*b.sw.ns+a];
+}
+
+void add_cubic(const bubbles::Batch &b, int k, const mat &v,
+               const vector<bose_node> &poles, mat &modes) {
+  auto &sw = b.sw;
+  const int n = sw.ns, mk = sw.ineg(k);
+  vector<complex> left(n), right(n);
+  vec residue(2*n), projected(2*n);
+  auto add = [&](auto branch) {
+    constexpr int code = decltype(branch)::value;
+    constexpr bool hq = code == 1, hp = code != 0;
+    const bubbles::signed_pair signs(code);
+    each_pair<code>(sw, k, [&](int q, int p, int r, int s, double symmetry) {
+      const double x = population(b,q,r), y = population(b,p,s);
+      const double e = signs.energy(sw.tE[q][r],sw.tE[p][s]);
+      // In the classical limit only the zero Matsubara mode survives.
+      // For any signed pair E, the product weight * T/E equals x*y,
+      // including at E=0. Use the analytic limit without forming T/E.
+      const pair_pole pole{e, -signs.weight(e,x,y,b.temperature,false,sw.classical),
+                           code == 2 && !sw.classical ? std::min(x,y)*(1. + std::max(x,y)) : x*y};
+      if (pole.weight == 0. && pole.weighted_population == 0.) return;
+      amplitude<hq,hp>(sw,k,q,p,r,s,left);
+      amplitude<!hq,!hp>(sw,mk,q,p,r,s,right);
+      for (int a = 0; a < n; ++a) {
+        residue[a] = left[a];
+        residue[n+a] = conj(right[a]);
+      }
+      projected.noalias() = v.adjoint()*residue;
+      projected.tail(n) *= -1.;
+      const double scale = symmetry * sw.S / sw.nk;
+      for (int j = 0; j < 2*n; ++j) {
+        if (projected[j] == complex{}) continue;
+        for (int i = j; i < 2*n; ++i) {
+          if (projected[i] == complex{}) continue;
+          const double kernel = sw.classical
+              ? pole.weighted_population / poles[i].energy / poles[j].energy
+              : pole.second(poles[i],poles[j],b.temperature);
+          const complex z = scale * kernel * projected[i] * conj(projected[j]);
+          modes(i,j) += z;
+          if (i != j) modes(j,i) += conj(z);
+        }
+      }
+    });
+  };
+  add(std::integral_constant<int,0>{});
+  add(std::integral_constant<int,1>{});
+  if (b.temperature > 0.) add(std::integral_constant<int,2>{});
+}
+
+mat connected_correction(const bubbles::Batch &b, int k, bool cubic,
+                         const vector<mat> &normal, const vector<mat> &anomalous) {
+  auto &sw = b.sw;
+  const int n = sw.ns, mk = sw.ineg(k);
+  mat v(2*n,2*n), sigma(2*n,2*n);
+  v << sw.tX[k].transpose(), sw.tY[mk].adjoint(),
+       sw.tY[k].transpose(), sw.tX[mk].adjoint();
+  sigma << normal[k], anomalous[k], anomalous[k].adjoint(), normal[mk].transpose();
+  vector<bose_node> poles(2*n);
+  for (int a = 0; a < n; ++a) {
+    poles[a] = {sw.tE[k][a], population(b,k,a)};
+    poles[n+a] = {-sw.tE[mk][a], population(b,mk,a)};
+  }
+  mat modes = v.adjoint() * sigma * v;
+  for (int j = 0; j < 2*n; ++j)
+    for (int i = 0; i < 2*n; ++i)
+      modes(i,j) *= sw.classical
+          ? -b.temperature / std::abs(poles[i].energy) / std::abs(poles[j].energy)
+          : ((i < n) == (j < n) ? 1. : -1.) * bose_first(poles[i],poles[j],b.temperature);
+  if (cubic) add_cubic(b,k,v,poles,modes);
+  return v * modes * v.adjoint();
+}
+} // namespace
+
+vertex::perturbative_data bubbles::perturbative_averages(const Batch &b, bool matrices) {
+  auto &sw = b.sw;
+  const int n = sw.ns;
+  vertex::perturbative_data out;
+  out.one = b.one;
+  out.density = b.density;
+  out.pair = b.pair;
+  out.magnitude.assign(n,sw.S);
+  out.density_correction.resize(n);
+  out.pair_correction.resize(n);
+  out.magnitude_correction.resize(n);
+  if (matrices) {
+    out.normal.resize(sw.nk);
+    out.anomalous.resize(sw.nk);
+    out.normal_correction.resize(sw.nk);
+    out.anomalous_correction.resize(sw.nk);
+  }
+  if (b.vacuum()) {
+    if (matrices)
+      for (int k = 0; k < sw.nk; ++k)
+        out.normal[k] = out.anomalous[k] = out.normal_correction[k] =
+            out.anomalous_correction[k] = mat::Zero(n,n);
+    return out;
+  }
+  for (const auto &bands : sw.tE)
+    for (double energy : bands)
+      if (!(energy > 0. && std::isfinite(energy)))
+        throw std::domain_error("Perturbative averages need positive mode energies. Check order and pinning.");
+  const bool cubic = std::any_of(sw.tJ_PZ.begin(),sw.tJ_PZ.end(),[](const mat &j) {
+    return (j.array() != complex{}).any();
+  });
+  vector<mat> normal, anomalous;
+  if (cubic) {
+    // Includes the static cubic tadpole evaluated with the leading <a>.
+    normal = b.corrections(false);
+    anomalous = b.corrections(true);
+  } else {
+    quartic_grid(sw).residual(b,normal,anomalous);
+  }
+  const Eigen::Map<const vec> one(b.one.data(),n);
+  matd dn(n,sw.nk);
+  mat dp(n,sw.nk);
+  int invalid = 0;
+#pragma omp parallel for num_threads(sw.num_threads) reduction(|:invalid) if(sw.num_threads > 1)
+  for (int k = 0; k < sw.nk; ++k) {
+    const mat c = connected_correction(b,k,cubic,normal,anomalous);
+    invalid |= !c.allFinite();
+    dn.col(k) = c.topLeftCorner(n,n).diagonal().real();
+    dp.col(k) = c.topRightCorner(n,n).diagonal();
+    if (matrices) {
+      const int mk = sw.ineg(k);
+      auto &d = out.normal_correction[k], &p = out.anomalous_correction[k];
+      d = c.topLeftCorner(n,n).transpose();
+      p = c.topRightCorner(n,n);
+      if (k == 0) {
+        d += sw.nk * one.conjugate() * one.transpose();
+        p += sw.nk * one * one.transpose();
+      }
+      out.normal[k] = b.yy[mk].transpose() + d;
+      out.anomalous[k] = b.yx[mk] + p;
+    }
+  }
+  if (invalid) throw std::domain_error("Non-finite perturbative covariance.");
+  for (int a = 0; a < n; ++a) {
+    // |<S_perp>|^2/(2S) = |<a>|^2 cancels the disconnected density.
+    const double connected = dn.row(a).mean();
+    out.magnitude_correction[a] = -connected;
+    out.magnitude[a] = sw.S - b.density[a] - connected;
+    out.density_correction[a] = connected + std::norm(one[a]);
+    out.pair_correction[a] = dp.row(a).mean() + one[a]*one[a];
+    out.density[a] += out.density_correction[a];
+    out.pair[a] += out.pair_correction[a];
+  }
+  return out;
+}
 
 vector<mat> spin_waves::Sigma_mp(int ik, vector<complex> ws) {
   return ws.empty() ? vector<mat>{} : bubbles::Batch(*this).mp(ik, ws);

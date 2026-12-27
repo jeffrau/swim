@@ -20,13 +20,22 @@ struct settings {
   int ew_cutoff = 8;
   double temperature = 0.;       // k_B T in exchange energy units
   string diagrams = "auto";      // auto, full, or number_conserving
+  bool linear = false;           // one-magnon response, without interaction corrections
+  string self_consistent;         // empty or "quartic" (omit the cubic vertex)
+  double mu = 0.;                 // initial diagonal shift in energy units
+  double mixing = .5;
+  double mf_tol = 1e-8;
+  int mf_iter = 1000;
+  string quartic_sum = "auto";    // auto selects FFT for dipoles, direct keeps the reference
+  string statistics = "quantum"; // classical uses equipartition at positive k_B T
+  string broadening = "legacy";  // window projects onto positive energies before broadening at T=0
 };
 
 struct spectrum {
   vec3 q;                         // Cartesian, including the reciprocal lift
   vector<double> frequencies;
   vector<double> energies;
-  pair<double, double> edges;
+  pair<double, double> edges;    // linear mode leaves edges and requested DOS at zero
   vector<mat> tt, ll, tl;         // unbinned, in site / Cartesian order
   vector<complex> shifts;          // requested with a diagnostic grid
   vector<double> dos;
@@ -47,6 +56,35 @@ struct self_energies {
   vector<mat> normal, anomalous; // retarded, one site matrix per frequency
 };
 
+struct site_data {
+  vector<double> density, longitudinal, fraction;
+  vector<complex> one, pair;
+  matd spin, moment;              // Cartesian, before and after the site frame
+};
+
+struct perturbative_data {
+  // Local ordered spin length, <a^dagger a>, <a a> through absolute order 1/S.
+  vector<double> magnitude, density;
+  vector<complex> pair, one;  // one is the leading <a> only
+  vector<double> magnitude_correction, density_correction;
+  vector<complex> pair_correction;
+  // Optional, in grid order. Entries ab are <a^dagger_ka a_kb>, <a_ka a_-kb>.
+  vector<mat> normal, anomalous, normal_correction, anomalous_correction;
+};
+
+struct mode_data {
+  vector<double> energies, gain_energies; // signed, sorted by absolute energy
+  mat x, y, amplitudes;           // positive modes in rows, amplitudes before Bose factors
+  vector<mat3c> weights, gain_weights;
+  mat3c equal_time = mat3c::Zero();
+};
+
+struct convergence_data {
+  vector<double> residuals;       // maximum unmixed matrix element at each solve
+  size_t iterations() const { return residuals.size(); }
+  double residual() const { return residuals.at(residuals.size()-1); }
+};
+
 enum class curvature_method { velocity, plaquette };
 
 // A solver owns the prepared tables and the backend for one model. Call
@@ -56,6 +94,7 @@ class solver {
   std::unique_ptr<state> data;
   spin_waves &transport_modes();
   double temperature() const;
+  void prepare_grid(vec3 approach, bool quartic);
 
 public:
   solver(const heisenberg_model &model, const vector<vec3> &order, settings options);
@@ -70,6 +109,14 @@ public:
   void prepare_harmonic(vec3 approach = vec3::Zero());
   void prepare(vec3 approach = vec3::Zero());
   const char *diagram_path();
+  convergence_data convergence();
+  site_data site_averages();
+  perturbative_data perturbative_averages(bool matrices = false);
+  // Bare harmonic poles at continuous Cartesian Q, with the full basis phase.
+  mode_data modes(vec3 q, vec3 approach = vec3::Zero());
+  mat3c harmonic_structure_factor(vec3 q, vec3 approach = vec3::Zero()) {
+    return modes(q, approach).equal_time;
+  }
   energy_terms thermodynamics();
   double zero_point_energy();
   double thermal_free_energy();

@@ -16,7 +16,7 @@ import numpy as np
 
 from ._spectra import indices
 from .domains import domains, rotations
-from .geometry import point, resolve, _exact
+from .geometry import point, resolve, _exact, _centers
 from .native import backend, models, describe, grid_size, _array
 from .neutrons import factor, unit_q
 from .reduction import reduction
@@ -43,17 +43,94 @@ class self_energies(NamedTuple):
     anomalous: np.ndarray
 
 
+class convergence_data(NamedTuple):
+    residuals: np.ndarray
+
+    @property
+    def iterations(self):
+        return self.residuals.size
+
+    @property
+    def residual(self):
+        return float(self.residuals[-1])
+
+
+class site_data(NamedTuple):
+    density: np.ndarray
+    longitudinal: np.ndarray
+    fraction: np.ndarray
+    one: np.ndarray
+    pair: np.ndarray
+    spin: np.ndarray
+    moment: np.ndarray
+
+
+class perturbative_data(NamedTuple):
+    magnitude: np.ndarray
+    density: np.ndarray
+    pair: np.ndarray
+    one: np.ndarray
+    magnitude_correction: np.ndarray
+    density_correction: np.ndarray
+    pair_correction: np.ndarray
+    normal: np.ndarray | None
+    anomalous: np.ndarray | None
+    normal_correction: np.ndarray | None
+    anomalous_correction: np.ndarray | None
+
+
+class mode_data(NamedTuple):
+    q: np.ndarray
+    approach: np.ndarray
+    energies: np.ndarray
+    gain_energies: np.ndarray
+    x: np.ndarray
+    y: np.ndarray
+    amplitudes: np.ndarray
+    weights: np.ndarray
+    gain_weights: np.ndarray
+    equal_time: np.ndarray
+
+    def intensity(self, *, gain=False):
+        """Unpolarized neutron weight per pole without a magnetic form factor."""
+        w = self.gain_weights if gain else self.weights
+        v = unit_q(self.q, self.approach)
+        return (w.trace(axis1=-2, axis2=-1) -
+                np.einsum("...i,...bij,...j->...b", v, w, v)).real
+
+
 class calculation:
+    """Spin waves with quantum (default) or classical statistics.
+
+    Use statistics="classical" with positive temperature in energy units
+    for equipartition. The spin parameter gives the classical spin length.
+    At zero temperature broadening="window" applies the Lorentzian to
+    positive transitions. The default "legacy" clips after broadening.
+    Both use the same thermal response at positive temperature.
+    """
+
     def __init__(self, model, *, grid=32, spin=0.5, order="ansatz", energy=(0., 2.),
                  bins=1024, delta=0.001, supersample=2, threads=8, use_gpu=None,
                  build=None, dipolar=False, pinning=0., solver=None, temperature=0.,
-                 diagrams="auto"):
+                 diagrams="auto", linear=False, self_consistent=None, statistics="quantum",
+                 broadening="legacy"):
         if not isinstance(model, models().spin_model):
             raise TypeError("Expected a spin_model")
         if diagrams not in ("auto", "full", "number_conserving"):
             raise ValueError("Use auto, full or number_conserving diagrams")
+        if type(linear) is not bool:
+            raise ValueError("linear must be boolean")
+        if self_consistent is not None and (self_consistent != "quartic" or linear
+                                            or diagrams == "number_conserving"):
+            raise ValueError("Use self_consistent='quartic' with linear=False and auto or full diagrams")
         if isinstance(temperature, (bool, np.bool_)) or not math.isfinite(temperature) or temperature < 0:
             raise ValueError("Temperature must be finite and nonnegative")
+        if broadening not in ("legacy", "window"):
+            raise ValueError("Use broadening='legacy' or 'window'")
+        if statistics not in ("quantum", "classical"):
+            raise ValueError("Use statistics='quantum' or 'classical'")
+        if statistics == "classical" and not temperature:
+            raise ValueError("Classical spin waves require a positive temperature")
         self._model = model.copy()
         if not isinstance(order, str):
             self._model.order = order
@@ -84,13 +161,19 @@ class calculation:
         volume = abs(self._model.cell.volume)
         opts = dict(order_iter=1000000, order_tol=1e-14, ew_cutoff=8,
                     ew_lambda=math.sqrt(np.pi / volume))
+        if self_consistent:
+            opts.update(mu=0., mixing=.5, mf_tol=1.e-8, mf_iter=1000, quartic_sum="auto")
         for key, value in (solver or {}).items():
             if key not in opts:
                 raise ValueError(f"Unsupported native solver option {key}")
-            if type(opts[key]) is int:
+            if key == "quartic_sum":
+                if value not in ("auto", "fft", "direct"):
+                    raise ValueError("Use quartic_sum='auto', 'fft' or 'direct'")
+            elif type(opts[key]) is int:
                 if type(value) is not int or not 0 < value < 2**31:
                     raise ValueError(f"Invalid {key}")
-            elif not math.isfinite(value) or value <= 0:
+            elif (isinstance(value, (bool, np.bool_)) or not math.isfinite(value)
+                  or (key != "mu" and value <= 0) or (key == "mixing" and value > 1)):
                 raise ValueError(f"Invalid {key}")
             opts[key] = value
         self.settings = dict(spin=spin, order=order, energy=(lo, hi), bins=bins, delta=delta,
@@ -100,8 +183,15 @@ class calculation:
                            l1=self.grid[0], l2=self.grid[1], l3=self.grid[2], ew_dipolar=dipolar,
                            ew_lambda=opts["ew_lambda"], ew_cutoff=opts["ew_cutoff"])
         self.header["del"] = delta
+        self.settings["broadening"] = self.header["broadening"] = broadening
+        if statistics != "quantum":
+            self.settings["statistics"] = self.header["statistics"] = statistics
         if temperature:
             self.settings["temperature"] = self.header["temperature"] = float(temperature)
+        if linear:
+            self.settings["linear"] = self.header["linear"] = True
+        if self_consistent:
+            self.settings["self_consistent"] = self.header["self_consistent"] = self_consistent
         self._state = None
         self._lock = Lock()
 
@@ -116,28 +206,122 @@ class calculation:
                     model.order = model.minimize(
                         spin=s["spin"], tol=opts["order_tol"], max_iter=opts["order_iter"],
                         dipolar=self.dipolar, ew_lambda=opts["ew_lambda"], ew_cutoff=opts["ew_cutoff"])
+                iteration = ()
+                if "self_consistent" in s:
+                    iteration = (s["self_consistent"], opts["mu"], opts["mixing"],
+                                 opts["mf_tol"], opts["mf_iter"], opts["quartic_sum"])
+                options = {key: s[key] for key in ("statistics", "broadening") if key in s}
+                if options.get("broadening") == "legacy":
+                    del options["broadening"]  # Older native modules only support this convention.
                 self._state = self._backend.state(
                     model, s["spin"], self.grid, self.threads, s["pinning"],
                     self.dipolar, opts["ew_lambda"], opts["ew_cutoff"],
-                    s.get("temperature", 0.), s["diagrams"])
+                    s.get("temperature", 0.), s["diagrams"], s.get("linear", False), *iteration,
+                    **options)
             return self._state
 
     def prepare(self):
-        """Prepare the order and exchange tables once. The first run does this automatically."""
+        """Prepare the order and solver. Linear spectra evaluate only the requested momenta."""
         self._get_state()
         return self
 
     @property
     def diagram_path(self):
-        """Active reduction after checking all prepared harmonic modes."""
+        """The active nonlinear reduction, or 'linear' for a one-magnon calculation."""
         return self._get_state().diagram_path
+
+    def convergence(self, *, approach=None):
+        """Solve the quartic fixed point and return the unmixed residuals in energy units.
+
+        Set mu (initial shift only), mixing, mf_tol and mf_iter in solver.
+        quartic_sum='auto' chooses FFT for Ewald and bonds for finite exchange.
+        Use 'direct' for the reference momentum sum or 'fft' to force FFTs.
+        An unstable iterate or exhausted iteration budget raises RuntimeError.
+        """
+        if "self_consistent" not in self.settings:
+            raise ValueError("Convergence requires self_consistent='quartic'")
+        return convergence_data(np.asarray(self._get_state().convergence(self._berry_direction(approach))))
+
+    def site_averages(self, *, approach=None):
+        """Boson averages, ordered spin and frame-weighted moment per site on the internal grid."""
+        values = self._get_state().site_averages(self._berry_direction(approach))
+        return site_data(*map(np.asarray, values))
+
+    def perturbative_averages(self, *, matrices=False, approach=None):
+        """Local spin magnitude, density and pair through absolute order 1/S.
+
+        Corrections are additive to S - n0, n0 and p0, respectively. The
+        one-point function is retained at leading order. With matrices=True,
+        normal[..., i, j] = <a†(k,i) a(k,j)> and anomalous[..., i, j] =
+        <a(k,i) a(-k,j)> on the internal grid. Both include the disconnected
+        contribution at k=0. The spin length uses the connected density,
+        before applying the site g tensor. Requires nonlinear spin waves
+        without self-consistency. Cubic interactions require a double
+        momentum sum, evaluated with CPU threads on either backend.
+        """
+        if type(matrices) is not bool:
+            raise ValueError("matrices must be boolean")
+        if self.settings.get("linear") or "self_consistent" in self.settings:
+            raise ValueError("Perturbative averages require a nonlinear calculation without self-consistency")
+        values = self._get_state().perturbative_averages(self._berry_direction(approach), matrices)
+        local = tuple(map(np.asarray, values[:7]))
+        n = local[0].size
+        shape = self.grid[:self.info["dim"]] + (n, n)
+        blocks = tuple(np.asarray(v).reshape(shape) for v in values[7:]) if matrices else (None,)*4
+        return perturbative_data(*local, *blocks)
+
+    def _continuous(self, q, frame, approach):
+        if isinstance(q, dict):
+            if frame != "hkl" or approach is not None:
+                raise ValueError("Specify frame and approach on the geometry")
+            if q["kind"] not in ("point", "path", "plane", "volume"):
+                raise ValueError("Supply a point, path, plane or volume")
+            p, v, axes = _centers(q, self.frame(q["frame"]), self.step)
+            shape = (len(p),) if q["kind"] == "path" else tuple(map(len, axes.values()))
+        else:
+            p = np.asarray(q, dtype=float)
+            if not p.size or p.shape[-1:] != (3,) or not np.isfinite(p).all():
+                raise ValueError("Supply finite momenta with shape (..., 3)")
+            shape = p.shape[:-1]
+            basis = self.frame(frame)
+            p = p.reshape(-1, 3) @ basis
+            v = np.zeros(3)
+            if approach is not None:
+                v = _array(approach, (3,)) @ basis
+                if not np.linalg.norm(v):
+                    raise ValueError("Zero approach direction")
+                v /= np.linalg.norm(v)
+            v = np.broadcast_to(v, p.shape)
+        return p, v, shape
+
+    def modes(self, q, *, frame="hkl", approach=None):
+        """Continuous bare harmonic modes. Rows of (x,y) have unit bosonic norm.
+
+        Weights include site frames, basis phases and either Bose or
+        equipartition factors. Only the sum over degenerate modes is unique.
+        """
+        p, v, shape = self._continuous(q, frame, approach)
+        solve = self._get_state().modes
+        columns = zip(*(solve(k, d) for k, d in zip(p, v)))
+        arrays = [np.stack(c).reshape(shape + np.shape(c[0])) for c in columns]
+        return mode_data(p.reshape(shape + (3,)), v.reshape(shape + (3,)), *arrays)
+
+    def harmonic_structure_factor(self, q, *, frame="hkl", approach=None):
+        """Connected equal-time one-magnon tensor, summed over both signs of energy.
+
+        Includes site frames and basis phases. Excludes elastic Bragg peaks,
+        multi-magnon terms, form factors and the neutron polarization projector.
+        """
+        p, v, shape = self._continuous(q, frame, approach)
+        solve = self._get_state().harmonic_structure_factor
+        return np.stack([solve(k, d) for k, d in zip(p, v)]).reshape(shape + (3, 3))
 
     def thermodynamics(self, *, approach=(0., 0., 0.)):
         """Harmonic energy terms per magnetic cell. The approach is Cartesian."""
         return energy_terms(*self._get_state().thermodynamics(_array(approach, (3,))))
 
     def zero_point_energy(self, **options):
-        """Half the sum of the positive energies, averaged over the grid."""
+        """Half the grid-averaged sum of positive energies, or zero for classical spins."""
         return self.thermodynamics(**options).zero_point
 
     def thermal_free_energy(self, **options):
@@ -166,11 +350,18 @@ class calculation:
         return tuple(np.asarray(v).reshape(g.shape + np.shape(v[0])) for v in zip(*rows))
 
     def quasiparticles(self, q, *, frame="hkl", approach=None):
-        """Bare and on-shell energies, half widths and complex shifts, band last."""
+        """Reference and on-shell energies, half widths and complex shifts, band last.
+
+        For quartic self-consistency the reference ('bare') is the converged
+        quadratic Hamiltonian, with zero further shifts and widths.
+        """
         return mode_shifts(*self._diagnostics(q, frame, approach, "quasiparticles"))
 
     def self_energy(self, q, frequencies, *, frame="hkl", approach=None):
-        """Retarded site matrices with trailing axes (frequency, site, site)."""
+        """Retarded site matrices with trailing axes (frequency, site, site).
+
+        In quartic mode these are the static corrections to the original Hamiltonian.
+        """
         w = np.asarray(frequencies, dtype=float)
         if w.ndim != 1 or not len(w) or not np.isfinite(w).all():
             raise ValueError("Supply a nonempty vector of finite real frequencies")
@@ -222,14 +413,14 @@ class calculation:
         return factor if self.info["dim"] == 2 else factor / (1.e-10*self.length())
 
     def thermal_hall_spectrum(self, bands=None, *, si=False, method="velocity", approach=None):
-        """Grid contributions to (yz, zx, xy), including quadrature weights."""
+        """Quantum thermal Hall contributions to (yz, zx, xy), including grid weights."""
         selected, shape = self._bands(bands)
         units = self._hall_units(si)
         return self._get_state().thermal_hall_spectrum(
             selected, *self._transport(method, approach)).reshape(shape) * units
 
     def thermal_hall(self, *, si=False, method="velocity", approach=None):
-        """Intrinsic (yz, zx, xy) conductivity. SI assumes exchange energies in meV."""
+        """Quantum thermal Hall conductivity (yz, zx, xy). SI assumes energies in meV."""
         units = self._hall_units(si)
         return self._get_state().thermal_hall(*self._transport(method, approach)) * units
 

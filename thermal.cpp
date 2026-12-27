@@ -90,7 +90,9 @@ bubbles::Parts bubbles::Batch::thermal_parts(int k, const vector<double> &ws,
                                              double delta) {
   if (!(delta > 0. && std::isfinite(delta)))
     throw std::invalid_argument("Thermal spectra require positive broadening.");
-  if (bose_nodes.empty()) {
+  // Classical FDT contains just the T/x term. Integrate before
+  // broadening so the connected zero-frequency weight is preserved.
+  if (!sw.classical && bose_nodes.empty()) {
     double maximum = 0.;
     for (const auto &bands : sw.tE)
       for (double energy : bands)
@@ -107,8 +109,11 @@ bubbles::Parts bubbles::Batch::thermal_parts(int k, const vector<double> &ws,
     update(std::get<2>(ret), std::get<2>(weighted), std::get<2>(zero), 2);
   };
   each([&](const auto &r, auto &dst, const auto &stat, int) {
-    for (size_t i = 0; i < ws.size(); ++i)
-      dst[i] = .5 * r[i] + (temperature / complex(ws[i], delta)) * (r[i] - stat[0]);
+    for (size_t i = 0; i < ws.size(); ++i) {
+      const auto factor = temperature / complex(ws[i], delta);
+      if (sw.classical) dst[i] = factor * (r[i] - stat[0]);
+      else dst[i] = .5 * r[i] + factor * (r[i] - stat[0]);
+    }
   });
   // Bound auxiliary storage independently of temperature.
   for (size_t start = 0; start < probes.size(); start += 64) {
@@ -141,4 +146,175 @@ bubbles::Parts bubbles::Batch::thermal_parts(int k, const vector<double> &ws,
     }
   });
   return weighted;
+}
+
+namespace {
+// For every nonzero transition, theta(x) = 1/2 + integral_0^infty
+// [1/(x-iv) + 1/(x+iv)] dv/(2 pi). Use the elliptic midpoint rule
+// with dt = dv / sqrt((v^2+a^2)(v^2+b^2)) for a <= |x| <= b.
+// The Landen substitution u=(v-ab/v)/2 maps the two halves to the
+// same problem with the geometric and arithmetic means as endpoints.
+// Once the endpoints coincide the inverse is just a tangent.
+nodes projector(double a, double b, double delta) {
+  if (!(a > 0. && b >= a && std::isfinite(b)))
+    throw std::domain_error("Cannot separate the two frequency signs. Check order and pinning.");
+  vector<double> means;
+  double lo = a, hi = b;
+  while (hi - lo > 1e-15 * hi) {
+    const double g = std::sqrt(lo) * std::sqrt(hi);
+    hi = .5 * lo + .5 * hi;
+    lo = g;
+    means.push_back(g);
+  }
+
+  // The error falls as exp(-pi^2 n/log(4b/a)). Avoid coincident
+  // divided differences at z = i delta by changing the node count.
+  const int count = int(std::ceil(3.5 * (std::log(4.) + std::log(b) - std::log(a))));
+  for (int n = count; ; ++n) {
+    nodes out;
+    for (int j = 0; j < n; ++j) {
+      double t = (j + .5) / n;
+      unsigned int sides = 0;
+      for (size_t level = 0; level < means.size(); ++level) {
+        sides = 2 * sides + (t > .5);
+        t = std::abs(2. * t - 1.);
+      }
+      double v = lo * std::tan(.5 * pi * t);
+      for (auto it = means.rbegin(); it != means.rend(); ++it) {
+        const double y = v + std::hypot(*it, v);
+        v = sides & 1 ? y : *it * (*it / y);
+        sides >>= 1;
+      }
+      if (std::abs(v - delta) < .01 * v && n < count + 8) break;
+      const double w = (std::hypot(a,v) / lo) * std::hypot(b,v) / (4. * n);
+      out.emplace_back(v, w);
+    }
+    if (int(out.size()) == n) return separate(out, delta);
+  }
+}
+
+// At zero temperature the cubic self-energy is a Schur complement of
+// positive pair energies D in H = [A V; V* D]. For a stable expansion
+// 0 <= V D^-1 V* <= A. This bounds both ||H|| and ||H^-1||, hence
+// both signs of the spectrum of eta H, including soft dressed poles.
+nodes window_nodes(bubbles::Batch &batch, int k, double delta) {
+  auto &sw = batch.sw;
+  const int mk = sw.ineg(k), n = sw.ns;
+  const auto plus = sw.two_magnon_edges(k);
+  const auto minus = mk == k ? plus : sw.two_magnon_edges(mk);
+  const double d = std::min(plus.first, minus.first);
+  const double high = std::max(plus.second, minus.second);
+  // Use the existing tree when possible. widths overrides delta in
+  // the resolvent, so the following calculation is strictly static.
+  const vector<double> zero{0.};
+  const mat g = -batch.green(k, zero, delta, nullptr, &zero).front();
+  if (!(d > 0.) || !g.allFinite() || g.llt().info() != Eigen::Success) {
+    std::ostringstream msg;
+    msg << "Window spectra need a stable dressed response at grid index ("
+        << k / sw.l3 / sw.l2 << ", " << (k / sw.l3) % sw.l2 << ", " << k % sw.l3 << "). ";
+    if (!(d > 0.)) {
+      msg << "Minimum pair energy = " << d << ". ";
+    } else if (g.allFinite()) {
+      // Only pay for the static stiffness diagnostic on a rejected point.
+      const mat stiffness = g.inverse();
+      if (stiffness.allFinite()) {
+        Eigen::SelfAdjointEigenSolver<mat> eig(stiffness, Eigen::EigenvaluesOnly);
+        if (eig.info() == Eigen::Success)
+          msg << "Minimum static stiffness = " << eig.eigenvalues()[0] << ". ";
+      }
+    } else {
+      msg << "Nonfinite static Green function. ";
+    }
+    throw std::domain_error(msg.str() + "Check order and pinning.");
+  }
+  mat h = sw.tM[k] + sw.tdM[k];
+  if (!batch.dressed) {
+    h.topLeftCorner(n,n) += batch.base(k, false);
+    h.bottomRightCorner(n,n) += batch.base(mk, false).transpose();
+    h.topRightCorner(n,n) += batch.base(k, true);
+    h.bottomLeftCorner(n,n) += batch.base(k, true).adjoint();
+  }
+  const double size = h.norm();
+  const double low = d / (1. + (d + size) * g.norm());
+  return projector(low, high + size, delta);
+}
+
+// Only the anti-Hermitian part of the weighted resolvent is observed.
+// Pack the two Hermitian numerators C(iv)+C(iv)* and i[C(iv)-C(iv)*]
+// in real columns. This makes all frequency sums real matrix products.
+void pack_probe(matd &values, int j, const mat &c) {
+  const int n = c.rows();
+  for (int a = 0; a < n; ++a)
+    for (int b = 0; b <= a; ++b) {
+      const complex plus = c(a,b) + conj(c(b,a));
+      const complex minus = I * (c(a,b) - conj(c(b,a)));
+      values(a*n+b,2*j) = plus.real();
+      values(a*n+b,2*j+1) = minus.real();
+      if (a == b) continue;
+      values(b*n+a,2*j) = plus.imag();
+      values(b*n+a,2*j+1) = minus.imag();
+    }
+}
+
+void project_window(bubbles::Parts &real_axis, const bubbles::Parts &imag_axis,
+                    const vector<double> &ws, double delta, const nodes &probes, int threads) {
+  vector<mat> *r[] = {&std::get<0>(real_axis), &std::get<1>(real_axis), &std::get<2>(real_axis)};
+  const vector<mat> *c[] = {&std::get<0>(imag_axis), &std::get<1>(imag_axis), &std::get<2>(imag_axis)};
+  const int n = r[0]->front().rows(), count = probes.size();
+  matd basis[3];
+  for (int channel = 0; channel < 3; ++channel) {
+    basis[channel].resize(n*n, 2*count);
+    for (int j = 0; j < count; ++j)
+      pack_probe(basis[channel], j, (*c[channel])[j]);
+  }
+
+  constexpr int tile = 64;
+  const int nw = ws.size();
+#pragma omp parallel for num_threads(threads) if (threads > 1 && nw > tile && !omp_in_parallel())
+  for (int start = 0; start < nw; start += tile) {
+    const int length = std::min(tile, nw-start);
+    matd coefficients(2*count, length), correction(n*n, length);
+    vec factor = vec::Constant(length, .5);
+    for (int i = 0; i < length; ++i) {
+      const complex z(ws[start+i], delta);
+      for (int j = 0; j < count; ++j) {
+        const auto [v,w] = probes[j];
+        const complex scale = w / ((z - I*v)*(z + I*v));
+        factor[i] += 2. * z * scale;
+        coefficients(2*j,i) = (z*scale).imag();
+        coefficients(2*j+1,i) = v*scale.imag();
+      }
+    }
+    for (int channel = 0; channel < 3; ++channel) {
+      correction.noalias() = basis[channel] * coefficients;
+      for (int i = 0; i < length; ++i) {
+        mat &x = (*r[channel])[start+i];
+        for (int a = 0; a < n; ++a)
+          for (int b = 0; b <= a; ++b) {
+            const complex weight(correction(a*n+b,i), a == b ? 0. : correction(b*n+a,i));
+            const complex result = (.5 * (conj(factor[i]*x(b,a)) - factor[i]*x(a,b))
+                                    + I*weight) / pi;
+            x(a,b) = result;
+            x(b,a) = -conj(result);
+          }
+      }
+    }
+  }
+  for (auto channel : r)
+    for (const mat &x : *channel)
+      if (!x.allFinite())
+        throw std::runtime_error("Nonfinite window spectrum. Check stability and pinning.");
+}
+} // namespace
+
+bubbles::Parts bubbles::Batch::window_parts(int k, const vector<double> &ws, double delta) {
+  if (!(delta > 0. && std::isfinite(delta)))
+    throw std::invalid_argument("Window spectra require positive broadening.");
+  auto ret = assemble(k, ws, delta, false);
+  const auto probes = window_nodes(*this, k, delta);
+  vector<double> widths;
+  for (const auto &node : probes) widths.push_back(node.first);
+  const auto imag = assemble(k, vector<double>(widths.size()), delta, false, &widths);
+  project_window(ret, imag, ws, delta, probes, sw.num_threads);
+  return ret;
 }

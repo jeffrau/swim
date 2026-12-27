@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cuda_runtime.h>
+#include <cufft.h>
 #include <stdexcept>
 #include <string>
 
@@ -109,6 +110,17 @@ __device__ inline double2 operator*(double x, double2 y) {
 }
 __device__ inline double2 cc(double2 x) { return make_double2(x.x, -x.y); }
 
+void check_fft(cufftResult status, const char *operation) {
+  if (status != CUFFT_SUCCESS)
+    throw std::runtime_error(std::string(operation) + " failed with cuFFT status " +
+                             std::to_string(int(status)));
+}
+
+__global__ void multiply_fft(double2 *values, const double2 *kernel, int nk, double scale) {
+  const int k = blockIdx.x * blockDim.x + threadIdx.x;
+  if (k < nk) values[k] = scale * (values[k] * kernel[k]);
+}
+
 struct Tables {
   int n;
   const double *e;
@@ -117,6 +129,7 @@ struct Tables {
   double temperature;
   bool is_static;
   diagram_set diagrams;
+  bool classical;
   bool capture_zero = false;
   __device__ size_t at(int k, int row, int col) const {
     return (size_t(k) * n + col) * n + row;
@@ -157,7 +170,7 @@ __global__ void vertices(Tables t, int k, int mk, const int4 *pairs,
     const size_t u = size_t(q) * n + r, v = size_t(p) * n + s;
     const double e = signs.energy(t.e[u], t.e[v]);
     const double w = thermal ? signs.weight(e, t.occupation[u], t.occupation[v],
-                                              t.temperature, t.is_static || t.capture_zero)
+                                              t.temperature, t.is_static || t.capture_zero, t.classical)
                              : (signs.first ? 1. : -1.);
     out.e[i] = t.is_static && e == 0. ? 1. : e;
     out.weight[i] = w * norm * (pair.x == pair.y ? 0.5 : 1.);
@@ -681,12 +694,51 @@ __global__ void evaluate_moments(const double2 *centers, const double2 *moments,
 }
 } // namespace
 
+struct quartic_fft::implementation {
+  const int nk;
+  cufftHandle plan{};
+  Buffer<double2> kernels, work;
+
+  implementation(int a, int b, int c, size_t pairs) : nk(a*b*c) {
+    kernels.reserve(pairs*nk);
+    work.reserve(nk);
+    check_fft(cufftPlan3d(&plan,a,b,c,CUFFT_Z2Z), "quartic FFT plan");
+  }
+  ~implementation() { cufftDestroy(plan); }
+};
+
+quartic_fft::quartic_fft(int a, int b, int c, size_t pairs, int)
+    : data(std::make_unique<implementation>(a,b,c,pairs)) {}
+quartic_fft::~quartic_fft() = default;
+
+void quartic_fft::prepare(size_t pair, const Complex *exchange) {
+  const size_t offset = pair*data->nk;
+  data->kernels.upload_at(offset,exchange,data->nk);
+  auto *kernel = data->kernels.data + offset;
+  check_fft(cufftExecZ2Z(data->plan,kernel,kernel,CUFFT_FORWARD), "quartic exchange FFT");
+}
+
+void quartic_fft::convolve(size_t pair, Complex *field) {
+  const int nk = data->nk;
+  data->work.upload(field,nk);
+  auto *work = data->work.data;
+  check_fft(cufftExecZ2Z(data->plan,work,work,CUFFT_FORWARD), "quartic covariance FFT");
+  // One factor of nk for the inverse transform, one for the momentum average.
+  multiply_fft<<<1+(nk-1)/threads,threads>>>(work,data->kernels.data+pair*nk,nk,
+                                            1./(double(nk)*nk));
+  check(cudaGetLastError(),"quartic Fourier product");
+  check_fft(cufftExecZ2Z(data->plan,work,work,CUFFT_INVERSE), "inverse quartic FFT");
+  check(cudaMemcpy(field,work,nk*sizeof(Complex),cudaMemcpyDeviceToHost),
+        "download quartic convolution");
+}
+
 struct Device::Impl {
   int n, nk, k = -1, mk = -1;
   double spin;
   size_t branch = 0, cached = size_t(-1);
   diagram_set diagrams = diagram_set::full;
   double temperature = 0.;
+  bool classical = false;
   Buffer<double> energies, e, weight, occupation;
   size_t pole_count() const {
     return (temperature > 0. && diagrams != diagram_set::density ? 4 : 2) * branch;
@@ -709,6 +761,7 @@ struct Device::Impl {
   Buffer<double2> zero_partial, zero_sum;
   std::vector<Complex> zero;
   int bins = 0;
+  bool axis_safe = false;
   double radius = 0;
   const bool direct = [] {
     const char *value = std::getenv("SW_DIRECT_SUM");
@@ -794,6 +847,9 @@ void Device::Impl::prepare_moments(double requested) {
     }
   }
 
+  // At T=0 the entire imaginary axis can be far from every leaf.
+  axis_safe = temperature == 0. && std::all_of(c.begin(), c.end(),
+      [](double2 b) { return std::abs(b.x) >= 4.01 * b.y; });
   tree.build();
   profile.split("prepare.discover");
   centers.upload(c.data(), c.size());
@@ -880,7 +936,7 @@ void Device::Impl::prepare_moments(double requested) {
   std::vector<Chunk> queue;
   size_t next_slot = 0;
   const Tables tables{n, energies.data, x.data, y.data, j.data,
-                      occupation.data, temperature, false, diagrams, temperature > 0.};
+                      occupation.data, temperature, false, diagrams, classical, temperature > 0.};
   Vertices v{e.data, weight.data, l.data, r.data, d.data};
   cached = size_t(-1);
 
@@ -1021,14 +1077,17 @@ std::vector<Complex> Device::Impl::series(Channel channel, bool opposite,
                                           const std::vector<Complex> &ws) {
   if (ws.empty())
     return {};
+  const bool on_axis = bins && axis_safe && std::all_of(ws.begin(), ws.end(),
+      [](Complex z) { return z.imag() == 0.; });
   double min_width = 1e100;
   for (auto w : ws) {
+    if (on_axis) break;
     if (!(std::abs(w.real()) >= 1e-100 && std::abs(w.real()) <= 1e100 &&
           std::abs(w.imag()) <= 1e100))
       return {};
     min_width = std::min(min_width, std::abs(w.real()));
   }
-  if (!use_moments(ws.size(), min_width, false))
+  if (!on_axis && !use_moments(ws.size(), min_width, false))
     return {};
 
   const int rows = n * n;
@@ -1063,13 +1122,14 @@ std::vector<Complex> Device::Impl::series(Channel channel, bool opposite,
 
 Device::Device(int n, int nk, double spin, const double *energies,
                const Complex *x, const Complex *y, const Complex *j,
-               double temperature, const double *occupation, diagram_set diagrams)
+               double temperature, const double *occupation, diagram_set diagrams, bool classical)
     : impl(std::make_unique<Impl>()) {
   auto &b = *impl;
   b.n = n;
   b.nk = nk;
   b.spin = spin;
   b.temperature = temperature;
+  b.classical = classical;
   b.diagrams = diagrams;
   if (temperature > 0.) {
     if (!occupation)
@@ -1116,7 +1176,7 @@ std::vector<Complex> Device::sum(Channel channel, int k,
   if (!accelerated.empty())
     return accelerated;
   const Tables tables{n, b.energies.data, b.x.data, b.y.data, b.j.data,
-                      b.occupation.data, b.temperature, is_static, b.diagrams};
+                      b.occupation.data, b.temperature, is_static, b.diagrams, b.classical};
   size_t first = 0, total = b.pole_count();
   if (b.diagrams == diagram_set::decay) {
     first = opposite ? b.branch : 0;

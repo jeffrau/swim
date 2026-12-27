@@ -1,7 +1,9 @@
 #pragma once
 #include "bubbles_cuda.hpp"
 #include "spin-waves.hpp"
+#include <array>
 
+namespace vertex { struct perturbative_data; }
 namespace bubbles {
 class CpuSums;
 void apply_bond_identities(spin_waves &sw, const string &mode);
@@ -33,8 +35,9 @@ using Parts = tuple<vector<mat>, vector<mat>, vector<mat>>;
 
 struct Batch : EqualTime {
   explicit Batch(spin_waves &sw, double temperature = 0.,
-                 diagram_set diagrams = diagram_set::full);
+                 diagram_set diagrams = diagram_set::full, bool cubic = true);
   bool mixed() const { return !sw.no_decay && !block_diagonal(); }
+  bool dressed = false;  // the static self-energy is already included in tdM
   ~Batch();
   Batch(const Batch &) = delete;
   Batch &operator=(const Batch &) = delete;
@@ -60,6 +63,7 @@ private:
   Parts assemble(int k, const vector<double> &ws, double delta, bool spectral,
                  const vector<double> *widths = nullptr);
   Parts thermal_parts(int k, const vector<double> &ws, double delta);
+  Parts window_parts(int k, const vector<double> &ws, double delta);
   vector<std::pair<double,double>> bose_nodes;
   struct Backend;
   std::unique_ptr<Backend> backend;
@@ -69,5 +73,29 @@ private:
     mat normal, anomalous;
   } current, opposite;
   Entry &entry(int k);
+};
+
+vertex::perturbative_data perturbative_averages(const Batch &state, bool matrices);
+
+// Reuse the finite-grid Fourier support across quartic-only iterations.
+struct quartic_grid {
+  explicit quartic_grid(spin_waves &sw, const string &method = "auto");
+  bool uses_bonds() const { return !roots.empty(); }
+  bool uses_fft() const { return bool(fft); }
+  void residual(const Batch &state, vector<mat> &normal, vector<mat> &anomalous);
+
+private:
+  std::unique_ptr<quartic_fft> fft;
+  vector<complex> y, x;
+  void fft_residual(const Batch &state, vector<mat> &normal, vector<mat> &anomalous);
+  struct link {
+    int a, b;
+    std::array<int,3> step;
+    complex zz, pm, pp, reverse_pm, reverse_pp;
+    complex normal, anomalous, onsite_normal, onsite_anomalous;
+  };
+  vector<link> links;
+  vector<complex> roots;
+  complex phase(const link &bond, int i, int j, int k) const;
 };
 } // namespace bubbles
