@@ -556,6 +556,7 @@ function draw_plane(view,planning) {
   const display=Math.ceil(Math.max(width,height)*window.devicePixelRatio);
   const r=planning?Math.max(321,Math.min(641,display)):lookup?Math.max(n,Math.min(1025,display)):n;
   const zones=planning&&show_zones?Plane.zone_edges(m,p.plane,8*r):[];
+  const boundary=[56,56,56];
   img.width=img.height=r;
   const c=img.getContext('2d'),pixels=c.createImageData(r,r);
   if (planning) {
@@ -573,7 +574,7 @@ function draw_plane(view,planning) {
       if (zone_at) {
         const z=zone_at(mul(q,1/p.L));
         if ((i&&!same(zone_row[i-1],z))||(j&&!same(zone_row[i],z)))
-          pixels.data.set([185,36,36,255],4*(j*r+i));
+          pixels.data.set(boundary,4*(j*r+i));
         zone_row[i]=z;
       }
     }
@@ -594,19 +595,21 @@ function draw_plane(view,planning) {
   ctx.imageSmoothingEnabled=planning;
   ctx.drawImage(img,.5,.5,r-1,r-1,0,0,1,1);
   ctx.restore();
+  ctx.beginPath();
+  ctx.moveTo(...points[0]);
+  for (const corner of points.slice(1)) ctx.lineTo(...corner);
+  ctx.closePath();
   if (zones?.length) {
     const screen=([s,t])=>o.map((v,k)=>v+(a[k]-v)*s+(b[k]-v)*t);
-    ctx.beginPath();
     for (const [start,end] of zones) {
       ctx.moveTo(...screen(start));ctx.lineTo(...screen(end));
     }
-    ctx.strokeStyle='#b92424';ctx.lineWidth=1.7;ctx.stroke();
   }
+  ctx.strokeStyle='rgb('+boundary.join(',')+')';ctx.lineWidth=1;ctx.stroke();
   if (planning&&n<=41) for(let j=0;j<n;j++) for(let i=0;i<n;i++) {
     const at=o.map((v,k)=>v+((a[k]-v)*i+(b[k]-v)*j)/(n-1));
     view.marker(at,1.8,'#333');
   }
-  for (let i=0;i<4;i++) line(points[i],points[(i+1)%4],'#383838');
   line([left,top],[left,bottom],'#333');line([left,bottom],[right,bottom],'#333');
   for (const v of axis_ticks(x0,x1,Math.max(2,Math.min(8,Math.floor(width/65))))) {
     line([X(v),bottom],[X(v),bottom+4],'#333');label(String(v),X(v),bottom+16,14);
