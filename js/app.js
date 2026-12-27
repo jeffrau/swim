@@ -93,6 +93,8 @@ function replace(next,reset=false,nextPlan=plan) {
   model=next;plan=nextPlan;
   if (reset) {
     tab='lattice';site=group=0;draft=first=pickedBond=null;
+    $('spin-view').value='global';
+    SymmetryUI.reset_parameters();
     workspace='model';location.hash='model';
   }
   refreshShells();persist();render(reset);
@@ -208,7 +210,7 @@ function orderSection() {
   const colours=Sublattices.classify(spin_display(model).sites);
   const color=view.options.sublattices&&colours.groups.length>1?colours.by_site[site].color:'#395169';
   const direction=vector('sites.'+site+'.order',s.order,'n');
-  return block((model.symmetry?.dual_pyrochlore && s.orbit===0?'Dual spin':'Magnetic order')+' <span class="order-name" style="--color:'+color+'">'+esc(s.name)+'</span>',
+  return block((Pyrochlore.spin_basis(model,s.orbit)!=='global'?'Dual spin':'Magnetic order')+' <span class="order-name" style="--color:'+color+'">'+esc(s.name)+'</span>',
     '<div id="direction" title="Enter three components or paste a vector. Press Enter to normalize.">'+axisLabels()+direction+'</div>',
     btn('reverseSite:'+site,icon('flipSpin')+'Flip spin','small'));
 }
@@ -344,7 +346,7 @@ function showModel(reset=false) {
     draft.mode==='orbit'?plural(select.preview.length,'equivalent bond')+' per cell':
     draft.mode==='shell'?(draft.shell>=0?'Shell '+(draft.shell+1)+' · '+plural(select.preview.length,'unassigned bond'):'Choose a shell'):
     first?'Pick the second site':'Pick two sites or enter the cell offset';
-  $('spin-view').hidden=!displayed.symmetry?.dual_pyrochlore;
+  $('spin-view').hidden=!Pyrochlore.has_dual(displayed);
   view.update(spin_display(displayed),select,reset);
   $('repeat').value=view.options.repeat;
 }
@@ -741,7 +743,6 @@ function starterId() {
 function startModel(id) {
   $('library').close();
   if (id==='yb') {
-    $('spin-view').value='global';
     replace(Pyrochlore.example(),true,{...defaultPlan('pyrochlore'),L:8,hi:1.25,delta:.01});
     goTab('exchanges');
   } else replace(Model.template(id),true,defaultPlan(id));

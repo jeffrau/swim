@@ -365,3 +365,5 @@ dialog::backdrop {background:#161d2840}
 #chart.zone {cursor:grab}
 #plot:has(.zone) #readout {bottom:28px;background:#ffffffd9}
 #plot:has(.zone) #readout:empty {display:none}
+.pyro-parameters {grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}
+.pyro-parameters .field>input.num:not([type=color]) {width:min(78%,134px)}

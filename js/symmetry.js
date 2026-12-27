@@ -173,9 +173,14 @@ function context(m) {
 }
 function analyse_model(m,link,ops=context(m)) {
   const orbit=analyse(link,ops);
-  // Use the paper's parameters only on the example's 1 → 2 NN reference.
-  if (m.symmetry.dual_pyrochlore && link.a===0 && link.b===1 &&
-      (same(link.shift,[-1,0,0]) || same(link.shift,[0,0,0]))) orbit.basis=pyro.basis();
+  if (pyro.reference(m,link)) {
+    const index=m.sites[link.a].orbit;
+    // Preserve the saved coefficient order in existing projects, including
+    // the original dual example. Both conventions are editable in the UI.
+    const paper=!!m.symmetry.dual_pyrochlore && index===0;
+    orbit.pyrochlore={index,paper,cartesian:orbit.basis};
+    if (paper) orbit.basis=pyro.basis();
+  }
   return orbit;
 }
 function available(m,shells) {
@@ -201,7 +206,7 @@ function rebuild(m) {
     for (const [i,p] of points.entries()) {
       const index=m.sites.length,site=M.site(index,p.position);
       site.name=String.fromCharCode(65+orbit%26)+(orbit>=26?'_'+(orbit+1)+'_':'')+(points.length>1?i+1:'');
-      if (s.dual_pyrochlore && orbit===0) site.frame=pyro.frame(p.position);
+      if (pyro.eligible(m,orbit)) site.frame=pyro.frame(m,orbit,p.position);
       site.order=prior[index]?.order||[0,0,1];
       site.field=prior[index]?.field||[0,0,0];
       m.sites.push({...site,orbit,offset:p.offset});
