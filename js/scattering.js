@@ -14,7 +14,7 @@ function defaultPlan(id) {
   // Leave room above the easy-axis starter bands. A custom Hamiltonian
   // keeps the user's requested range when they change an exchange.
   const hi=({chain:2.5,ladder:4,honeycomb:2.5,kagome:4,diamond:3,cubic:7,bcc:10,fcc:10,hexagonal:8})[id]??5;
-  return {kind:'path',mode:'inelastic',channel:'neutron',temperature:0,path,
+  return {kind:'path',mode:'inelastic',linear:false,channel:'neutron',temperature:0,path,
     plane:{basis:'primitive',sampling:'cells',origin:[0,0,0],u:[1,0,0],v:[0,1,0],min:-1,max:1,n:257},
     powder:{min:.1,max:7,n:49,angles:48},lo:0,hi,nw:200,delta:.035,L:id==='honeycomb'?36:['fcc','diamond','pyrochlore','bcc'].includes(id)?8:6};
 }
@@ -100,6 +100,8 @@ function validatePlan(p,dimension) {
   const {ensure,triple,cross,norm}=Model;
   const bounded=(x,lo,hi=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
   delete p.spin;
+  if (p.linear===undefined) p.linear=false;
+  ensure(typeof p.linear==='boolean','Choose linear or nonlinear spin waves.');
   if (p.temperature===undefined) p.temperature=0;
   ensure(Number.isFinite(p.temperature)&&p.temperature>=0,'Temperature must be nonnegative.');
   ensure(p.pinning===undefined || (Number.isFinite(p.pinning)&&p.pinning>=0),'Pinning must be a nonnegative energy.');
@@ -151,7 +153,14 @@ function periodic_lengths(m,p) {
 // moment workspace. Emscripten leaves one page free so the wasm32 byte
 // length itself fits in size_t, even at maximum growth.
 const heap_bytes=2**32-65536;
-function worker_arrays(n,cells,nw,thermal) {
+function worker_arrays(n,cells,nw,thermal,linear=false) {
+  if (linear) {
+    // Four exchange tables and two 2n-by-2n Hamiltonians during preparation.
+    // Only the eigenmodes remain when the two sets of poles are returned.
+    const per_k=12*n*n*16+3*8,retained=2*n*n*16+(n+3)*8;
+    const response=8*(2*n*(2+6*n)+2*nw+5+10*n);
+    return {per_k,response,retained,minimum:Math.max(cells*per_k,cells*retained+response)};
+  }
   const per_k=16*n*n*16+(n+3+(thermal?n:0))*8;
   // Three (3n x 3n) complex channels and the packed output coexist.
   const response=2*3*(3*n)**2*16*nw;
@@ -164,11 +173,11 @@ function grid_fields(p) {
   return Array.isArray(p.L)?p.L.map((_,i)=>'L.'+i):['L'];
 }
 function grid_bytes(m,p) {
-  return worker_arrays(m.sites.length,grid_count(m,p),p.nw||0,p.temperature>0);
+  return worker_arrays(m.sites.length,grid_count(m,p),p.nw||0,p.temperature>0,p.linear);
 }
 // Even the smallest calculation needs a single momentum and two energies.
 function largest_basis() {
-  const fits=n=>worker_arrays(n,1,2,false).minimum<heap_bytes;
+  const fits=n=>worker_arrays(n,1,2,false,true).minimum<heap_bytes;
   let lo=1,hi=2;
   while (fits(hi)) {lo=hi;hi*=2;}
   while (hi-lo>1) {
@@ -189,8 +198,8 @@ function worker_settings(m,p,device=globalThis.navigator) {
   return {available,auto};
 }
 function max_grid(m,p={},axis) {
-  const {per_k,response}=worker_arrays(m.sites.length,1,p.nw||0,p.temperature>0);
-  const cells=Math.max(0,heap_bytes-response-1)/per_k;
+  const {per_k,response,retained}=worker_arrays(m.sites.length,1,p.nw||0,p.temperature>0,p.linear);
+  const cells=Math.min((heap_bytes-1)/per_k,Math.max(0,heap_bytes-response-1)/(retained??per_k));
   const dims=Model.periodic_axes(m.cell).length;
   if (!dims || m.cell.open?.[axis]) return 1;
   if (axis===undefined) return Math.floor(cells**(1/dims));
@@ -475,7 +484,8 @@ async function spectrumRun(m,p,job,progress) {
   const limit=Math.min(count,available,job.worker_limit||Math.min(auto,Math.ceil(count/4)));
   const {L,lo,hi,nw,delta,temperature}=p;
   const grid=m.cell.open?Model.grid_lengths(m,p):L;
-  const config={custom:spectrum_cell(m,p),spin:m.spin,grid,lo,hi,nw,delta,temperature};
+  ensure(!p.linear||vertex.supports_linear,'Reload Studio to load the linear solver.');
+  const config={linear:!!p.linear,custom:spectrum_cell(m,p),spin:m.spin,grid,lo,hi,nw,delta,temperature};
   const workers=[];
   job.close=()=>{for (const worker of workers) worker.close();};
   try {

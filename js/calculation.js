@@ -22,7 +22,8 @@ function measurement_settings(p) {
   choices.unshift(['0','Auto · up to '+auto]);
   const kelvin=temperature_unit==='K';
   const displayed=kelvin?Number((p.temperature/kb_mev_per_k).toPrecision(12)):p.temperature;
-  return field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection'))+
+  return '<div class="field"><span>Spin waves</span>'+switches('theory',[['linear','Linear'],['nonlinear','Nonlinear']],p.linear?'linear':'nonlinear')+'</div>'+
+    field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection'))+
     '<div class="field"><span>'+(kelvin?'Temperature':'Temperature <i>k</i><sub>B</sub><i>T</i>')+
     '</span><span class="inline">'+num('temperature',displayed,'Temperature',false,String)+
     choose('temperature_unit',[['K','K'],['meV','meV']],temperature_unit,'Temperature units')+'</span></div>'+
@@ -33,7 +34,7 @@ function measurement_settings(p) {
 const rangeFields=(label,low,high,a,b)=>field(label,'<span class="inline">'+num(low,a,label+' minimum',false,String)+' to '+num(high,b,label+' maximum',false,String)+'</span>');
 function precisionNote(m,p) {
   const L=Model.grid_lengths(m,p);
-  if (m.cell.open || Math.min(...L)>4 || m.cell.dimension!==3 || m.sites.length!==4 ||
+  if (p.linear || m.cell.open || Math.min(...L)>4 || m.cell.dimension!==3 || m.sites.length!==4 ||
       p.lo>.01 || p.hi<=0) return '';
   // Custom models have no material identifier. Warn for the matching grid and
   // geometry without assuming that the current couplings are Thompson's.
@@ -305,6 +306,7 @@ function calculationInput(path,value,values={[path]:value}) {
 
 function calculationAction(act,key) {
   switch (act) {
+    case 'theory':return calculationInput('linear',key==='linear');
     case 'geometry':
       if (plan.kind!==key) pending.clear();
       plan=change_geometry(plan,key);persist();return render();
@@ -346,7 +348,7 @@ function calculationAction(act,key) {
     case 'channel':contribution=Number(key);return render();
     case 'csv':return saveCSV();
     case 'site_csv':return save_sites();
-    case 'image':$('chart').toBlob(blob=>download(slug(result.model.name)+'-'+result.plan.kind+'.png',blob));return;
+    case 'image':$('chart').toBlob(blob=>download(slug(result.model.name)+(result.plan.linear?'-lswt-':'-')+result.plan.kind+'.png',blob));return;
   }
 }
 function progress_bar() {
@@ -482,10 +484,10 @@ function showCalculation() {
     const p=result.plan,path=p.kind==='path';
     const stale=JSON.stringify([model,plan])!==JSON.stringify([result.model,p]);
     const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
-    const selector='<div id="contribution" role="group" aria-label="Scattering contribution">'+
+    const selector=p.linear?'':'<div id="contribution" role="group" aria-label="Scattering contribution">'+
       switches('channel',contribution_names.map((name,i)=>[i,name]),contribution)+'</div>';
     const overlay=path?'<div class="inline overlays"><label class="inline overlay-choice" title="Show all linear spin-wave energies on the spectrum and cut">'+
-      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'> LSWT</label>'+
+      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'>'+(p.linear?' Bands':' LSWT')+'</label>'+
       '<label class="inline overlay-choice" title="Lower and upper edges of the two-magnon continuum">'+
       '<input type="checkbox" id="show-continuum" aria-label="Two-magnon continuum" '+(Cut.continuum?'checked':'')+'> Continuum</label>'+
       (result.onsets?'<label class="inline overlay-choice" title="Dashed thresholds for individual band pairs" '+(Cut.continuum?'':'hidden')+'>'+
@@ -495,7 +497,7 @@ function showCalculation() {
     chart.setAttribute('aria-label',contribution_names[contribution]+' · '+geometries[p.kind]);
     patch(panel,block('Calculation',
       (stale?'<p class="error">The model or plan has changed since this run.</p>':'')+precisionNote(result.model,p)+
-      '<h3>'+esc(result.model.name)+'</h3><p>'+geometries[p.kind]+' · '+projections[p.channel]+'</p>'+
+      '<h3>'+esc(result.model.name)+'</h3><p>'+(p.linear?'LSWT':'NLSWT')+' · '+geometries[p.kind]+' · '+projections[p.channel]+'</p>'+
       '<p class="hint"><i>S</i> = '+fmt(result.model.spin)+' · '+samples(result.model,p)+'</p>'+
       '<p class="hint"><i>T</i> = '+decimal(p.temperature/kb_mev_per_k)+' K'+
         (p.temperature?' · <i>k</i><sub>B</sub><i>T</i> = '+decimal(p.temperature)+' meV':'')+
@@ -503,7 +505,7 @@ function showCalculation() {
       '<p class="hint">'+grid_label(result.model,p.L)+' · '+p.nw+' energies · δ = '+p.delta+' meV</p>'+
       (path?'':'<p class="hint">'+(p.kind==='plane'?'Integrated over ':'Energy window ')+p.lo+' – '+p.hi+' meV · '+result.solves.toLocaleString()+' grid points</p>')+
       (p.pinning?'<p class="hint">Pinning '+p.pinning+' meV · Check low-energy features against smaller pinning.</p>':'')+
-      (result.negative && !contribution?'<p class="hint">The nonlinear total reaches '+decimal(result.negative)+
+      (result.negative && !contribution?'<p class="hint">The total intensity reaches '+decimal(result.negative)+
         '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':''))+
       site_results(result)+
       block('Coordinates',p.kind==='path'?p.path.map(([label,...v])=>'<p class="row"><b>'+esc(label)+'</b><span>'+coord(v)+'</span></p>').join(''):
@@ -538,7 +540,7 @@ function save_sites() {
     rows.push(['"'+model.sites[i].name.replaceAll('"','""')+'"',model.spin,density,spin,spin/model.spin,...one,...pair].join(',')+
       (p.temperature?','+p.temperature:''));
   }
-  download(slug(model.name)+'-sites.csv',new Blob([rows.join('\n')+'\n'],{type:'text/csv'}));
+  download(slug(model.name)+(p.linear?'-lswt':'')+'-sites.csv',new Blob([rows.join('\n')+'\n'],{type:'text/csv'}));
 }
 function saveCSV() {
   const {x,y,channels,plan:p,points}=result;
@@ -558,7 +560,7 @@ function saveCSV() {
     if (rows.length>=4096) flush();
   }
   flush();
-  download(slug(result.model.name)+'-'+p.kind+'.csv',new Blob(chunks,{type:'text/csv'}));
+  download(slug(result.model.name)+(p.linear?'-lswt-':'-')+p.kind+'.csv',new Blob(chunks,{type:'text/csv'}));
 }
 
 
