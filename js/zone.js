@@ -130,6 +130,84 @@ const Zone=(()=>{
     cache.set(m,zone);
     return zone;
   }
-  return {geometry,polyhedron,normals};
+  // A lattice isometry permutes the translations across the zone's facets.
+  // Images of two independent normals determine the in-plane action. In
+  // three dimensions try both signs of the perpendicular as well. Retain
+  // only maps preserving the primitive lattice, even in a skew basis.
+  function lattice_maps(cell,neighbours) {
+    const d=cell.dimension,basis=reciprocal(cell).slice(0,d);
+    function frame(a,b) {
+      const x=unit(a),z=unit(cross(x,unit(b)));
+      return [x,cross(z,x),z];
+    }
+    const a=neighbours[0],angle=v=>dot(unit(a),unit(v));
+    const b=neighbours.reduce((u,v)=>Math.abs(angle(u))<Math.abs(angle(v))?u:v);
+    const source=frame(a,b),maps=[];
+    for (const u of neighbours) for (const v of neighbours) {
+      if (!near(norm(u)/norm(a),1)||!near(norm(v)/norm(b),1)||
+          !near(dot(unit(u),unit(v)),angle(b))) continue;
+      const [x,y,z]=frame(u,v);
+      for (const sign of d===2?[1]:[1,-1]) {
+        const image={vectors:[x,y,mul(z,sign)]};
+        const map=basis.map(g=>{
+          const rotated=cartesian(image,source.map(e=>dot(e,g)));
+          return cell.vectors.slice(0,d).map(r=>dot(r,rotated));
+        });
+        if (map.every(row=>row.every(t=>near(t,Math.round(t)))))
+          maps.push(map.map(row=>row.map(Math.round)));
+      }
+    }
+    return maps;
+  }
+
+  // Keep the short list of suggested waypoints separate from the complete
+  // picker. Keys are lifted primitive coordinates, never reduced modulo 1.
+  const pickers=new WeakMap();
+  function picker(m,extended) {
+    const zone=geometry(m),cached=pickers.get(zone);
+    if (cached) return extended?cached.shell:cached.central;
+    const axes=M.periodic_axes(m.cell),d=axes.length;
+    if (d===1) return {points:zone.points.map(p=>({...p,primary:true})),offsets:[]};
+    const cell=M.reduced_cell(m.cell),vectors=reciprocal(cell);
+    const neighbours=zone.planes.filter(({v,limit})=>
+      zone.vertices.filter(p=>Math.abs(dot(p,v)-limit)<limit*1e-8).length>=d
+    ).map(({v})=>v);
+    const shifts=neighbours.map(v=>cell.vectors.slice(0,d).map(a=>Math.round(dot(a,v))));
+    const reduced=p=>axes.map(i=>p.row[i+1]);
+    const key=h=>h.map(x=>Math.round(x*1e8)).join(',');
+    const cart=h=>cartesian({vectors:vectors.slice(0,d)},h);
+    const points=new Map();
+    function insert(label,h,primary=false,outer=false) {
+      const id=key(h);
+      if (points.has(id)) return;
+      const row=[label,0,0,0];
+      axes.forEach((axis,i)=>row[axis+1]=h[i]||0);
+      points.set(id,{row,q:cart(h),primary,outer});
+    }
+    for (const p of zone.points) insert(p.row[0],reduced(p),true);
+    const maps=lattice_maps(cell,neighbours);
+    for (const p of zone.points) for (const map of maps) {
+      const h=reduced(p),image=h.map((_,i)=>h.reduce((s,t,j)=>s+t*map[j][i],0));
+      // In a hexagon, preserve the two separately named valleys K and K′.
+      const direct=d===2 && zone.points.find(t=>sub(image,reduced(t)).every(x=>near(x,Math.round(x))));
+      insert((direct||p).row[0],image);
+    }
+    // Points on a facet also belong to the cell across it. Iterating
+    // newly inserted points includes corners shared by multiple cells.
+    for (const p of points.values()) neighbours.forEach((v,i)=>{
+      if (near(2*dot(p.q,v)/dot(v,v),1)) insert(p.row[0],sub(reduced(p),shifts[i]));
+    });
+    const central={points:[...points.values()],offsets:[]};
+    // Include the four corner neighbours of a rectangular 2D lattice.
+    // In 3D show only cells that share an entire face.
+    if (d===2 && neighbours.length===4)
+      for (const v of zone.vertices) shifts.push(cell.vectors.slice(0,d).map(a=>Math.round(2*dot(a,v))));
+    for (const shift of shifts) for (const p of central.points)
+      insert(p.row[0],add(reduced(p),shift),false,true);
+    const shell={points:[...points.values()],offsets:shifts.map(cart)};
+    pickers.set(zone,{central,shell});
+    return extended?shell:central;
+  }
+  return {geometry,polyhedron,normals,picker};
 })();
 if (typeof module!=='undefined') module.exports=Zone;

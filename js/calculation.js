@@ -288,6 +288,10 @@ $('plot-tools').onchange=e=>{
   }
   else if (e.target.id==='show-onsets') Cut.onsets=e.target.checked;
   else if (e.target.id==='show-zones') {show_zones=e.target.checked;drawPlot();}
+  else if (e.target.id==='path-zones') {
+    ZoneView.neighbours[Model.periodic_axes(model.cell).length]=e.target.checked;
+    ZoneView.fit();drawPlot();
+  }
   else $('panel').onchange(e);
 };
 
@@ -502,7 +506,9 @@ function showCalculation() {
     $('title').textContent=geometries[plan.kind];
     $('formula').innerHTML=math_title(model.name);
     let problem,summary;
-    patch($('plot-tools'),plan.kind==='path'?btn('zone_reset',icon('fit')+' Reset view'):
+    patch($('plot-tools'),plan.kind==='path'?
+      (dim>1?'<label class="inline overlay-choice"><input type="checkbox" id="path-zones" '+
+        (ZoneView.neighbours[dim]?'checked':'')+'> Neighbouring zones</label>':'')+btn('zone_reset',icon('fit')+' Reset view'):
       plan.kind==='plane'&&dim?'<label class="inline overlay-choice"><input type="checkbox" id="show-zones" '+
         (show_zones?'checked':'')+'> Brillouin zones</label>':'');
     if (plan.kind==='path') {
@@ -970,6 +976,7 @@ function clear_probe() {
   $('readout').textContent='';
 }
 chart.onpointermove=e=>{
+  if (workspace==='calculation' && plan.kind==='path') return;
   clear_probe();
   if (!probe || e.buttons || e.pointerType==='touch') return;
   const {offsetX:x,offsetY:y}=e;
