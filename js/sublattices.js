@@ -3,8 +3,8 @@
 // directions and a single spin length, so group normalized directions.
 const Sublattices=(()=>{
   const M=typeof module!=='undefined'?require('./model.js'):Model;
-  const palette=['#c62828','#1f62c9','#009e73','#e69f00','#cc79a7','#56b4e9'];
-  const pairs=[['#c62828','#1f62c9'],['#e69f00','#7b3294'],['#d01c8b','#009e73']];
+  const palette=['#c62828','#333333','#929292','#741818','#e78484','#636363'];
+  const pairs=[['#c62828','#333333'],['#741818','#636363'],['#e78484','#929292']];
   const linear=x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4;
   const srgb=x=>x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055;
   const rgb=hex=>[1,3,5].map(i=>linear(parseInt(hex.slice(i,i+2),16)/255));
@@ -28,7 +28,11 @@ const Sublattices=(()=>{
       }
       group.members.push(i);by_site.push(group);
     }
-    groups.sort((a,b)=>b.members.length-a.members.length || b.v[2]-a.v[2] || b.v[0]-a.v[0] || b.v[1]-a.v[1]);
+    // Ignore sub-tolerance differences between symmetry-related directions
+    // when assigning colours after relaxation.
+    const rank=x=>Math.round(x*1e7);
+    groups.sort((a,b)=>b.members.length-a.members.length || rank(b.v[2])-rank(a.v[2]) ||
+      rank(b.v[0])-rank(a.v[0]) || rank(b.v[1])-rank(a.v[1]));
     groups.forEach((g,i)=>g.color=groups.length>6?axis_colour(g.v):custom.get(g.id)||palette[i]);
     return {groups,by_site};
   }
@@ -76,17 +80,17 @@ const Sublattices=(()=>{
           const a=i*Math.PI/36,v=[0,0,0];
           v[(axis+1)%3]=Math.cos(a);v[(axis+2)%3]=Math.sin(a);
           const next=screen(v);
-          if (prev) solids.cylinder(prev,next,.52,'#aab5be',{fade:next[2]<0 ? .58 : .22});
+          if (prev) solids.cylinder(prev,next,.52,'#b2b2b2',{fade:next[2]<0 ? .58 : .22});
           prev=next;
         }
       }
       for (const g of groups) {
         const to=screen(g.v),base=screen(M.mul(g.v,.78));
-        const color=coloured?g.color:'#395169';
+        const color=coloured?g.color:'#414141';
         solids.cylinder(centre,base,r*.036,color,null);
         solids.cylinder(base,to,r*.086,color,null,true);
       }
-      solids.atom(centre,r*.052,'#374653',false,null);
+      solids.atom(centre,r*.052,'#404040',false,null);
       solids.present();
     };
   }

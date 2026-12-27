@@ -42,9 +42,9 @@ function site_vectors(site,selected) {
   const {norm,transpose,unit}=typeof module!=='undefined'?require('./model.js'):Model;
   const arrows=[];
   if (selected) transpose(site.frame).forEach((v,i)=>{
-    if (norm(v)) arrows.push({axis:i,v:unit(v),color:['#d62728','#2ca02c','#1f77b4'][i]});
+    if (norm(v)) arrows.push({axis:i,v:unit(v),color:['#c62828','#707070','#242424'][i]});
   });
-  if (norm(site.field)) arrows.push({field:true,v:unit(site.field),color:'#793daa'});
+  if (norm(site.field)) arrows.push({field:true,v:unit(site.field),color:'#b52020'});
   return arrows;
 }
 if(typeof module!=='undefined') module.exports={lattice_patch,layer_fade,site_vectors};
@@ -210,7 +210,7 @@ function latticeView(canvas, onPick, onHover) {
       const a=screen(from),delta=sub(screen(to),a);
       const count=Math.min(300,Math.max(1,Math.round(norm(delta)/9)));
       for (let i=0;i<count;i++)
-        solids.cylinder(add(a,mul(delta,i/count)),add(a,mul(delta,(i+.57)/count)),.72,'#47596b',null);
+        solids.cylinder(add(a,mul(delta,i/count)),add(a,mul(delta,(i+.57)/count)),.72,'#535353',null);
     }
     for (const n of nodes) {
       n.at=screen(n.p);
@@ -219,13 +219,13 @@ function latticeView(canvas, onPick, onHover) {
         selection.orbit!=null && selection.orbit===s.orbit);
       const focus=chosen||hover?.n?.id===n.id;
       const target={n,fade:focus?0:layer_fade(n.level)};
-      solids.atom(n.at,r,'#202226',focus,target);
+      solids.atom(n.at,r,'#202020',focus,target);
       if (options.spins) {
         const dir=project(unit(s.order));
         // The entire arrow is centred on the site. Each cap and the cone's
         // circular base participate in the same depth test as the bonds.
         const half=mul(dir,size*halfLength),join=add(n.at,mul(dir,size*halfLength*.61));
-        const arrow=options.sublattices&&directions.groups.length>1?directions.by_site[n.i].color:'#395169';
+        const arrow=options.sublattices&&directions.groups.length>1?directions.by_site[n.i].color:'#414141';
         const spin={...target,spin:true};
         solids.cylinder(sub(n.at,half),join,size*.036,arrow,spin);
         solids.cylinder(join,add(n.at,half),size*.104,arrow,spin,true);
@@ -237,7 +237,7 @@ function latticeView(canvas, onPick, onHover) {
       const inspected=near || selection.inspected===key(rod.link) && (selection.origin?rod.a.id===selection.origin:rod.a.central);
       const radius=size*(inspected ? .052 : active ? .041 : .029);
       const fade=inspected?0:layer_fade(Math.min(rod.a.level,rod.b.level));
-      solids.cylinder(rod.a.at,rod.b.at,radius,inspected?'#cc531d':active?'#d99b31':'#9aabbb',{rod,fade});
+      solids.cylinder(rod.a.at,rod.b.at,radius,inspected?'#c32424':active?'#a76b6b':'#aaaaaa',{rod,fade});
     }
     const labels=draw_vectors(nodes,size);
     solids.present();
@@ -250,16 +250,16 @@ function latticeView(canvas, onPick, onHover) {
       const font='bold italic '+(w<460?13:16)+'px STIX, serif';
       ctx.font=font;
       const half=ctx.measureText(name).width/2,x=n.at[0]+r+4+half;
-      text(name,x,y,'#16202b',font);
+      text(name,x,y,'#171717',font);
       if (!model.symmetry) label_boxes.push({n,label:true,x,y,half:half+3});
     }
     for (const label of labels) label();
-    if (!sites.length) text(model.symmetry?'Add a Wyckoff position':'Add a site to start the model',w/2,h/2,'#65676a','17px STIX, serif');
+    if (!sites.length) text(model.symmetry?'Add a Wyckoff position':'Add a site to start the model',w/2,h/2,'#676767','17px STIX, serif');
     if (w>270 && h>160) {
       const origin=[51,h-52,0];
       const axes=[[1,0,0],[0,1,0],[0,0,1]].map((v,i)=>({v:project(v),i})).sort((a,b)=>a.v[2]-b.v[2]);
       for (const {v,i} of axes) {
-        const c=['#c44238','#318950','#246eb4'][i],end=add(origin,mul(v,30));
+        const c=['#c62828','#707070','#242424'][i],end=add(origin,mul(v,30));
         line(origin,end,1.7,c);circle(end[0],end[1],2.5,c);
         let [x,y]=add(origin,mul(v,42));
         if (Math.abs(v[2])>.96) { x+=9; y-=9; }

@@ -9,11 +9,11 @@ function latticeSolids(canvas) {
   const raster=gl?null:softwareDepth(canvas);
   const scene=new T.Scene(), camera=new T.OrthographicCamera(),ray=new T.Raycaster();
   scene.background=new T.Color(0xffffff);
-  const key=new T.DirectionalLight(0xfff9f3,2.35);
+  const key=new T.DirectionalLight(0xffffff,2.35);
   key.position.set(-.72,.52,1);
-  const rim=new T.DirectionalLight(0xe2f1ff,1.35);
+  const rim=new T.DirectionalLight(0xf4f4f4,1.35);
   rim.position.set(1,.3,-.6);
-  scene.add(new T.HemisphereLight(0xffffff,0xc6d0df,1.12),key,rim);
+  scene.add(new T.HemisphereLight(0xffffff,0xcfcfcf,1.12),key,rim);
 
   // Fade the lit surface towards the background, keeping opaque depth and
   // picking consistent even when many copies overlap along the line of sight.
@@ -27,7 +27,7 @@ function latticeSolids(canvas) {
     };
     return mat;
   }
-  const ceramic=material(0x969696,46),metal=material(0x79818a,23);
+  const ceramic=material(0x969696,46),metal=material(0x818181,23);
   const shapes={
     atom:[new T.SphereGeometry(1,gl?40:24,gl?28:16),ceramic],
     rod:[new T.CylinderGeometry(1,1,1,28),metal],
@@ -71,7 +71,7 @@ function latticeSolids(canvas) {
     instance('atom',color,target);
     if (focus) {
       size.setScalar(r+3);
-      instance('rim','#243748',target);
+      instance('rim','#b52020',target);
     }
   }
   function cylinder(a,b,r,color,target,cone=false) {

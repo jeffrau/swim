@@ -7,7 +7,7 @@ function placeSite(index) {
   const scale=Math.min(428/(norm(a)+Math.abs(bx)),292/by);
   let current=[...selected.position];
   const xy=([u,v])=>[250+scale*((u-.5)*norm(a)+(v-.5)*bx),180-scale*(v-.5)*by];
-  const line=(a,b,major=false)=>`<path d="M${xy(a)}L${xy(b)}" stroke="${major?'#55697b':'#d3dce4'}" />`;
+  const line=(a,b,major=false)=>`<path d="M${xy(a)}L${xy(b)}" stroke="${major?'#505050':'#d6d6d6'}" />`;
   const dotAt=(p,color,r)=>`<circle cx="${xy(p)[0]}" cy="${xy(p)[1]}" r="${r}" fill="${color}" stroke="white" stroke-width="2"/>`;
   const textAt=(p,t)=>`<text x="${xy(p)[0]}" y="${xy(p)[1]-14}" text-anchor="middle">${esc(t)}</text>`;
   const steps=()=>snap.value==='Off'?0:Math.round(1/readNumber(snap.value));
@@ -20,9 +20,9 @@ function placeSite(index) {
     }
     svg+=textAt([.5,0],'a')+textAt([0,.5],'b');
     for (const s of model.sites) if (s!==selected && Math.abs(s.position[2]-current[2])<1e-8) {
-      svg+=dotAt(s.position,'#202226',8)+textAt(s.position,s.name);
+      svg+=dotAt(s.position,'#202020',8)+textAt(s.position,s.name);
     }
-    grid.innerHTML=svg+dotAt(current,'#202226',13)+dotAt(current,'#202226',9)+textAt(current,selected.name);
+    grid.innerHTML=svg+dotAt(current,'#202020',13)+dotAt(current,'#202020',9)+textAt(current,selected.name);
     $('place-coords').textContent=coord(current.map(x=>Number(x.toPrecision(6))));
     const test=clone(model);test.sites[index].position=current;
     let error='';

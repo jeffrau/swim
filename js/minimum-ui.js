@@ -1,19 +1,83 @@
 "use strict";
-let minimum_job=null,minimum_result=null;
+let minimum_job=null;
+const minima=new WeakMap(),domain_views=new WeakMap();
 
-function minimum_controls() {
-  if (!model.sites.length || (!model.groups.length&&!model.sites.some(s=>norm(s.field)))) return '';
-  const info=minimum_result?.model===model && minimum_result.spin===plan.spin?minimum_result:null;
-  const label=info?'<i>E</i> = '+Number(info.energy.toPrecision(7))+' meV/cell':
-    'Classical order · <i>S</i> = '+fmt(plan.spin);
-  return '<div class="minimum"><div class="row">'+
-    (minimum_job?'<span id="relaxing">Finding minimum…</span>'+btn('stop_minimum','Stop','small'):
-      '<span class="muted">'+label+'</span>'+btn('find_minimum','Find minimum','small',
-        'title="Relax the spins in this periodic cell from the current order and four more starting points"'))+
-    '</div>'+(info?'<div class="minimum-info" role="status">'+esc(info.message)+'</div>':'')+'</div>';
+function domain_label(order,index) {
+  const name='Domain '+(index+1);
+  const mean=mul(order.reduce(add),1/order.length);
+  if (norm(mean)<1e-6) return name;
+  const direction=unit(mean);
+  const axis=direction.findIndex(x=>Math.abs(x)>1-1e-10);
+  return axis<0?name:name+' · '+(direction[axis]>0?'+':'−')+'xyz'[axis];
 }
 
+function show_order_tools() {
+  const pane=$('order-tools');
+  pane.hidden=workspace!=='model' || !!draft || !model.sites.length;
+  if (pane.hidden) return;
+  const info=minima.get(model),result=info?.spin===plan.spin?info:null;
+  const active=minimum_job?.visible,view=domain_views.get(model);
+  const can_run=model.groups.length || model.sites.some(s=>norm(s.field));
+  const status=active?'<span id="relaxing">Finding minimum…</span>':
+    result?'<span class="minimum-info" title="Local search · S = '+fmt(result.spin)+' · Residual '+result.residual.toExponential(2)+'">'+
+      result.message+' · <i>E</i> = '+Number(result.energy.toPrecision(7))+' meV/cell</span>':
+    'Classical order · <i>S</i> = '+fmt(plan.spin);
+  let html='<div class="row"><h2>Magnetic order</h2><div class="inline">'+
+    btn('domains','Domains','small','aria-expanded="'+!!view+'" '+(active?'disabled':''))+
+    (active?btn('stop_minimum','Stop','small search'):
+      btn('find_minimum','Find minimum','small search',(can_run?'':'disabled ')+
+        'title="Relax the periodic spin order from five starting points"'))+
+    '</div></div><div class="order-status muted" role="status">'+status+'</div>';
+  if (view) {
+    const {orders,index,operations,reverse,zero}=view,n=orders.length;
+    const description=operations?plural(operations,'spatial operation')+' preserve'+(operations===1?'s':'')+' the model':
+      'No symmetry group specified';
+    html+='<div class="domain-choices"><div class="row"><b>'+plural(n,'distinct order')+'</b><div class="inline">'+
+      btn('domain_step:-1',icon('right'),'icon previous','aria-label="Previous domain" '+(n<2||active?'disabled':''))+
+      '<select id="domain-index" aria-label="Domain" '+(n<2||active?'disabled':'')+'>'+
+      orders.map((order,i)=>'<option value="'+i+'" '+(i===index?'selected':'')+'>'+domain_label(order,i)+'</option>').join('')+
+      '</select>'+btn('domain_step:1',icon('right'),'icon','aria-label="Next domain" '+(n<2||active?'disabled':''))+
+      '</div></div><div class="muted">'+description+'</div>'+
+      (zero?'<label><input id="reverse-domains" type="checkbox" '+(reverse?'checked ':'')+(active?'disabled':'')+'> Include time reversal</label>':
+        '<span class="muted">Time reversal excluded by the field.</span>')+'</div>';
+  }
+  patch(pane,html);
+}
+function open_domains(reverse) {
+  // Preserve numbering while toggling time reversal. When leaving a
+  // reversed-only coset, start the spatial orbit at the current order.
+  const prior=domain_views.get(model);
+  const keep=prior && prior.index<prior.spatial;
+  const base=keep?prior.base:model;
+  const orbit=Domains.orbit(base,reverse);
+  domain_views.set(model,{...orbit,base,index:keep?prior.index:0,reverse:orbit.zero&&reverse});
+  show_order_tools();
+}
+function toggle_domains() {
+  if (minimum_job) return;
+  if (domain_views.delete(model)) return show_order_tools();
+  open_domains(!model.symmetry);
+}
+function select_domain(delta) {
+  const view=domain_views.get(model);
+  if (!view || minimum_job) return;
+  const n=view.orders.length,index=(view.index+delta+n)%n;
+  if (index===view.index) return;
+  const next=clone(model),info=minima.get(model);
+  next.sites.forEach((s,i)=>s.order=[...view.orders[index][i]]);
+  domain_views.set(next,{...view,index});
+  if (info) minima.set(next,{...info,message:'Symmetry-related order'});
+  replace(next);
+}
+document.getElementById('order-tools').onchange=e=>{
+  try {
+    if (e.target.id==='domain-index') select_domain(Number(e.target.value)-domain_views.get(model).index);
+    if (e.target.id==='reverse-domains') open_domains(e.target.checked);
+  } catch (error) {message(error);}
+};
+
 function stop_minimum() {
+  clearTimeout(minimum_job?.timer);
   minimum_job?.worker.terminate();
   minimum_job=null;
 }
@@ -27,25 +91,31 @@ function find_minimum() {
   let worker;
   try {worker=new Worker(url);} finally {URL.revokeObjectURL(url);}
   const job=minimum_job={worker,model,spin:plan.spin};
-  minimum_result=null;
-  render();
+  // Fast jobs should make just one visible edit. Longer jobs update only
+  // the fixed order controls, leaving the editor, camera and focus alone.
+  job.timer=setTimeout(()=>{
+    if (minimum_job===job) {job.visible=true;show_order_tools();}
+  },120);
   function finish(result,error) {
     if (job!==minimum_job) return;
     stop_minimum();
     if (job.model!==model || job.spin!==plan.spin) return;
-    if (error) {render();message(error);return;}
+    if (error) {show_order_tools();message(error);return;}
     const {order,initial_energy,energy,residual,converged}=result;
     if (!converged || energy>initial_energy+Math.abs(initial_energy)*1e-12) {
-      render();
+      show_order_tools();
       message('No converged improvement. Order unchanged. Residual '+residual.toExponential(2)+'.');
       return;
     }
     try {
       const changed=order.some((v,i)=>Math.abs(v-cell.order[i])>1e-13);
-      if (changed) edit(m=>m.sites.forEach((s,i)=>s.order=order.slice(3*i,3*i+3)));
-      minimum_result={model,spin:plan.spin,energy,message:(changed?'Order updated':'Order unchanged')+
-        ' · Local search at S = '+fmt(plan.spin)+' · Residual '+residual.toExponential(1)};
-      render();
+      const next=changed?clone(model):model;
+      if (changed) next.sites.forEach((s,i)=>s.order=order.slice(3*i,3*i+3));
+      minima.set(next,{spin:job.spin,energy,residual,message:changed?'Order updated':'Order unchanged'});
+      const view=domain_views.get(model);
+      if (changed && view) domain_views.set(next,{...Domains.orbit(next,view.reverse),base:next,reverse:view.reverse,index:0});
+      if (changed) replace(next);
+      else show_order_tools();
     } catch(e) {render();message(e);}
   }
   worker.onmessage=({data})=>{

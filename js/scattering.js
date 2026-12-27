@@ -27,32 +27,56 @@ function change_geometry(plan,kind) {
 // Transverse elastic coordinates use the model's Cartesian embedding.
 function validatePlan(p) {
   const {ensure,triple,cross,norm}=Model;
-  const bounded=(x,lo,hi)=>Number.isInteger(x)&&x>=lo&&x<=hi;
+  const bounded=(x,lo,hi=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
   ensure(Number.isFinite(p.spin)&&p.spin>0,'Spin length must be positive.');
   ensure(['path','plane','powder'].includes(p.kind) && ['neutron','trace'].includes(p.channel)
     && ['elastic','inelastic'].includes(p.mode),'Choose a measurement and a projection.');
   ensure(p.mode==='elastic'||p.kind==='path','Inelastic runs currently support momentum paths.');
   ensure(p.path_mode===undefined || ['elastic','inelastic'].includes(p.path_mode),'Invalid path scattering mode.');
-  ensure(Array.isArray(p.path) && p.path.length<=100 &&
+  ensure(Array.isArray(p.path) &&
     p.path.every(v=>Array.isArray(v)&&typeof v[0]==='string'&&v[0].length<=20&&triple(v.slice(1))),
-    'Use up to 100 labelled waypoints.');
-  ensure(bounded(p.count,2,1001),'Use 2 to 1,001 points on the longest segment.');
+    'Use a label and three coordinates for each waypoint.');
+  ensure(bounded(p.count,2),'Use at least two points on the longest segment.');
   const {origin,u,v,min,max,n}=p.plane;
   ensure([origin,u,v].every(triple) && norm(cross(u,v))>1e-10,'Choose independent plane directions.');
-  ensure(Number.isFinite(max-min) && max>min && bounded(n,2,501),'Choose increasing plane limits and 2 to 501 points per axis.');
+  ensure(Number.isFinite(max-min) && max>min && bounded(n,2),'Choose increasing plane limits and at least two points per axis.');
   const powder=p.powder;
   ensure(Number.isFinite(powder.max-powder.min) && powder.max>powder.min && powder.min>=0 &&
-    bounded(powder.n,2,1000)&&bounded(powder.angles,8,4096),'Use increasing nonnegative |Q| limits, 2–1,000 points and 8–4,096 directions.');
-  ensure(bounded(p.cells,1,500),'Use 1 to 500 cells per periodic direction.');
-  ensure(bounded(p.L,1,256)&&bounded(p.nw,2,2048)&&Number.isFinite(p.hi-p.lo)&&p.hi>p.lo&&
-    Number.isFinite(p.delta)&&p.delta>0,'Use L from 1 to 256, 2–2,048 energy points, increasing energy limits and positive broadening.');
+    bounded(powder.n,2)&&bounded(powder.angles,1),'Use increasing nonnegative |Q| limits, at least two radii and a positive number of directions.');
+  ensure(bounded(p.cells,1),'Use a positive integer number of cells per periodic direction.');
+  ensure(bounded(p.L,1,256),'The WebAssembly solver accepts integer grid lengths from 1 to 256.');
+  ensure(bounded(p.nw,2,2048),'The WebAssembly worker allocates the full frequency tensor at each Q. It accepts 2 to 2,048 energy points.');
+  ensure(Number.isFinite(p.hi-p.lo)&&p.hi>p.lo&&Number.isFinite(p.delta)&&p.delta>0,
+    'Use increasing energy limits and positive broadening.');
   return p;
 }
 function reciprocalPoint(m,hkl) {
   return Model.cartesian({vectors:Model.reciprocal(m.cell)},hkl);
 }
-function pathSamples(m,p) {
-  const {norm,add,sub,mul,ensure}=Model;
+// Bounds in the shipped web/bridge.cpp, independent of plot resolution.
+function max_grid(m) {
+  const n=m.sites.length,d=m.cell.dimension;
+  if (!n || n>8 || m.groups.reduce((count,g)=>count+g.links.length,0)>2048) return 0;
+  let L=256;
+  while (L>0 && (L**d*n**2>262144 || L**d*n**4>2000000)) L--;
+  return L;
+}
+function check_grid(m,p) {
+  const max=max_grid(m);
+  Model.ensure(m.sites.length,'Add a site to the model first.');
+  Model.ensure(max,'This WebAssembly build accepts at most eight sites and 2,048 bond pairs.');
+  Model.ensure(p.L<=max,'For this cell the WebAssembly tables fit up to L = '+max+
+    '. A larger L exceeds the solver memory limits.');
+}
+// One budget for sampled numbers across all geometries. Excludes browser
+// objects, renderer, exports and the solver's own working memory.
+function check_samples(values) {
+  const mib=values*Float64Array.BYTES_PER_ELEMENT/(1024*1024);
+  Model.ensure(mib<=64,'This sampling needs about '+Math.ceil(mib).toLocaleString()+
+    ' MiB for numeric arrays. Studio allows up to 64 MiB per result to keep the browser responsive. Reduce the sampling.');
+}
+function path_layout(m,p) {
+  const {norm,sub,mul,ensure}=Model;
   ensure(p.path.length>=2,'Choose at least two waypoints.');
   const discrete=p.mode==='inelastic';
   function gcd(a,b) { return b===0?Math.abs(a):gcd(b,a%b); }
@@ -61,7 +85,8 @@ function pathSamples(m,p) {
     if (!discrete) return coords;
     ensure(!coords.slice(m.cell.dimension).some(Boolean),'Use zero for nonperiodic directions on a solver path.');
     const grid=mul(coords,p.L);
-    ensure(grid.every(x=>Math.abs(x-Math.round(x))<1e-8 && Math.abs(x)<=1e6),
+    ensure(grid.every(x=>Math.abs(x)<=1e6),'Each solver grid index must be within ±1,000,000.');
+    ensure(grid.every(x=>Math.abs(x-Math.round(x))<1e-8),
       'A waypoint is off the solver grid. Choose L divisible by every coordinate denominator.');
     return grid.map(Math.round);
   });
@@ -71,7 +96,22 @@ function pathSamples(m,p) {
   const factor=2*Math.PI/m.units/(discrete?p.L:1);
   const length=v=>norm(Model.cartesian({vectors},v))*factor;
   const lengths=way.slice(1).map((to,i)=>length(sub(to,way[i])));
-  const longest=Math.max(...lengths);
+  const longest=lengths.reduce((a,b)=>Math.max(a,b),0);
+  const intervals=lengths.map((l,i)=>{
+    ensure(l>1e-10 && Number.isFinite(l),'Successive waypoints must differ.');
+    return discrete?sub(way[i+1],way[i]).reduce(gcd):Math.max(1,Math.round((p.count-1)*l/longest));
+  });
+  const count=intervals.reduce((a,b)=>a+b,1);
+  check_samples(count*(4+(discrete?4*p.nw:1))+(discrete?p.nw:0));
+  return {way,discrete,length,intervals,count};
+}
+function check_elastic(p) {
+  if (p.kind==='plane') check_samples(p.plane.n**2+p.plane.n);
+  if (p.kind==='powder') check_samples(2*p.powder.n+3*p.powder.angles);
+}
+function pathSamples(m,p,layout=path_layout(m,p)) {
+  const {add,mul,sub}=Model;
+  const {way,discrete,length,intervals}=layout;
   const points=[],ticks=[],x=[0];
   function append(q) {
     if (points.length) x.push(x.at(-1)+length(sub(q,points.at(-1))));
@@ -79,10 +119,7 @@ function pathSamples(m,p) {
   }
   append(way[0]);ticks.push([p.path[0][0],0]);
   way.slice(1).forEach((to,i)=>{
-    const from=way[i],d=sub(to,from);
-    ensure(lengths[i]>1e-10 && Number.isFinite(lengths[i]),'Successive waypoints must differ.');
-    const count=discrete?d.reduce(gcd):Math.max(1,Math.round((p.count-1)*lengths[i]/longest));
-    ensure(points.length+count<=100001,'This path has too many samples. Reduce the grid or path length.');
+    const from=way[i],d=sub(to,from),count=intervals[i];
     for (let k=1;k<count;k++) {
       const q=add(from,mul(d,k/count));
       append(discrete?q.map(Math.round):q);
@@ -139,8 +176,9 @@ function planePoint(plane,x,y) {
 }
 async function elasticRun(m,p,progress) {
   const intensity=elasticIntensity(m,p);
-  const data=[];
+  check_elastic(p);
   if (p.kind==='path') {
+    const data=[];
     const path=pathSamples(m,p);
     for (const q of path.points) {
       data.push(intensity(q));
@@ -150,41 +188,42 @@ async function elasticRun(m,p,progress) {
   }
   if (p.kind==='plane') {
     const {min,max,n}=p.plane;
-    const x=spaced(min,max,n);
-    for (const y of x) {
-      for (const u of x) {
-        data.push(intensity(planePoint(p.plane,u,y)));
-        if (data.length%128===0 && data.length%n!==0) await progress(data.length,n*n);
-      }
-      await progress(data.length,n*n);
+    const x=spaced(min,max,n),data=new Float64Array(n*n);
+    let index=0;
+    for (const y of x) for (const u of x) {
+      data[index++]=intensity(planePoint(p.plane,u,y));
+      if (index%128===0 || index===n*n) await progress(index,n*n);
     }
     return {data,x,y:x};
   }
   const {min,max,n,angles}=p.powder;
   // Equal-weight Fibonacci directions on each sphere, in Cartesian space.
-  const dirs=Array.from({length:angles},(_,i)=>{
+  const dirs=new Float64Array(3*angles);
+  for (let i=0;i<angles;i++) {
     const z=1-2*(i+.5)/angles, r=Math.sqrt(1-z*z),phi=i*Math.PI*(3-Math.sqrt(5));
-    return m.cell.vectors.map(v=>Model.dot(v,[r*Math.cos(phi),r*Math.sin(phi),z])*m.units/(2*Math.PI));
-  });
-  const x=spaced(min,max,n);
-  for (const q of x) {
+    const v=[r*Math.cos(phi),r*Math.sin(phi),z];
+    for (let k=0;k<3;k++) dirs[3*i+k]=Model.dot(m.cell.vectors[k],v)*m.units/(2*Math.PI);
+    // Yield during setup without counting unevaluated directions.
+    if ((i+1)%8192===0 && i+1<angles) await progress(0,0);
+  }
+  const x=spaced(min,max,n),data=new Float64Array(n);
+  for (let i=0;i<n;i++) {
+    const q=x[i];
     let sum=0;
     for (let j=0;j<angles;j++) {
-      sum+=intensity(Model.mul(dirs[j],q));
-      if ((j+1)%128===0 && j+1<angles) await progress(data.length*angles+j+1,n*angles);
+      sum+=intensity([dirs[3*j]*q,dirs[3*j+1]*q,dirs[3*j+2]*q]);
+      if ((j+1)%128===0 && j+1<angles) await progress(i*angles+j+1,n*angles);
     }
-    data.push(sum/angles);await progress(data.length*angles,n*angles);
+    data[i]=sum/angles;await progress((i+1)*angles,n*angles);
   }
   return {data,x};
 }
 async function spectrumRun(m,p,job,progress) {
   const {ensure}=Model;
   ensure(typeof SpinWaveSolver!=='undefined','The solver bundle is missing. Elastic calculations are available offline.');
+  check_grid(m,p);
   const path=pathSamples(m,p);
   const {L,lo,hi,nw,delta}=p;
-  ensure(m.sites.length<=8 && m.groups.reduce((n,g)=>n+g.links.length,0)<=2048,
-    'This WebAssembly build accepts at most eight sites and 2,048 bond pairs.');
-  ensure(path.x.length*nw<=2000000,'Reduce the path or the energy sample count to keep the plot below two million values.');
   const worker=new SpinWaveSolver({custom:Model.native(m),S:p.spin,L,lo,hi,nw,delta});
   job.worker=worker;
   const channels=Array.from({length:4},()=>new Float64Array(path.x.length*nw));
@@ -216,4 +255,4 @@ function intensity_scale(peak,logarithmic,signed,decades) {
   }
   return {position,intensity};
 }
-if (typeof module!=='undefined') module.exports={defaultPlan,change_geometry,validatePlan,pathSamples,distance_edges,axis_ticks,elasticIntensity,elasticRun,spectrumRun,intensity_scale};
+if (typeof module!=='undefined') module.exports={defaultPlan,change_geometry,validatePlan,max_grid,check_grid,check_elastic,path_layout,pathSamples,distance_edges,axis_ticks,elasticIntensity,elasticRun,spectrumRun,intensity_scale};

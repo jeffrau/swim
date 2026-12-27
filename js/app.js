@@ -157,7 +157,7 @@ function exchangeValue(j) {
   return '3 × 3 matrix';
 }
 function groupList() {
-  return exchange_rows()+minimum_controls();
+  return exchange_rows();
 }
 function exchange_rows() {
   return model.groups.length?model.groups.map((g,i)=>btn('group:'+i,
@@ -204,7 +204,7 @@ function sitesPanel() {
 function orderSection() {
   const s=model.sites[site];
   const colours=Sublattices.classify(model.sites);
-  const color=view.options.sublattices&&colours.groups.length>1?colours.by_site[site].color:'#395169';
+  const color=view.options.sublattices&&colours.groups.length>1?colours.by_site[site].color:'#414141';
   const direction=vector('sites.'+site+'.order',s.order,'n');
   return block('Magnetic order <span class="order-name" style="--color:'+color+'">'+esc(s.name)+'</span>',
     '<div id="direction" title="Enter three components or paste a vector. Press Enter to normalize.">'+axisLabels()+direction+'</div>',
@@ -343,7 +343,7 @@ function showModel(reset=false) {
   $('repeat').value=view.options.repeat;
 }
 function render(reset=false) {
-  if (minimum_job && (model!==minimum_job.model || workspace!=='model' || draft || tab==='sites')) stop_minimum();
+  if (minimum_job && (model!==minimum_job.model || workspace!=='model' || draft || minimum_job.spin!==plan.spin)) stop_minimum();
   message();$('tip').hidden=true;
   document.querySelectorAll('nav a').forEach(a=>{
     if (a.hash==='#'+workspace) a.setAttribute('aria-current','page');
@@ -352,6 +352,7 @@ function render(reset=false) {
   const editing=workspace==='model';
   for (const id of ['camera','rename','visibility','scene']) $(id).hidden=!editing;
   for (const id of ['plot','plot-tools','caption']) $(id).hidden=editing;
+  show_order_tools();
   if (editing) showModel(reset);
   else showCalculation();
 }
@@ -432,7 +433,9 @@ function handleAction(action) {
   if (act==='constraint' || model.symmetry && SymmetryUI.actions.includes(act)) return SymmetryUI.action(act,k);
   switch (act) {
     case 'find_minimum':return find_minimum();
-    case 'stop_minimum':stop_minimum();return render();
+    case 'stop_minimum':stop_minimum();return show_order_tools();
+    case 'domains':return toggle_domains();
+    case 'domain_step':return select_domain(i);
     case 'resetCell':return edit(Model.resetCell,true);
     case 'tab': return goTab(k);
     case 'undo': case 'redo': return undoRedo(act==='undo');
@@ -713,8 +716,8 @@ function thumbnail(id) {
   const max=[0,1].map(k=>Math.max(...points.map(p=>p[k])));
   const scale=Math.min(110/(max[0]-min[0]),52/(max[1]-min[1]));
   const pos=(p,k)=>((p[k]-(max[k]+min[k])/2)*scale+[60,31][k]).toFixed(2);
-  return '<svg viewBox="0 0 120 62" aria-hidden="true">'+lines.map(([p,q])=>`<path d="M${pos(p,0)} ${pos(p,1)}L${pos(q,0)} ${pos(q,1)}" stroke="#93a2af" stroke-width="1.6"/>`).join('')+
-    points.map(p=>`<circle cx="${pos(p,0)}" cy="${pos(p,1)}" r="3.3" fill="#202226"/>`).join('')+'</svg>';
+  return '<svg viewBox="0 0 120 62" aria-hidden="true">'+lines.map(([p,q])=>`<path d="M${pos(p,0)} ${pos(p,1)}L${pos(q,0)} ${pos(q,1)}" stroke="#a2a2a2" stroke-width="1.6"/>`).join('')+
+    points.map(p=>`<circle cx="${pos(p,0)}" cy="${pos(p,1)}" r="3.3" fill="#202020"/>`).join('')+'</svg>';
 }
 $('examples').onclick=()=>{
   $('templates').innerHTML=Object.entries(Model.lattices).map(([id,[name]])=>

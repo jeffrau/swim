@@ -1,7 +1,7 @@
 "use strict";
-let running=null, contribution=0, palette='ember', contrast=1, probe;
-let energy_limits=null,signed_palette='diverging',zone_geometry=null;
-const palette_options=[['ember','Ember'],...Object.keys(palettes).map(k=>[k,titleCase(k)]),
+let running=null, contribution=0, palette='turbo', contrast=1, probe;
+let energy_limits=null,signed_palette='turbo',zone_geometry=null;
+const palette_options=[...Object.keys(palettes).map(k=>[k,titleCase(k)]),['ember','Ember'],
   ['sea','Ocean'],['gray','Greyscale'],['diverging','Blue–red']];
 let intensity_mode='linear',decades=4;
 const geometries={path:'Momentum path',plane:'Momentum plane',powder:'Powder average'};
@@ -20,19 +20,34 @@ function precisionNote(m,p) {
   return '<p class="error">On small grids, Thompson tests found TT precision differences near Γ below 0.01 meV. Check this region against a reference before interpreting it.</p>';
 }
 function samples(m,p) {
-  if (p.kind==='path') return plural(pathSamples(m,p).x.length,'momentum point');
+  if (p.mode==='inelastic') check_grid(m,p);
+  else check_elastic(p);
+  if (p.kind==='path') return plural(path_layout(m,p).count,'momentum point');
   if (p.kind==='plane') return p.plane.n+' × '+p.plane.n+' points';
   return p.powder.n+' radii · '+p.powder.angles+' directions';
 }
 function append_waypoint(row) {
-  ensure(plan.path.length<100,'Use at most 100 waypoints.');
   if (plan.path.length && norm(sub(plan.path.at(-1).slice(1),row.slice(1)))<1e-10) return;
   plan=clone(plan);plan.path.push([...row]);persist();render();
 }
 function suggested_grid(p) {
-  for (let L=p.L;L<=256;L++) {
-    if (p.path.every(row=>row.slice(1).every(x=>Math.abs(L*x-Math.round(L*x))<1e-8))) return L;
-  }
+  const max=max_grid(model);
+  const fits=L=>p.path.every(row=>row.slice(1).every(x=>Math.abs(L*x-Math.round(L*x))<1e-8));
+  for (let L=p.L;L<=max;L++) if (fits(L)) return L;
+  for (let L=Math.min(p.L-1,max);L>=1;L--) if (fits(L)) return L;
+}
+function sampling_note(m,p) {
+  const dynamic=p.mode==='inelastic',n=m.sites.length;
+  const explanation=dynamic?
+    '<p>The solver uses every integer grid point on each segment. Increasing L refines the entire '+m.cell.dimension+
+    'D grid. Waypoint denominators must divide L.</p>'+
+    (max_grid(m)?'<p>With '+plural(n,'site')+', the largest grid length is '+max_grid(m)+'. WebAssembly stores tables proportional to L<sup>'+
+    m.cell.dimension+'</sup> × '+n+'² and residues proportional to L<sup>'+m.cell.dimension+'</sup> × '+n+'⁴. The worker also caps L at 256.</p>':
+    '<p>The WebAssembly solver accepts cells with one to eight sites and up to 2,048 bond pairs.</p>')+
+    '<p>The worker builds the full response tensor at each momentum and accepts 2–2,048 energies. Studio retains four 64-bit intensities per momentum and energy.</p>':
+    '<p>Sampling a plane uses one intensity per pixel. Powder averaging stores the radii, intensities and a set of directions. A path stores coordinates, distances and intensities.</p>';
+  return '<details class="sampling-note"><summary>Sampling limits</summary>'+explanation+
+    '<p>Studio limits the numeric sample arrays to 64 MiB per result. Plotting, exports and the solver need additional memory.</p></details>';
 }
 function measurePanel() {
   const p=plan, dynamic=p.mode==='inelastic';
@@ -54,7 +69,7 @@ function measurePanel() {
       '<div class="row">'+plus('waypoint','Add point')+'<span class="muted">Primitive r.l.u.</span></div>'+
       (dynamic?field('Grid length <i>L</i>',num('L',p.L,'Grid length'))+
         (L && L!==p.L?btn('fit_grid','Use compatible grid L = '+L,'small'):
-        '<p class="hint">Includes every solver grid point along the path.</p>'):
+        max_grid(model)?'<p class="hint">Every grid point on the path · L ≤ '+max_grid(model)+' for this cell</p>':''):
         field('Points on longest segment',num('count',p.count,'Points on longest segment'))),
       btn('clear_path','Clear all','small',rows?'':'disabled'));
   }
@@ -73,11 +88,11 @@ function measurePanel() {
       '<p class="hint">Equal weights over a Fibonacci sphere. Increase the direction count to check convergence.</p>');
   }
   if (dynamic) html+=block('Energy',rangeFields('Range (meV)','lo','hi',p.lo,p.hi)+
-    field('Energy points',num('nw',p.nw,'Energy points'))+field('Broadening δ (meV)',num('delta',p.delta,'Broadening'))+
+    field('Energy points <small>(2–2,048)</small>',num('nw',p.nw,'Energy points'))+field('Broadening δ (meV)',num('delta',p.delta,'Broadening'))+
     '<p class="hint">The WebAssembly solver uses the supplied order and exchanges. The upper energy limit is excluded.</p>');
   else html+=block('Finite crystal',field('Cells per periodic direction',num('cells',p.cells,'Calculation cells'))+
     '<p class="hint">Uses the current spin directions, spin length and site frames. No minimization or ion form factor is applied.</p>');
-  return html+precisionNote(model,p);
+  return html+sampling_note(model,p)+precisionNote(model,p);
 }
 
 function calculationInput(path,value) {
@@ -115,7 +130,6 @@ function calculationAction(act,key) {
     case 'reset_energy':energy_limits=[result.plan.lo,result.plan.hi];return render();
     case 'waypoint': {
       if (!plan.path.length) return append_waypoint(['Γ',0,0,0]);
-      ensure(plan.path.length<100,'Use at most 100 waypoints.');
       const [,h,k,l]=plan.path.at(-1);
       return append_waypoint(['Q'+plan.path.length,h+.5,k,l]);
     }
@@ -232,9 +246,10 @@ function showCalculation() {
        '<p class="hint">'+p.cells+' cells per periodic direction. Intensity is normalized by the square of the cell count.</p>'))+
       (dynamic?block('Contribution',switches('channel',channels.map((s,i)=>[i,s]),contribution)+
         '<p class="hint">Total = TT + LL + TL. The mixed term can be negative.</p>'):'')+
-      (dynamic?block('Energy axis (meV)',
-        '<div class="parameters">'+field('Y min',num('y_min',energy_limits[0],'Y min',false,String))+
-        field('Y max',num('y_max',energy_limits[1],'Y max',false,String))+'</div>',btn('reset_energy','Reset','small')):'')+
+      (dynamic?block('Energy range <small>(meV)</small>',
+        '<div class="energy-window"><label>Minimum'+num('y_min',energy_limits[0],'Y min',false,String)+'</label>'+
+        '<span>–</span><label>Maximum'+num('y_max',energy_limits[1],'Y max',false,String)+'</label></div>',
+        btn('reset_energy',icon('undo')+' Reset','small','title="Full calculated range"')):'')+
       block('Intensity',switches('intensity',[['linear','Linear'],['log','Logarithmic']],intensity_mode)+
         (intensity_mode==='log'?field('Range in decades',num('decades',decades,'Range in decades'))+
           (dynamic&&contribution===3?'<p class="hint">Signed log scale centred on zero.</p>':''):'')+
@@ -249,14 +264,21 @@ function showCalculation() {
 }
 function saveCSV() {
   const {x,y,channels,data,plan:p,points}=result;
+  const chunks=[];
   const rows=[(p.kind==='path'?'h,k,l,distance_A^-1':p.kind==='plane'?'u,v':'Q_A^-1')+
     (channels?',energy_meV,total,TT,LL,TL':',intensity')];
+  function flush() {
+    if (rows.length) chunks.push(new Blob([rows.join('\n')+'\n']));
+    rows.length=0;
+  }
   for (let j=0;j<(y?.length||1);j++) for(let i=0;i<x.length;i++) {
     const index=j*x.length+i;
     const axis=p.kind==='path'?[...mul(points[i],channels?1/p.L:1),x[i]]:p.kind==='plane'?[x[i],y[j]]:[x[i]];
     rows.push([...axis,...(channels?[y[j],...channels.map(c=>c[index])]:[data[index]])].join(','));
+    if (rows.length>=4096) flush();
   }
-  download(slug(result.model.name)+'-'+p.kind+'.csv',rows.join('\n')+'\n','text/csv');
+  flush();
+  download(slug(result.model.name)+'-'+p.kind+'.csv',new Blob(chunks,{type:'text/csv'}));
 }
 
 
@@ -272,10 +294,10 @@ function drawPlot() {
   const ctx=chart.getContext('2d');
   ctx.scale(ratio,ratio);
   ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
-  function line(a,b,color='#d1d7dd',width=1) {
+  function line(a,b,color='#d7d7d7',width=1) {
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();
   }
-  function label(text,x,y,size=15,c='#24292f',align='center') {
+  function label(text,x,y,size=15,c='#292929',align='center') {
     ctx.font=size+'px STIX, serif';ctx.textBaseline='middle';ctx.textAlign=align;ctx.fillStyle=c;ctx.fillText(text,x,y);
   }
   function marker([x,y],r,color) {
@@ -289,24 +311,25 @@ function drawPlot() {
     }
     return preview({ctx,w,h,label,marker,line});
   }
-  if (!result) {label('Run a calculation to see its result here.',w/2,h/2,18,'#696d73');return;}
+  if (!result) {label('Run a calculation to see its result here.',w/2,h/2,18,'#6d6d6d');return;}
   drawData({ctx,w,h,label,line});
 }
 
 // Plane and powder previews.
 function preview({ctx,w,h,label,marker,line}) {
   const {kind}=plan;
-  const blue='#1875a1';
+  const ink='#292929';
   if (kind==='powder') {
     const radius=Math.min(w,h)*.36,center=[w/2,h/2];
     const frac=plan.powder.min/plan.powder.max;
     for (const t of spaced(frac,1,8)) {
-      ctx.beginPath();ctx.arc(...center,radius*t,0,Math.PI*2);ctx.strokeStyle='#94bbce';ctx.lineWidth=1.3;ctx.stroke();
+      ctx.beginPath();ctx.arc(...center,radius*t,0,Math.PI*2);ctx.strokeStyle='#bbbbbb';ctx.lineWidth=1.3;ctx.stroke();
     }
-    for (let i=0;i<plan.powder.angles;i++) {
-      const z=1-2*(i+.5)/plan.powder.angles,phi=i*Math.PI*(3-Math.sqrt(5));
+    const preview_count=Math.min(1500,plan.powder.angles);
+    for (let i=0;i<preview_count;i++) {
+      const z=1-2*(i+.5)/preview_count,phi=i*Math.PI*(3-Math.sqrt(5));
       const r=radius*Math.sqrt(1-z*z);
-      marker([w/2+r*Math.cos(phi),h/2+r*Math.sin(phi)],2,z>0?blue:'#9abfcf');
+      marker([w/2+r*Math.cos(phi),h/2+r*Math.sin(phi)],2,z>0?ink:'#aaaaaa');
     }
     label('|Q| = '+plan.powder.min+' – '+plan.powder.max+' Å⁻¹',w/2,h/2+radius+25);
     return;
@@ -329,16 +352,16 @@ function preview({ctx,w,h,label,marker,line}) {
     ctx.beginPath();poly.forEach(v=>ctx.lineTo(...point(v)));ctx.closePath();ctx.fillStyle=fill;ctx.fill();
     ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();
   }
-  if (polygon.length) outline(polygon,'#f4f7fa','#a0b3c1');
+  if (polygon.length) outline(polygon,'#f6f6f6','#aaaaaa');
   for (const [i,v] of [a,b].entries()) {
-    const end=point(v);line(point([0,0]),end,'#63707c',1.4);
-    marker(end,3,'#63707c');label(['b₁','b₂'][i],end[0],end[1]-16,17);
+    const end=point(v);line(point([0,0]),end,'#666666',1.4);
+    marker(end,3,'#666666');label(['b₁','b₂'][i],end[0],end[1]-16,17);
   }
-  outline(corners,'#2275ae16',blue);
-  for (let i=0;i<4;i++) marker(point(corners[i]),4,blue);
+  outline(corners,'#33333310',ink);
+  for (let i=0;i<4;i++) marker(point(corners[i]),4,ink);
   const n=Math.min(25,p.n);
   for (const x of spaced(p.min,p.max,n)) for (const y of spaced(p.min,p.max,n))
-    marker(point(project(planePoint(p,x,y))),1.5,blue);
+    marker(point(project(planePoint(p,x,y))),1.5,ink);
   for (const [k,t] of [[1,'u'],[3,'v']]) {
     const mid=point(mul(add(corners[0],corners[k]),.5));
     label(t,mid[0]+10,mid[1]-10,18);
@@ -411,21 +434,21 @@ function drawData({ctx,w,h,label,line}) {
       ctx.fillRect(bar,top+k,11,1);
     }
     label(log?'I (log)':'I',bar+6,top-16,13);
-    for (let n=0;n<=4;n++) label(tick(scale.intensity(signed?1-n/2:1-n/4)),bar+15,top+height*n/4,12,'#464b53','left');
+    for (let n=0;n<=4;n++) label(tick(scale.intensity(signed?1-n/2:1-n/4)),bar+15,top+height*n/4,12,'#4b4b4b','left');
   }
   for (const [name,v] of ticks||spaced(x[0],x.at(-1),5).map(v=>[decimal(v),v])) {
-    if (v>x[0]&&v<x.at(-1)) line([X(v),top],[X(v),bottom],y?'#8888':'#e2e6eb');
+    if (v>x[0]&&v<x.at(-1)) line([X(v),top],[X(v),bottom],y?'#8888':'#e6e6e6');
     label(name,X(v),bottom+17,ticks?17:small);
   }
   for (const v of y?axis_ticks(lo,hi):spaced(lo,hi,log?5:6)) {
-    if (!y) line([left,Y(v)],[right,Y(v)],'#e2e6eb');
-    line([left-4,Y(v)],[left,Y(v)],'#252833');label(y?String(v):tick(scale.intensity(v)),left-8,Y(v),small,'#333','right');
+    if (!y) line([left,Y(v)],[right,Y(v)],'#e6e6e6');
+    line([left-4,Y(v)],[left,Y(v)],'#282828');label(y?String(v):tick(scale.intensity(v)),left-8,Y(v),small,'#333','right');
   }
   if (!y) {
     ctx.beginPath();x.forEach((v,i)=>ctx.lineTo(X(v),Y(scale.position(data[i]))));
-    ctx.strokeStyle='#147aaa';ctx.lineWidth=2;ctx.stroke();
+    ctx.strokeStyle='#222222';ctx.lineWidth=2;ctx.stroke();
   }
-  ctx.strokeStyle='#2c3741';ctx.lineWidth=1;ctx.strokeRect(left,top,width,height);
+  ctx.strokeStyle='#303030';ctx.lineWidth=1;ctx.strokeRect(left,top,width,height);
   label(p.kind==='path'?'Momentum path':p.kind==='plane'?'u (r.l.u.)':'|Q| (Å⁻¹)',(left+right)/2,bottom+42,16);
   ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
   label(!y?(log?'Intensity (log)':'Intensity'):p.kind==='plane'?'v (r.l.u.)':'Energy (meV)',0,0,16);ctx.restore();
