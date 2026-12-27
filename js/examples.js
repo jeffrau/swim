@@ -27,11 +27,14 @@ const Examples=(()=>{
   const trigonal=(perp,parallel)=>[(2*perp+parallel)/3,(parallel-perp)/3];
   const u=.2157105662830532,v=.9523328741504669;
   const cant=Math.sqrt(1-.9**2);
+  // Optional starting values never enter a model, a default plan or a saved file.
+  const suggestions=new WeakMap();
   const entries=[
     {...neel,id:'square_af',name:'Square Heisenberg',subtitle:'Néel order',
       cue:'Compare the transverse magnon with the longitudinal continuum.',
-      notes:String.raw`Nearest-neighbour $J = 1$ meV. The two-site magnetic cell is rotated by $45^\circ$. $X$ and $M$ label the original square zone. The optional quartic loop uses full mixing on this grid.`,
-      order:[up,down],spin:.5,plan:{path:square,L:96,hi:3.5,nw:280,delta:.035,pinning:.0001,mixing:1}},
+      notes:String.raw`Nearest-neighbour $J = 1$ meV. The two-site magnetic cell is rotated by $45^\circ$. $X$ and $M$ label the original square zone.`,
+      quartic:{mu:0,mixing:1},
+      order:[up,down],spin:.5,plan:{path:square,L:96,hi:3.5,nw:280,delta:.035,pinning:.0001}},
     {...neel,id:'square_field',name:'Square in a field',subtitle:'Canted Néel order',
       cue:String.raw`At $90\%$ of saturation, follow the broadened branch from $M$ to $\Gamma$.`,
       notes:'$J = 1$ meV, $h = 7.2$ meV, $h_s = 8JS$. The spins have opposite $x$ components and a common $z$ component $h/h_s$. Vertex uses its own non-self-consistent calculation.',
@@ -40,12 +43,13 @@ const Examples=(()=>{
       spin:1,plan:{path:square,L:96,hi:9,nw:300,delta:.06,pinning:.0001}},
     {id:'stripe',name:'Square J₁–J₂',subtitle:'Stripe order',
       cue:'Compare the ordering point $X$ with the accidental soft mode at $Y$.',
-      notes:'All three nearest-neighbour orbits have $J_1 = 1$ meV. The diagonal orbit has $J_2 = 0.8$ meV. Labels use the original square zone. The optional quartic loop starts at $\\mu=1$ meV with mixing $0.8$.',
+      notes:'All three nearest-neighbour orbits have $J_1 = 1$ meV. The diagonal orbit has $J_2 = 0.8$ meV. Labels use the original square zone.',
       reference:'Rau, McClarty & Moessner',url:'https://arxiv.org/abs/1805.00947',
       number:37,letters:'ab',params:{a:2,b:1},order:[up,down],
       bonds:[[0,0,[0,-1,0],[1,0,0],'J1a'],[0,1,[-1,0,0],[1,0,0],'J1b'],
         [1,1,[0,-1,0],[1,0,0],'J1c'],[0,1,[-1,-1,0],[.8,0,0,0,0],'J2']],
-      spin:1,plan:{path:[gamma,['X',1,0,0],['M',1,.5,0],['Y',0,.5,0],gamma],L:80,hi:7,nw:280,delta:.05,pinning:.0001,mu:1,mixing:.8}},
+      quartic:{mu:1,mixing:.8},
+      spin:1,plan:{path:[gamma,['X',1,0,0],['M',1,.5,0],['Y',0,.5,0],gamma],L:80,hi:7,nw:280,delta:.05,pinning:.0001}},
     {...triangle,id:'triangular_af',name:'Triangular Heisenberg',subtitle:'120° order',
       cue:'Follow the noncollinear spin waves and two-magnon continuum.',
       notes:String.raw`The $\sqrt3 \times \sqrt3$ cell splits the nearest neighbours into two bond orbits. Keep both $J$ values equal for the Heisenberg model. $K$ and $M$ refer to the original triangular zone.`,
@@ -131,8 +135,9 @@ const Examples=(()=>{
       S.addExchange(m,analysis,name||'J'+(i+1),[...values]);
     }
     const plan={...plan_for('square'),...e.plan,path:e.plan.path.map(q=>[...q])};
+    if (e.quartic) suggestions.set(m,e.quartic);
     return {version:3,model:S.rebuild(m),plan};
   }
-  return {entries,project};
+  return {entries,project,quartic_suggestion:m=>suggestions.get(m)};
 })();
 if (typeof module!=='undefined') module.exports=Examples;

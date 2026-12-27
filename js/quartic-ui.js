@@ -16,8 +16,20 @@ const QuarticUI=(()=>{
     return math_name(group.name)+' on '+esc(model.sites[a].name)+'–'+esc(model.sites[b].name)+
       ' couples longitudinal and transverse components. Quartic iteration would omit these three-boson terms.';
   }
-  function clear_inputs() {
+  function choice(p) {
+    if (p.linear||!model.sites.length) return '';
+    const bond=conflict(model);
+    if (bond) return '<details class="cell-info cubic-info"><summary>Self-consistency'+
+      '<span>'+tex('H_3\\ne 0')+'</span>'+icon('down')+'</summary><p>'+explain(bond)+'</p></details>';
+    return '<div class="field"><span>Self-consistency</span>'+
+      switches('sc',[['off','Off'],['quartic','Quartic']],p.self_consistent?'quartic':'off')+'</div>';
+  }
+  function disable(linear=false) {
     for (const k of Object.keys(quartic_defaults)) pending.delete(k);
+    const next={...plan,linear};
+    delete next.self_consistent;
+    for (const k of Object.keys(quartic_defaults)) delete next[k];
+    plan=next;persist();render();
   }
   function select(value) {
     if (running) return;
@@ -26,39 +38,39 @@ const QuarticUI=(()=>{
       expanded=!expanded;
       return render();
     }
-    if (value==='quartic' && (plan.linear||conflict(model))) return;
-    clear_inputs();
+    if (value==='off') return disable();
+    if (plan.linear||conflict(model)) return;
+    const suggestion=Examples.quartic_suggestion(model);
+    if (value==='suggestion'&&(!plan.self_consistent||!suggestion)) return;
+    const settings=value==='reset'?quartic_defaults:value==='suggestion'?suggestion:quartic_options(plan);
+    for (const k of Object.keys(settings)) pending.delete(k);
     expanded=true;
-    const settings=value==='reset'?quartic_defaults:quartic_options(plan);
-    calculationInput('self_consistent',value,{...settings,self_consistent:value==='off'?'':'quartic'});
+    calculationInput('self_consistent',value,{...settings,self_consistent:'quartic'});
   }
   function editor() {
-    pane.hidden=workspace!=='calculation'||plan.linear||!model.sites.length;
+    pane.hidden=workspace!=='calculation'||!plan.self_consistent||!model.sites.length;
     pane.inert=!!running;
     if (pane.hidden) {pane.replaceChildren();return false;}
-    const bond=conflict(model),active=plan.self_consistent==='quartic';
-    const heading='<h2>Self-consistency</h2>';
+    const bond=conflict(model),off=btn('sc:off','Turn off','small');
+    const heading='<h2>Quartic iteration</h2>';
     if (bond) {
-      const reason=explain(bond);
-      patch(pane,active?'<div class="row">'+heading+btn('sc:off','Turn off','small')+
-        '</div><p class="error">'+reason+'</p>':
-        '<details class="cell-info"><summary>'+heading+'<span class="muted">'+tex('H_3\\ne 0')+'</span>'+
-        icon('down')+'</summary><p>'+reason+'</p></details>');
-      return active;
+      patch(pane,'<div class="row">'+heading+off+'</div><p class="error">'+explain(bond)+'</p>');
+      return true;
     }
-    const cfg=quartic_options(plan);
+    const cfg=quartic_options(plan),hint=Examples.quartic_suggestion(model);
     const input=(key,label,aria)=>'<label><span>'+label+'</span>'+num(key,cfg[key],aria,false,String)+'</label>';
-    const toggle=active?btn('sc:toggle',icon('down'),'icon order-toggle',
-      'aria-label="Iteration settings" aria-expanded="'+expanded+'"'):'';
-    const controls=switches('sc',[['off','Off'],['quartic','Quartic']],active?'quartic':'off');
-    const settings=active&&expanded?
+    const toggle=btn('sc:toggle',icon('down'),'icon order-toggle',
+      'aria-label="Iteration settings" aria-expanded="'+expanded+'"');
+    const suggest=hint?btn('sc:suggestion','Use '+tex('\\mu='+quantity(hint.mu))+' meV, mixing '+hint.mixing,
+      'small','title="Use the suggested initial shift and mixing for this example"'):tex('\\mu')+' seeds the first solve only.';
+    const settings=expanded?
       '<div class="iteration-grid">'+input('mf_iter','Max iterations','Maximum iterations')+
       input('mu','Initial shift '+tex('\\mu')+' (meV)','Initial diagonal shift in meV')+
       input('mixing','Mixing','Mixing fraction')+input('mf_tol','Tolerance (meV)','Residual tolerance in meV')+'</div>'+
-      '<div class="row sc-help"><span>'+tex('\\mu')+' seeds the first solve only.</span>'+
+      '<div class="row sc-help">'+suggest+
       btn('sc:reset',icon('undo')+' Reset','small','title="Restore iteration defaults"')+'</div>':'';
-    const failed=active&&last_attempt?.model===model&&last_attempt.plan===plan;
-    patch(pane,'<div class="row sc-heading">'+heading+'<div class="inline">'+controls+toggle+'</div></div>'+
+    const failed=last_attempt?.model===model&&last_attempt.plan===plan;
+    patch(pane,'<div class="row sc-heading">'+heading+'<div class="inline">'+off+toggle+'</div></div>'+
       settings+(failed?'<p class="error" role="alert">'+esc(last_attempt.error)+'</p>':''));
     return false;
   }
@@ -108,5 +120,5 @@ const QuarticUI=(()=>{
     result.residuals.forEach((r,i)=>rows.push([i+1,r].join(',')));
     download(slug(result.model.name)+'-convergence.csv',rows.join('\n')+'\n','text/csv');
   }
-  return {editor,select,clear_inputs,attach,progress,failure,report,csv};
+  return {editor,select,choice,disable,attach,progress,failure,report,csv};
 })();

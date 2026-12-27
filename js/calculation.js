@@ -30,7 +30,7 @@ function measurement_settings(p) {
     '<details id="solver-settings" '+($('solver-settings')?.open||pending.get('pinning')?.error?'open':'')+'>'+
     '<summary>Solver settings<span class="muted" id="pin-status">'+pin_status(p.pinning??0)+'</span>'+icon('down')+'</summary>'+
     field('Order pinning '+tex('\\eta')+' (meV)',num('pinning',p.pinning??0,'Order pinning',false,String))+
-    field('Workers',choose('workers',choices,String(worker_limit),'Workers'))+
+    field('Workers',choose('workers',choices,String(worker_limit),'Workers'))+QuarticUI.choice(p)+
     '<p class="hint">Pinning shifts each local field along the ordered spin for this calculation. It can move low-energy features.</p></details>'+
     (p.temperature>0?'<p class="hint">Fixed order at '+decimal(p.temperature/kb_mev_per_k)+' K · '+tex('k_{\\mathrm B}T = '+quantity(decimal(p.temperature)))+' meV. Use a negative lower energy for neutron energy gain.</p>':'');
 }
@@ -351,10 +351,7 @@ function calculationAction(act,key) {
     case 'sc':return QuarticUI.select(key);
     case 'sc_csv':return QuarticUI.csv();
     case 'theory':
-      if (key==='linear'&&plan.self_consistent) {
-        QuarticUI.clear_inputs();
-        return calculationInput('linear',true,{linear:true,self_consistent:''});
-      }
+      if (key==='linear'&&plan.self_consistent) return QuarticUI.disable(true);
       return calculationInput('linear',key==='linear');
     case 'geometry':
       if (plan.kind!==key) pending.clear();

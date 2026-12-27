@@ -695,9 +695,8 @@ dialog::backdrop {background:#1d1d1d40}
 aside.more #quartic-tools:not([hidden]) {box-shadow:0 -6px 12px -7px #1323324d;z-index:2}
 aside.more #quartic-tools:not([hidden])~#foot {box-shadow:none}
 #quartic-tools .order-toggle {position:static}
-#quartic-tools .cell-info {margin:0;border:0;padding:0}
-#quartic-tools .cell-info summary {color:var(--ink)}
-#quartic-tools .cell-info summary span {margin-left:auto}
+#solver-settings .cubic-info summary {color:var(--muted)}
+#solver-settings .cubic-info summary span {margin-left:auto}
 #quartic-tools p {margin:6px 0 0;font-size:14px;line-height:1.35}
 .sc-heading {flex-wrap:wrap}
 .sc-heading>.inline {gap:5px;margin-left:auto}
@@ -710,6 +709,6 @@ aside.more #quartic-tools:not([hidden])~#foot {box-shadow:none}
 .sc-report div {color:var(--muted);margin-top:3px}
 @media(max-width:400px) {
   #quartic-tools h2 {font-size:16px}
-  #quartic-tools .switch button {padding-inline:6px}
+  .sc-help .small {padding-inline:6px}
   #quartic-tools .order-toggle {width:22px;min-width:22px}
 }
