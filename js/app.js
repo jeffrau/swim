@@ -259,7 +259,7 @@ function orderSection() {
   const colours=Sublattices.classify(display_sites(model));
   const color=Sublattices.moment_colour(colours.by_site[site],view.options.sublattices&&colours.groups.length>1);
   const direction=vector('sites.'+site+'.order',s.order,'n');
-  return block('Magnetic order <span class="order-name" style="--color:'+color+'">'+esc(s.name)+'</span>',
+  return block('Spin direction <span class="order-name" style="--color:'+color+'">'+esc(s.name)+'</span>',
     (model.spin_axes?'<p class="hint">Order in spin axes · field in laboratory axes</p>':'')+
     '<div id="direction" title="Enter three components or paste a vector. Press Enter to normalize.">'+axisLabels()+direction+'</div>',
     btn('reverseSite:'+site,icon('flipSpin')+'Flip spin','small'));
@@ -291,15 +291,14 @@ function supercellPanel() {
       '<p class="hint">'+(!periodic.length?'Finite cluster · no periodic directions':
         draft.preview.cell.open?'Periodic along '+periodic.map(i=>'abc'[i]+'′').join(', ')+' · '+periodic.length+'D grid':
         'The path and plane will keep their physical momenta.')+'</p>'+
-      (model.symmetry?'<p class="hint">The enlarged model uses unconstrained sites and the expanded exchange tensors.</p>':'')+
-      btn('applySupercell','Apply supercell','primary'));
+      (model.symmetry?'<p class="hint">The enlarged model uses unconstrained sites and the expanded exchange tensors.</p>':''));
   } catch (err) {
     if (!repeat && !norm(draft.axis)) description=axisLabels()+vector('draft.axis',draft.axis,'u');
     preview='<p class="error">'+esc(err.message)+'</p>';
   }
   return block('Magnetic supercell',method+
     '<p class="hint">'+(repeat?'Copy the existing order along each translation.':'Enter k in reciprocal lattice units. Fractions work.')+'</p>'+
-    controls+description,btn('tab:lattice','Cancel','small'))+preview;
+    controls+description)+preview;
 }
 function linkTitle(l) {
   return esc(model.sites[l.a].name)+' → '+esc(model.sites[l.b].name)+' &nbsp; '+coord(l.shift)+
@@ -347,12 +346,9 @@ function draftPanel() {
     '<p class="hint">Pick two sites in the view, including neighbouring cells, or enter the translation below.</p>'+
     field('From',choose('draft.link.a',items,link.a,'From site'))+field('To',choose('draft.link.b',items,link.b,'To site'))+
     axisLabels('abc')+vector('draft.link.shift',link.shift,'Δ',model.cell.dimension);
-  if (draft.index!=null) return block('Edit bond in '+mathematical(model.groups[group].name),
-    body+'<div class="row">'+btn('applyLink','Apply bond','primary')+'</div>',btn('cancelGroup','Cancel','small'));
-  return block('New exchange',switches('mode',[['shell','Neighbour shell'],['link','Single bond']],mode)+body,
-    btn('cancelGroup','Cancel','small'))+
-    block('Interaction <small>(meV)</small>',exchangeFields(draft,'draft')+
-    '<div class="row">'+btn('commitGroup','Add exchange','primary',mode==='shell'&&shell<0?'disabled':'')+'</div>');
+  if (draft.index!=null) return block('Edit bond in '+mathematical(model.groups[group].name),body);
+  return block('New exchange',switches('mode',[['shell','Neighbour shell'],['link','Single bond']],mode)+body)+
+    block('Interaction <small>(meV)</small>',exchangeFields(draft,'draft'));
 }
 function exchangesPanel() {
   if (model.symmetry) return SymmetryUI.exchanges();
@@ -364,16 +360,27 @@ function exchangesPanel() {
     block('Bonds per cell','<p class="hint">Each offset translates the second site by whole cells along <i>a</i>, <i>b</i> and <i>c</i>.</p>'+
     g.links.map((l,i)=>'<div class="row bond-row'+(pickedBond?.key===Model.key(l)?' picked':'')+'"><span>'+linkTitle(l)+'</span><span class="inline"><span class="muted"><i>d</i> = '+fmt(Model.distance(model,l))+'</span>'+
     (g.links.length>1?btn('split:'+i,'Split','small','title="Move to a separate exchange"'):'')+
-    tool('editLink:'+i,'edit','Edit bond')+tool('deleteLink:'+i,'close','Remove bond')+'</span></div>').join(''),
+    tool('editLink:'+i,'edit','Edit bond')+tool('deleteLink:'+i,'trash','Remove bond')+'</span></div>').join(''),
     btn('flip','Reverse','small'));
+}
+function modelFooter() {
+  if (!draft) return '<div class="inline">'+tool('undo','undo','Undo',!historyBack.length)+tool('redo','redo','Redo',!historyNext.length)+
+    '<span class="status">'+(saved?icon('check')+'Saved locally':'In memory')+'</span></div>'+btn('calculate','Plan calculation '+icon('arrow'),'primary');
+  const {mode,index,shell,preview}=draft;
+  const cancel=mode==='supercell'?'cancelSupercell':mode==='wyckoff'?'cancelOrbit':'cancelGroup';
+  const apply=mode==='supercell'?btn('applySupercell','Apply supercell','primary',preview?'':'disabled'):
+    mode==='wyckoff'?btn('commitOrbit','Add position','primary',preview?'':'disabled'):
+    mode==='link' && index!=null?btn('applyLink','Apply bond','primary'):
+    btn('commitGroup','Add exchange','primary',mode==='shell'&&shell<0?'disabled':'');
+  return '<span class="inline draft-label">'+icon('edit')+'Draft</span><div class="inline draft-actions">'+btn(cancel,'Cancel')+apply+'</div>';
 }
 function showModel(reset=false) {
   $('panel').inert=false;
   const items=[['lattice','cube'],['sites','sites'],['exchanges','bond']];
   patch($('tabs'),items.map(([k,id])=>btn('tab:'+k,icon(id)+titleCase(k),'','aria-pressed="'+(tab===k)+'"')).join(''));
-  patch($('foot'),'<div class="inline">'+tool('undo','undo','Undo',!historyBack.length)+tool('redo','redo','Redo',!historyNext.length)+
-    '<span class="status">'+(saved?'Saved locally':'In memory')+'</span></div>'+btn('calculate','Plan calculation '+icon('arrow'),'primary'));
+  // Build the preview first so its validation determines the available action.
   patch($('panel'),({lattice:latticePanel,sites:sitesPanel,exchanges:exchangesPanel})[tab]());
+  patch($('foot'),modelFooter());
   const displayed=draft?.preview||model;
   $('field-toggle').hidden=!displayed.sites.some(s=>norm(s.field)>0);
   $('title').textContent=displayed.name;
@@ -421,8 +428,24 @@ function render(reset=false) {
   if (editing) showModel(reset);
   else showCalculation();
   restore_inputs();
+  requestAnimationFrame(panelScroll);
 }
 
+function panelScroll() {
+  const panel=$('panel'),aside=panel.parentElement;
+  const more=panel.scrollHeight>panel.clientHeight+panel.scrollTop+2;
+  const energy=more && panel.querySelector('[data-set="lo"]')?.closest('.block');
+  aside.classList.toggle('more',more);
+  aside.classList.toggle('above',panel.scrollTop>2);
+  aside.classList.toggle('energy-below',!!energy && energy.getBoundingClientRect().top+40>panel.getBoundingClientRect().bottom);
+}
+$('panel').addEventListener('scroll',panelScroll,{passive:true});
+$('panel').addEventListener('toggle',panelScroll,true);
+new ResizeObserver(panelScroll).observe($('panel'));
+
+function canLeaveDraft() {
+  return !draft || confirm('Discard this draft and switch views?');
+}
 function goTab(name) {
   pending.clear();
   if (draft?.preview) view.fit();
@@ -520,11 +543,15 @@ function handleAction(action) {
   if (act==='constraint' || model.symmetry && SymmetryUI.actions.includes(act)) return SymmetryUI.action(act,k);
   switch (act) {
     case 'find_minimum':return find_minimum();
+    case 'toggle_order':return toggle_order();
     case 'stop_minimum':stop_minimum();return show_order_tools();
     case 'domains':return toggle_domains();
     case 'domain_step':return select_domain(i);
     case 'resetCell':return edit(Model.resetCell,true);
-    case 'tab': return goTab(k);
+    case 'tab':
+      if (draft && (tab===k || !canLeaveDraft())) return;
+      return goTab(k);
+    case 'cancelSupercell':return goTab('lattice');
     case 'undo': case 'redo': return undoRedo(act==='undo');
     case 'site':return selectSite(i);
     case 'place':site=i;render();return placeSite(i);
@@ -890,12 +917,13 @@ resize.onpointermove=e=>{if (resize.hasPointerCapture(e.pointerId)) setWidth(inn
 resize.ondblclick=()=>document.documentElement.style.removeProperty('--side');
 resize.onkeydown=e=>{if (['ArrowRight','ArrowLeft'].includes(e.key)) setWidth(document.querySelector('aside').clientWidth+(e.key==='ArrowLeft'?15:-15));};
 window.addEventListener('keydown',e=>{
+  if (document.querySelector('dialog[open],:popover-open')) return;
   if (e.key==='Escape') {
     if (pending.size) {pending.clear();return render();}
     document.querySelector('main').classList.remove('expanded');
     if (draft && workspace==='model') goTab(tab);
   }
-  if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z' && workspace==='model' && e.target.tagName!=='INPUT') {
+  if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z' && workspace==='model' && !draft && e.target.tagName!=='INPUT') {
     e.preventDefault(); undoRedo(!e.shiftKey);
   }
 });
@@ -956,7 +984,7 @@ $('examples').onclick=()=>{
 };
 $('example-list').onclick=e=>{
   const el=e.target.closest('[data-example]');
-  if (!el) return;
+  if (!el || !canLeaveDraft()) return;
   const project=Examples.project(el.dataset.example);
   $('library').close();
   SymmetryUI.resetSelection();
@@ -971,10 +999,19 @@ function starterId() {
   if (JSON.stringify(start)===JSON.stringify(model)) return id;
 }
 function startModel(id,spin) {
+  if (!canLeaveDraft()) return;
   $('library').close();replace(Model.template(id,spin),true,defaultPlan(id));$('panel').scrollTop=0;
 }
 $('templates').onclick=e=>{const el=e.target.closest('[data-model]');if(el)startModel(el.dataset.model);};
 $('blank').onclick=()=>startModel('blank');
+for (const [menu,trigger] of [['menu','save'],['exports-menu','export-plot']]) {
+  $(menu).addEventListener('beforetoggle',e=>{
+    if (e.newState!=='open') return;
+    const rect=$(trigger).getBoundingClientRect();
+    $(menu).style.right=(innerWidth-rect.right)+'px';
+    $(menu).style.top=(rect.bottom+6)+'px';
+  });
+}
 $('save').onclick=()=>{
   if (pending.size && workspace!=='results') return guard_inputs();
   const menu=$('menu');
@@ -1003,6 +1040,7 @@ async function openFile(file) {
   if (!file) return;
   try {
     const p=readProject(await file.text());
+    if (!canLeaveDraft()) return;
     replace(p.model,true,p.plan);
   } catch(e) {message('Could not open model. '+e.message);}
 }
@@ -1010,6 +1048,10 @@ $('file').onchange=e=>{openFile(e.target.files[0]);e.target.value='';};
 window.addEventListener('dragover',e=>e.preventDefault());
 window.addEventListener('drop',e=>{e.preventDefault();openFile(e.dataTransfer.files[0]);});
 function route() {
+  if (draft && (location.hash==='#model' || !canLeaveDraft())) {
+    history.replaceState(null,'','#model');
+    return;
+  }
   pending.clear();
   const requested=location.hash.slice(1);
   workspace=['model','calculation','results'].includes(requested)?requested:'model';

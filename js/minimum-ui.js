@@ -1,6 +1,16 @@
 "use strict";
 let minimum_job=null;
 const minima=new WeakMap(),domain_views=new WeakMap();
+const small_editor=matchMedia('(max-width:850px), (max-height:925px)');
+let compact_order=small_editor.matches;
+
+function toggle_order(compact=!compact_order) {
+  const pane=$('order-tools');
+  compact_order=compact && !pane.querySelector('[aria-invalid=true]');
+  pane.classList.toggle('compact-order',compact_order);
+  pane.querySelector('.order-toggle')?.setAttribute('aria-expanded',String(!compact_order));
+}
+small_editor.addEventListener('change',()=>toggle_order(small_editor.matches));
 
 function domain_label(order,index) {
   const name='Domain '+(index+1);
@@ -22,11 +32,14 @@ function show_order_tools() {
     result?'<span class="minimum-info" title="Local search · S = '+fmt(model.spin)+' · Residual '+result.residual.toExponential(2)+'">'+
       result.message+'<span class="minimum-energy"><i>E</i> = '+Number(result.energy.toPrecision(7))+' meV/cell</span></span>':
     '';
-  let html='<div class="row"><h2>Magnetic order</h2><div class="inline">'+
+  pane.classList.toggle('compact-order',compact_order);
+  let html='<div class="row order-head"><h2>Magnetic order</h2>'+
+    '<span class="spin-summary"><i>S</i> = '+fmt(model.spin)+'</span><div class="inline">'+
     btn('domains','Domains','small','aria-expanded="'+!!view+'" '+(active||!model.sites.length?'disabled':''))+
     (active?btn('stop_minimum','Stop','small search'):
       btn('find_minimum','Find minimum','small search',(can_run?'':'disabled ')+
         'title="Relax the periodic spin order from five starting points"'))+
+    btn('toggle_order',icon('down'),'icon order-toggle','title="Magnetic order settings" aria-label="Magnetic order settings" aria-expanded="'+!compact_order+'"')+
     '</div></div><div class="row order-settings">'+
     '<label class="inline">Spin length <i>S</i>'+num('spin',model.spin,'Spin length',!!active)+'</label>'+
     '<div class="order-status muted" role="status">'+status+'</div></div>';
@@ -98,12 +111,13 @@ function find_minimum() {
   // Fast jobs should make just one visible edit. Longer jobs update only
   // the fixed order controls, leaving the editor, camera and focus alone.
   job.timer=setTimeout(()=>{
-    if (minimum_job===job) {job.visible=true;show_order_tools();}
+    if (minimum_job===job) {job.visible=true;compact_order=false;show_order_tools();}
   },120);
   function finish(result,error) {
     if (job!==minimum_job) return;
     stop_minimum();
     if (job.model!==model) return;
+    compact_order=false;
     if (error) {show_order_tools();message(error);return;}
     const {order,initial_energy,energy,residual,converged}=result;
     if (!converged || energy>initial_energy+Math.abs(initial_energy)*1e-12) {

@@ -41,7 +41,7 @@ const Cut=(()=>{
     const name=ticks?.find(t=>t[1]===x[selected])?.[0];
     const q=p.kind==='path'?'Q = '+coord(Model.grid_rlu(result.points[selected],p.L)):
       '|Q| = '+format(x[selected])+' Å⁻¹';
-    const edges=continuum&&result.edges?' · '+result.edges.map(edge=>format(edge[selected])).join(' – ')+' meV':'';
+    const edges=continuum&&result.edges?' · '+result.edges.map(edge=>format(edge[selected])).join(' – ')+' meV':'';
     $('cut-position').textContent=(name?name+' · ':'')+q+edges;
     $('cut-position').title='Column '+(selected+1)+' of '+x.length;
     $('cut-prev').disabled=selected===0;$('cut-next').disabled=selected===x.length-1;
@@ -175,7 +175,10 @@ const Cut=(()=>{
     ctx.font='15px STIX, serif';
     ctx.fillText(radial()?'|Q| (Å⁻¹)':'Energy (meV)',(left+right)/2,h-10);
     ctx.save();ctx.translate(11,(top+bottom)/2);ctx.rotate(-Math.PI/2);
-    ctx.fillText(radial()?'Integrated intensity':'Intensity',0,0,Math.max(10,bottom-top-20));ctx.restore();
+    // Leave room for both editable axis limits and a gap beside the label.
+    const label_width=Math.max(10,bottom-top-36);
+    if (radial() && label_width<120) ctx.font='13px STIX, serif';
+    ctx.fillText(radial()?'Integrated intensity':'Intensity',0,0,label_width);ctx.restore();
     ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
     if (radial()) {
       const at=X(y[selected]);

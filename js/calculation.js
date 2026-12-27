@@ -107,7 +107,8 @@ function grid_note(m,p) {
   } catch {} // The invalid path or raster is already marked in the editor.
   const count=grid_count(m,p);
   return '<details class="grid-note"><summary>'+count.toLocaleString()+
-    ' internal '+(count===1?'momentum':'momenta')+' · grid + output '+decimal(minimum/2**20)+' MiB/worker</summary>'+
+    ' internal '+(count===1?'momentum':'momenta')+' · '+Number((minimum/2**20).toPrecision(3))+' MiB/worker</summary>'+
+    '<p>The grid and output require at least '+decimal(minimum/2**20)+' MiB per worker.</p>'+
     '<p>Grid lengths divide the corresponding primitive reciprocal axes into equal steps. Their product is the number of internal momenta.</p>'+
     '<p>Each worker also needs temporary arrays. Their size depends on the bands, broadening and temperature. Check the peak heap size in Results.</p>'+
     '<p>Each worker can grow within the 4 GiB wasm32 address space. Available memory may be lower. Fewer workers reduce total memory use.</p>'+sampling+
@@ -149,7 +150,7 @@ function measurePanel(summary) {
     const layout=' style="--coords:'+axes.length+'"';
     const rows=p.path.map(([name,...point],i)=>'<div class="path-row"'+layout+'>'+textBox('path.'+i+'.0',name,'Label '+(i+1))+
       axes.map(j=>num('path.'+i+'.'+(j+1),point[j],'Point '+(i+1)+' '+'hkl'[j])).join('')+
-      tool('remove:'+i,'close','Remove point '+(i+1))+'</div>').join('');
+      tool('remove:'+i,'trash','Remove point '+(i+1))+'</div>').join('');
     const markers=zone_geometry?.points.map(({row},i)=>btn('zone_point:'+i,esc(row[0]),'',
       'title="'+esc(coord(row.slice(1)))+'" aria-label="Append '+esc(row[0])+'"')).join('');
     const L=suggested_grid(p);
@@ -199,7 +200,7 @@ function intensity_controls() {
   return '<div class="inline colour-tools">'+choose('palette',palette_options,signed?signed_palette:palette,'Colour scale')+
     '<div title="'+(signed?'Symmetric logarithmic scale for signed intensity':'Intensity scale')+'">'+
     switches('colour_scale',[['linear','Lin'],['log','Log']],logarithmic?'log':'linear')+'</div>'+
-    btn('auto_colour','Auto','small','title="'+hint+'" aria-pressed="'+!limits[scale_key()]+'"')+'</div>';
+    btn('auto_colour',icon('check')+'Auto','','title="'+hint+'" aria-pressed="'+!limits[scale_key()]+'"')+'</div>';
 }
 function axis_text(v) {
   if (v && Math.abs(v)<.001) return v.toExponential();
@@ -245,6 +246,9 @@ for (const axis of document.querySelectorAll('.axis-window')) {
   axis.onkeydown=e=>$('panel').onkeydown(e);
   axis.onfocusin=e=>{if (e.target.tagName==='INPUT') e.target.select();};
 }
+$('exports-menu').onclick=e=>{
+  if (e.target.closest('button')) $('exports-menu').hidePopover();
+};
 $('plot-tools').onchange=e=>{
   if (e.target.id==='show-modes') Cut.overlay=e.target.checked;
   else if (e.target.id==='show-continuum') {
@@ -306,6 +310,12 @@ function calculationInput(path,value,values={[path]:value}) {
 
 function calculationAction(act,key) {
   switch (act) {
+    case 'energy': {
+      const lo=$('panel').querySelector('[data-set="lo"]');
+      lo.closest('.block').scrollIntoView({block:'nearest'});
+      lo.focus({preventScroll:true});
+      return;
+    }
     case 'theory':return calculationInput('linear',key==='linear');
     case 'geometry':
       if (plan.kind!==key) pending.clear();
@@ -427,6 +437,7 @@ function worker_summary({worker_count,worker_heaps}) {
 function showCalculation() {
   const planning=workspace==='calculation';
   const tabs=$('tabs'),panel=$('panel'),foot=$('foot');
+  $('plot-tools').classList.toggle('result-tools',!planning && !!result);
   $('readout').textContent='';
   $('readout').classList.toggle('floating',!planning && !!result && result.plan.kind!=='path');
   $('readout').removeAttribute('style');
@@ -471,7 +482,8 @@ function showCalculation() {
     // Blurring an input commits it between mousedown and click. Keep the
     // original button alive until the browser delivers that click.
     patch(foot,running?progress_bar():
-      btn('back','Back to model')+btn('run',icon('play')+' Run','primary',problem?'disabled':''));
+      btn('back','Back to model')+btn('energy','Energy'+icon('down'),'energy-jump','title="Show energy settings"')+
+      btn('run',icon('play')+' Run','primary',problem?'disabled':''));
     if (running) show_progress(running);
   } else if (!result) {
     $('plot-tools').replaceChildren();
@@ -484,7 +496,7 @@ function showCalculation() {
     const p=result.plan,path=p.kind==='path';
     const stale=JSON.stringify([model,plan])!==JSON.stringify([result.model,p]);
     const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
-    const selector=p.linear?'':'<div id="contribution" role="group" aria-label="Scattering contribution">'+
+    const selector=p.linear?'<b>LSWT</b>':'<div id="contribution" role="group" aria-label="Scattering contribution">'+
       switches('channel',contribution_names.map((name,i)=>[i,name]),contribution)+'</div>';
     const overlay=path?'<div class="inline overlays"><label class="inline overlay-choice" title="Show all linear spin-wave energies on the spectrum and cut">'+
       '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'>'+(p.linear?' Bands':' LSWT')+'</label>'+
@@ -493,7 +505,8 @@ function showCalculation() {
       (result.onsets?'<label class="inline overlay-choice" title="Dashed thresholds for individual band pairs" '+(Cut.continuum?'':'hidden')+'>'+
         '<input type="checkbox" id="show-onsets" '+(Cut.onsets?'checked':'')+'> Onsets</label>':'')+'</div>':'';
     patch($('plot-tools'),selector+overlay+(plane?switches('plane_view',plane_bases,plane_view):'')+
-      '<div class="inline exports">'+btn('csv',icon('save')+' CSV')+btn('image',icon('save')+' PNG')+'</div>'+intensity_controls());
+      intensity_controls()+'<button id="export-plot" popovertarget="exports-menu">'+icon('save')+'Export'+icon('down')+'</button>');
+    patch($('exports-menu'),btn('csv',icon('save')+(plane?'Plane CSV':'Spectrum CSV'))+btn('image',icon('save')+'Plot PNG'));
     chart.setAttribute('aria-label',contribution_names[contribution]+' · '+geometries[p.kind]);
     patch(panel,block('Calculation',
       (stale?'<p class="error">The model or plan has changed since this run.</p>':'')+precisionNote(result.model,p)+
@@ -512,7 +525,7 @@ function showCalculation() {
         plane?'<p>'+(plane_view==='cartesian'?'Cartesian (Å⁻¹)':'Primitive HKL (r.l.u.)')+' · '+(plane.sampling==='cells'?'Grid cells':'Linear interpolation')+'</p>'+
           '<p>O = '+coord(plane.origin)+'</p><p>u = '+coord(plane.u)+'</p><p>v = '+coord(plane.v)+'</p>':
         '<p>|Q| = '+p.powder.min+' to '+p.powder.max+' Å⁻¹</p>'));
-    patch(foot,btn('plan','Edit calculation')+btn('back','Model'));
+    patch(foot,btn('back','Back to model')+btn('plan','Edit calculation '+icon('arrow'),'primary'));
   }
   axis_controls();Cut.setup();
   requestAnimationFrame(drawPlot);
@@ -530,7 +543,7 @@ function site_results({model,expectations}) {
   }).join('');
   return block('Ordered spin','<div class="site-head"><span>Site</span>'+site_labels.density+site_labels.ordered+'</div>'+rows+
     (expectations.some(e=>e.density>=model.spin)?'<p class="error">The reduction reaches or exceeds S. Check the assumed order and spin-wave approximation.</p>':''),
-    btn('site_csv','CSV','small','title="Export per-site spin and boson averages"'));
+    btn('site_csv',icon('save')+'Site CSV','small','title="Export per-site spin and boson averages"'));
 }
 function save_sites() {
   const {model,expectations,plan:p}=result;

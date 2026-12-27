@@ -91,11 +91,11 @@
       </div>
       <section id="cut-panel" hidden aria-label="Selected cut">
         <div class="row cut-heading">
-          <div class="inline">
-            <select id="powder-cut" aria-label="Powder cut" hidden>
-              <option value="energy">Energy cut</option>
-              <option value="integral">Window integral</option>
-            </select>
+          <select id="powder-cut" aria-label="Powder cut" hidden>
+            <option value="energy">Energy cut</option>
+            <option value="integral">Window integral</option>
+          </select>
+          <div class="inline cut-nav">
             <button class="icon previous" id="cut-prev" aria-label="Previous column"><span data-icon="right"></span></button>
             <button class="icon" id="cut-next" aria-label="Next column"><span data-icon="right"></span></button>
             <span id="cut-position"></span>
@@ -131,14 +131,15 @@
     </section>
     <div id="resize" role="separator" aria-label="Resize editor" tabindex="0" aria-orientation="vertical"></div>
     <aside>
-      <div id="tabs" class="switch"></div>
+      <div id="tabs" class="tabs"></div>
       <div id="panel"></div>
       <section class="minimum" id="order-tools" aria-label="Magnetic order" hidden></section>
       <div id="feedback" role="status" hidden></div>
       <div id="foot" class="row"></div>
     </aside>
   </main>
-  <div id="menu" popover></div>
+  <div id="menu" class="file-menu" popover></div>
+  <div id="exports-menu" class="file-menu" popover></div>
   <div id="context" role="menu" popover></div>
   <dialog id="library" aria-labelledby="library-heading">
     <div class="row">
@@ -146,7 +147,7 @@
       <div class="inline"><button id="blank"><span data-icon="plus"></span>Blank unit cell</button>
         <button class="icon" aria-label="Close" data-close><span data-icon="close"></span></button></div>
     </div>
-    <div class="library-tabs">
+    <div class="tabs library-tabs">
       <button id="models-tab" aria-controls="models" aria-pressed="true">Spin-wave models</button>
       <button id="lattices-tab" aria-controls="templates" aria-pressed="false">Starting lattices</button>
     </div>

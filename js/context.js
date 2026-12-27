@@ -40,7 +40,7 @@ function open_context(hit,x,y) {
     }
     item('Centre on bond','centre',()=>view.centre(mul(add(a.p,b.p),.5)));
   } else if(!draft) {
-    if (model.sites.length) item('Magnetic order','flipSpin',()=>selectSite(site,true));
+    if (model.sites.length) item('Edit spin direction','flipSpin',()=>selectSite(site,true));
     item('Add site','sites',()=>handleAction('addSite'));
     if (model.sites.length) item('Add exchange','bond',()=>handleAction('addGroup'));
   }

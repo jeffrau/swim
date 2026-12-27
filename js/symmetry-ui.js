@@ -76,9 +76,8 @@ function sites() {
   const detail=block(adding?'New Wyckoff position':wyLabel(w)+'   ('+w[2]+')',
     selector+'<p class="hint">'+label(g)+' · Site symmetry '+w[3]+' · '+w[0]+' per conventional cell</p>'+
     (fields?'<div class="parameters">'+fields+'</div>':'')+
-    (warning?'<p class="error">'+esc(warning)+'</p>':'')+
-    (adding?'<div class="row">'+btn('commitOrbit','Add position','primary',warning?'disabled':'')+'</div>':''),
-    adding?btn('cancelOrbit','Cancel','small'):tool('deleteOrbit','trash','Remove Wyckoff position and its exchanges'));
+    (warning?'<p class="error">'+esc(warning)+'</p>':''),
+    adding?'':tool('deleteOrbit','trash','Remove Wyckoff position and its exchanges'));
   const list=points?block('Primitive cell','<div class="column-head"><span>Site</span><i>a</i><i>b</i><i>c</i></div>'+
     points.map((s,j)=>{
       const row=labelOf(s)+s.position.map(x=>'<span>'+fmt(x)+'</span>').join('');
@@ -138,8 +137,7 @@ function exchanges() {
     const option=draft.options[draft.index];
     header=block('New exchange','<div class="orbit-select">'+choose('draft.index',opts,draft.index,'Bond orbit')+'</div>'+
       '<div class="row"><span class="hint">Distance '+fmt(option.distance)+' · '+plural(option.members.length,'equivalent bond')+'</span>'+
-        btn('more_shells','More shells','small')+'</div>',
-      btn('cancelGroup','Cancel','small'));
+        btn('more_shells','More shells','small')+'</div>');
   } else {
     if (!model.sites.length) return orbits();
     header=block('Exchange orbits',groupList(),plus('addGroup','Add exchange'));
@@ -151,8 +149,7 @@ function exchanges() {
   const coefficients=block('Independent coefficients',
     field('Name',textBox(prefix+'.name',term.name,'Exchange name'))+
     '<p class="hint">Reference bond &nbsp; '+esc(bond(analysis.ref))+' &nbsp;·&nbsp; meV</p>'+
-    '<div class="parameters">'+fields+'</div>'+
-    (adding?'<div class="row">'+btn('commitGroup','Add exchange','primary')+'</div>':''),
+    '<div class="parameters">'+fields+'</div>',
     adding?'':tool('deleteGroup','trash','Remove exchange orbit'));
   return header+coefficients+matrixPanel(analysis,term.values);
 }
