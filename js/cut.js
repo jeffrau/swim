@@ -20,6 +20,18 @@ const Cut=(()=>{
     geometry=drag=read=null;
     $('cut-readout').hidden=true;
   }
+  // Both legends use the same swatches. The map shows one channel at a
+  // time while the cut can display any combination of curves.
+  function legend_buttons(selected_channel) {
+    const single=selected_channel!==undefined;
+    return styles.map(([name,color,dash],i)=>{
+      const action=single?'data-act="channel:'+i+'"':'data-line="'+i+'"';
+      const pressed=single?selected_channel===i:visible[i];
+      return '<button '+action+' aria-pressed="'+pressed+'" title="'+(single?'Plot ':'Show or hide ')+name+'">'+
+        '<svg viewBox="0 0 20 6" width="20" height="6" aria-hidden="true"><path d="M0 3H20" stroke="'+color+
+        '" stroke-width="2" stroke-dasharray="'+(dash.join(' ')||'none')+'"/></svg>'+name+'</button>';
+    }).join('');
+  }
   function setup() {
     geometry=null;cursor.hidden=true;
     map.tabIndex=active()?0:-1;
@@ -29,10 +41,7 @@ const Cut=(()=>{
     map.setAttribute('aria-label','Select a column for a constant momentum cut. Use left and right arrows to step.');
     $('cut-title').textContent='Energy cut';
     canvas.setAttribute('aria-label',radial()?'Window integral versus momentum magnitude':'Intensity versus energy');
-    patch(legend,styles.map(([name,color,dash],i)=>
-      '<button data-line="'+i+'" aria-pressed="'+visible[i]+'" title="Show or hide '+name+'">'+
-      '<svg viewBox="0 0 20 6" width="20" height="6" aria-hidden="true"><path d="M0 3H20" stroke="'+color+
-      '" stroke-width="2" stroke-dasharray="'+(dash.join(' ')||'none')+'"/></svg>'+name+'</button>').join(''));
+    patch(legend,legend_buttons());
     update();
   }
   function set_geometry(box) {
@@ -236,6 +245,6 @@ const Cut=(()=>{
   };
   canvas.onpointerleave=()=>{$('cut-readout').hidden=true;};
   new ResizeObserver(draw).observe(canvas);
-  return {setup,reset,set_geometry,draw,draw_modes,fit,auto,set_limit,get overlay(){return overlay;},
+  return {setup,reset,legend_buttons,set_geometry,draw,draw_modes,fit,auto,set_limit,get overlay(){return overlay;},
     set overlay(show){overlay=show;drawPlot();},get index(){return selected;}};
 })();

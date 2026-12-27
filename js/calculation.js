@@ -7,7 +7,6 @@ let limits={},logarithmic=false,plane_view='primitive',show_zones=true;
 const plane_bases=[['primitive','HKL'],['cartesian','Cartesian']];
 const scale_key=()=>contribution+(logarithmic?'_log':'_linear');
 const geometries={path:'Momentum path',plane:'Momentum plane',powder:'Powder average'};
-const channels=['Total','TT','LL','TL'];
 const projections={neutron:'Unpolarized neutrons',trace:'Spin trace'};
 const labels={path:'Path',plane:'Plane',powder:'Powder'};
 let temperature_unit='K',worker_limit=0;
@@ -158,7 +157,7 @@ function intensity_controls() {
 }
 function selected_modes() {
   return block('Selected momentum',
-    '<div class="mode-row"><small>Linear modes · meV</small><span id="mode-energies"></span></div>'+
+    '<div class="mode-row"><small>LSWT · meV</small><span id="mode-energies"></span></div>'+
     '<div class="mode-row"><small>Two-magnon sum · meV</small><span id="pair-edges"></span></div>');
 }
 function axis_text(v) {
@@ -166,9 +165,11 @@ function axis_text(v) {
   return String(v);
 }
 function axis_controls() {
-  const axis=$('axis-window'),colour=$('colour-window');
+  const axis=$('axis-window'),colour=$('colour-window'),legend=$('map-legend');
   axis.hidden=workspace!=='results'||!result||result.plan.kind==='plane';
-  colour.hidden=workspace!=='results'||!result?.y;
+  legend.hidden=colour.hidden=workspace!=='results'||!result?.y;
+  if (legend.hidden) legend.replaceChildren();
+  else patch(legend,Cut.legend_buttons(contribution));
   if (axis.hidden) axis.replaceChildren();
   else patch(axis,num('y_max',energy_limits[1],'Y max',false,String)+
     num('y_min',energy_limits[0],'Y min',false,String)+
@@ -399,7 +400,7 @@ function showCalculation() {
 
     const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
     patch($('plot-tools'),(plane?switches('plane_view',plane_bases,plane_view):'')+(path?'<label class="inline overlay-choice" title="Show all linear spin-wave energies on the spectrum and cut">'+
-      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'> Linear spin waves</label>':'')+btn('csv',icon('save')+' CSV')+btn('image',icon('save')+' PNG')+intensity_controls());
+      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'> LSWT</label>':'')+btn('csv',icon('save')+' CSV')+btn('image',icon('save')+' PNG')+intensity_controls());
     patch(panel,block('Calculation',
       (stale?'<p class="error">The model or plan has changed since this run.</p>':'')+precisionNote(result.model,p)+
       '<h3>'+esc(result.model.name)+'</h3><p>'+geometries[p.kind]+' · '+projections[p.channel]+'</p>'+
@@ -409,11 +410,9 @@ function showCalculation() {
         ' · '+plural(result.worker_count,'worker')+'</p>'+
       '<p class="hint">L = '+p.L+' · '+p.nw+' energies · δ = '+p.delta+' meV</p>'+
       (path?'':'<p class="hint">'+(p.kind==='plane'?'Integrated over ':'Energy window ')+p.lo+' – '+p.hi+' meV · '+result.solves.toLocaleString()+' grid points</p>')+
-      (p.pinning?'<p class="hint">Pinning '+p.pinning+' meV · Check low-energy features against smaller pinning.</p>':''))+
-      block('Contribution',switches('channel',channels.map((s,i)=>[i,s]),contribution)+
-        (result.negative && !contribution?'<p class="hint">The nonlinear total reaches '+decimal(result.negative)+
-        '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':'')+
-        '<p class="hint">Total = TT + LL + TL. The mixed term can be negative.</p>')+
+      (p.pinning?'<p class="hint">Pinning '+p.pinning+' meV · Check low-energy features against smaller pinning.</p>':'')+
+      (result.negative && !contribution?'<p class="hint">The nonlinear total reaches '+decimal(result.negative)+
+        '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':''))+
       (path?selected_modes():'')+site_results(result)+
       block('Coordinates',p.kind==='path'?p.path.map(([label,...v])=>'<p class="row"><b>'+esc(label)+'</b><span>'+coord(v)+'</span></p>').join(''):
         plane?'<p>'+(plane_view==='cartesian'?'Cartesian (Å⁻¹)':'Primitive HKL (r.l.u.)')+' · '+(plane.sampling==='cells'?'Grid cells':'Linear interpolation')+'</p>'+
@@ -547,6 +546,7 @@ function nearest(axis,value) {
   while (j-i>1) {const mid=(i+j)>>1;if (axis[mid]<value) i=mid;else j=mid;}
   return value-axis[i]<axis[j]-value?i:j;
 }
+const map_top=46; // Leave the contribution legend above the plotted data.
 function colour_bar({ctx,w,label},left,right,top,bottom,scale,signed) {
   const tick=v=>v!==0&&(Math.abs(v)<.01||Math.abs(v)>=1e4)?v.toExponential(1).replace('e+','e'):String(Number(v.toPrecision(3)));
   const bar=right+(w<460?7:15),height=bottom-top;
@@ -556,7 +556,7 @@ function colour_bar({ctx,w,label},left,right,top,bottom,scale,signed) {
     ctx.fillStyle='rgb('+colorAt(1-k/height,signed).join(',')+')';
     ctx.fillRect(bar,top+k,11,1.1);
   }
-  label('I',bar+6,top-14,13);
+  label('I',bar+6,top-9,13);
   const steps=height<120?2:4;
   for (let n=0;n<=steps;n++) label(tick(scale.tick(1-n/steps)),bar+17,top+height*n/steps,13,'#4b4b4b','left');
 }
@@ -572,10 +572,11 @@ function draw_plane(view,planning) {
   const [x0,y0]=[0,1].map(k=>Math.min(...corners.map(q=>q[k])));
   const [x1,y1]=[0,1].map(k=>Math.max(...corners.map(q=>q[k])));
   const pad=w<460?56:78,room=w-pad-(planning?30:w<460?79:103);
-  const size=Math.min(room/(x1-x0),(h-89)/(y1-y0));
+  const margin=planning?27:map_top,available=h-margin-62;
+  const size=Math.min(room/(x1-x0),available/(y1-y0));
   if (!Number.isFinite(size)||size<=0) return;
   const width=size*(x1-x0),height=size*(y1-y0);
-  const left=pad+(room-width)/2,top=27+(h-89-height)/2;
+  const left=pad+(room-width)/2,top=margin+(available-height)/2;
   const right=left+width,bottom=top+height;
   const X=x=>left+size*(x-x0),Y=y=>bottom-size*(y-y0);
   const points=corners.map(([x,y])=>[X(x),Y(y)]);
@@ -683,7 +684,7 @@ function drawData(view) {
   const scale=intensity_scale(low,high,logarithmic,signed);
   const {position}=scale;
   const left=w<460?57:78,right=w-(w<460?79:103);
-  const top=27,bottom=h-(ticks?35:61);
+  const top=map_top,bottom=h-(ticks?35:61);
   const width=right-left,height=bottom-top;
   if (width<5 || height<5) return;
   const [lo,hi]=energy_limits;

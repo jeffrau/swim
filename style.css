@@ -223,13 +223,17 @@ summary {font-weight:bold;padding:3px 0}
   #cut-position {font-size:14px}
 }
 #cut-prev {transform:rotate(180deg)}
-#cut-legend button {font-size:14px;gap:5px;min-height:28px;padding:2px 6px;border-color:transparent}
+.channel-legend button {font-size:14px;gap:5px;min-height:28px;padding:2px 6px;border-color:transparent}
+#map-legend {position:absolute;top:4px;left:0;right:24px;justify-content:center;gap:4px}
+#map-legend button {min-height:26px}
+#map-legend [aria-pressed=true] {background:var(--soft);border-color:var(--border)}
+#map-legend [aria-pressed=false] {color:#555}
 #cut-legend [aria-pressed=false] {opacity:.4;text-decoration:line-through}
 #readout.floating,#cut-readout {position:absolute;top:0;padding:4px 7px;background:#fffffff5;box-shadow:0 0 0 1px #ddd;max-width:75%;font-size:14px;pointer-events:none}
 @container (max-width:335px) {
   #plot-tools button .ico {display:none}
-  #cut-legend svg {width:12px}
-  #cut-legend button {gap:2px;padding:1px 2px}
+  .channel-legend svg {width:12px}
+  .channel-legend button {gap:2px;padding:1px 2px}
   .cut-heading h2 {margin-right:0;font-size:15px}
 }
 @media(max-width:850px) {

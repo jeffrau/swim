@@ -76,6 +76,7 @@
       </div>
       <div id="plot" hidden>
         <canvas id="chart"></canvas>
+        <div id="map-legend" class="inline channel-legend" role="group" aria-label="Spectrum contribution" hidden></div>
         <div id="map-cursor" hidden></div>
         <div class="axis-window" id="axis-window" hidden></div>
         <div class="axis-window" id="colour-window" hidden></div>
@@ -94,7 +95,7 @@
             <span id="cut-position"></span>
           </div>
           <div class="inline cut-tools">
-            <div id="cut-legend" class="inline"></div>
+            <div id="cut-legend" class="inline channel-legend" role="group" aria-label="Visible cut curves"></div>
             <div class="inline">
               <button class="small" data-act="fit_cut" title="Fit the vertical range to this cut and keep it fixed">Fit cut</button>
               <button class="icon" data-act="reset_cut" id="reset-cut" aria-label="Restore shared cut scale" title="Restore shared cut scale" hidden><span data-icon="undo"></span></button>
