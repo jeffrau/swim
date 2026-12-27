@@ -30,6 +30,7 @@
   <script defer src="js/zone.js"></script>
   <script defer src="js/zone-view.js"></script>
   <script defer src="js/palettes.js"></script>
+  <script defer src="js/observables.js"></script>
   <script defer src="js/cut.js"></script>
   <script defer src="js/calculation.js"></script>
 </head>
@@ -76,7 +77,6 @@
       </div>
       <div id="plot" hidden>
         <canvas id="chart"></canvas>
-        <div id="map-legend" class="inline channel-legend" role="group" aria-label="Spectrum contribution" hidden></div>
         <div id="map-cursor" hidden></div>
         <div class="axis-window" id="axis-window" hidden></div>
         <div class="axis-window" id="colour-window" hidden></div>
@@ -85,7 +85,6 @@
       <section id="cut-panel" hidden aria-label="Selected cut">
         <div class="row cut-heading">
           <div class="inline">
-            <h2 id="cut-title">Energy cut</h2>
             <select id="powder-cut" aria-label="Powder cut" hidden>
               <option value="energy">Energy cut</option>
               <option value="integral">Window integral</option>
@@ -95,11 +94,8 @@
             <span id="cut-position"></span>
           </div>
           <div class="inline cut-tools">
-            <div id="cut-legend" class="inline channel-legend" role="group" aria-label="Visible cut curves"></div>
-            <div class="inline">
-              <button class="small" data-act="fit_cut" title="Fit the vertical range to this cut and keep it fixed">Fit cut</button>
-              <button class="icon" data-act="reset_cut" id="reset-cut" aria-label="Restore shared cut scale" title="Restore shared cut scale" hidden><span data-icon="undo"></span></button>
-            </div>
+            <button class="small" data-act="fit_cut" title="Fit the vertical range to this cut and keep it fixed">Fit cut</button>
+            <button class="icon" data-act="reset_cut" id="reset-cut" aria-label="Restore shared cut scale" title="Restore shared cut scale" hidden><span data-icon="undo"></span></button>
           </div>
         </div>
         <div id="cut-frame"><canvas id="cut" aria-label="Intensity at the selected momentum"></canvas>

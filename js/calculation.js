@@ -5,6 +5,7 @@ const palette_options=[...Object.keys(palettes).map(k=>[k,titleCase(k)]),['ember
   ['sea','Ocean'],['gray','Greyscale'],['diverging','Blue–red']];
 let limits={},logarithmic=false,plane_view='primitive',show_zones=true;
 const plane_bases=[['primitive','HKL'],['cartesian','Cartesian']];
+const contribution_names=['Total','TT','LL','TL'];
 const scale_key=()=>contribution+(logarithmic?'_log':'_linear');
 const geometries={path:'Momentum path',plane:'Momentum plane',powder:'Powder average'};
 const projections={neutron:'Unpolarized neutrons',trace:'Spin trace'};
@@ -155,21 +156,14 @@ function intensity_controls() {
     switches('colour_scale',[['linear','Lin'],['log','Log']],logarithmic?'log':'linear')+'</div>'+
     btn('auto_colour','Auto','small','title="'+hint+'" aria-pressed="'+!limits[scale_key()]+'"')+'</div>';
 }
-function selected_modes() {
-  return block('Selected momentum',
-    '<div class="mode-row"><small>LSWT · meV</small><span id="mode-energies"></span></div>'+
-    '<div class="mode-row"><small>Two-magnon sum · meV</small><span id="pair-edges"></span></div>');
-}
 function axis_text(v) {
   if (v && Math.abs(v)<.001) return v.toExponential();
   return String(v);
 }
 function axis_controls() {
-  const axis=$('axis-window'),colour=$('colour-window'),legend=$('map-legend');
+  const axis=$('axis-window'),colour=$('colour-window');
   axis.hidden=workspace!=='results'||!result||result.plan.kind==='plane';
-  legend.hidden=colour.hidden=workspace!=='results'||!result?.y;
-  if (legend.hidden) legend.replaceChildren();
-  else patch(legend,Cut.legend_buttons(contribution));
+  colour.hidden=workspace!=='results'||!result?.y;
   if (axis.hidden) axis.replaceChildren();
   else patch(axis,num('y_max',energy_limits[1],'Y max',false,String)+
     num('y_min',energy_limits[0],'Y min',false,String)+
@@ -396,11 +390,14 @@ function showCalculation() {
   } else {
     const p=result.plan,path=p.kind==='path';
     const stale=JSON.stringify([model,plan])!==JSON.stringify([result.model,p]);
-    $('title').textContent=path?'Inelastic spectrum':p.kind==='plane'?'Inelastic plane · '+p.lo+' – '+p.hi+' meV':'Powder spectrum';
-
     const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
-    patch($('plot-tools'),(plane?switches('plane_view',plane_bases,plane_view):'')+(path?'<label class="inline overlay-choice" title="Show all linear spin-wave energies on the spectrum and cut">'+
-      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'> LSWT</label>':'')+btn('csv',icon('save')+' CSV')+btn('image',icon('save')+' PNG')+intensity_controls());
+    const selector='<div id="contribution" role="group" aria-label="Scattering contribution">'+
+      switches('channel',contribution_names.map((name,i)=>[i,name]),contribution)+'</div>';
+    const overlay=path?'<label class="inline overlay-choice" title="Show all linear spin-wave energies on the spectrum and cut">'+
+      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'> LSWT</label>':'';
+    patch($('plot-tools'),selector+overlay+(plane?switches('plane_view',plane_bases,plane_view):'')+
+      '<div class="inline exports">'+btn('csv',icon('save')+' CSV')+btn('image',icon('save')+' PNG')+'</div>'+intensity_controls());
+    chart.setAttribute('aria-label',contribution_names[contribution]+' · '+geometries[p.kind]);
     patch(panel,block('Calculation',
       (stale?'<p class="error">The model or plan has changed since this run.</p>':'')+precisionNote(result.model,p)+
       '<h3>'+esc(result.model.name)+'</h3><p>'+geometries[p.kind]+' · '+projections[p.channel]+'</p>'+
@@ -413,7 +410,7 @@ function showCalculation() {
       (p.pinning?'<p class="hint">Pinning '+p.pinning+' meV · Check low-energy features against smaller pinning.</p>':'')+
       (result.negative && !contribution?'<p class="hint">The nonlinear total reaches '+decimal(result.negative)+
         '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':''))+
-      (path?selected_modes():'')+site_results(result)+
+      site_results(result)+
       block('Coordinates',p.kind==='path'?p.path.map(([label,...v])=>'<p class="row"><b>'+esc(label)+'</b><span>'+coord(v)+'</span></p>').join(''):
         plane?'<p>'+(plane_view==='cartesian'?'Cartesian (Å⁻¹)':'Primitive HKL (r.l.u.)')+' · '+(plane.sampling==='cells'?'Grid cells':'Linear interpolation')+'</p>'+
           '<p>O = '+coord(plane.origin)+'</p><p>u = '+coord(plane.u)+'</p><p>v = '+coord(plane.v)+'</p>':
@@ -423,19 +420,18 @@ function showCalculation() {
   axis_controls();Cut.setup();
   requestAnimationFrame(drawPlot);
 }
-function site_results({model,expectations,plan}) {
+function site_results({model,expectations}) {
   if (!expectations) return '<p class="hint">Reload with the current worker to see site averages.</p>';
   const number=v=>Math.abs(v)<1e-12?'0':String(Number(v.toPrecision(6)));
   const complex=([r,i])=>number(i)==='0'?number(r):number(r)+(i<0?' − ':' + ')+number(Math.abs(i))+'i';
   const rows=expectations.map(({density,one,pair},i)=>{
     const name=esc(model.sites[i].name),spin=model.spin-density;
     return '<details class="site-result"><summary><b>'+name+'</b><span>'+number(density)+'</span><span>'+number(spin)+'</span></summary>'+
-      '<div class="mode-row"><span>⟨a⟩</span><span>'+complex(one)+'</span></div>'+
-      '<div class="mode-row"><span>⟨aa⟩</span><span>'+complex(pair)+'</span></div>'+
-      '<div class="mode-row"><span>⟨S∥⟩ / S</span><span>'+number(spin/model.spin)+'</span></div></details>';
+      '<div class="mode-row">'+site_labels.one+'<span>'+complex(one)+'</span></div>'+
+      '<div class="mode-row">'+site_labels.pair+'<span>'+complex(pair)+'</span></div>'+
+      '<div class="mode-row">'+site_labels.fraction+'<span>'+number(spin/model.spin)+'</span></div></details>';
   }).join('');
-  return block('Ordered spin','<div class="site-head"><span>Site</span><span>ΔS = ⟨a†a⟩</span><span>S − ΔS</span></div>'+rows+
-    '<p class="hint">'+(plan.temperature?'Quantum and thermal':'Zero-point')+' reduction along each local order direction, in spin units. Expand a site for its boson averages.</p>'+
+  return block('Ordered spin','<div class="site-head"><span>Site</span>'+site_labels.density+site_labels.ordered+'</div>'+rows+
     (expectations.some(e=>e.density>=model.spin)?'<p class="error">The reduction reaches or exceeds S. Check the assumed order and spin-wave approximation.</p>':''),
     btn('site_csv','CSV','small','title="Export per-site spin and boson averages"'));
 }
@@ -546,7 +542,7 @@ function nearest(axis,value) {
   while (j-i>1) {const mid=(i+j)>>1;if (axis[mid]<value) i=mid;else j=mid;}
   return value-axis[i]<axis[j]-value?i:j;
 }
-const map_top=46; // Leave the contribution legend above the plotted data.
+const map_top=27;
 function colour_bar({ctx,w,label},left,right,top,bottom,scale,signed) {
   const tick=v=>v!==0&&(Math.abs(v)<.01||Math.abs(v)>=1e4)?v.toExponential(1).replace('e+','e'):String(Number(v.toPrecision(3)));
   const bar=right+(w<460?7:15),height=bottom-top;
@@ -556,7 +552,7 @@ function colour_bar({ctx,w,label},left,right,top,bottom,scale,signed) {
     ctx.fillStyle='rgb('+colorAt(1-k/height,signed).join(',')+')';
     ctx.fillRect(bar,top+k,11,1.1);
   }
-  label('I',bar+6,top-9,13);
+  label('I',bar+6,top-14,13);
   const steps=height<120?2:4;
   for (let n=0;n<=steps;n++) label(tick(scale.tick(1-n/steps)),bar+17,top+height*n/steps,13,'#4b4b4b','left');
 }
@@ -572,11 +568,11 @@ function draw_plane(view,planning) {
   const [x0,y0]=[0,1].map(k=>Math.min(...corners.map(q=>q[k])));
   const [x1,y1]=[0,1].map(k=>Math.max(...corners.map(q=>q[k])));
   const pad=w<460?56:78,room=w-pad-(planning?30:w<460?79:103);
-  const margin=planning?27:map_top,available=h-margin-62;
+  const available=h-map_top-62;
   const size=Math.min(room/(x1-x0),available/(y1-y0));
   if (!Number.isFinite(size)||size<=0) return;
   const width=size*(x1-x0),height=size*(y1-y0);
-  const left=pad+(room-width)/2,top=margin+(available-height)/2;
+  const left=pad+(room-width)/2,top=map_top+(available-height)/2;
   const right=left+width,bottom=top+height;
   const X=x=>left+size*(x-x0),Y=y=>bottom-size*(y-y0);
   const points=corners.map(([x,y])=>[X(x),Y(y)]);

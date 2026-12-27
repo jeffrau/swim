@@ -61,12 +61,11 @@ main {flex:1;min-height:0; display:grid;grid-template-columns:minmax(0,1fr) 11px
 .stage {padding:0 20px}
 .stage-head {min-height:60px;flex-wrap:wrap;padding:11px 0;border-bottom:1px solid var(--line)}
 .stage-head button {font-size:15px}
-.overlay-choice {font-size:15px;gap:6px;margin-right:8px}
 #plot-tools {flex-wrap:wrap}
-@media(max-width:550px) {
-  #plot-tools:has(.overlay-choice) {width:100%}
-  .overlay-choice {margin-right:auto}
-}
+#plot-tools:has(#contribution) {width:100%}
+#plot-tools .exports {margin-left:auto;gap:6px}
+.overlay-choice {font-size:15px;gap:6px;margin-left:5px}
+.stage-head:has(#plot-tools:not([hidden]) #contribution) {min-height:48px;padding:7px 0}
 .heading {gap:6px}
 #rename {color:var(--muted)}
 #camera {gap:12px}
@@ -186,13 +185,25 @@ summary {font-weight:bold;padding:3px 0}
 .plane-stats .row+.row {margin-top:5px;color:var(--muted)}
 .grid-note {font-size:14px;margin:7px 0;color:#555}
 .grid-note summary {font-weight:400;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#ccc}
-@container (max-width:800px) {
-  #plot-tools:has(.colour-tools) {width:100%;gap:6px}
-  .colour-tools {margin-left:auto}
+@container (max-width:745px) {
+  #plot-tools:has(#contribution) {gap:6px}
+  #plot-tools .exports button {font-size:14px;padding:4px 6px}
+  #plot-tools .exports svg {display:none}
+  #plot-tools .switch button {font-size:14px;padding-inline:6px}
+  .colour-tools {margin-left:0}
 }
-@container (max-width:555px) {
+@container (max-width:590px) {
   .colour-tools {flex-basis:100%;justify-content:end}
   .colour-tools select {margin-right:auto}
+}
+@container (max-width:380px) {
+  #plot-tools:has(#contribution) {gap:5px}
+  #plot-tools .switch button {padding-inline:4px}
+  #plot-tools .exports {gap:3px}
+  #plot-tools .exports button {padding-inline:4px}
+  .overlay-choice {margin:0;gap:4px;font-size:14px}
+  #plot-tools:has([data-act^="plane_view"]) .colour-tools {flex:1 1 190px}
+  #plot-tools:has([data-act^="plane_view"]) .exports {margin-left:0}
 }
 @container (max-width:459px) {
   .axis-window input {font-size:12px;padding-inline:2px}
@@ -205,39 +216,22 @@ summary {font-weight:bold;padding:3px 0}
 #cut-panel {flex:0 0 clamp(160px,28dvh,340px);display:flex;flex-direction:column;border-top:1px solid var(--line);padding:7px 0 4px}
 #cut-frame {position:relative;flex:1;min-height:0}
 #cut {cursor:crosshair}
-.cut-heading {gap:4px;flex-wrap:wrap;margin-bottom:3px}
-.cut-heading h2 {font-size:17px;margin-right:6px}
+.cut-heading {gap:4px;margin-bottom:3px}
 .cut-heading .inline {gap:4px}
 #cut-position {font-size:15px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #cut-prev,#cut-next,#reset-cut {width:22px}
 #reset-cut {color:#555}
 #cut-panel:has([data-clipped=true]) [data-act=fit_cut] {color:var(--error);border-color:#d5a6a2}
-.cut-heading>.inline:first-child {flex:1 1 280px}
+.cut-heading>.inline:first-child {flex:1}
 .cut-heading>.cut-tools {flex:none}
 @container (max-width:610px) {
-  .cut-heading>.cut-tools {width:100%;justify-content:space-between}
-  .cut-heading>.inline:first-child {flex-basis:100%}
-  #cut-panel {flex-basis:clamp(220px,32dvh,300px)}
-  #cut-legend button {padding-inline:3px}
-  .cut-heading {gap:0}
   #cut-position {font-size:14px}
+  #powder-cut {font-size:14px;padding:3px;width:112px}
 }
 #cut-prev {transform:rotate(180deg)}
-.channel-legend button {font-size:14px;gap:5px;min-height:28px;padding:2px 6px;border-color:transparent}
-#map-legend {position:absolute;top:4px;left:0;right:24px;justify-content:center;gap:4px}
-#map-legend button {min-height:26px}
-#map-legend [aria-pressed=true] {background:var(--soft);border-color:var(--border)}
-#map-legend [aria-pressed=false] {color:#555}
-#cut-legend [aria-pressed=false] {opacity:.4;text-decoration:line-through}
 #readout.floating,#cut-readout {position:absolute;top:0;padding:4px 7px;background:#fffffff5;box-shadow:0 0 0 1px #ddd;max-width:75%;font-size:14px;pointer-events:none}
-@container (max-width:335px) {
-  #plot-tools button .ico {display:none}
-  .channel-legend svg {width:12px}
-  .channel-legend button {gap:2px;padding:1px 2px}
-  .cut-heading h2 {margin-right:0;font-size:15px}
-}
 @media(max-width:850px) {
-  #cut-panel {flex-basis:235px}
+  #cut-panel {flex-basis:205px}
   .axis-window input {width:46px}
   #plot:has(+ #cut-panel:not([hidden])) {height:clamp(270px,48dvh,470px)}
 }
@@ -488,7 +482,7 @@ dialog::backdrop {background:#1d1d1d40}
 .sampling-note p {margin-top:7px}
 .site-result summary,.site-head {display:grid;grid-template-columns:1fr 1.4fr 1.4fr;align-items:baseline;gap:6px;text-align:right;font-variant-numeric:tabular-nums}
 .site-head {margin:10px 0 5px;color:var(--muted);font-size:14px}
-.site-head span:first-child,.site-result b {text-align:left;overflow-wrap:anywhere}
+.site-head>span:first-child,.site-result b {text-align:left;overflow-wrap:anywhere}
 .site-result {border-top:1px solid var(--line)}
 .site-result summary {padding:6px 0;font-weight:400}
 .site-result b::before {content:'▸';display:inline-block;width:15px;color:#696969}

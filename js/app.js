@@ -386,6 +386,7 @@ function render(reset=false) {
   const editing=workspace==='model';
   for (const id of ['camera','rename','visibility','scene']) $(id).hidden=!editing;
   for (const id of ['plot','plot-tools']) $(id).hidden=editing;
+  $('title').parentElement.hidden=workspace==='results'&&!!result;
   $('caption').hidden=workspace!=='calculation';
   $('cut-panel').hidden=workspace!=='results'||!result?.y||result.plan.kind==='plane';
   show_order_tools();
@@ -479,7 +480,7 @@ function handleAction(action) {
   if (act==='resetFrame') pending.delete('sites.'+site+'.frame');
   if (act==='auto_colour'||act==='colour_scale'||act==='channel') pending.delete('c_range');
   if (act==='reset_energy') pending.delete('y_range');
-  if (act==='fit_cut'||act==='reset_cut') pending.delete('cut_range');
+  if (act==='fit_cut'||act==='reset_cut'||act==='channel') pending.delete('cut_range');
   if (workspace!=='model') return calculationAction(act,k);
   if (act==='constraint' || model.symmetry && SymmetryUI.actions.includes(act)) return SymmetryUI.action(act,k);
   switch (act) {
