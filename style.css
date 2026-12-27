@@ -358,3 +358,4 @@ dialog::backdrop {background:#161d2840}
 #context hr {margin:4px 0;border:0;border-top:1px solid var(--line)}
 #context button {width:100%;display:flex;justify-content:flex-start;gap:10px;border:0;padding:7px 10px}
 #context .ico {color:var(--muted)}
+#spin-view {width:auto;padding-block:3px}

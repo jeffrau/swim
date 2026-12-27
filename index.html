@@ -11,6 +11,7 @@
   <script defer src="js/model.js"></script>
   <script defer src="js/supercell.js"></script>
   <script defer src="js/groups.js"></script>
+  <script defer src="js/pyrochlore.js"></script>
   <script defer src="js/symmetry.js"></script>
   <script defer src="js/three.js"></script>
   <script defer src="js/solids.js"></script>
@@ -75,6 +76,10 @@
           <label><input type="checkbox" data-layer="labels" checked>Labels</label>
           <label><input type="checkbox" data-layer="sublattices" checked>Sublattices</label>
           <label><input type="checkbox" data-layer="origin" checked>Common origin</label>
+          <select hidden id="spin-view" aria-label="Display spin directions">
+            <option value="global">Global spins</option><option value="dual">Dual spins</option>
+            <option value="moment">Magnetic moments</option>
+          </select>
           <label>Cells <select id="repeat">
             <option value="0" selected>Central</option><option value="1">± 1</option><option value="2">± 2</option>
             <option value="3">± 3</option><option value="4">± 4</option>

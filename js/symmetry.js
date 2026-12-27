@@ -3,6 +3,7 @@
 // and every directed bond in one primitive basis before export.
 const Symmetry=(()=>{
 const M=typeof module!=='undefined'?require('./model.js'):Model;
+const pyro=typeof module!=='undefined'?require('./pyrochlore.js'):Pyrochlore;
 const tables=typeof module!=='undefined'?require('./groups.js'):MoyoGroups;
 const {add,sub,mul,dot,norm,ensure,transpose,reciprocal,identity}=M;
 const apply=(a,v)=>a.map(row=>dot(row,v));
@@ -170,11 +171,18 @@ function context(m) {
   }
   return cache.get(m);
 }
+function analyse_model(m,link,ops=context(m)) {
+  const orbit=analyse(link,ops);
+  // Use the paper's parameters only on the example's 1 → 2 NN reference.
+  if (m.symmetry.dual_pyrochlore && link.a===0 && link.b===1 &&
+      (same(link.shift,[-1,0,0]) || same(link.shift,[0,0,0]))) orbit.basis=pyro.basis();
+  return orbit;
+}
 function available(m,shells) {
   const ops=context(m),used=new Set(m.groups.flatMap(g=>g.links.map(M.key))),out=[];
   for (const [i,s] of shells.entries()) for (const l of s.links) {
     if (used.has(M.key(l))) continue;
-    const orbit=analyse(l,ops);
+    const orbit=analyse_model(m,l,ops);
     for(const member of orbit.members) used.add(M.key(member.link));
     out.push({...orbit,shell:i+1,distance:s.distance});
   }
@@ -183,6 +191,7 @@ function available(m,shells) {
 function rebuild(m) {
   const d=m.cell.dimension,s=m.symmetry,info=byModel(m);
   ensure(info && Number.isInteger(s.number)&&Array.isArray(s.orbits)&&Array.isArray(s.terms),'Choose a valid symmetry group.');
+  if (s.dual_pyrochlore) ensure(d===3 && s.number===227 && s.orbits[0]?.letter==='c','The dual example needs the 16c pyrochlore orbit.');
   const g=geometry(d,info,s.params);
   m.cell={dimension:d,vectors:g.vectors};
   const prior=m.sites;
@@ -192,6 +201,7 @@ function rebuild(m) {
     for (const [i,p] of points.entries()) {
       const index=m.sites.length,site=M.site(index,p.position);
       site.name=String.fromCharCode(65+orbit%26)+(orbit>=26?'_'+(orbit+1)+'_':'')+(points.length>1?i+1:'');
+      if (s.dual_pyrochlore && orbit===0) site.frame=pyro.frame(p.position);
       site.order=prior[index]?.order||[0,0,1];
       site.field=prior[index]?.field||[0,0,0];
       m.sites.push({...site,orbit,offset:p.offset});
@@ -206,7 +216,7 @@ function rebuild(m) {
     ensure([a,b].every(i=>Number.isInteger(i)&&m.sites[i]) && M.triple(shift) && shift.every(Number.isSafeInteger),'Invalid reference bond.');
     // Follow the original pair if a free coordinate crosses a cell boundary.
     const ref={a,b,shift:add(shift,sub(m.sites[b].offset,m.sites[a].offset))};
-    const analysis=analyse(ref,ops);
+    const analysis=analyse_model(m,ref,ops);
     m.groups.push({name:term.name,...evaluate(analysis,term.values)});
   }
   return M.validate(m);
@@ -223,6 +233,7 @@ function removeOrbit(m,i) {
     if(s.orbit===i) return false;
     map[j]=count++;return true;
   });
+  if (i===0) delete m.symmetry.dual_pyrochlore;
   m.symmetry.orbits.splice(i,1);
   m.symmetry.terms=m.symmetry.terms.filter(({ref})=>{
     if (map[ref.a]==null||map[ref.b]==null) return false;
@@ -259,6 +270,6 @@ function detach(model) {
   });
   return M.validate(m);
 }
-return {tables,byModel,fields,defaults,entry,create,expand,geometry,context,transform,analyse,available,imageBasis,evaluate,addExchange,removeOrbit,rebuild,detach};
+return {tables,centering,analyse_model,byModel,fields,defaults,entry,create,expand,geometry,context,transform,analyse,available,imageBasis,evaluate,addExchange,removeOrbit,rebuild,detach};
 })();
 if (typeof module!=='undefined') module.exports=Symmetry;

@@ -97,7 +97,7 @@ function formulaEntry(basis,index) {
     const sign=x<0?'−':html?'+':'';
     const abs=Math.abs(x);
     const factor=Math.abs(abs-1)<1e-10?'':Math.abs(abs-.5)<1e-10?'½':fmt(abs)+' ';
-    html+=sign+factor+parameter(name);
+    html+=sign+(Math.abs(abs-Math.SQRT1_2)<1e-10?parameter(name)+'/√2':factor+parameter(name));
   }
   return html||'0';
 }
@@ -128,7 +128,7 @@ function exchanges() {
     header=block('Exchange orbits',groupList(),plus('addGroup','Add exchange'));
     if (!term) return header;
   }
-  const analysis=adding?draft.options[draft.index]:S.analyse(model.groups[group].links[0],S.context(model));
+  const analysis=adding?draft.options[draft.index]:S.analyse_model(model,model.groups[group].links[0]);
   const prefix=adding?'draft':'symmetry.terms.'+group;
   const fields=analysis.basis.map(({label},i)=>field(parameter(label),num(prefix+'.values.'+i,term.values[i],label+' (meV)'))).join('');
   const coefficients=block('Independent coefficients',
