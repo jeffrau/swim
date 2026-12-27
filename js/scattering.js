@@ -1,4 +1,5 @@
 "use strict";
+const plane_tools=typeof module!=='undefined'?require('./plane.js'):Plane;
 function defaultPlan(id) {
   const path=['fcc','diamond','pyrochlore'].includes(id)?
     [['Γ',0,0,0],['X',.5,0,.5],['L',.5,.5,.5],['Γ',0,0,0]]:
@@ -12,7 +13,7 @@ function defaultPlan(id) {
   // keeps the user's requested range when they change an exchange.
   const hi=({chain:2.5,ladder:4,honeycomb:2.5,kagome:4,diamond:3,cubic:7,bcc:10,fcc:10,hexagonal:8})[id]??5;
   return {kind:'path',mode:'inelastic',channel:'neutron',path,
-    plane:{origin:[0,0,0],u:[1,0,0],v:[0,1,0],min:-1,max:1,n:25},
+    plane:{basis:'primitive',sampling:'cells',origin:[0,0,0],u:[1,0,0],v:[0,1,0],min:-1,max:1,n:257},
     powder:{min:.1,max:7,n:49,angles:48},lo:0,hi,nw:200,delta:.035,L:id==='honeycomb'?36:['fcc','diamond','pyrochlore','bcc'].includes(id)?8:6};
 }
 
@@ -26,7 +27,7 @@ function change_geometry(plan,kind) {
   return {...plan,kind,windows,lo:next.lo,hi:next.hi,nw:next.nw};
 }
 
-// Plan coordinates use the primitive reciprocal basis in cycles per cell.
+// Older saved planes used primitive coordinates and linear interpolation.
 function validatePlan(p) {
   const {ensure,triple,cross,norm}=Model;
   const bounded=(x,lo,hi=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
@@ -44,8 +45,12 @@ function validatePlan(p) {
   ensure(Array.isArray(p.path) &&
     p.path.every(v=>Array.isArray(v)&&typeof v[0]==='string'&&v[0].length<=20&&triple(v.slice(1))),
     'Use a label and three coordinates for each waypoint.');
+  p.plane.basis??='primitive';
+  p.plane.sampling??='linear';
+  ensure(['primitive','cartesian'].includes(p.plane.basis),'Choose HKL or Cartesian coordinates.');
+  ensure(['cells','linear'].includes(p.plane.sampling),'Choose grid cells or linear interpolation.');
   const {origin,u,v,min,max,n}=p.plane;
-  ensure([origin,u,v].every(triple) && norm(cross(u,v))>1e-10,'Choose independent plane directions.');
+  ensure([origin,u,v].every(triple) && norm(cross(u,v))>1e-12*norm(u)*norm(v),'Choose independent plane directions.');
   ensure(Number.isFinite(max-min) && max>min && bounded(n,2),'Choose increasing plane limits and at least two points per axis.');
   const powder=p.powder;
   ensure(Number.isFinite(powder.max-powder.min) && powder.max>powder.min && powder.min>=0 &&
@@ -88,10 +93,10 @@ function check_samples(values) {
   Model.ensure(mib<=64,'This sampling needs about '+Math.ceil(mib).toLocaleString()+
     ' MiB for numeric arrays. Studio allows up to 64 MiB per result to keep the browser responsive. Reduce the sampling.');
 }
+function gcd(a,b) { return b===0?Math.abs(a):gcd(b,a%b); }
 function path_layout(m,p) {
   const {norm,sub,mul,ensure}=Model;
   ensure(p.path.length>=2,'Choose at least two waypoints.');
-  function gcd(a,b) { return b===0?Math.abs(a):gcd(b,a%b); }
   const way=p.path.map(row=>{
     const coords=row.slice(1);
     ensure(!coords.slice(m.cell.dimension).some(Boolean),'Use zero for nonperiodic directions on a solver path.');
@@ -152,9 +157,6 @@ function axis_ticks(lo,hi,count=6) {
   return ticks;
 }
 const spaced=(lo,hi,n)=>Array.from({length:n},(_,i)=>lo+(hi-lo)*i/(n-1));
-function planePoint(plane,x,y) {
-  return plane.origin.map((q,i)=>q+x*plane.u[i]+y*plane.v[i]);
-}
 // The raw response is periodic. Basis phases and neutron polarization are
 // functions of the full scattering vector, also for layers and chains.
 function check_map(m,p) {
@@ -162,45 +164,94 @@ function check_map(m,p) {
   const samples=plane?p.plane.n**2:p.powder.n*p.powder.angles;
   const pixels=plane?samples:p.powder.n*p.nw;
   // Each interpolation entry holds two Int32 indices and one Float64 weight.
-  check_samples(4*pixels+2*samples*2**d+p.L**d/2+(plane?p.plane.n:p.powder.n+p.nw));
+  // A cell lookup uses one entry and d lifted indices for the basis phase.
+  const per_sample=plane&&p.plane.sampling==='cells'?2+d/2:2*2**d;
+  check_samples(4*pixels+samples*per_sample+p.L**d/2+(plane?p.plane.n:p.powder.n+p.nw));
   return samples;
 }
+// Enumerate distinct tensor contributions, wrapping only the solver index.
+function grid_uses(grid,L,weight,emit) {
+  const d=grid.length;
+  const terms=grid.every(Number.isInteger)?1:2**d;
+  for (let mask=0;mask<terms;mask++) {
+    let index=0,w=weight;
+    for (let k=0;k<d;k++) {
+      const low=Math.floor(grid[k]),frac=grid[k]-low,upper=(mask>>k)&1;
+      w*=upper?frac:1-frac;
+      index=index*L+((low+upper)%L+L)%L;
+    }
+    if (w) emit(index,w);
+  }
+}
+function plane_sampling(m,p) {
+  check_grid(m,p);
+  const total=check_map(m,p),{min,max,n}=p.plane,{L}=p;
+  const {grid,nearest}=plane_tools.sampler(m,p);
+  const seen=new Uint8Array(L**m.cell.dimension);
+  let exact=0,solves=0;
+  const visit=i=>{if (!seen[i]) {seen[i]=1;solves++;}};
+  const axis=spaced(min,max,n);
+  for (const y of axis) for (const x of axis) {
+    const q=grid(x,y);
+    if (q.every(Number.isInteger)) exact++;
+    grid_uses(nearest?nearest(q):q,L,1,visit);
+  }
+  // With both endpoints included, all steps must be integer grid vectors.
+  const corners=[grid(min,min),grid(max,min),grid(min,max),grid(max,max)];
+  let match;
+  if (corners.flat().every(Number.isInteger)) {
+    const intervals=corners.slice(1,3).flatMap(q=>Model.sub(q,corners[0])).reduce(gcd);
+    if (intervals>0) {
+      try {
+        check_map(m,{...p,plane:{...p.plane,n:intervals+1}});
+        match=intervals+1;
+      } catch {} // Do not offer a raster larger than the sampling budget.
+    }
+  }
+  return {exact,total,solves,match};
+}
 async function map_layout(m,p,progress) {
-  const {dot,mul,cartesian,reciprocal}=Model,{L}=p,d=m.cell.dimension;
+  const {dot,mul}=Model,{L}=p,d=m.cell.dimension;
   const plane=p.kind==='plane',a=plane?p.plane:p.powder;
   const count=check_map(m,p),x=spaced(a.min,a.max,a.n);
-  const reciprocal_cell={vectors:reciprocal(m.cell)};
+  const sampler=plane?plane_tools.sampler(m,p):null;
+  const nodes=sampler?.nearest?new Int32Array(count*d):null;
   // Q is in inverse model length units, matching the worker's site positions.
   function vector_at(i) {
-    if (plane) return mul(cartesian(reciprocal_cell,planePoint(a,x[i%a.n],x[Math.floor(i/a.n)])),2*Math.PI);
+    if (plane) return sampler.vector(x[i%a.n],x[Math.floor(i/a.n)]);
     const j=i%a.angles,z=1-2*(j+.5)/a.angles,r=Math.sqrt(1-z*z),phi=j*Math.PI*(3-Math.sqrt(5));
     return mul([r*Math.cos(phi),r*Math.sin(phi),z],x[Math.floor(i/a.angles)]*m.units);
   }
+  function phase_at(i) {
+    return sampler.vector(x[i%a.n],x[Math.floor(i/a.n)],nodes.subarray(i*d,(i+1)*d));
+  }
   // Group all uses of each grid node. Only one raw tensor is live at a time.
-  const head=new Int32Array(L**d).fill(-1),size=count*2**d;
+  const head=new Int32Array(L**d).fill(-1),size=nodes?count:count*2**d;
   const next=new Int32Array(size),sample=new Int32Array(size),weight=new Float64Array(size);
   let used=0,solves=0;
   for (let i=0;i<count;i++) {
-    const q=vector_at(i);
-    const grid=m.cell.vectors.slice(0,d).map(row=>{
-      const z=dot(row,q)*L/(2*Math.PI);
-      Model.ensure(Number.isFinite(z)&&Math.abs(z)<=1e6,'Each solver grid index must be within ±1,000,000.');
-      return Math.abs(z-Math.round(z))<1e-9?Math.round(z):z;
-    });
-    for (let mask=0;mask<2**d;mask++) {
-      let index=0,w=plane?1:1/a.angles;
-      for (let k=0;k<d;k++) {
-        const low=Math.floor(grid[k]),frac=grid[k]-low,upper=(mask>>k)&1;
-        w*=upper?frac:1-frac;
-        index=index*L+((low+upper)%L+L)%L;
+    let grid;
+    if (plane) {
+      grid=sampler.grid(x[i%a.n],x[Math.floor(i/a.n)]);
+      if (nodes) {
+        grid=sampler.nearest(grid);
+        nodes.set(grid,i*d);
       }
-      if (!w) continue;
+    } else {
+      const q=vector_at(i);
+      grid=m.cell.vectors.slice(0,d).map(row=>{
+        const z=dot(row,q)*L/(2*Math.PI);
+        Model.ensure(Number.isFinite(z)&&Math.abs(z)<=1e6,'Each solver grid index must be within ±1,000,000.');
+        return Math.abs(z-Math.round(z))<1e-9?Math.round(z):z;
+      });
+    }
+    grid_uses(grid,L,plane?1:1/a.angles,(index,w)=>{
       if (head[index]===-1) solves++;
       next[used]=head[index];head[index]=used;sample[used]=i;weight[used++]=w;
-    }
+    });
     if ((i+1)%2048===0) await progress(0,0);
   }
-  return {x,vector_at,head,next,sample,weight,solves,d};
+  return {x,vector_at,phase_at:nodes?phase_at:null,head,next,sample,weight,solves,d};
 }
 // Retain the complex tensor through the integration and projection. The
 // worker samples the lower edge of each equal-width bin in [lo,hi).
@@ -213,9 +264,9 @@ function integrate_tensor(raw,p) {
   }
   return out;
 }
-function accumulate_response(raw,sites,q,neutron,weight,channels,index,columns) {
+function accumulate_response(raw,sites,q,neutron,weight,channels,index,columns,phase_q=q) {
   const length=Math.hypot(...q),unit=length<1e-12?[1,0,0]:q.map(v=>v/length);
-  const angles=sites.map(r=>Model.dot(r,q));
+  const angles=sites.map(r=>Model.dot(r,phase_q));
   const width=3*sites.length,stride=2*width*width,nw=raw.length/(3*stride);
   for (let a=0;a<sites.length;a++) for (let b=0;b<sites.length;b++) {
     const phase=angles[b]-angles[a],c=Math.cos(phase)*weight,s=Math.sin(phase)*weight;
@@ -245,7 +296,7 @@ async function map_spectrum(p,layout,worker,progress) {
     const raw=plane?integrate_tensor(point.raw,p):point.raw;
     for (let link=head[node];link!==-1;link=next[link]) {
       const i=sample[link],dest=plane?i:Math.floor(i/p.powder.angles);
-      accumulate_response(raw,point.sites,vector_at(i),p.channel==='neutron',weight[link],channels,dest,x.length);
+      accumulate_response(raw,point.sites,vector_at(i),p.channel==='neutron',weight[link],channels,dest,x.length,layout.phase_at?.(i));
       if (++uses%256===0) await progress(done,solves);
     }
     await progress(++done,solves);
@@ -366,4 +417,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={intensity_scale,cut_limits,defaultPlan,change_geometry,validatePlan,grid_bytes,max_grid,check_grid,check_map,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};
+if (typeof module!=='undefined') module.exports={intensity_scale,cut_limits,defaultPlan,change_geometry,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};

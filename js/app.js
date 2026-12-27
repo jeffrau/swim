@@ -354,7 +354,7 @@ function render(reset=false) {
   for (const id of ['camera','rename','visibility','scene']) $(id).hidden=!editing;
   for (const id of ['plot','plot-tools']) $(id).hidden=editing;
   $('caption').hidden=workspace!=='calculation';
-  $('cut-panel').hidden=workspace!=='results'||!result?.y;
+  $('cut-panel').hidden=workspace!=='results'||!result?.y||result.plan.kind==='plane';
   show_order_tools();
   if (editing) showModel(reset);
   else showCalculation();

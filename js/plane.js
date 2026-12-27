@@ -1,0 +1,125 @@
+"use strict";
+const Plane=(()=>{
+  const M=typeof module!=='undefined'?require('./model.js'):Model;
+  const {dot,mul,unit,norm,cross,cartesian,reciprocal}=M;
+  function convert(m,p,basis) {
+    if ((p.basis??'primitive')===basis) return p;
+    const scale=2*Math.PI/m.units,dual={vectors:reciprocal(m.cell)};
+    function transform(x) {
+      const v=basis==='cartesian'?mul(cartesian(dual,x),scale):m.cell.vectors.map(a=>dot(a,x)/scale);
+      const eps=norm(v)*1e-14;
+      return v.map(t=>Math.abs(t)<eps?0:t);
+    }
+    return {...p,basis,origin:transform(p.origin),u:transform(p.u),v:transform(p.v)};
+  }
+  function point(p,x,y) {
+    return p.origin.map((q,i)=>q+x*p.u[i]+y*p.v[i]);
+  }
+
+  // Fold the residual into the Wigner-Seitz cell of the finite grid.
+  // The same bisectors as the zone construction work in units of 1/L.
+  // Independent rounding alone fails even on a triangular lattice.
+  function nearest_node(cell) {
+    const zone=typeof module!=='undefined'?require('./zone.js'):Zone;
+    const d=cell.dimension,b=reciprocal(cell).slice(0,d);
+    const sides=zone.normals(b).map(v=>({
+      offset:cell.vectors.slice(0,d).map(a=>Math.round(dot(a,v))),
+      // Twice the projection onto v, in fractional grid coordinates.
+      normal:b.map(a=>2*dot(a,v)/dot(v,v))
+    }));
+    return grid=>{
+      const node=grid.map(t=>Math.floor(t+.5+1e-12));
+      for (let step=0;step<256;step++) {
+        let moved=false;
+        for (const {normal,offset} of sides) {
+          let projection=0;
+          for (let k=0;k<d;k++) projection+=(grid[k]-node[k])*normal[k];
+          if (projection<=1+1e-11) continue;
+          const hops=Math.round(projection/2);
+          for (let k=0;k<d;k++) node[k]+=hops*offset[k];
+          moved=true;
+        }
+        if (!moved) return node;
+      }
+      throw Error('Cannot locate the nearest momentum for this cell.');
+    };
+  }
+  function sampler(m,p) {
+    const {L}=p,d=m.cell.dimension;
+    const a=convert(m,p.plane,'primitive'),dual={vectors:reciprocal(m.cell)};
+    const nearest=a.sampling==='cells'?nearest_node(m.cell):null;
+    function grid(x,y) {
+      const q=[];
+      for (let k=0;k<d;k++) {
+        const t=L*(a.origin[k]+x*a.u[k]+y*a.v[k]);
+        M.ensure(Number.isFinite(t)&&Math.abs(t)<=1e6,'Each solver grid index must be within ±1,000,000.');
+        q.push(Math.abs(t-Math.round(t))<1e-9?Math.round(t):t);
+      }
+      return q;
+    }
+    // As in the Monte Carlo rasterizer, phase at the lifted grid node,
+    // polarize at the requested Q. Transverse coordinates stay continuous.
+    function vector(x,y,node) {
+      const q=point(a,x,y);
+      if (node) for (let k=0;k<d;k++) q[k]=node[k]/L;
+      return mul(cartesian(dual,q),2*Math.PI);
+    }
+    return {grid,nearest,vector};
+  }
+
+  // At one sample per grid node, a square canvas pixel still gives the
+  // wrong cell on an oblique mesh. Use the in-plane metric for both the
+  // image and the cursor. Coordinates here are continuous pixel indices.
+  function pixel_lookup(m,p) {
+    const {u,v,n}=convert(m,p,'cartesian');
+    const uu=dot(u,u),vv=dot(v,v),uv=dot(u,v);
+    if (p.sampling!=='cells'||Math.abs(uv)<1e-12*Math.sqrt(uu*vv)) return null;
+    const b=[[Math.sqrt(uu),0,0],[uv/Math.sqrt(uu),norm(cross(unit(u),v)),0],[0,0,1]];
+    const nearest=nearest_node({dimension:2,vectors:reciprocal({vectors:b})});
+    const clip=t=>Math.min(n-1,Math.max(0,Math.round(t)));
+    return (x,y)=>{
+      const [i,j]=nearest([x,y]);
+      if (i>=0&&i<n&&j>=0&&j<n) return j*n+i;
+      // The infinite mesh can put the nearest centre outside the patch.
+      // Finish the clipped edges with samples from the requested patch.
+      let best=Infinity,index;
+      function consider(a,b) {
+        const s=x-a,t=y-b,d=uu*s*s+2*uv*s*t+vv*t*t;
+        if (d<best) {best=d;index=b*n+a;}
+      }
+      for (const edge of [0,n-1]) {
+        consider(edge,clip(y+uv/vv*(x-edge)));
+        consider(clip(x+uv/uu*(y-edge)),edge);
+      }
+      return index;
+    };
+  }
+
+  // Map an arbitrary sample parallelogram to two physical plot coordinates.
+  // The largest minor gives a nonsingular pair even for vertical planes.
+  function axes(m,p,basis) {
+    const a=convert(m,p,basis),cart=basis==='cartesian',normal=unit(cross(a.u,a.v));
+    const omitted=normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
+    const pair=[0,1,2].filter(k=>k!==omitted);
+    let directions=pair.map(i=>M.identity[i]);
+    let labels=pair.map(i=>cart?'Q'+('xyz'[i])+' (Å⁻¹)':'HKL'[i]+' (r.l.u.)');
+    // For tilted Cartesian planes preserve distances in the plane, including
+    // oblique input axes. Label the actual orthonormal directions.
+    if (cart && pair.some(i=>Math.abs(normal[i])>1e-10)) {
+      const first=unit(a.u);
+      directions=[first,unit(cross(normal,first))];
+      labels=directions.map(v=>'Q · ('+v.map(t=>Number(t.toFixed(3))).join(', ')+') (Å⁻¹)');
+    }
+    const project=v=>directions.map(row=>dot(row,v));
+    const origin=project(a.origin),u=project(a.u),v=project(a.v);
+    const corners=[[a.min,a.min],[a.max,a.min],[a.max,a.max],[a.min,a.max]].map(([x,y])=>point({origin,u,v},x,y));
+    const det=u[0]*v[1]-u[1]*v[0];
+    function inverse(h,k) {
+      h-=origin[0];k-=origin[1];
+      return [(v[1]*h-v[0]*k)/det,(u[0]*k-u[1]*h)/det];
+    }
+    return {plane:a,labels,corners,inverse};
+  }
+  return {convert,point,nearest_node,sampler,pixel_lookup,axes};
+})();
+if (typeof module!=='undefined') module.exports=Plane;

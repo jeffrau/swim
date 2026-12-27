@@ -121,6 +121,6 @@ const Zone=(()=>{
     cache.set(m,zone);
     return zone;
   }
-  return {geometry,polyhedron};
+  return {geometry,polyhedron,normals};
 })();
 if (typeof module!=='undefined') module.exports=Zone;

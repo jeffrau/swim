@@ -107,7 +107,8 @@ function remapPlan(plan,rows) {
   const next=clone(plan);
   const q=v=>rows.map(row=>dot(row,v));
   next.path=plan.path.map(([title,...h])=>[title,...q(h)]);
-  for(const key of ['origin','u','v']) next.plane[key]=q(plan.plane[key]);
+  if (plan.plane.basis!=='cartesian')
+    for(const key of ['origin','u','v']) next.plane[key]=q(plan.plane[key]);
   return next;
 }
 return {geometry,build,remapPlan};

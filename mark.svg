@@ -7,8 +7,8 @@
       <path d="M0 0H20" transform="rotate(60)"/>
     </g>
     <path d="M-15-4  -7 0 -15 4Z"/>
-    <path d="M7-4 15 0 7 4Z" transform="rotate(-60)"/>
-    <path d="M7-4 15 0 7 4Z" transform="rotate(60)"/>
+    <path d="M10-4 18 0 10 4Z" transform="rotate(-60)"/>
+    <path d="M10-4 18 0 10 4Z" transform="rotate(60)"/>
     <circle r="4.9" fill="#ef4141" stroke="#131313" stroke-width="1.3"/>
   </g>
 </svg>

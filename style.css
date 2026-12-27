@@ -176,12 +176,15 @@ summary {font-weight:bold;padding:3px 0}
 .axis-window input:focus {border-color:#333;background:white}
 .axis-window button {position:absolute;left:1px;top:calc(var(--top) + 14px);width:23px;height:22px;color:#666}
 .axis-window button svg {width:15px;height:15px}
-#colour-window input {left:calc(var(--bar) + 16px);transform:translateY(-50%);width:calc(100% - var(--bar) - 19px);text-align:left}
+#colour-window input {left:calc(var(--bar) + 16px);transform:translateY(-50%);width:min(67px,calc(100% - var(--bar) - 19px));text-align:left}
 .colour-tools {gap:6px;margin-left:6px}
 .colour-tools select,.stage-head .colour-tools button {font-size:14px;padding:4px 7px}
 .colour-tools .switch {padding:2px}
 .colour-tools .switch button {padding-block:3px}
 .colour-tools [data-act=auto_colour][aria-pressed=true] {color:#565656;border-color:var(--line)}
+.plane-stats {background:var(--soft);border-radius:5px;margin-top:11px;padding:9px 11px;font-size:14px;font-variant-numeric:tabular-nums}
+.plane-stats .row {flex-wrap:wrap;gap:4px}
+.plane-stats .row+.row {margin-top:5px;color:var(--muted)}
 .grid-note {font-size:14px;margin:7px 0;color:#555}
 .grid-note summary {font-weight:400;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#ccc}
 @container (max-width:800px) {
