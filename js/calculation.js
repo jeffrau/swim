@@ -545,16 +545,27 @@ function nearest(axis,value) {
 const map_top=27;
 function colour_bar({ctx,w,label},left,right,top,bottom,scale,signed) {
   const tick=v=>v!==0&&(Math.abs(v)<.01||Math.abs(v)>=1e4)?v.toExponential(1).replace('e+','e'):String(Number(v.toPrecision(3)));
-  const bar=right+(w<460?7:15),height=bottom-top;
+  const bar=Math.round(right)+(w<460?7:15),width=11;
+  top=Math.round(top);bottom=Math.round(bottom);
+  const height=bottom-top;
   const plot=$('plot').style;
   for (const [k,v] of Object.entries({left,bar,top,bottom})) plot.setProperty('--'+k,v+'px');
   for (let k=0;k<height;k++) {
     ctx.fillStyle='rgb('+colorAt(1-k/height,signed).join(',')+')';
-    ctx.fillRect(bar,top+k,11,1.1);
+    ctx.fillRect(bar,top+k,width,1.1);
   }
-  label('I',bar+6,top-14,13);
+  label('I',bar+width/2,top-14,13);
+  // Keep the frame and ticks on the canvas so they also appear in PNGs.
+  ctx.strokeStyle='#000';ctx.lineWidth=1;
+  ctx.strokeRect(bar+.5,top+.5,width-1,height-1);
+  ctx.beginPath();
   const steps=height<120?2:4;
-  for (let n=0;n<=steps;n++) label(tick(scale.tick(1-n/steps)),bar+17,top+height*n/steps,13,'#4b4b4b','left');
+  for (let n=0;n<=steps;n++) {
+    const y=top+.5+Math.round((height-1)*n/steps);
+    ctx.moveTo(bar+width-.5,y);ctx.lineTo(bar+width+4,y);
+    label(tick(scale.tick(1-n/steps)),bar+width+8,y,13,'#4b4b4b','left');
+  }
+  ctx.stroke();
 }
 
 // Draw the actual affine image of the sample rectangle in the selected
