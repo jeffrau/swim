@@ -92,8 +92,10 @@ spectra, including every nonzero TT, LL and TL contribution. At fixed
 δ it leaves `quasiparticles` and `self_energy` unchanged. The
 [observation window](observation_window.md) requires a stable response.
 Singular harmonic modes or a nonpositive dressed static matrix can
-prevent the projection. The solver reports the failure without adding
-pinning or dropping a momentum.
+prevent the projection. For an unstable dressed response, the error
+reports the reduced grid index and the minimum static stiffness when
+available. The solver never adds pinning, drops a momentum or switches
+to legacy broadening automatically.
 
 ## Linear spin waves
 

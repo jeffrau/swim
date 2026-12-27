@@ -266,11 +266,16 @@ with `sigma` are independent choices.
 
 The projection requires a stable response. A harmonic zero mode or a
 nonpositive dressed static matrix can cause a failure even when the
-legacy calculation returns a spectrum. Vertex keeps all momenta and
-adds no automatic pinning. See [the stability example at Γ](observation_window.md#stability-and-tests).
+legacy calculation returns a spectrum. For an unstable dressed response,
+the error gives the grid index reduced modulo the grid lengths and,
+when available, the minimum static stiffness. For example, `(0, 0, 0)`
+means Γ even if the requested Q is in another zone. Check the order,
+grid and pinning. Changing `delta` cannot stabilize the static response.
+Vertex keeps all momenta and adds no automatic pinning.
+See the [stability examples at Γ](observation_window.md#stability-and-tests).
 
-Read `cut.source["settings"].get("broadening", "legacy")` to check
-a saved run. `sw.average` requires matching broadening conventions.
+`sw.average` requires matching broadening conventions even at positive
+temperature. You can [check the setting in a saved run](#saving-loading-and-queues).
 
 ## Classical spin waves
 
@@ -861,6 +866,12 @@ as you go. Both refuse to overwrite an existing file. `sw.info` returns
 the summary and `sw.load` opens a result with data read on demand. You
 can inspect and plot HDF5 results without a native build.
 
+New Python results record `"legacy"` or `"window"` explicitly in both
+`cut.source["settings"]["broadening"]` and `cut.model["broadening"]`.
+`sw.load` treats a missing convention in older files as `"legacy"`.
+For a recipe read directly from an older file, use
+`settings.get("broadening", "legacy")`.
+
 The [website’s calculation history](solver.md#reopen-a-calculation)
 is separate. Open exported **Model and plan** JSON files in the website
 editor. `sw.load` cannot read these projects or the website’s CSV exports.
@@ -869,6 +880,7 @@ editor. `sw.load` cannot read these projects or the website’s CSV exports.
 cut.save("square.h5")
 saved = sw.load("square.h5")
 np.testing.assert_allclose(saved.tensor(), cut.tensor())
+print(saved.source["settings"]["broadening"])  # legacy
 
 restored = saved.spin_model()
 finer = sw.calculation(
