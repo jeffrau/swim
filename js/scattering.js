@@ -30,7 +30,8 @@ function validatePlan(p) {
   const bounded=(x,lo,hi=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
   ensure(Number.isFinite(p.spin)&&p.spin>0,'Spin length must be positive.');
   ensure(p.pinning===undefined || (Number.isFinite(p.pinning)&&p.pinning>=0),'Pinning must be a nonnegative energy.');
-  ensure(p.intensity===undefined || ['linear','log'].includes(p.intensity),'Choose linear or logarithmic intensity.');
+  // Older projects included a log preference. All displays now use linear scales.
+  delete p.intensity;
   ensure(['path','plane','powder'].includes(p.kind) && ['neutron','trace'].includes(p.channel)
     && ['elastic','inelastic'].includes(p.mode),'Choose a measurement and a projection.');
   ensure(p.mode==='elastic'||p.kind==='path','Inelastic runs currently support momentum paths.');
@@ -104,7 +105,7 @@ function path_layout(m,p) {
     return discrete?sub(way[i+1],way[i]).reduce(gcd):Math.max(1,Math.round((p.count-1)*l/longest));
   });
   const count=intervals.reduce((a,b)=>a+b,1);
-  check_samples(count*(4+(discrete?4*p.nw:1))+(discrete?p.nw:0));
+  check_samples(count*(4+(discrete?4*p.nw+m.sites.length+2:1))+(discrete?p.nw:0));
   return {way,discrete,length,intervals,count};
 }
 function check_elastic(p) {
@@ -244,32 +245,36 @@ async function spectrumRun(m,p,job,progress) {
   const worker=new SpinWaveSolver({custom:spectrum_cell(m,p),S:p.spin,L,lo,hi,nw,delta});
   job.worker=worker;
   const channels=Array.from({length:4},()=>new Float64Array(path.x.length*nw));
+  const modes=Array.from({length:m.sites.length},()=>new Float64Array(path.x.length));
+  const edges=[new Float64Array(path.x.length),new Float64Array(path.x.length)];
   let y;
   try {
     for (const [i,q] of path.points.entries()) {
       const point=await worker.point(q);
       y=point.ws;
+      // Keep energies ordered at each Q. At crossings the lines indicate
+      // the ordered eigenvalues, without claiming a particular eigenvector.
+      const energies=Array.from(point.energies).sort((a,b)=>a-b);
+      modes.forEach((branch,j)=>branch[i]=energies[j]);
+      edges.forEach((edge,j)=>edge[i]=point.edges[j]);
       point[p.channel].forEach((row,j)=>row.forEach((value,k)=>channels[j][k*path.x.length+i]=value));
       await progress(i+1,path.points.length);
     }
   } finally {worker.close();}
-  return {...path,channels,y};
+  return {...path,channels,y,modes,edges};
 }
-// Map raw intensities onto the plot. Keep the signed mixed channel continuous
-// through zero and invert the mapping for tick labels in the original units.
-function intensity_scale(peak,logarithmic,signed,decades) {
-  const span=decades*Math.LN10,range=Math.expm1(span);
-  function position(value) {
-    const v=Math.min(1,Math.max(signed?-1:0,value/peak));
-    if (!logarithmic) return v;
-    if (signed) return Math.sign(v)*Math.log1p(Math.abs(v)*range)/span;
-    return v>0?Math.max(0,1+Math.log(v)/span):0;
+// Use one vote per momentum, so a narrow divergent mode cannot set the
+// brightness of the entire spectrum. Only the map uses these colour limits.
+function colour_limits(data,columns,signed=false,first=0,end=data.length/columns) {
+  const peaks=new Float64Array(columns);
+  for (let j=first;j<end;j++) for (let i=0;i<columns;i++) {
+    const v=data[j*columns+i];
+    peaks[i]=Math.max(peaks[i],signed?Math.abs(v):v);
   }
-  function intensity(t) {
-    if (!logarithmic) return t*peak;
-    if (signed) return Math.sign(t)*peak*(Math.expm1(Math.abs(t)*span)/range);
-    return peak*Math.exp((t-1)*span);
-  }
-  return {position,intensity};
+  peaks.sort();
+  const start=peaks.findIndex(v=>v>0);
+  const peak=start<0?1:peaks[start+Math.floor(.6*(columns-start-1))];
+  const top=Number(peak.toPrecision(3))||peak;
+  return [signed?-top:0,top];
 }
-if (typeof module!=='undefined') module.exports={defaultPlan,change_geometry,validatePlan,max_grid,check_grid,check_elastic,path_layout,pathSamples,distance_edges,axis_ticks,elasticIntensity,elasticRun,spectrum_cell,spectrumRun,intensity_scale};
+if (typeof module!=='undefined') module.exports={defaultPlan,change_geometry,validatePlan,max_grid,check_grid,check_elastic,path_layout,pathSamples,distance_edges,axis_ticks,elasticIntensity,elasticRun,spectrum_cell,spectrumRun,colour_limits};

@@ -145,22 +145,18 @@ function latticeView(canvas, onPick, onHover) {
       const s=model.sites[n.i];
       for (const {axis,field,v,color} of site_vectors(s,n.i===selection.site)) {
         const start=[n.at[0],n.at[1],front+(field?105:0)];
-        const dir=project(v),length=field?Math.max(47,Math.min(size*.67,142)):axes;
+        const dir=project(v),length=field?Math.max(54,Math.min(size*.72,215)):axes;
         const radius=Math.min(3,Math.max(1.65,length*.036));
         const planar=Math.hypot(dir[0],dir[1]);
         const label=field?'B':'xyz'[axis]+'̂';
-        // Offset B slightly on the atom so it stays distinct from spins
-        // and axes even when all three have the same direction.
-        if (field) {
-          const offset=Math.min(19,Math.max(7,size*.108));
-          start[0]+=planar>.12?dir[1]/planar*offset:offset;
-          start[1]-=planar>.12?dir[0]/planar*offset:0;
-        }
+        // Keep the field on the ray through the exact site centre.
+        // With a parallel axis, leave its shorter arrow visible underneath.
         const end=add(start,mul(dir,length)),base=add(start,mul(dir,length*.77));
         const head_on=planar*length<8;
         const target={n,axis,field};
         if (!head_on) {
-          solids.cylinder(start,base,radius,color,target);
+          const tail=field?add(start,mul(dir,Math.min(length*.48,size*.145))):start;
+          solids.cylinder(tail,base,radius,color,target);
           solids.cylinder(base,end,radius*2.7,color,target,true);
         }
         labels.push(()=>{

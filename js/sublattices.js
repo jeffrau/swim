@@ -3,8 +3,8 @@
 // directions and a single spin length, so group normalized directions.
 const Sublattices=(()=>{
   const M=typeof module!=='undefined'?require('./model.js'):Model;
-  const palette=['#c62828','#333333','#929292','#741818','#e78484','#636363'];
-  const pairs=[['#c62828','#333333'],['#741818','#636363'],['#e78484','#929292']];
+  const palette=['#c62828','#1f62c9','#009e73','#e69f00','#cc79a7','#56b4e9'];
+  const pairs=[['#c62828','#1f62c9'],['#e69f00','#7b3294'],['#d01c8b','#009e73']];
   const linear=x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4;
   const srgb=x=>x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055;
   const rgb=hex=>[1,3,5].map(i=>linear(parseInt(hex.slice(i,i+2),16)/255));

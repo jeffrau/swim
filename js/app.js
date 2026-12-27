@@ -351,7 +351,9 @@ function render(reset=false) {
   });
   const editing=workspace==='model';
   for (const id of ['camera','rename','visibility','scene']) $(id).hidden=!editing;
-  for (const id of ['plot','plot-tools','caption']) $(id).hidden=editing;
+  for (const id of ['plot','plot-tools']) $(id).hidden=editing;
+  $('caption').hidden=workspace!=='calculation';
+  $('cut-panel').hidden=workspace!=='results'||!result?.y;
   show_order_tools();
   if (editing) showModel(reset);
   else showCalculation();
@@ -736,7 +738,7 @@ $('examples').onclick=()=>{
       '<span><b>'+esc(e.name)+'</b><span class="example-meta">'+esc(e.subtitle)+' · <i>S</i> = '+fmt(e.plan.spin)+'</span>'+
       '<span class="example-cue">'+esc(e.cue)+'</span></span></button>').join('');
     $('sources').insertAdjacentHTML('beforeend',
-      '<p>Each model includes a symmetry group, spin directions and an editable neutron path. The previews show calculated intensities on a logarithmic scale.</p>'+
+      '<p>Each model includes a symmetry group, spin directions and an editable neutron path. The previews use the same linear intensity limits as the results.</p>'+
       Examples.entries.map(e=>'<p><b>'+esc(e.name)+'</b> · '+esc(e.notes)+
         (e.reference?' <a href="'+e.url+'" target="_blank" rel="noopener noreferrer">'+esc(e.reference)+'</a>':'')+'</p>').join(''));
   }

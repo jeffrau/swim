@@ -1,9 +1,9 @@
 "use strict";
-let running=null, contribution=0, palette='turbo', contrast=1, probe;
+let running=null, contribution=0, palette='turbo', probe;
 let energy_limits=null,signed_palette='turbo',zone_geometry=null;
 const palette_options=[...Object.keys(palettes).map(k=>[k,titleCase(k)]),['ember','Ember'],
   ['sea','Ocean'],['gray','Greyscale'],['diverging','Blue–red']];
-let intensity_mode='linear',decades=4;
+let limits=[];
 const geometries={path:'Momentum path',plane:'Momentum plane',powder:'Powder average'};
 const channels=['Total','TT','LL','TL'];
 const projections={neutron:'Unpolarized neutrons',trace:'Spin trace'};
@@ -97,6 +97,42 @@ function measurePanel() {
   return html+sampling_note(model,p)+precisionNote(model,p);
 }
 
+function current_limits() {
+  if (limits[contribution]) return limits[contribution];
+  if (!result.channels) return [0,result.data.reduce((a,v)=>Math.max(a,v),0)||1];
+  const {plan:p,x,channels}=result;
+  const bin=v=>(v-p.lo)*p.nw/(p.hi-p.lo);
+  return colour_limits(channels[contribution],x.length,contribution===3,
+    Math.max(0,Math.floor(bin(energy_limits[0]))),Math.min(p.nw,Math.ceil(bin(energy_limits[1]))));
+}
+function intensity_controls() {
+  if (!result.y) return '';
+  const [lo,hi]=current_limits();
+  return block('Intensity',field('Colour scale',choose('palette',palette_options,
+    contribution===3?signed_palette:palette,'Colour scale'))+
+    '<div class="colour-range"><label>Minimum'+num('c_min',lo,'Colour minimum',false,String)+'</label>'+
+    '<label>Maximum'+num('c_max',hi,'Colour maximum',false,String)+'</label></div>'+
+    (result.channels&&!limits[contribution]?'<p class="hint">Auto uses the 60th percentile of column peaks. The cut shows the full intensity.</p>':''),
+    btn('auto_colour','Auto','small','aria-pressed="'+!limits[contribution]+'"'));
+}
+function selected_modes() {
+  return block('Selected momentum',
+    '<div class="mode-row"><small>Linear modes · meV</small><span id="mode-energies"></span></div>'+
+    '<div class="mode-row"><small>Two-magnon range · meV</small><span id="pair-edges"></span></div>');
+}
+function axis_controls() {
+  const axis=$('axis-window');
+  axis.hidden=workspace!=='results'||!result?.channels;
+  if (axis.hidden) {axis.replaceChildren();return;}
+  patch(axis,num('y_max',energy_limits[1],'Y max',false,String)+
+    num('y_min',energy_limits[0],'Y min',false,String)+
+    (energy_limits[0]!==result.plan.lo||energy_limits[1]!==result.plan.hi?tool('reset_energy','undo','Reset energy range'):''));
+}
+$('axis-window').onchange=e=>$('panel').onchange(e);
+$('axis-window').onkeydown=e=>$('panel').onkeydown(e);
+$('axis-window').onfocusin=e=>{if(e.target.tagName==='INPUT') e.target.select();};
+$('plot-tools').onchange=e=>{if (e.target.id==='show-modes') Cut.overlay=e.target.checked;};
+
 function calculationInput(path,value) {
   if (workspace==='results') {
     if (path==='palette') {
@@ -111,8 +147,11 @@ function calculationInput(path,value) {
         'Choose increasing limits within '+p.lo+' to '+p.hi+' meV. Change the calculation range to go further.');
       energy_limits=[lo,hi];
     }
-    if (path==='contrast') {ensure(value>0 && value<=100,'Use a positive scale up to 100.');contrast=value;}
-    if (path==='decades') {ensure(value>=1 && value<=12,'Choose a log range from 1 to 12 decades.');decades=value;}
+    if (path==='c_min'||path==='c_max') {
+      const [lo,hi]=current_limits(),a=path==='c_min'?value:lo,b=path==='c_max'?value:hi;
+      ensure(b>a && Number.isFinite(b-a),'Choose increasing colour limits.');
+      limits[contribution]=[a,b];
+    }
     render();return;
   }
   const next=clone(plan);
@@ -124,12 +163,7 @@ function calculationAction(act,key) {
   switch (act) {
     case 'geometry':
       plan=change_geometry(plan,key);persist();return render();
-    case 'intensity':
-      intensity_mode=key;
-      if (JSON.stringify([model,plan])===JSON.stringify([result.model,result.plan])) {
-        plan={...plan,intensity:key};result.plan.intensity=key;persist();
-      }
-      return render();
+    case 'auto_colour':limits[contribution]=null;return render();
     case 'clear_path':plan={...plan,path:[]};persist();return render();
     case 'zone_reset':ZoneView.reset();return drawPlot();
     case 'zone_point':return append_waypoint(zone_geometry.points[+key].row);
@@ -186,14 +220,14 @@ async function run() {
     const data=job.plan.mode==='inelastic' ? await spectrumRun(job.model,job.plan,job,progress) :
       await elasticRun(job.model,job.plan,progress);
     if (job.cancelled) throw Error('Calculation stopped.');
-    result={model:job.model,plan:job.plan,...data};contribution=0;contrast=1;
+    result={model:job.model,plan:job.plan,...data};contribution=0;limits=[];
     if (data.channels) {
       const total=data.channels[0];
       const peak=total.reduce((a,b)=>Math.max(a,Math.abs(b)),0);
       const lowest=total.reduce((a,b)=>Math.min(a,b),0);
       if (lowest < -1e-8*peak) result.negative=lowest;
     }
-    intensity_mode=job.plan.intensity||'linear';
+    Cut.reset(data);
     energy_limits=[job.plan.lo,job.plan.hi];
     running=null;
     if (workspace==='calculation') location.hash='results';
@@ -249,9 +283,9 @@ function showCalculation() {
     const p=result.plan,dynamic=!!result.channels;
     const stale=JSON.stringify([model,plan])!==JSON.stringify([result.model,p]);
     $('title').textContent=dynamic?'Inelastic spectrum':p.kind==='plane'?'Elastic scattering map':'Elastic scattering';
-    $('formula').textContent=result.model.name;
-    $('counts').textContent=samples(result.model,p);
-    $('plot-tools').innerHTML=btn('csv',icon('save')+' CSV')+btn('image',icon('save')+' PNG');
+
+    $('plot-tools').innerHTML=(dynamic?'<label class="inline overlay-choice" title="Show all linear spin-wave energies on the spectrum and cut">'+
+      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'> Linear spin waves</label>':'')+btn('csv',icon('save')+' CSV')+btn('image',icon('save')+' PNG');
     patch(panel,block('Calculation',
       (stale?'<p class="error">The model or plan has changed since this run.</p>':'')+precisionNote(result.model,p)+
       '<h3>'+esc(result.model.name)+'</h3><p>'+geometries[p.kind]+' · '+projections[p.channel]+'</p>'+
@@ -261,22 +295,15 @@ function showCalculation() {
        '<p class="hint">'+p.cells+' cells per periodic direction. Intensity is normalized by the square of the cell count.</p>'))+
       (dynamic?block('Contribution',switches('channel',channels.map((s,i)=>[i,s]),contribution)+
         (result.negative && !contribution?'<p class="hint">The nonlinear total reaches '+decimal(result.negative)+
-        '. Negative intensities are unphysical. The colour scale clips them at its minimum. The cursor and CSV retain their signs.</p>':'')+
+        '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':'')+
         '<p class="hint">Total = TT + LL + TL. The mixed term can be negative.</p>'):'')+
-      (dynamic?block('Energy range <small>(meV)</small>',
-        '<div class="energy-window"><label>Minimum'+num('y_min',energy_limits[0],'Y min',false,String)+'</label>'+
-        '<span>–</span><label>Maximum'+num('y_max',energy_limits[1],'Y max',false,String)+'</label></div>',
-        btn('reset_energy',icon('undo')+' Reset','small','title="Full calculated range"')):'')+
-      block('Intensity',switches('intensity',[['linear','Linear'],['log','Logarithmic']],intensity_mode)+
-        (intensity_mode==='log'?field('Range in decades',num('decades',decades,'Range in decades'))+
-          (dynamic&&contribution===3?'<p class="hint">Signed log scale centred on zero.</p>':''):'')+
-        (result.y?field('Colour scale',choose('palette',palette_options,dynamic&&contribution===3?signed_palette:palette,'Colour scale'))+
-          field('Intensity gain',num('contrast',contrast,'Intensity gain')):''))+
+      intensity_controls()+(dynamic?selected_modes():'')+
       block('Coordinates',p.kind==='path'?p.path.map(([label,...v])=>'<p class="row"><b>'+esc(label)+'</b><span>'+coord(v)+'</span></p>').join(''):
         p.kind==='plane'?'<p>O = '+coord(p.plane.origin)+'</p><p>u = '+coord(p.plane.u)+'</p><p>v = '+coord(p.plane.v)+'</p>':
         '<p>|Q| = '+p.powder.min+' to '+p.powder.max+' Å⁻¹</p>'));
     foot.innerHTML=btn('plan','Edit calculation')+btn('back','Model');
   }
+  axis_controls();Cut.setup();
   requestAnimationFrame(drawPlot);
 }
 function saveCSV() {
@@ -330,6 +357,7 @@ function drawPlot() {
   }
   if (!result) {label('Run a calculation to see its result here.',w/2,h/2,18,'#6d6d6d');return;}
   drawData({ctx,w,h,label,line});
+  Cut.draw();
 }
 
 // Plane and powder previews.
@@ -407,12 +435,11 @@ function drawData({ctx,w,h,label,line}) {
   const {x,y,ticks,plan:p}=result;
   const data=result.channels?result.channels[contribution]:result.data;
   const signed=!!result.channels && contribution===3;
-  let max=0;
-  for (const v of data) max=Math.max(max,Math.abs(v));
-  max=(max||1)/(y?contrast:1);
-  const log=intensity_mode==='log',scale=intensity_scale(y?max:max*1.05,log,signed,decades);
+  const [low,high]=y?current_limits():[0,(data.reduce((a,v)=>Math.max(a,v),0)||1)*1.05];
+  const position=v=>Math.max(0,Math.min(1,(v-low)/(high-low)));
   const tick=v=>v!==0&&(Math.abs(v)<.01||Math.abs(v)>=1e4)?v.toExponential(1).replace('e+','e'):String(Number(v.toPrecision(3)));
-  const left=w<460?(y?53:70):79, right=w-(y?88:25),top=32,bottom=h-79;
+  const left=w<460?(y?57:70):78,right=w-(y?(w<460?60:86):25);
+  const top=y?27:32,bottom=h-(result.channels?54:72);
   const width=right-left,height=bottom-top;
   if (width<5 || height<5) return;
   const [lo,hi]=result.channels?energy_limits:y?[y[0],y.at(-1)]:[0,1];
@@ -423,6 +450,13 @@ function drawData({ctx,w,h,label,line}) {
   const xAt=f=>x[0]+f*(x.at(-1)-x[0]);
   const small=w<450?12:14;
   if (y) {
+    Cut.set_geometry({X,left,top,width,height});
+    if (result.channels) {
+      const axis=$('axis-window');
+      axis.style.setProperty('--left',left+'px');
+      axis.style.setProperty('--top',top+'px');
+      axis.style.setProperty('--bottom',bottom+'px');
+    }
     // Match logistics/plot.py. Column boundaries are the midpoints
     // of adjacent Q distances, including unequal steps on either side of a corner.
     const img=document.createElement('canvas');
@@ -434,8 +468,8 @@ function drawData({ctx,w,h,label,line}) {
       const distance=xAt((i+.5)/img.width);
       while (j+1<x.length && distance>=edges[j+1]) j++;
       for (let k=0;k<y.length;k++) {
-        const v=scale.position(data[(y.length-1-k)*x.length+j]);
-        const color=bins[Math.round(signed?512*(1+v):1024*v)];
+        const v=position(data[(y.length-1-k)*x.length+j]);
+        const color=bins[Math.round(1024*v)];
         pixels.data.set(color||bins[0],(k*img.width+i)*4);
       }
     }
@@ -445,30 +479,35 @@ function drawData({ctx,w,h,label,line}) {
     const rows=result.channels?y.length*(hi-lo)/(p.hi-p.lo):y.length;
     ctx.imageSmoothingEnabled=false;
     ctx.drawImage(img,0,from,img.width,rows,left,top,width,height);
-    const bar=right+15;
+    if (result.channels) Cut.draw_modes(ctx,X,Y,left,top,width,height);
+    const bar=right+(w<460?7:15);
     for (let k=0;k<height;k++) {
       ctx.fillStyle='rgb('+colorAt(1-k/height,signed).join(',')+')';
       ctx.fillRect(bar,top+k,11,1);
     }
-    label(log?'I (log)':'I',bar+6,top-16,13);
-    for (let n=0;n<=4;n++) label(tick(scale.intensity(signed?1-n/2:1-n/4)),bar+15,top+height*n/4,12,'#4b4b4b','left');
+    label('I',bar+6,top-14,13);
+    for (let n=0;n<=4;n++) label(tick(high-(high-low)*n/4),bar+15,top+height*n/4,12,'#4b4b4b','left');
   }
   for (const [name,v] of ticks||spaced(x[0],x.at(-1),5).map(v=>[decimal(v),v])) {
     if (v>x[0]&&v<x.at(-1)) line([X(v),top],[X(v),bottom],y?'#8888':'#e6e6e6');
-    label(name,X(v),bottom+17,ticks?17:small);
+    label(name,X(v),bottom+16,ticks&&w>500?16:small);
   }
-  for (const v of y?axis_ticks(lo,hi):spaced(lo,hi,log?5:6)) {
+  const values=y?axis_ticks(lo,hi,Math.min(7,Math.max(2,Math.floor(height/44)))):spaced(lo,hi,6);
+  if (result.channels) {
+    values.splice(0,values.length,lo,...values.filter(v=>Y(v)-top>23&&bottom-Y(v)>23),hi);
+  }
+  for (const v of values) {
     if (!y) line([left,Y(v)],[right,Y(v)],'#e6e6e6');
-    line([left-4,Y(v)],[left,Y(v)],'#282828');label(y?String(v):tick(scale.intensity(v)),left-8,Y(v),small,'#333','right');
+    line([left-4,Y(v)],[left,Y(v)],'#282828');label(y?String(v):tick(low+v*(high-low)),left-8,Y(v),small,'#333','right');
   }
   if (!y) {
-    ctx.beginPath();x.forEach((v,i)=>ctx.lineTo(X(v),Y(scale.position(data[i]))));
+    ctx.beginPath();x.forEach((v,i)=>ctx.lineTo(X(v),Y(position(data[i]))));
     ctx.strokeStyle='#222222';ctx.lineWidth=2;ctx.stroke();
   }
   ctx.strokeStyle='#303030';ctx.lineWidth=1;ctx.strokeRect(left,top,width,height);
-  label(p.kind==='path'?'Momentum path':p.kind==='plane'?'u (r.l.u.)':'|Q| (Å⁻¹)',(left+right)/2,bottom+42,16);
+  if (!result.channels) label(p.kind==='path'?'Momentum path':p.kind==='plane'?'u (r.l.u.)':'|Q| (Å⁻¹)',(left+right)/2,bottom+42,16);
   ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
-  label(!y?(log?'Intensity (log)':'Intensity'):p.kind==='plane'?'v (r.l.u.)':'Energy (meV)',0,0,16);ctx.restore();
+  label(!y?'Intensity':p.kind==='plane'?'v (r.l.u.)':'Energy (meV)',0,0,16);ctx.restore();
   probe=(px,py)=>{
     if (px<left||px>right||py<top||py>bottom) return '';
     const vy=lo+(bottom-py)/height*(hi-lo);

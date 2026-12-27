@@ -47,7 +47,7 @@ button.danger,.error {color:var(--error)}
 .hint {line-height:1.45}
 header {background:#131313; color:white; display:flex; gap:36px; padding:0 22px; min-height:55px; align-items:center;flex:none}
 .brand {display:flex;gap:10px;align-items:center;font-size:26px;font-weight:bold;letter-spacing:-.55px}
-.brand img {width:36px}
+.brand img {width:43px}
 nav,.files {display:flex;align-items:stretch;gap:25px;align-self:stretch}
 nav a {display:flex; align-items:center; font-size:17.5px;border-block:3px solid transparent;color:#c5c5c5}
 nav a[aria-current],nav a:hover {color:white}
@@ -61,6 +61,12 @@ main {flex:1;min-height:0; display:grid;grid-template-columns:minmax(0,1fr) 11px
 .stage {padding:0 20px}
 .stage-head {min-height:60px;flex-wrap:wrap;padding:11px 0;border-bottom:1px solid var(--line)}
 .stage-head button {font-size:15px}
+.overlay-choice {font-size:15px;gap:6px;margin-right:8px}
+#plot-tools {flex-wrap:wrap}
+@media(max-width:550px) {
+  #plot-tools:has(.overlay-choice) {width:100%}
+  .overlay-choice {margin-right:auto}
+}
 .heading {gap:6px}
 #rename {color:var(--muted)}
 #camera {gap:12px}
@@ -157,11 +163,45 @@ summary {font-weight:bold;padding:3px 0}
   .minimum .search {min-width:96px}
   .minimum h2 {font-size:16px}
 }
-.energy-window {display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:12px}
-.energy-window label {display:grid;gap:5px;color:var(--muted);font-size:14px;min-width:0}
-.energy-window input {font-size:16px;color:var(--ink);padding-block:6px}
-.energy-window>span {display:flex;align-items:center;height:36px;color:var(--muted)}
-.energy-window input:focus {border-color:var(--ink)}
+/* The two editable tick labels sit directly over their canvas equivalents.
+   The PNG keeps the original numbers without UI chrome. */
+#axis-window input {position:absolute;left:calc(var(--left) - 6px);transform:translate(-100%,-50%);width:clamp(46px,9cqw,64px);height:25px;padding:2px 4px;background:#fafafa;text-align:right;font-size:14px;color:var(--ink);border:1px solid var(--line)}
+#axis-window [data-set=y_max] {top:var(--top)}
+#axis-window [data-set=y_min] {top:var(--bottom)}
+#axis-window input:focus {border-color:#333;background:white}
+#axis-window button {position:absolute;left:2px;top:calc(var(--top) + 14px);width:24px;height:22px;color:#666}
+#axis-window button svg {width:15px;height:15px}
+.colour-range {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:9px}
+.colour-range label {display:grid;gap:3px;color:var(--muted);font-size:14px;min-width:0}
+.colour-range input {font-size:16px;color:var(--ink)}
+.mode-row {display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:7px;font-size:15px}
+#map-cursor {position:absolute;width:0;border-left:1.5px dashed white;box-shadow:0 0 1px #000;pointer-events:none}
+#map-cursor::before {content:"";position:absolute;left:-6px;top:-6px;width:9px;height:9px;border-radius:50%;background:#c72828;border:1.5px solid white;box-shadow:0 0 0 1px #0007}
+#cut-panel {flex:0 0 clamp(160px,28dvh,340px);display:flex;flex-direction:column;border-top:1px solid var(--line);padding:7px 0 4px}
+#cut-frame {position:relative;flex:1;min-height:0}
+#cut {cursor:crosshair}
+.cut-heading {gap:4px;flex-wrap:wrap;margin-bottom:3px}
+.cut-heading h2 {font-size:17px;margin-right:6px}
+.cut-heading .inline {gap:4px}
+#cut-position {font-size:15px}
+#cut-prev {transform:rotate(180deg)}
+#cut-legend button {font-size:14px;gap:5px;min-height:28px;padding:2px 6px;border-color:transparent}
+#cut-legend [aria-pressed=false] {opacity:.4;text-decoration:line-through}
+#cut-readout {position:absolute;top:0;padding:4px 7px;background:#fffffff5;box-shadow:0 0 0 1px #ddd;max-width:75%;font-size:14px;pointer-events:none}
+@container (max-width:610px) {
+  #cut-panel {flex-basis:clamp(202px,30dvh,300px)}
+  #cut-legend button {padding-inline:3px}
+  .cut-heading {gap:0}
+  #cut-position {font-size:14px}
+}
+@media(max-width:850px) {
+  #cut-panel {flex-basis:235px}
+  #axis-window input {width:46px}
+  #plot:has(+ #cut-panel:not([hidden])) {height:clamp(270px,48dvh,470px)}
+}
+@media(min-width:851px) and (max-height:610px) {
+  .stage:has(#cut-panel:not([hidden])) {min-height:460px}
+}
 #notice {background:#fff0ee;padding:8px 10px;color:var(--error);display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:9px;font-size:14px}
 dialog,#menu {border:1px solid var(--border);padding:18px;background:white;box-shadow:0 6px 35px #0002;border-radius:6px;color:var(--ink)}
 dialog::backdrop {background:#1d1d1d40}
@@ -230,7 +270,7 @@ dialog::backdrop {background:#1d1d1d40}
   nav {order:3;width:100%;justify-content:space-evenly;gap:8px;height:42px;margin-top:3px}
   nav a {font-size:16px}
   .brand {font-size:22px;gap:6px}
-  .brand img {width:29px}
+  .brand img {width:34px}
   .files {gap:5px}
   header button {padding:5px 7px;font-size:14px;gap:3px}
   #examples {margin-right:0}

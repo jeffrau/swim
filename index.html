@@ -29,6 +29,7 @@
   <script defer src="js/zone.js"></script>
   <script defer src="js/zone-view.js"></script>
   <script defer src="js/palettes.js"></script>
+  <script defer src="js/cut.js"></script>
   <script defer src="js/calculation.js"></script>
 </head>
 <body>
@@ -72,7 +73,25 @@
         <div id="hint" hidden></div>
         <div id="tip" hidden></div>
       </div>
-      <div id="plot" hidden><canvas id="chart"></canvas><div id="readout"></div></div>
+      <div id="plot" hidden>
+        <canvas id="chart"></canvas>
+        <div id="map-cursor" hidden></div>
+        <div id="axis-window" hidden></div>
+        <div id="readout"></div>
+      </div>
+      <section id="cut-panel" hidden aria-label="Selected cut">
+        <div class="row cut-heading">
+          <div class="inline">
+            <h2 id="cut-title">Energy cut</h2>
+            <button class="icon previous" id="cut-prev" aria-label="Previous column"><span data-icon="right"></span></button>
+            <span id="cut-position"></span>
+            <button class="icon" id="cut-next" aria-label="Next column"><span data-icon="right"></span></button>
+          </div>
+          <div id="cut-legend" class="inline"></div>
+        </div>
+        <div id="cut-frame"><canvas id="cut" aria-label="Intensity at the selected momentum"></canvas>
+          <div id="cut-readout" hidden></div></div>
+      </section>
       <div id="visibility" class="row">
         <div class="inline">
           <label><input type="checkbox" data-layer="cell" checked>Unit cell</label>
