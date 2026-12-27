@@ -10,6 +10,26 @@ const geometries={path:'Momentum path',plane:'Momentum plane',powder:'Powder ave
 const channels=['Total','TT','LL','TL'];
 const projections={neutron:'Unpolarized neutrons',trace:'Spin trace'};
 const labels={path:'Path',plane:'Plane',powder:'Powder'};
+let temperature_unit='K',worker_limit=0;
+try {
+  if (localStorage.getItem(storage+'.temperature_unit')==='meV') temperature_unit='meV';
+  const saved_count=Number(localStorage.getItem(storage+'.workers'));
+  if (Number.isInteger(saved_count)&&saved_count>0) worker_limit=Math.min(saved_count,navigator.hardwareConcurrency||1);
+} catch {} // Local files can be opened with storage disabled.
+function measurement_settings(p) {
+  const {available,auto}=worker_settings(model,p);
+  const choices=Array.from({length:available},(_,i)=>[String(i+1),i+1]);
+  choices.unshift(['0','Auto · up to '+auto]);
+  const kelvin=temperature_unit==='K';
+  const displayed=kelvin?Number((p.temperature/kb_mev_per_k).toPrecision(12)):p.temperature;
+  return field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection'))+
+    '<div class="field"><span>'+(kelvin?'Temperature':'Temperature <i>k</i><sub>B</sub><i>T</i>')+
+    '</span><span class="inline">'+num('temperature',displayed,'Temperature',false,String)+
+    choose('temperature_unit',[['K','K'],['meV','meV']],temperature_unit,'Temperature units')+'</span></div>'+
+    field('Workers',choose('workers',choices,String(worker_limit),'Workers'))+
+    (p.temperature>0?'<p class="hint">Fixed order at '+decimal(p.temperature/kb_mev_per_k)+' K · <i>k</i><sub>B</sub><i>T</i> = '+
+      decimal(p.temperature)+' meV. Use a negative lower energy for neutron energy gain.</p>':'');
+}
 const rangeFields=(label,low,high,a,b)=>field(label,'<span class="inline">'+num(low,a,label+' minimum',false,String)+' to '+num(high,b,label+' maximum',false,String)+'</span>');
 function precisionNote(m,p) {
   if (p.L>4 || m.cell.dimension!==3 || m.sites.length!==4 ||
@@ -44,8 +64,9 @@ function suggested_grid(p) {
 function grid_note(m,p) {
   const {minimum}=grid_bytes(m,p);
   return '<details class="grid-note"><summary>'+ (p.L**m.cell.dimension).toLocaleString()+
-    ' internal momenta · ≥ '+decimal(minimum/2**20)+' MiB</summary>'+
+    ' internal momenta · ≥ '+decimal(minimum/2**20)+' MiB per worker</summary>'+
     '<p>Each momentum needs exchange, Hamiltonian, eigenvector and correlation tables. The estimate includes those tables and one response with its output copy. Temporary workspace depends on the bands and broadening, so a run can still exhaust the 1 GiB heap.</p>'+
+    '<p>Each worker prepares its own copy. Auto allows for temporary memory and uses fewer workers for short runs. Choose 1 to run serially.</p>'+
     (p.kind==='path'?'<p>Choose L divisible by every waypoint denominator.</p>':
       p.kind==='plane'&&p.plane.sampling==='cells'?
       '<p>Each pixel uses the nearest grid point in Cartesian space. Basis phases use the grid point and neutron polarization uses the requested Q.</p>':
@@ -81,8 +102,7 @@ function plane_panel(p,summary) {
 }
 function measurePanel(summary) {
   const p=plan;
-  let html=block('Measurement',
-    field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection')));
+  let html=block('Measurement',measurement_settings(p));
   if (p.kind==='path') {
     const rows=p.path.map(([name,...point],i)=>'<div class="path-row">'+textBox('path.'+i+'.0',name,'Label '+(i+1),20)+
       point.map((v,j)=>num('path.'+i+'.'+(j+1),v,'Point '+(i+1)+' '+'hkl'[j])).join('')+
@@ -139,7 +159,7 @@ function intensity_controls() {
 function selected_modes() {
   return block('Selected momentum',
     '<div class="mode-row"><small>Linear modes · meV</small><span id="mode-energies"></span></div>'+
-    '<div class="mode-row"><small>Two-magnon range · meV</small><span id="pair-edges"></span></div>');
+    '<div class="mode-row"><small>Two-magnon sum · meV</small><span id="pair-edges"></span></div>');
 }
 function axis_text(v) {
   if (v && Math.abs(v)<.001) return v.toExponential();
@@ -172,7 +192,8 @@ $('plot-tools').onchange=e=>{
 
 function edited_plan(values) {
   const next=clone(plan);
-  for (const [key,v] of Object.entries(values)) setValue(next,key,v);
+  for (const [key,v] of Object.entries(values))
+    setValue(next,key,key==='temperature'&&temperature_unit==='K'?v*kb_mev_per_k:v);
   return validatePlan(next);
 }
 function calculationInput(path,value,values={[path]:value}) {
@@ -199,6 +220,16 @@ function calculationInput(path,value,values={[path]:value}) {
       Cut.set_limit(values);
     }
     render();return;
+  }
+  if (path==='workers') {
+    worker_limit=Number(value);
+    try {localStorage.setItem(storage+'.workers',value);} catch {}
+    return render();
+  }
+  if (path==='temperature_unit') {
+    if (!pending.has('temperature')) temperature_unit=value;
+    try {localStorage.setItem(storage+'.temperature_unit',temperature_unit);} catch {}
+    return render();
   }
   plan=edited_plan(values);persist();render();
 }
@@ -232,7 +263,7 @@ function calculationAction(act,key) {
     }
     case 'remove':plan=clone(plan);plan.path.splice(Number(key),1);persist();return render();
     case 'run':return run();
-    case 'stop':running.cancelled=true;running.worker?.close();return;
+    case 'stop':running.cancelled=true;running.close?.();return;
     case 'back':location.hash='model';return;
     case 'plan':location.hash='calculation';return;
     case 'channel':contribution=Number(key);return render();
@@ -269,19 +300,16 @@ function show_progress(job) {
 async function run() {
   if (running||pending.size) return guard_inputs();
   ensure(model.sites.length,'Add a basis site before running.');
-  const job={model:clone(model),plan:clone(plan),cancelled:false};
+  const job={model:clone(model),plan:clone(plan),worker_limit,cancelled:false};
   running=job;render();
   let last=performance.now();
   async function progress(n,total) {
-    // The first point includes model preparation. Time only subsequent
-    // completed points, ignoring setup and repeated interpolation updates.
-    const now=performance.now();
-    if (n>0 && n!==job.timed) {
-      job.timed=n;
-      if (n===1) job.first_at=now;
-      else job.remaining=(now-job.first_at)*(total-n)/(n-1);
-    }
-    if ((total && (!job.total || n===total)) || now-last>32) {
+    // Exclude each worker's first point (setup), then wait for a full
+    // round of completions before showing an initial throughput estimate.
+    const now=performance.now(),workers=job.worker_count;
+    if (n===workers) job.first_at=now;
+    if (n>=2*workers) job.remaining=(now-job.first_at)*(total-n)/(n-workers);
+    if ((total && (!job.total || n===total || n===2*workers)) || now-last>32) {
       job.done=n;job.total=total;show_progress(job);
       await new Promise(resolve=>setTimeout(resolve,0));
       last=performance.now();
@@ -376,6 +404,9 @@ function showCalculation() {
       (stale?'<p class="error">The model or plan has changed since this run.</p>':'')+precisionNote(result.model,p)+
       '<h3>'+esc(result.model.name)+'</h3><p>'+geometries[p.kind]+' · '+projections[p.channel]+'</p>'+
       '<p class="hint"><i>S</i> = '+fmt(result.model.spin)+' · '+samples(result.model,p)+'</p>'+
+      '<p class="hint"><i>T</i> = '+decimal(p.temperature/kb_mev_per_k)+' K'+
+        (p.temperature?' · <i>k</i><sub>B</sub><i>T</i> = '+decimal(p.temperature)+' meV':'')+
+        ' · '+plural(result.worker_count,'worker')+'</p>'+
       '<p class="hint">L = '+p.L+' · '+p.nw+' energies · δ = '+p.delta+' meV</p>'+
       (path?'':'<p class="hint">'+(p.kind==='plane'?'Integrated over ':'Energy window ')+p.lo+' – '+p.hi+' meV · '+result.solves.toLocaleString()+' grid points</p>')+
       (p.pinning?'<p class="hint">Pinning '+p.pinning+' meV · Check low-energy features against smaller pinning.</p>':''))+
@@ -393,7 +424,7 @@ function showCalculation() {
   axis_controls();Cut.setup();
   requestAnimationFrame(drawPlot);
 }
-function site_results({model,expectations}) {
+function site_results({model,expectations,plan}) {
   if (!expectations) return '<p class="hint">Reload with the current worker to see site averages.</p>';
   const number=v=>Math.abs(v)<1e-12?'0':String(Number(v.toPrecision(6)));
   const complex=([r,i])=>number(i)==='0'?number(r):number(r)+(i<0?' − ':' + ')+number(Math.abs(i))+'i';
@@ -405,16 +436,17 @@ function site_results({model,expectations}) {
       '<div class="mode-row"><span>⟨S∥⟩ / S</span><span>'+number(spin/model.spin)+'</span></div></details>';
   }).join('');
   return block('Ordered spin','<div class="site-head"><span>Site</span><span>ΔS = ⟨a†a⟩</span><span>S − ΔS</span></div>'+rows+
-    '<p class="hint">Zero-point reduction along each local order direction, in spin units. Expand a site for its boson averages.</p>'+
+    '<p class="hint">'+(plan.temperature?'Quantum and thermal':'Zero-point')+' reduction along each local order direction, in spin units. Expand a site for its boson averages.</p>'+
     (expectations.some(e=>e.density>=model.spin)?'<p class="error">The reduction reaches or exceeds S. Check the assumed order and spin-wave approximation.</p>':''),
     btn('site_csv','CSV','small','title="Export per-site spin and boson averages"'));
 }
 function save_sites() {
-  const {model,expectations}=result;
-  const rows=['site,S,delta_S,ordered_spin,ordered_fraction,one_real,one_imag,pair_real,pair_imag'];
+  const {model,expectations,plan:p}=result;
+  const rows=['site,S,delta_S,ordered_spin,ordered_fraction,one_real,one_imag,pair_real,pair_imag'+(p.temperature?',kBT_meV':'')];
   for (const [i,{density,one,pair}] of expectations.entries()) {
     const spin=model.spin-density;
-    rows.push(['"'+model.sites[i].name.replaceAll('"','""')+'"',model.spin,density,spin,spin/model.spin,...one,...pair].join(','));
+    rows.push(['"'+model.sites[i].name.replaceAll('"','""')+'"',model.spin,density,spin,spin/model.spin,...one,...pair].join(',')+
+      (p.temperature?','+p.temperature:''));
   }
   download(slug(model.name)+'-sites.csv',new Blob([rows.join('\n')+'\n'],{type:'text/csv'}));
 }
@@ -424,7 +456,7 @@ function saveCSV() {
   const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
   const columns=plane_view==='cartesian'?'Qx_A^-1,Qy_A^-1,Qz_A^-1':'h,k,l';
   const rows=[(p.kind==='path'?'h,k,l,distance_A^-1':plane?columns:'Q_A^-1')+
-    (p.kind==='plane'?',lo_meV,hi_meV':',energy_meV')+',total,TT,LL,TL'];
+    (p.kind==='plane'?',lo_meV,hi_meV':',energy_meV')+(p.temperature?',kBT_meV':'')+',total,TT,LL,TL'];
   function flush() {
     if (rows.length) chunks.push(new Blob([rows.join('\n')+'\n']));
     rows.length=0;
@@ -432,7 +464,7 @@ function saveCSV() {
   for (let j=0;j<y.length;j++) for(let i=0;i<x.length;i++) {
     const index=j*x.length+i;
     const axis=p.kind==='path'?[...mul(points[i],1/p.L),x[i]]:plane?Plane.point(plane,x[i],y[j]):[x[i]];
-    rows.push([...axis,...(p.kind==='plane'?[p.lo,p.hi]:[y[j]]),...channels.map(c=>c[index])].join(','));
+    rows.push([...axis,...(p.kind==='plane'?[p.lo,p.hi]:[y[j]]),...(p.temperature?[p.temperature]:[]),...channels.map(c=>c[index])].join(','));
     if (rows.length>=4096) flush();
   }
   flush();

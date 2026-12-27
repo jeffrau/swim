@@ -1,5 +1,7 @@
 "use strict";
 const plane_tools=typeof module!=='undefined'?require('./plane.js'):Plane;
+// Studio uses meV for energies, including the solver parameter k_B T.
+const kb_mev_per_k=0.08617333262145;
 function defaultPlan(id) {
   const path=['fcc','diamond','pyrochlore'].includes(id)?
     [['Γ',0,0,0],['X',.5,0,.5],['L',.5,.5,.5],['Γ',0,0,0]]:
@@ -12,7 +14,7 @@ function defaultPlan(id) {
   // Leave room above the easy-axis starter bands. A custom Hamiltonian
   // keeps the user's requested range when they change an exchange.
   const hi=({chain:2.5,ladder:4,honeycomb:2.5,kagome:4,diamond:3,cubic:7,bcc:10,fcc:10,hexagonal:8})[id]??5;
-  return {kind:'path',mode:'inelastic',channel:'neutron',path,
+  return {kind:'path',mode:'inelastic',channel:'neutron',temperature:0,path,
     plane:{basis:'primitive',sampling:'cells',origin:[0,0,0],u:[1,0,0],v:[0,1,0],min:-1,max:1,n:257},
     powder:{min:.1,max:7,n:49,angles:48},lo:0,hi,nw:200,delta:.035,L:id==='honeycomb'?36:['fcc','diamond','pyrochlore','bcc'].includes(id)?8:6};
 }
@@ -32,6 +34,8 @@ function validatePlan(p) {
   const {ensure,triple,cross,norm}=Model;
   const bounded=(x,lo,hi=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
   delete p.spin;
+  if (p.temperature===undefined) p.temperature=0;
+  ensure(Number.isFinite(p.temperature)&&p.temperature>=0,'Temperature must be nonnegative.');
   ensure(p.pinning===undefined || (Number.isFinite(p.pinning)&&p.pinning>=0),'Pinning must be a nonnegative energy.');
   // Display settings are local to the viewer. New calculations start linear.
   delete p.intensity;
@@ -69,10 +73,21 @@ function reciprocalPoint(m,hkl) {
 const heap_bytes=2**30;
 function grid_bytes(m,p) {
   const n=m.sites.length;
-  const per_k=16*n*n*16+(n+3)*8;
+  const per_k=16*n*n*16+(n+3+(p.temperature>0?n:0))*8;
   // Three (3n x 3n) complex channels and the packed output coexist.
   const response=2*3*(3*n)**2*16*(p.nw||0);
   return {per_k,response,minimum:per_k*p.L**m.cell.dimension+response};
+}
+// Reserve one logical processor for the page. The browser reports a coarse
+// memory estimate on some systems. Auto budgets a quarter (up to 2 GiB),
+// allowing room beyond the table sizes for the temporary moment workspace.
+// This heuristic only selects a default. A manual choice overrides it.
+function worker_settings(m,p,device=globalThis.navigator) {
+  const available=device?.hardwareConcurrency||1;
+  const budget=Math.min(2**31,(device?.deviceMemory||4)*2**28);
+  const per_worker=Math.max(256*2**20,4*grid_bytes(m,p).minimum);
+  const auto=Math.max(1,Math.min(available-1,Math.floor(budget/per_worker)));
+  return {available,auto};
 }
 function max_grid(m,p={}) {
   const {per_k,response}=grid_bytes(m,p);
@@ -232,7 +247,7 @@ async function map_layout(m,p,progress) {
   function phase_at(i) {
     return sampler.vector(x[i%a.n],x[Math.floor(i/a.n)],nodes.subarray(i*d,(i+1)*d));
   }
-  // Group all uses of each grid node. Only one raw tensor is live at a time.
+  // Group uses by grid node, in descending sample order within each node.
   const head=new Int32Array(L**d).fill(-1),size=nodes?count:count*2**d;
   const next=new Int32Array(size),sample=new Int32Array(size),weight=new Float64Array(size);
   let used=0,solves=0;
@@ -260,54 +275,59 @@ async function map_layout(m,p,progress) {
   }
   return {x,vector_at,phase_at:nodes?phase_at:null,head,next,sample,weight,solves,d};
 }
-// Retain the complex tensor through the integration and projection. The
-// worker samples the lower edge of each equal-width bin in [lo,hi).
-function integrate_tensor(raw,p) {
-  const stride=raw.length/(3*p.nw),out=new Float64Array(3*stride);
-  const dw=(p.hi-p.lo)/p.nw;
-  for (let h=0;h<3;h++) for (let j=0;j<p.nw;j++) {
-    const start=(h*p.nw+j)*stride;
-    for (let k=0;k<stride;k++) out[h*stride+k]+=dw*raw[start+k];
+// Keep one request per worker in flight, including any replies waiting for
+// earlier nodes. Merge in grid order so sums do not depend on scheduling.
+async function solve_points(workers,count,request,consume,progress) {
+  const pending=[];
+  function submit(worker,i) {
+    // Observe errors immediately, even if a different worker fails first.
+    return request(worker,i).then(point=>({point}),error=>({error}));
   }
-  return out;
-}
-function accumulate_response(raw,sites,q,neutron,weight,channels,index,columns,phase_q=q) {
-  const length=Math.hypot(...q),unit=length<1e-12?[1,0,0]:q.map(v=>v/length);
-  const angles=sites.map(r=>Model.dot(r,phase_q));
-  const width=3*sites.length,stride=2*width*width,nw=raw.length/(3*stride);
-  for (let a=0;a<sites.length;a++) for (let b=0;b<sites.length;b++) {
-    const phase=angles[b]-angles[a],c=Math.cos(phase)*weight,s=Math.sin(phase)*weight;
-    for (let u=0;u<3;u++) for (let v=0;v<3;v++) {
-      const factor=Number(u===v)-(neutron?unit[u]*unit[v]:0);
-      if (!factor) continue;
-      let k=2*((3*a+u)*width+3*b+v);
-      for (let h=1;h<=3;h++) {
-        const out=channels[h];
-        for (let j=0;j<nw;j++,k+=stride) out[index+j*columns]+=factor*(raw[k]*s+raw[k+1]*c);
-      }
-    }
+  for (const [i,worker] of workers.entries()) pending.push(submit(worker,i));
+  for (let i=0;i<count;i++) {
+    const slot=i%workers.length;
+    const {point,error}=await pending[slot];
+    if (error) throw error;
+    if (i+workers.length<count) pending[slot]=submit(workers[slot],i+workers.length);
+    consume(point,i);
+    await progress(i+1,count);
   }
 }
-async function map_spectrum(p,layout,worker,progress) {
+async function map_spectrum(p,layout,workers,progress) {
   const {x,vector_at,head,next,sample,weight,solves,d}=layout,plane=p.kind==='plane';
   const length=x.length*(plane?x.length:p.nw);
   const channels=Array.from({length:4},()=>new Float64Array(length));
-  let y,expectations,done=0,uses=0;
-  for (let node=0;node<head.length;node++) {
-    if (head[node]===-1) continue;
+  let y,expectations,node=-1;
+  function request(worker) {
+    while (head[++node]===-1) {}
     const grid=[0,0,0];
     for (let k=d-1,v=node;k>=0;k--,v=Math.floor(v/p.L)) grid[k]=v%p.L;
-    const point=await worker.point(grid,{raw:true});
+    // Transfer just the uses of this momentum. Both projections and
+    // integration happen in the worker next to the unphased tensor.
+    const cells=!!layout.phase_at,size=cells?8:5;
+    let count=0;
+    for (let link=head[node];link!==-1;link=next[link]) count++;
+    const uses=new Float64Array(size*count);
+    let j=0;
+    for (let link=head[node];link!==-1;link=next[link]) {
+      const i=sample[link];
+      uses[j]=plane?i:Math.floor(i/p.powder.angles);
+      uses[j+1]=weight[link];
+      uses.set(vector_at(i),j+2);
+      if (cells) uses.set(layout.phase_at(i),j+5);
+      j+=size;
+    }
+    return worker.point(grid,{projection:{uses,plane,cells,neutron:p.channel==='neutron'}});
+  }
+  await solve_points(workers,solves,request,point=>{
     expectations??=point.expectations;
     y??=plane?x:point.ws;
-    const raw=plane?integrate_tensor(point.raw,p):point.raw;
-    for (let link=head[node];link!==-1;link=next[link]) {
-      const i=sample[link],dest=plane?i:Math.floor(i/p.powder.angles);
-      accumulate_response(raw,point.sites,vector_at(i),p.channel==='neutron',weight[link],channels,dest,x.length,layout.phase_at?.(i));
-      if (++uses%256===0) await progress(done,solves);
+    const values=point.projected,nw=plane?1:p.nw;
+    for (let j=0;j<values.length;) {
+      const index=values[j++];
+      for (let h=1;h<=3;h++) for (let k=0;k<nw;k++) channels[h][index+k*x.length]+=values[j++];
     }
-    await progress(++done,solves);
-  }
+  },progress);
   for (let i=0;i<length;i++) channels[0][i]=channels[1][i]+channels[2][i]+channels[3][i];
   return {x,y,channels,expectations,solves};
 }
@@ -328,26 +348,40 @@ function spectrum_cell(m,p) {
 }
 async function spectrumRun(m,p,job,progress) {
   const {ensure}=Model;
-  ensure(typeof SpinWaveSolver!=='undefined','The solver bundle is missing. Rebuild Studio or reload the page.');
+  ensure(typeof vertex!=='undefined'&&vertex.solver,'Reload Studio with the current solver bundle.');
   check_grid(m,p);
   const path=p.kind==='path'?pathSamples(m,p):null;
   const layout=path?null:await map_layout(m,p,progress);
-  const {L,lo,hi,nw,delta}=p;
-  const worker=new SpinWaveSolver({custom:spectrum_cell(m,p),S:m.spin,L,lo,hi,nw,delta});
-  job.worker=worker;
+  const count=path?path.points.length:layout.solves;
+  const {available,auto}=worker_settings(m,p);
+  // On small jobs avoid spending most of the run starting workers.
+  const limit=Math.min(count,available,job.worker_limit||Math.min(auto,Math.ceil(count/4)));
+  const {L,lo,hi,nw,delta,temperature}=p;
+  const config={custom:spectrum_cell(m,p),spin:m.spin,grid:L,lo,hi,nw,delta,temperature};
+  const workers=[];
+  job.close=()=>{for (const worker of workers) worker.close();};
   try {
-    if (layout) return await map_spectrum(p,layout,worker,progress);
-    return await path_spectrum(m,p,path,worker,progress);
-  } finally {worker.close();}
+    for (let i=0;i<limit;i++) {
+      try {workers.push(new vertex.solver(config));}
+      catch (error) {
+        if (!workers.length || error.name!=='QuotaExceededError') throw error;
+        break;
+      }
+    }
+    job.worker_count=workers.length;
+    await progress(0,count);
+    const data=layout?await map_spectrum(p,layout,workers,progress):
+      await path_spectrum(m,p,path,workers,progress);
+    return {...data,worker_count:workers.length};
+  } finally {job.close();}
 }
-async function path_spectrum(m,p,path,worker,progress) {
+async function path_spectrum(m,p,path,workers,progress) {
   const {nw}=p;
   const channels=Array.from({length:4},()=>new Float64Array(path.x.length*nw));
   const modes=Array.from({length:m.sites.length},()=>new Float64Array(path.x.length));
   const edges=[new Float64Array(path.x.length),new Float64Array(path.x.length)];
   let y,expectations;
-  for (const [i,q] of path.points.entries()) {
-    const point=await worker.point(q);
+  await solve_points(workers,path.points.length,(worker,i)=>worker.point(path.points[i]),(point,i)=>{
     y=point.ws;expectations??=point.expectations;
     // Keep energies ordered at each Q. At crossings the lines indicate
     // the ordered eigenvalues, without claiming a particular eigenvector.
@@ -355,8 +389,7 @@ async function path_spectrum(m,p,path,worker,progress) {
     modes.forEach((branch,j)=>branch[i]=energies[j]);
     edges.forEach((edge,j)=>edge[i]=point.edges[j]);
     point[p.channel].forEach((row,j)=>row.forEach((value,k)=>channels[j][k*path.x.length+i]=value));
-    await progress(i+1,path.points.length);
-  }
+  },progress);
   return {...path,channels,y,modes,edges,expectations};
 }
 // Partial bins carry only their overlap with the visible energy window.
@@ -424,4 +457,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={intensity_scale,cut_limits,defaultPlan,change_geometry,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};
+if (typeof module!=='undefined') module.exports={worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};
