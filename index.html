@@ -9,6 +9,9 @@
   <link rel="stylesheet" href="style.css">
   <script defer src="spin-waves.js"></script>
   <script defer src="js/model.js"></script>
+  <script defer src="js/katex.min.js"></script>
+  <script defer src="js/plot-tex.js"></script>
+  <script defer src="js/notation.js"></script>
   <script defer src="js/supercell.js"></script>
   <script defer src="js/groups.js"></script>
   <script defer src="js/symmetry.js"></script>
@@ -58,14 +61,18 @@
   </header>
   <main>
     <section class="stage" id="stage">
+      <div id="run-header" hidden>
+        <div id="run-info"></div>
+      </div>
+      <div id="run-alerts" hidden></div>
       <div class="stage-head row">
         <div class="inline heading"><h1 id="title"></h1><button class="icon" id="rename" title="Rename model" aria-label="Rename model"><span data-icon="edit"></span></button></div>
         <div class="inline" id="camera">
           <span class="muted">View along</span>
           <div class="joined">
-            <button data-axis="0" title="View along a"><b><i>a</i></b></button>
-            <button data-axis="1" title="View along b"><b><i>b</i></b></button>
-            <button data-axis="2" title="View along c"><b><i>c</i></b></button>
+            <button data-axis="0" title="View along a"><span data-vector="a"></span></button>
+            <button data-axis="1" title="View along b"><span data-vector="b"></span></button>
+            <button data-axis="2" title="View along c"><span data-vector="c"></span></button>
             <button data-axis="default" aria-label="Default orientation" title="Default orientation"><span data-icon="cube"></span></button>
           </div>
           <button id="fit" title="Fit view (double-click)"><span data-icon="fit"></span>Fit view</button>
@@ -85,12 +92,15 @@
       <div id="plot" hidden>
         <canvas id="chart"></canvas>
         <div id="map-cursor" hidden></div>
+        <div id="waypoints" hidden></div>
+        <div id="waypoint-info" role="tooltip" hidden></div>
         <div class="axis-window" id="axis-window" hidden></div>
         <div class="axis-window" id="colour-window" hidden></div>
         <div id="readout"></div>
       </div>
       <section id="cut-panel" hidden aria-label="Selected cut">
         <div class="row cut-heading">
+          <h2 id="cut-title" hidden>Energy cut</h2>
           <select id="powder-cut" aria-label="Powder cut" hidden>
             <option value="energy">Energy cut</option>
             <option value="integral">Window integral</option>

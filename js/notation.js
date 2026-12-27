@@ -1,0 +1,72 @@
+"use strict";
+// Only application formulas, numbers and validated identifiers enter TeX.
+// Editable values, arbitrary labels, accessible names and CSV stay plain text.
+const tex=source=>katex.renderToString(source,{output:'mathml',strict:'error',trust:false});
+const scalar=x=>({α:'\\alpha',β:'\\beta',γ:'\\gamma',δ:'\\delta',Γ:'\\Gamma',Δ:'\\Delta'}[x]||x);
+const quantity=x=>String(x).replaceAll('−','-').replaceAll('√3','\\sqrt{3}').replace(/e([+-]?\d+)$/i,'\\times 10^{$1}');
+const tuple=v=>'('+v.map(x=>quantity(Model.format(x))).join(',\\,')+')';
+const bold=k=>'\\mathbf{'+scalar(k)+'}';
+const vector_symbol=k=>k==='n'?'\\hat{'+bold(k)+'}':bold(k);
+const component=name=>scalar(name[0])+(name.length>1?'_{'+name.slice(1)+'}':'');
+const inverse_angstrom='\\mathrm{\\mathring A}^{-1}';
+const magnitude='\\lvert\\mathbf{Q}\\rvert';
+function math_name(name) {
+  if (/^\([0-9 +−-]+\)$/.test(name)) return tex(quantity(name).replaceAll(' ','\\,'));
+  const m=/^([A-Za-zΓΔ])([0-9₀-₉]*)([′']*)$/u.exec(name);
+  if (!m && /^[A-Za-z]\d+[a-z]$/.test(name)) return tex(component(name));
+  if (!m) return esc(name);
+  const index=m[2].replace(/[₀-₉]/g,c=>'₀₁₂₃₄₅₆₇₈₉'.indexOf(c));
+  return tex(component(m[1]+index)+m[3].replaceAll('′',"'"));
+}
+// Example descriptions are authored with inline TeX. Keep titles editable
+// and recognize only literal indices, directions, angles and simple symbols.
+function example_text(text) {
+  return text.split('$').map((s,i)=>i%2?tex(s):esc(s)).join('');
+}
+function math_title(name) {
+  return name.split(/((?<![\p{L}\p{N}])[A-Zψ][₀-₉]+(?![\p{L}\p{N}])|\[\d{3}\]|\d+°|\b[a-z] = \d+\b)/u).map((s,i)=>{
+    if (!(i%2)) return esc(s);
+    if (s.endsWith('°')) return tex(s.slice(0,-1)+'^\\circ');
+    if (/^[A-Zψ]/u.test(s)) return tex((s[0]==='ψ'?'\\psi':s[0])+'_{'+
+      [...s.slice(1)].map(c=>'₀₁₂₃₄₅₆₇₈₉'.indexOf(c)).join('')+'}');
+    return tex(s);
+  }).join('');
+}
+function math_coord(v,key) {
+  return tex((key?vector_symbol(key)+' = ':'')+tuple(v));
+}
+// Static TeX outlines keep the same subscripts and accents when a canvas is
+// rotated, scaled for high-DPI screens, or exported as an image.
+const draw_tex=(()=>{
+  const cache=new Map();
+  return function(ctx,key,x,y,size,colour='#292929',outline=false) {
+    const symbol=plot_tex.symbols[key];
+    if (!symbol) return false;
+    if (!cache.has(key)) {
+      const path=new Path2D();
+      for (const [id,sx,sy,tx,ty] of symbol.paths)
+        path.addPath(new Path2D(plot_tex.glyphs[id]),new DOMMatrix([sx,0,0,sy,tx,ty]));
+      cache.set(key,path);
+    }
+    const [l,t,w,h]=symbol.bounds,path=cache.get(key);
+    ctx.save();ctx.translate(x,y);ctx.scale(size/1000,size/1000);ctx.translate(-l-w/2,-t-h/2);
+    if (outline) {
+      ctx.lineWidth=4000/size;ctx.strokeStyle='white';ctx.lineJoin='round';ctx.stroke(path);
+    }
+    ctx.fillStyle=colour;ctx.fill(path);ctx.restore();
+    return true;
+  };
+})();
+function draw_plane_axis(ctx,label,x,y) {
+  const key=label.split(' ')[0];
+  if (key!=='Q') return draw_tex(ctx,key,x,y,16);
+  // Oblique Cartesian slabs use a direction projected onto the plane.
+  const text=label.slice('Q · '.length,-' (Å⁻¹)'.length);
+  ctx.save();ctx.font='16px STIX, serif';ctx.fillStyle='#292929';
+  ctx.textBaseline='middle';ctx.textAlign='center';
+  const width=ctx.measureText(text).width;
+  draw_tex(ctx,'dot',x-width/2-18,y,16);
+  ctx.fillText(text,x-6,y);
+  draw_tex(ctx,'inverse',x+width/2+14,y,16);
+  ctx.restore();
+}

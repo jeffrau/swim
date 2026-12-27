@@ -39,10 +39,11 @@ const Cut=(()=>{
   function update() {
     const {x,plan:p,ticks}=result;
     const name=ticks?.find(t=>t[1]===x[selected])?.[0];
-    const q=p.kind==='path'?'Q = '+coord(Model.grid_rlu(result.points[selected],p.L)):
-      '|Q| = '+format(x[selected])+' Å⁻¹';
+    const point=ticks&&Model.grid_rlu(result.points[selected],p.L);
+    const q=point?math_coord(Model.periodic_axes(result.model.cell).map(i=>point[i]),'Q'):
+      tex(magnitude+' = '+quantity(format(x[selected]))+'\\,'+inverse_angstrom);
     const edges=continuum&&result.edges?' · '+result.edges.map(edge=>format(edge[selected])).join(' – ')+' meV':'';
-    $('cut-position').textContent=(name?name+' · ':'')+q+edges;
+    $('cut-position').innerHTML=(name?math_name(name)+' · ':'')+q+edges;
     $('cut-position').title='Column '+(selected+1)+' of '+x.length;
     $('cut-prev').disabled=selected===0;$('cut-next').disabled=selected===x.length-1;
     position();
@@ -173,7 +174,8 @@ const Cut=(()=>{
       grid(X(v),top,X(v),bottom,'#ebebeb');ctx.fillText(format(v),X(v),bottom+13,42);
     }
     ctx.font='15px STIX, serif';
-    ctx.fillText(radial()?'|Q| (Å⁻¹)':'Energy (meV)',(left+right)/2,h-10);
+    if (radial()) draw_tex(ctx,'powder',(left+right)/2,h-11,16);
+    else ctx.fillText('Energy (meV)',(left+right)/2,h-10);
     ctx.save();ctx.translate(11,(top+bottom)/2);ctx.rotate(-Math.PI/2);
     // Leave room for both editable axis limits and a gap beside the label.
     const label_width=Math.max(10,bottom-top-36);
@@ -224,12 +226,12 @@ const Cut=(()=>{
       if(px<left||px>right||py<top||py>bottom) return '';
       if (result.edges&&(px<X(result.plan.lo)||px>X(result.plan.hi))) return '';
       const k=nearest(y,lo+(px-left)*(hi-lo)/(right-left));
-      return format(y[k])+(radial()?' Å⁻¹':' meV')+' · '+contribution_names[contribution]+' '+format(value(k));
+      return format(y[k])+(radial()?' '+tex(inverse_angstrom):' meV')+' · '+contribution_names[contribution]+' '+format(value(k));
     };
   }
   canvas.onpointermove=e=>{
     const el=$('cut-readout'),text=read?.(e.offsetX,e.offsetY);
-    el.hidden=!text;el.textContent=text||'';
+    el.hidden=!text;el.innerHTML=text||'';
     el.style.left=e.offsetX>canvas.clientWidth/2?'15%':'auto';
     el.style.right=e.offsetX>canvas.clientWidth/2?'auto':'5%';
   };

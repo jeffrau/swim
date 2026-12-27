@@ -168,7 +168,7 @@ function latticeView(canvas, onPick, onHover) {
         const dir=project(v),[tail,length]=field?field_span(s,size,spin_half):[0,axes];
         const radius=field?1.7:Math.min(3,Math.max(1.65,length*.036));
         const planar=Math.hypot(dir[0],dir[1]);
-        const label=field?'B':'xyz'[axis]+'̂';
+        const label=field?'B':'hat'+'xyz'[axis];
         const point=t=>add(start,mul(dir,t));
         const end=point(length),base=field?length-13:length*.77;
         const head_on=planar*length<8;
@@ -190,7 +190,7 @@ function latticeView(canvas, onPick, onHover) {
             else for(const sign of [-1,1]) line([x-3,y-3*sign],[x+3,y+3*sign],1.8,color);
           }
           const [x,y]=head_on?add(start,[field?14:-14,-10,0]):add(end,mul(dir,11/planar));
-          text(label,x,y,color,field?'bold italic 18px STIX, serif':'bold italic 16px STIX, serif');
+          draw_tex(ctx,label,x,y,field?18:16,color,true);
           if (field) label_boxes.push({...target,x,y,half:9});
         });
       }
@@ -293,7 +293,7 @@ function latticeView(canvas, onPick, onHover) {
         line(origin,end,1.7,c);circle(end[0],end[1],2.5,c);
         let [x,y]=add(origin,mul(v,42));
         if (Math.abs(v[2])>.96) { x+=9; y-=9; }
-        text('xyz'[i],x,y,c,'italic 15px STIX, serif');
+        draw_tex(ctx,'xyz'[i],x,y,15,c,true);
       }
     }
   }

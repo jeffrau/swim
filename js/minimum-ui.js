@@ -30,18 +30,18 @@ function show_order_tools() {
   const can_run=model.groups.length || model.sites.some(s=>norm(s.field));
   const status=active?'<span id="relaxing">Finding minimum…</span>':
     result?'<span class="minimum-info" title="Local search · S = '+fmt(model.spin)+' · Residual '+result.residual.toExponential(2)+'">'+
-      result.message+'<span class="minimum-energy"><i>E</i> = '+Number(result.energy.toPrecision(7))+' meV/cell</span></span>':
+      result.message+'<span class="minimum-energy">'+tex('E = '+quantity(Number(result.energy.toPrecision(7))))+' meV/cell</span></span>':
     '';
   pane.classList.toggle('compact-order',compact_order);
   let html='<div class="row order-head"><h2>Magnetic order</h2>'+
-    '<span class="spin-summary"><i>S</i> = '+fmt(model.spin)+'</span><div class="inline">'+
+    '<span class="spin-summary">'+tex('S = '+quantity(fmt(model.spin)))+'</span><div class="inline">'+
     btn('domains','Domains','small','aria-expanded="'+!!view+'" '+(active||!model.sites.length?'disabled':''))+
     (active?btn('stop_minimum','Stop','small search'):
       btn('find_minimum','Find minimum','small search',(can_run?'':'disabled ')+
         'title="Relax the spins using active bonds and fields from five starting points"'))+
     btn('toggle_order',icon('down'),'icon order-toggle','title="Magnetic order settings" aria-label="Magnetic order settings" aria-expanded="'+!compact_order+'"')+
     '</div></div><div class="row order-settings">'+
-    '<label class="inline">Spin length <i>S</i>'+num('spin',model.spin,'Spin length',!!active)+'</label>'+
+    '<label class="inline">Spin length '+tex('S')+num('spin',model.spin,'Spin length',!!active)+'</label>'+
     '<div class="order-status muted" role="status">'+status+'</div></div>';
   if (view) {
     const {orders,index,operations,reverse,zero}=view,n=orders.length;

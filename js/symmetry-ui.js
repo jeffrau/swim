@@ -34,11 +34,11 @@ function cell(reset) {
   const d=model.cell.dimension,g=info(),s=model.symmetry;
   const title=d===3?'Space group':'Layer group';
   const groups=S.tables[d].slice(1).map(x=>[x.number,x.number+'   ·   '+label(x)]);
-  const fields=S.fields(d,g).map(k=>field('<i>'+k+'</i>'+('abc'.includes(k)?'':' (°)'),num('symmetry.params.'+k,s.params[k],'Cell '+k))).join('');
+  const fields=S.fields(d,g).map(k=>field(tex(scalar(k))+('abc'.includes(k)?'':' (°)'),num('symmetry.params.'+k,s.params[k],'Cell '+k))).join('');
   return field(title,choose('groupNumber',groups,g.number,title))+
     '<div class="row"><span class="muted">'+g.system+' · Hall '+g.hall+(g.setting?' · Setting '+esc(g.setting):'')+'</span>'+reset+'</div>'+
     '<div class="parameters">'+fields+'</div>'+
-    '<div class="primitive">'+model.cell.vectors.slice(0,d).map((v,i)=>'<span><b><i>'+'abc'[i]+'</i></b> = '+coord(v)+'</span>').join('')+'</div>';
+    '<div class="primitive">'+model.cell.vectors.slice(0,d).map((v,i)=>'<span>'+math_coord(v,'abc'[i])+'</span>').join('')+'</div>';
 }
 function orbitIndices(i) {
   return model.sites.flatMap((site,j)=>site.orbit===i?[j]:[]);
@@ -48,7 +48,7 @@ function orbits() {
   const list=s.orbits.map((o,i)=>{
     const ids=orbitIndices(i),w=S.entry(info(),o.letter);
     return btn('site:'+ids[0],'<b>'+wyLabel(w)+'</b>'+
-      '<span class="info">('+w[2]+')</span>'+plural(ids.length,'site')+arrow,
+      '<span class="info">'+tex('('+w[2]+')')+'</span>'+plural(ids.length,'site')+arrow,
       'line-item','aria-pressed="'+(tab==='sites'&&ids.includes(site))+'"');
   }).join('');
   return block('Wyckoff positions',list||'<p class="hint">Add a position to generate its equivalent sites in the primitive cell.</p>',plus('addSite','Add site'));
@@ -60,7 +60,7 @@ function sites() {
   const orbit=adding?draft:model.symmetry.orbits[i];
   const w=S.entry(g,orbit.letter);
   const prefix=adding?'draft':'symmetry.orbits.'+i;
-  const fields=free(w).map(k=>field('<i>'+'xyz'[k]+'</i>',num(prefix+'.xyz.'+k,orbit.xyz[k],'Wyckoff '+'xyz'[k]))).join('');
+  const fields=free(w).map(k=>field(tex('xyz'[k]),num(prefix+'.xyz.'+k,orbit.xyz[k],'Wyckoff '+'xyz'[k]))).join('');
   const selector=adding?field('Position',choose('draft.letter',g.sites.map(v=>[v[1],wyLabel(v)+'   ('+v[2]+')']),orbit.letter,'Wyckoff position')):'';
   let points,warning='';
   if (adding) {
@@ -73,31 +73,31 @@ function sites() {
       draft.preview=trial;
     } catch (e) {warning=e.message;}
   } else points=orbitIndices(i).map(k=>model.sites[k]);
-  const detail=block(adding?'New Wyckoff position':wyLabel(w)+'   ('+w[2]+')',
+  const detail=block(adding?'New Wyckoff position':wyLabel(w)+' '+tex('('+w[2]+')'),
     selector+'<p class="hint">'+label(g)+' · Site symmetry '+w[3]+' · '+w[0]+' per conventional cell</p>'+
     (fields?'<div class="parameters">'+fields+'</div>':'')+
     (warning?'<p class="error">'+esc(warning)+'</p>':''),
     adding?'':tool('deleteOrbit','trash','Remove Wyckoff position and its exchanges'));
-  const list=points?block('Primitive cell','<div class="column-head"><span>Site</span><i>a</i><i>b</i><i>c</i></div>'+
+  const list=points?block('Primitive cell','<div class="column-head"><span>Site</span>'+[...'abc'].map(x=>'<span>'+tex(x)+'</span>').join('')+'</div>'+
     points.map((s,j)=>{
-      const row=labelOf(s)+s.position.map(x=>'<span>'+fmt(x)+'</span>').join('');
+      const row=labelOf(s)+s.position.map(x=>'<span>'+tex(quantity(fmt(x)))+'</span>').join('');
       return adding?'<div class="list">'+row+'</div>':btn('site:'+model.sites.indexOf(s),row,'list','aria-pressed="'+(model.sites[site]===s)+'"');
     }).join(''),'<span class="muted">'+plural(points.length,'site')+'</span>'):'';
   return (adding?'':orbits())+detail+list+(adding?'':orderSection()+site_response(i));
 }
 
-const parameter=name=>'<i>'+name[0]+(name.length>1?'<sub>'+name.slice(1)+'</sub>':'')+'</i>';
+const parameter=name=>tex(component(name));
 function site_response(i) {
   const selected=model.sites[site],orbit=model.symmetry.orbits[i];
   const ref=model.sites[orbitIndices(i)[0]],basis=S.moment_basis(model,i);
   const controls=basis.map(({label,initial},j)=>field(parameter(label),
     num('moment.'+j,orbit.g?.[j]??initial,label+' at '+ref.name))).join('');
-  const entries=selected.frame.flat().map(x=>'<span title="'+x+'">'+fmt(x)+'</span>').join('');
+  const entries=selected.frame.flat().map(x=>'<span title="'+x+'">'+tex(quantity(fmt(x)))+'</span>').join('');
   const uniform=model.sites.every(s=>norm(sub(s.field,selected.field))<1e-12);
   return block('Local field <small>(meV)</small>',axisLabels()+vector('sites.'+site+'.field',selected.field,'B'),
     '<div class="inline">'+(norm(selected.field)?btn('resetField','Zero','small'):'')+
     (uniform?'':btn('uniform_field','Apply to all sites','small'))+'</div>')+
-    block('Site frame · <i>g</i> tensor',
+    block('Site frame · '+tex('g')+' tensor',
       '<p class="hint">Independent components at '+esc(ref.name)+' in Cartesian axes</p>'+
       '<div class="parameters">'+controls+'</div><p class="hint">'+(model.spin_axes?'Spin to laboratory frame':'Tensor')+' at '+esc(selected.name)+'</p>'+
       '<div class="tensor-view" aria-label="Site g tensor">'+entries+'</div>',
@@ -109,23 +109,23 @@ function formulaEntry(basis,index) {
   for (const [name,value] of basis) {
     const x=value[index];
     if (Math.abs(x)<1e-10) continue;
-    const sign=x<0?'−':html?'+':'';
+    const sign=x<0?'-':html?'+':'';
     const abs=Math.abs(x);
-    const factor=Math.abs(abs-1)<1e-10?'':Math.abs(abs-.5)<1e-10?'½':fmt(abs)+' ';
-    html+=sign+factor+parameter(name);
+    const factor=Math.abs(abs-1)<1e-10?'':Math.abs(abs-.5)<1e-10?'\\tfrac{1}{2}\\,':quantity(fmt(abs))+'\\,';
+    html+=sign+factor+component(name);
   }
-  return html||'0';
+  return tex(html||'0');
 }
 function matrixPanel(analysis,values) {
   const links=S.evaluate(analysis,values).links;
   if (inspected>=links.length) inspected=0;
   const basis=symbolic?S.imageBasis(analysis,inspected):null;
   const entries=links[inspected].J.flat().map((x,i)=>
-    '<span title="'+x+'">'+(basis?formulaEntry(basis,i):fmt(x))+'</span>').join('');
+    '<span title="'+x+'">'+(basis?formulaEntry(basis,i):tex(quantity(fmt(x))))+'</span>').join('');
   const items=links.map((l,i)=>[i,(i+1)+' · '+bond(l)]);
   return block('Bond tensor',field('Inspect bond',choose('inspected',items,inspected,'Inspect bond'))+
     '<div class="tensor-view" aria-label="Exchange tensor">'+entries+'</div>'+
-    '<p class="hint">'+(model.spin_axes?'Spin axes':'Cartesian')+' <i>x</i>, <i>y</i>, <i>z</i> in meV. Reversing the bond transposes the tensor.</p>',
+    '<p class="hint">'+(model.spin_axes?'Spin axes':'Cartesian')+' '+tex('x,y,z')+' in meV. Reversing the bond transposes the tensor.</p>',
     switches('tensorDisplay',[['numeric','Values'],['formula','Formula']],symbolic?'formula':'numeric'));
 }
 function exchanges() {
@@ -148,7 +148,7 @@ function exchanges() {
   const fields=analysis.basis.map(({label},i)=>field(parameter(label),num(prefix+'.values.'+i,term.values[i],label+' (meV)'))).join('');
   const coefficients=block('Independent coefficients',
     field('Name',textBox(prefix+'.name',term.name,'Exchange name'))+
-    '<p class="hint">Reference bond &nbsp; '+esc(bond(analysis.ref))+' &nbsp;·&nbsp; meV</p>'+
+    '<p class="hint">Reference bond &nbsp; '+linkTitle(analysis.ref)+' &nbsp;·&nbsp; meV</p>'+
     '<div class="parameters">'+fields+'</div>',
     adding?'':tool('deleteGroup','trash','Remove exchange orbit'));
   return header+coefficients+matrixPanel(analysis,term.values);

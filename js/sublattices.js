@@ -47,9 +47,9 @@ const Sublattices=(()=>{
       swatch.setAttribute('aria-label','Colour for direction '+vector);
       swatch.onchange=()=>{custom.set(g.id,swatch.value);refresh();};
       row.title='Change the colour of '+vector;
-      row.append(swatch,vector);
+      row.append(swatch);row.insertAdjacentHTML('beforeend',tex(vector));
       if (g.members.length>1) {
-        const count=document.createElement('small');count.textContent='× '+g.members.length;row.append(count);
+        const count=document.createElement('small');count.innerHTML=tex('\\times '+g.members.length);row.append(count);
       }
       el.append(row);
     }

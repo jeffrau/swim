@@ -26,7 +26,7 @@ function icon(id) {
 }
 document.querySelectorAll('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon));
 const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const mathematical=s=>'<i>'+esc(s).replace(/(\d+)$/, '<sub>$1</sub>')+'</i>';
+document.querySelectorAll('[data-vector]').forEach(el=>el.innerHTML=tex(bold(el.dataset.vector)));
 const labelOf=s=>'<span>'+esc(s.name)+'</span>';
 const arrow='<span class="chevron">'+icon('right')+'</span>';
 const coord=v=>'('+v.map(fmt).join(', ')+')';
@@ -39,8 +39,8 @@ const plus=(act,label)=>btn(act,icon('plus')+label,'action');
 const field=(label,control)=>`<label class="field"><span>${label}</span>${control}</label>`;
 const textBox=(path,x,label)=>`<input data-set="${path}" value="${esc(x)}" aria-label="${esc(label)}" autocomplete="off">`;
 const num=(path,x,label,disabled=false,display=fmt)=>`<input type="text" data-set="${path}" value="${display(x)}" class="num" aria-label="${esc(label)}" spellcheck="false" autocomplete="off" title="${esc(label)} · ${x}" ${disabled?'disabled':''}>`;
-const axisLabels=(axes='xyz')=>`<div class="axis-labels"><span></span>${[...axes].map(x=>'<span>'+x+'</span>').join('')}</div>`;
-const vector=(path,v,label,lock=3)=>`<div class="vector"><b><i>${label}</i></b>${v.map((x,i)=>num(path+'.'+i,x,label+' '+'xyz'[i],i>=lock)).join('')}</div>`;
+const axisLabels=(axes='xyz')=>`<div class="axis-labels"><span></span>${[...axes].map(x=>'<span>'+tex(component(x))+'</span>').join('')}</div>`;
+const vector=(path,v,label,lock=3)=>`<div class="vector"><b>${tex(vector_symbol(label))}</b>${v.map((x,i)=>num(path+'.'+i,x,label+' '+'xyz'[i],i>=lock)).join('')}</div>`;
 const tensor=(path,m,label)=>'<div class="tensor-view matrix">'+m.map((row,i)=>row.map((x,k)=>
   num(path+'.'+i+'.'+k,x,label+' row '+(i+1)+' column '+(k+1))).join('')).join('')+'</div>';
 const choose=(path,options,value,label)=>`<select data-set="${path}" aria-label="${esc(label)}">${options.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
@@ -170,7 +170,7 @@ function siteList() {
   if (!model.sites.length) return '';
   const editing=tab==='sites',cart=editing && coordinateMode==='cartesian',axes=cart?'xyz':'abc';
   const table='<div class="site-table'+(editing?' editing':'')+'">'+
-    '<div class="site-row column-head"><span>Label</span>'+[...axes].map(a=>'<i>'+a+'</i>').join('')+'</div>'+
+    '<div class="site-row column-head"><span>Label</span>'+[...axes].map(a=>tex(a)).join('')+'</div>'+
     model.sites.map((s,i)=>{
       const points=cart?cartesian(model.cell,s.position):s.position;
       const actions=editing?
@@ -186,8 +186,8 @@ function siteList() {
 function exchangeValue(j) {
   if (Number.isFinite(j)) return fmt(j)+' meV';
   if (j.every((r,i)=>r.every((v,k)=>k===i||v===0)))
-    return 'diag'+coord(j.map((r,i)=>r[i]))+' meV';
-  return '3 × 3 matrix';
+    return tex('\\operatorname{diag}'+tuple(j.map((r,i)=>r[i])))+' meV';
+  return tex('3\\times3')+' matrix';
 }
 function groupList() {
   return exchange_rows();
@@ -200,16 +200,16 @@ function bond_summary(m,groups=m.groups) {
 function edge_controls(open,d,repeat=false) {
   const axes=Array.from({length:d},(_,i)=>i);
   const boxes=axes.map(i=>'<label><input type="checkbox" data-boundary="'+i+'" aria-label="Open along '+'abc'[i]+
-    '" '+(open?.[i]?'checked':'')+'>'+(repeat?'':'<i>'+'abc'[i]+'</i>')+'</label>').join('');
+    '" '+(open?.[i]?'checked':'')+'>'+(repeat?'':tex('abc'[i]))+'</label>').join('');
   if (!repeat) return '<div class="field boundary"><span>Open edges</span><div class="inline">'+boxes+'</div></div>';
   return '<div class="repeat-grid" style="--dim:'+d+'"><span></span>'+
-    axes.map(i=>'<i>'+'abc'[i]+'</i>').join('')+'<span>Repeats</span>'+
+    axes.map(i=>tex('abc'[i])).join('')+'<span>Repeats</span>'+
     axes.map(i=>num('draft.repeat.'+i,draft.repeat[i],'Repeats along '+'abc'[i])).join('')+
     '<span>Open edges</span>'+boxes+'</div>';
 }
 function exchange_rows() {
   return model.groups.length?model.groups.map((g,i)=>btn('group:'+i,
-    '<span class="math">'+mathematical(g.name)+'</span><span class="info">'+bond_summary(model,[g])+'</span>'+
+    '<span class="math">'+math_name(g.name)+'</span><span class="info">'+bond_summary(model,[g])+'</span>'+
     (model.symmetry?plural(model.symmetry.terms[i].values.length,'coefficient'):exchangeValue(g.J))+arrow,
     'line-item','aria-pressed="'+(tab==='exchanges' && !draft && group===i)+'"')).join(''):
     model.symmetry?'<p class="hint">Choose a bond orbit to set its allowed tensor.</p>':
@@ -230,10 +230,10 @@ function latticePanel() {
   const choices=Model.presets[d].map(key=>[key,({bcc:'BCC · Body-centred cubic',fcc:'FCC · Face-centred cubic'})[key]||Model.lattices[key][0]]);
   if (!id) choices.unshift(['','Custom']);
   const presets='<div class="row cell-choice">'+(d===1?'<span>Chain</span>':'<span>Preset</span>'+choose('preset',choices,id,'Lattice preset'))+reset+'</div>';
-  const metrics=v.slice(0,d).map((a,i)=>'<span><i>'+'abc'[i]+'</i> = '+fmt(norm(a))+'</span>');
+  const metrics=v.slice(0,d).map((a,i)=>'<span>'+tex('abc'[i]+' = '+quantity(fmt(norm(a))))+'</span>');
   if (d>=2) {
     const cosine=dot(unit(v[0]),unit(v[1]));
-    metrics.push('<span><i>γ</i> = '+decimal(Math.acos(Math.min(1,Math.max(-1,cosine)))*180/Math.PI)+'°</span>');
+    metrics.push('<span>'+tex('\\gamma = '+decimal(Math.acos(Math.min(1,Math.max(-1,cosine)))*180/Math.PI)+'^\\circ')+'</span>');
   }
   return block('Unit cell',mode+presets+axisLabels()+v.slice(0,d).map((a,i)=>vector('cell.vectors.'+i,a,'abc'[i],d)).join('')+
     '<div class="cell-summary"><div class="metrics">'+metrics.join('')+'</div>'+length+'</div>',dims)+
@@ -282,9 +282,9 @@ function supercellPanel() {
     if (id) draft.preview.name=Model.lattices[id][0]+' supercell';
     if (!repeat) description=n===2?
       '<p class="hint">Reverse the spins in the translated cell.</p>':
-      '<p class="hint">Rotate spins by 2π <i>k</i> · <i>T</i> about the Cartesian axis below.</p>'+axisLabels()+vector('draft.axis',draft.axis,'u');
+      '<p class="hint">Rotate spins by '+tex('2\\pi\\,\\mathbf{k}\\cdot\\mathbf{T}')+' about the Cartesian axis below.</p>'+axisLabels()+vector('draft.axis',draft.axis,'u');
     const count=draft.preview.sites.length;
-    const vectors=shape.rows.slice(0,d).map((row,i)=>'<span><b><i>'+'abc'[i]+'′</i></b> = '+coord(row)+'</span>').join('');
+    const vectors=shape.rows.slice(0,d).map((row,i)=>'<span>'+tex(bold('abc'[i])+"' = "+tuple(row))+'</span>').join('');
     const periodic=Model.periodic_axes(draft.preview.cell);
     preview=block(plural(n,'cell')+' · '+plural(count,'site')+' · '+bond_summary(draft.preview),
       '<p class="hint">New translations in the current lattice basis</p><div class="primitive">'+vectors+'</div>'+
@@ -297,23 +297,23 @@ function supercellPanel() {
     preview='<p class="error">'+esc(err.message)+'</p>';
   }
   return block('Magnetic supercell',method+
-    '<p class="hint">'+(repeat?'Copy the existing order along each translation.':'Enter k in reciprocal lattice units. Fractions work.')+'</p>'+
+    '<p class="hint">'+(repeat?'Copy the existing order along each translation.':'Enter '+tex(bold('k'))+' in reciprocal lattice units. Fractions work.')+'</p>'+
     controls+description)+preview;
 }
 function linkTitle(l) {
-  return esc(model.sites[l.a].name)+' → '+esc(model.sites[l.b].name)+' &nbsp; '+coord(l.shift)+
+  return esc(model.sites[l.a].name)+' → '+esc(model.sites[l.b].name)+' &nbsp; '+math_coord(l.shift)+
     (Model.cut_bond(model.cell,l)?' <span class="muted">· cut</span>':'');
 }
 function componentFields(g) {
   const {J,D,G}=Model.components(g.J,g.isotropic);
-  const input=(symbol,axis,path,value)=>'<label><i>'+symbol+'<sub>'+axis+'</sub></i>'+
+  const input=(symbol,axis,path,value)=>'<label>'+tex(component(symbol+axis))+
     num(path,value,symbol+axis+' (meV)')+'</label>';
   const dm=['x','y','z'].map((axis,i)=>input('D',axis,'parts.D.'+i,D[i])).join('');
   const symmetric=['xx','yy','xy','xz','yz','zz'].map((axis,i)=>input('Γ',axis,'parts.G.'+i,G[i]));
   symmetric.splice(2,0,symmetric.pop());
   return '<div class="exchange-parts">'+
-    '<div class="row"><h3>Isotropic exchange</h3>'+field('<i>J</i>',num('parts.J',J,'Isotropic J'))+'</div>'+
-    '<div class="row"><h3>Dzyaloshinskii–Moriya</h3><span class="muted"><b>D</b> · (<b>S</b><sub>i</sub> × <b>S</b><sub>j</sub>)</span></div>'+
+    '<div class="row"><h3>Isotropic exchange</h3>'+field(tex('J'),num('parts.J',J,'Isotropic J'))+'</div>'+
+    '<div class="row"><h3>Dzyaloshinskii–Moriya</h3><span class="muted">'+tex('\\mathbf{D}\\cdot(\\mathbf{S}_i\\times\\mathbf{S}_j)')+'</span></div>'+
     '<div class="component-grid">'+dm+'</div>'+
     '<div class="row"><h3>Symmetric exchange</h3></div>'+
     '<div class="component-grid">'+symmetric.join('')+'</div></div>';
@@ -325,7 +325,7 @@ function exchangeFields(g,prefix) {
   const kind=exchangeKind(g);
   return field('Name',textBox(prefix+'.name',g.name,'Exchange name'))+
     '<div class="exchange-kind">'+switches('kind',[['scalar','Isotropic'],['parts','Components'],['matrix','Matrix']],kind)+'</div>'+
-    (kind==='scalar'?field('Coupling '+mathematical(g.name),num(prefix+'.J',g.J,'Coupling')):
+    (kind==='scalar'?field('Coupling '+math_name(g.name),num(prefix+'.J',g.J,'Coupling')):
       kind==='parts'?componentFields(g):tensor(prefix+'.J',g.J,'Exchange'));
 }
 function usedBonds() { return new Set(model.groups.flatMap(g=>g.links.map(Model.key))); }
@@ -340,13 +340,13 @@ function draftPanel() {
     '<p class="hint">Choose a distance to preview the unassigned bonds in a shell.</p>'+
     (shellError?'<p class="error">'+esc(shellError)+'</p>':shells.map((s,i)=>{
       const count=available(s).length;
-      return btn('shell:'+i,'Shell '+(i+1)+'<span class="info"><i>d</i> = '+fmt(s.distance)+'</span>'+(count?plural(count,'bond'):'Assigned'),
+      return btn('shell:'+i,'Shell '+(i+1)+'<span class="info">'+tex('d = '+quantity(fmt(s.distance)))+'</span>'+(count?plural(count,'bond'):'Assigned'),
         'line-item','aria-pressed="'+(shell===i)+'" '+(!count?'disabled':''));
     }).join('')+btn('more_shells','More shells','small')) :
     '<p class="hint">Pick two sites in the view, including neighbouring cells, or enter the translation below.</p>'+
     field('From',choose('draft.link.a',items,link.a,'From site'))+field('To',choose('draft.link.b',items,link.b,'To site'))+
     axisLabels('abc')+vector('draft.link.shift',link.shift,'Δ',model.cell.dimension);
-  if (draft.index!=null) return block('Edit bond in '+mathematical(model.groups[group].name),body);
+  if (draft.index!=null) return block('Edit bond in '+math_name(model.groups[group].name),body);
   return block('New exchange',switches('mode',[['shell','Neighbour shell'],['link','Single bond']],mode)+body)+
     block('Interaction <small>(meV)</small>',exchangeFields(draft,'draft'));
 }
@@ -356,9 +356,9 @@ function exchangesPanel() {
   const list=block('Exchanges',groupList(),plus('addGroup','Add exchange'));
   const g=model.groups[group];
   if (!g) return list;
-  return list+block('Edit '+mathematical(g.name)+' <small>(meV)</small>',exchangeFields(g,'groups.'+group),tool('deleteGroup','trash','Remove exchange'))+
-    block('Bonds per cell','<p class="hint">Each offset translates the second site by whole cells along <i>a</i>, <i>b</i> and <i>c</i>.</p>'+
-    g.links.map((l,i)=>'<div class="row bond-row'+(pickedBond?.key===Model.key(l)?' picked':'')+'"><span>'+linkTitle(l)+'</span><span class="inline"><span class="muted"><i>d</i> = '+fmt(Model.distance(model,l))+'</span>'+
+  return list+block('Edit '+math_name(g.name)+' <small>(meV)</small>',exchangeFields(g,'groups.'+group),tool('deleteGroup','trash','Remove exchange'))+
+    block('Bonds per cell','<p class="hint">Each offset translates the second site by whole cells along '+tex('a')+', '+tex('b')+' and '+tex('c')+'.</p>'+
+    g.links.map((l,i)=>'<div class="row bond-row'+(pickedBond?.key===Model.key(l)?' picked':'')+'"><span>'+linkTitle(l)+'</span><span class="inline"><span class="muted">'+tex('d = '+quantity(fmt(Model.distance(model,l))))+'</span>'+
     (g.links.length>1?btn('split:'+i,'Split','small','title="Move to a separate exchange"'):'')+
     tool('editLink:'+i,'edit','Edit bond')+tool('deleteLink:'+i,'trash','Remove bond')+'</span></div>').join(''),
     btn('flip','Reverse','small'));
@@ -383,7 +383,7 @@ function showModel(reset=false) {
   patch($('foot'),modelFooter());
   const displayed=draft?.preview||model;
   $('field-toggle').hidden=!displayed.sites.some(s=>norm(s.field)>0);
-  $('title').textContent=displayed.name;
+  $('title').innerHTML=math_title(displayed.name);
   const select={};
   select.show_cuts=tab==='lattice'||!!draft?.preview;
   if (tab==='sites' && !draft) select.site=site;
@@ -424,6 +424,7 @@ function render(reset=false) {
   $('title').parentElement.hidden=workspace==='results'&&!!result;
   $('caption').hidden=workspace!=='calculation';
   $('cut-panel').hidden=workspace!=='results'||!result?.y||result.plan.kind==='plane';
+  path_layout_ui(workspace==='results' && result?.plan.kind==='path');
   show_order_tools();
   if (editing) showModel(reset);
   else showCalculation();
@@ -508,14 +509,15 @@ function hover(hit,p) {
   if (hit.n) {
     const s=(draft?.preview||model).sites[hit.n.i];
     if (!s) {tip.hidden=true;return;}
-    tip.textContent=hit.field?s.name+' · B = '+coord(s.field)+' meV':
-      hit.axis!=null?s.name+' · '+'xyz'[hit.axis]+'̂ = '+coord(unit(Model.transpose(s.frame)[hit.axis])):
-      s.name+'  '+coord(add(s.position,hit.n.t));
+    tip.innerHTML=esc(s.name)+' · '+(hit.field?math_coord(s.field,'B')+' meV':
+      hit.axis!=null?tex('\\hat{'+bold('xyz'[hit.axis])+'} = '+tuple(unit(Model.transpose(s.frame)[hit.axis]))):
+      math_coord(add(s.position,hit.n.t)));
   } else {
     const displayed=draft?.preview||model,g=displayed.groups[hit.rod.index];
     const {a,b,shift}=hit.rod.link;
     if (!displayed.sites[a]||!displayed.sites[b]) {tip.hidden=true;return;}
-    tip.textContent=(draft&&!first&&!draft.preview?'Preview':g?.name||'')+' · '+displayed.sites[a].name+' → '+displayed.sites[b].name+' '+coord(shift);
+    tip.innerHTML=(draft&&!first&&!draft.preview?'Preview':math_name(g?.name||''))+' · '+
+      esc(displayed.sites[a].name)+' → '+esc(displayed.sites[b].name)+' '+math_coord(shift);
   }
   tip.style.left=Math.max(0,Math.min(p[0]+13,$('scene').clientWidth-tip.offsetWidth-4))+'px';
   tip.style.top=Math.max(0,p[1]-37)+'px';
@@ -971,11 +973,11 @@ $('examples').onclick=()=>{
       '<button data-model="'+id+'">'+thumbnail(id)+name+'</button>').join('');
     $('example-list').innerHTML=Examples.entries.map(e=>
       '<button data-example="'+e.id+'"><img src="previews/'+e.id+'.png" alt="">'+
-      '<span><b>'+esc(e.name)+'</b><span class="example-meta">'+esc(e.subtitle)+' · <i>S</i> = '+fmt(e.spin)+'</span>'+
-      '<span class="example-cue">'+esc(e.cue)+'</span></span></button>').join('');
+      '<span><b>'+math_title(e.name)+'</b><span class="example-meta">'+math_title(e.subtitle)+' · '+tex('S = '+quantity(fmt(e.spin)))+'</span>'+
+      '<span class="example-cue">'+example_text(e.cue)+'</span></span></button>').join('');
     $('sources').insertAdjacentHTML('beforeend',
       '<p>Each model includes a symmetry group, spin directions and an editable neutron path. The previews use the same linear intensity limits as the results.</p>'+
-      Examples.entries.map(e=>'<p><b>'+esc(e.name)+'</b> · '+esc(e.notes)+
+      Examples.entries.map(e=>'<p><b>'+math_title(e.name)+'</b> · '+example_text(e.notes)+
         (e.reference?' <a href="'+e.url+'" target="_blank" rel="noopener noreferrer">'+esc(e.reference)+'</a>':'')+'</p>').join(''));
   }
   $('sources').open=false;

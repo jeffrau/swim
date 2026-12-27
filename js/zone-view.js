@@ -67,7 +67,7 @@ const ZoneView=(()=>{
       if (hot) marker(pos,12,'#b7202022');
       marker(pos,7,'white');marker(pos,hot?6:5,color);
       ctx.fillStyle='rgba(255,255,255,.9)';ctx.fillRect(tx-size,ty-10,size*2,20);
-      label(name,tx,ty,18,hot?color:'#232323');
+      if (!draw_tex(ctx,'point:'+name,tx,ty,18,hot?color:'#232323')) label(name,tx,ty,18,hot?color:'#232323');
       hits.push({x,y,tx,ty,size,row});
     }
     label('Click a point to append'+(dim===3?'   ·   Drag to rotate':'')+'   ·   Scroll to zoom',w/2,h-15,w<430?12:14,'#606060');
