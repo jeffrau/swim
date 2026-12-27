@@ -1,9 +1,10 @@
 "use strict";
-let running=null, contribution=0, palette='turbo', probe;
-let energy_limits=null,signed_palette='turbo',zone_geometry=null;
+let running=null, contribution=0, palette='reds', probe;
+let energy_limits=null,signed_palette='diverging',zone_geometry=null;
 const palette_options=[...Object.keys(palettes).map(k=>[k,titleCase(k)]),['ember','Ember'],
   ['sea','Ocean'],['gray','Greyscale'],['diverging','Blue–red']];
-let limits=[];
+let limits={},logarithmic=false;
+const scale_key=()=>contribution+(logarithmic?'_log':'_linear');
 const geometries={path:'Momentum path',plane:'Momentum plane',powder:'Powder average'};
 const channels=['Total','TT','LL','TL'];
 const projections={neutron:'Unpolarized neutrons',trace:'Spin trace'};
@@ -36,14 +37,23 @@ function suggested_grid(p) {
   for (let L=p.L;L<=max;L++) if (fits(L)) return L;
   for (let L=Math.min(p.L-1,max);L>=1;L--) if (fits(L)) return L;
 }
-function sampling_note(m,p) {
-  const dynamic=p.mode==='inelastic',n=m.sites.length;
+function grid_note(m) {
+  const max=max_grid(m),n=m.sites.length,d=m.cell.dimension;
+  if (!max) return '';
+  const bound=grid_bounds(m).find(b=>b.count(max+1)>b.cap);
+  const count=L=>bound.count(L).toLocaleString('en-US');
+  return '<details class="grid-note"><summary>Why is L limited to '+max+'?</summary>'+
+    '<p>The worker sums over the entire '+d+'D grid for each point on the path. This build sets conservative size limits to keep its WebAssembly heap within 1 GiB.</p>'+
+    (bound.power?'<p>For '+plural(n,'site')+', the limiting estimate is for '+bound.name+
+      ', L<sup>'+d+'</sup> × '+n+'<sup>'+bound.power+'</sup>. The cap is '+bound.cap.toLocaleString('en-US')+'.</p>'+
+      '<p>L = '+max+' gives '+count(max)+'. L = '+(max+1)+' gives '+count(max+1)+'.</p>':
+      '<p>The worker caps each grid dimension at 256.</p>')+
+    '<p>Each coordinate denominator must divide L. Shortening the path or reducing energy points leaves the internal grid unchanged.</p></details>';
+}
+function sampling_note(p) {
+  const dynamic=p.mode==='inelastic';
   const explanation=dynamic?
-    '<p>The solver uses every integer grid point on each segment. Increasing L refines the entire '+m.cell.dimension+
-    'D grid. Waypoint denominators must divide L.</p>'+
-    (max_grid(m)?'<p>With '+plural(n,'site')+', the largest grid length is '+max_grid(m)+'. WebAssembly stores tables proportional to L<sup>'+
-    m.cell.dimension+'</sup> × '+n+'² and residues proportional to L<sup>'+m.cell.dimension+'</sup> × '+n+'⁴. The worker also caps L at 256.</p>':
-    '<p>The WebAssembly solver accepts cells with one to eight sites and up to 2,048 bond pairs.</p>')+
+    '<p>The solver uses every integer grid point on each segment. It accepts cells with one to eight sites and up to 2,048 bond pairs.</p>'+
     '<p>The worker builds the full response tensor at each momentum and accepts 2–2,048 energies. Studio retains four 64-bit intensities per momentum and energy.</p>':
     '<p>Sampling a plane uses one intensity per pixel. Powder averaging stores the radii, intensities and a set of directions. A path stores coordinates, distances and intensities.</p>';
   return '<details class="sampling-note"><summary>Sampling limits</summary>'+explanation+
@@ -68,8 +78,7 @@ function measurePanel() {
         '<p class="hint">Click points in the Brillouin zone or enter coordinates below.</p>')+
       '<div class="row">'+plus('waypoint','Add point')+'<span class="muted">Primitive r.l.u.</span></div>'+
       (dynamic?field('Grid length <i>L</i>',num('L',p.L,'Grid length'))+
-        (L && L!==p.L?btn('fit_grid','Use compatible grid L = '+L,'small'):
-        max_grid(model)?'<p class="hint">Every grid point on the path · L ≤ '+max_grid(model)+' for this cell</p>':''):
+        (L && L!==p.L?btn('fit_grid','Use compatible grid L = '+L,'small'):'')+grid_note(model):
         field('Points on longest segment',num('count',p.count,'Points on longest segment'))),
       btn('clear_path','Clear all','small',rows?'':'disabled'));
   }
@@ -94,44 +103,60 @@ function measurePanel() {
     '<p class="hint">Small positive pinning can regularize gapless modes. The upper energy limit is excluded.</p>'));
   else html+=block('Finite crystal',field('Cells per periodic direction',num('cells',p.cells,'Calculation cells'))+
     '<p class="hint">Uses the current spin directions, spin length and site frames. No minimization or ion form factor is applied.</p>');
-  return html+sampling_note(model,p)+precisionNote(model,p);
+  return html+sampling_note(p)+precisionNote(model,p);
 }
 
 function current_limits() {
-  if (limits[contribution]) return limits[contribution];
-  if (!result.channels) return [0,result.data.reduce((a,v)=>Math.max(a,v),0)||1];
+  const custom=limits[scale_key()];
+  if (custom) return custom;
   const {plan:p,x,channels}=result;
   const bin=v=>(v-p.lo)*p.nw/(p.hi-p.lo);
-  return colour_limits(channels[contribution],x.length,contribution===3,
-    Math.max(0,Math.floor(bin(energy_limits[0]))),Math.min(p.nw,Math.ceil(bin(energy_limits[1]))));
+  const [lo,hi]=channels?colour_limits(channels[contribution],x.length,contribution===3,
+    Math.max(0,Math.floor(bin(energy_limits[0]))),Math.min(p.nw,Math.ceil(bin(energy_limits[1])))):
+    [0,result.data.reduce((a,v)=>Math.max(a,v),0)||1];
+  return [logarithmic&&contribution!==3?Number((hi*1e-4).toPrecision(3)):lo,hi];
 }
 function intensity_controls() {
   if (!result.y) return '';
-  const [lo,hi]=current_limits();
-  return block('Intensity',field('Colour scale',choose('palette',palette_options,
-    contribution===3?signed_palette:palette,'Colour scale'))+
-    '<div class="colour-range"><label>Minimum'+num('c_min',lo,'Colour minimum',false,String)+'</label>'+
-    '<label>Maximum'+num('c_max',hi,'Colour maximum',false,String)+'</label></div>'+
-    (result.channels&&!limits[contribution]?'<p class="hint">Auto uses the 60th percentile of column peaks. The cut shows the full intensity.</p>':''),
-    btn('auto_colour','Auto','small','aria-pressed="'+!limits[contribution]+'"'));
+  const signed=contribution===3;
+  const hint=result.channels?'Rescale from the 60th percentile of column peaks':'Rescale to the peak intensity';
+  return '<div class="inline colour-tools">'+choose('palette',palette_options,signed?signed_palette:palette,'Colour scale')+
+    '<div title="'+(signed?'Symmetric logarithmic scale for signed intensity':'Intensity scale')+'">'+
+    switches('colour_scale',[['linear','Lin'],['log','Log']],logarithmic?'log':'linear')+'</div>'+
+    btn('auto_colour','Auto','small','title="'+hint+'" aria-pressed="'+!limits[scale_key()]+'"')+'</div>';
 }
 function selected_modes() {
   return block('Selected momentum',
     '<div class="mode-row"><small>Linear modes · meV</small><span id="mode-energies"></span></div>'+
     '<div class="mode-row"><small>Two-magnon range · meV</small><span id="pair-edges"></span></div>');
 }
+function axis_text(v) {
+  if (v && Math.abs(v)<.001) return v.toExponential();
+  return String(v);
+}
 function axis_controls() {
-  const axis=$('axis-window');
+  const axis=$('axis-window'),colour=$('colour-window');
   axis.hidden=workspace!=='results'||!result?.channels;
-  if (axis.hidden) {axis.replaceChildren();return;}
-  patch(axis,num('y_max',energy_limits[1],'Y max',false,String)+
+  colour.hidden=workspace!=='results'||!result?.y;
+  if (axis.hidden) axis.replaceChildren();
+  else patch(axis,num('y_max',energy_limits[1],'Y max',false,String)+
     num('y_min',energy_limits[0],'Y min',false,String)+
     (energy_limits[0]!==result.plan.lo||energy_limits[1]!==result.plan.hi?tool('reset_energy','undo','Reset energy range'):''));
+  if (colour.hidden) colour.replaceChildren();
+  else {
+    const [lo,hi]=current_limits();
+    patch(colour,num('c_max',hi,'Colour maximum',false,axis_text)+num('c_min',lo,'Colour minimum',false,axis_text));
+  }
 }
-$('axis-window').onchange=e=>$('panel').onchange(e);
-$('axis-window').onkeydown=e=>$('panel').onkeydown(e);
-$('axis-window').onfocusin=e=>{if(e.target.tagName==='INPUT') e.target.select();};
-$('plot-tools').onchange=e=>{if (e.target.id==='show-modes') Cut.overlay=e.target.checked;};
+for (const axis of document.querySelectorAll('.axis-window')) {
+  axis.onchange=e=>$('panel').onchange(e);
+  axis.onkeydown=e=>$('panel').onkeydown(e);
+  axis.onfocusin=e=>{if (e.target.tagName==='INPUT') e.target.select();};
+}
+$('plot-tools').onchange=e=>{
+  if (e.target.id==='show-modes') Cut.overlay=e.target.checked;
+  else $('panel').onchange(e);
+};
 
 function calculationInput(path,value) {
   if (workspace==='results') {
@@ -150,7 +175,11 @@ function calculationInput(path,value) {
     if (path==='c_min'||path==='c_max') {
       const [lo,hi]=current_limits(),a=path==='c_min'?value:lo,b=path==='c_max'?value:hi;
       ensure(b>a && Number.isFinite(b-a),'Choose increasing colour limits.');
-      limits[contribution]=[a,b];
+      ensure(!logarithmic||contribution===3||a>0,'The logarithmic scale needs a positive minimum.');
+      limits[scale_key()]=[a,b];
+    }
+    if (path==='cut_min'||path==='cut_max') {
+      Cut.set_limit(path,value);
     }
     render();return;
   }
@@ -163,7 +192,10 @@ function calculationAction(act,key) {
   switch (act) {
     case 'geometry':
       plan=change_geometry(plan,key);persist();return render();
-    case 'auto_colour':limits[contribution]=null;return render();
+    case 'colour_scale':logarithmic=key==='log';return render();
+    case 'auto_colour':delete limits[scale_key()];return render();
+    case 'fit_cut':return Cut.fit();
+    case 'reset_cut':return Cut.auto();
     case 'clear_path':plan={...plan,path:[]};persist();return render();
     case 'zone_reset':ZoneView.reset();return drawPlot();
     case 'zone_point':return append_waypoint(zone_geometry.points[+key].row);
@@ -220,7 +252,7 @@ async function run() {
     const data=job.plan.mode==='inelastic' ? await spectrumRun(job.model,job.plan,job,progress) :
       await elasticRun(job.model,job.plan,progress);
     if (job.cancelled) throw Error('Calculation stopped.');
-    result={model:job.model,plan:job.plan,...data};contribution=0;limits=[];
+    result={model:job.model,plan:job.plan,...data};contribution=0;limits={};logarithmic=false;
     if (data.channels) {
       const total=data.channels[0];
       const peak=total.reduce((a,b)=>Math.max(a,Math.abs(b)),0);
@@ -240,23 +272,24 @@ async function run() {
 function showCalculation() {
   const planning=workspace==='calculation';
   const tabs=$('tabs'),panel=$('panel'),foot=$('foot');
-  $('plot-tools').innerHTML='';
   $('readout').textContent='';
-  tabs.innerHTML='';
+  $('readout').classList.toggle('floating',!planning && !!result);
+  $('readout').removeAttribute('style');
+  if (!planning) tabs.replaceChildren();
   panel.inert=!!running && planning;
   chart.classList.toggle('zone',planning && plan.kind==='path');
   chart.style.cursor='';
   chart.setAttribute('aria-label',planning && plan.kind==='path'?
     'Brillouin zone. Click a marker to append it or use the waypoint buttons.':'Scattering plot');
   if (planning) {
-    tabs.innerHTML=Object.entries(labels).map(([k,label])=>btn('geometry:'+k,label,'',
-      'aria-pressed="'+(plan.kind===k)+'" '+(running?'disabled':''))).join('');
+    patch(tabs,Object.entries(labels).map(([k,label])=>btn('geometry:'+k,label,'',
+      'aria-pressed="'+(plan.kind===k)+'" '+(running?'disabled':''))).join(''));
     $('title').textContent=geometries[plan.kind];
     $('formula').textContent=model.name;
     let problem;
+    patch($('plot-tools'),plan.kind==='path'?btn('zone_reset',icon('fit')+' Reset view'):'');
     if (plan.kind==='path') {
       $('title').textContent='Brillouin zone';
-      $('plot-tools').innerHTML=btn('zone_reset',icon('fit')+' Reset view');
       try {
         const next=Zone.geometry(model);
         if (zone_geometry!==next) ZoneView.reset();
@@ -270,10 +303,13 @@ function showCalculation() {
       ensure(model.sites.length,'Add a site to the model first.');
     } catch (e) {problem=e;$('counts').textContent='Check inputs';message(e);}
     patch(panel,measurePanel());
-    foot.innerHTML=running?progress_bar():
-      btn('back','Back to model')+btn('run',icon('play')+' Run','primary',problem?'disabled':'');
+    // Blurring an input commits it between mousedown and click. Keep the
+    // original button alive until the browser delivers that click.
+    patch(foot,running?progress_bar():
+      btn('back','Back to model')+btn('run',icon('play')+' Run','primary',problem?'disabled':''));
     if (running) show_progress(running);
   } else if (!result) {
+    $('plot-tools').replaceChildren();
     $('title').textContent='Results';
     $('formula').textContent=model.name;
     $('counts').textContent='';
@@ -284,8 +320,8 @@ function showCalculation() {
     const stale=JSON.stringify([model,plan])!==JSON.stringify([result.model,p]);
     $('title').textContent=dynamic?'Inelastic spectrum':p.kind==='plane'?'Elastic scattering map':'Elastic scattering';
 
-    $('plot-tools').innerHTML=(dynamic?'<label class="inline overlay-choice" title="Show all linear spin-wave energies on the spectrum and cut">'+
-      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'> Linear spin waves</label>':'')+btn('csv',icon('save')+' CSV')+btn('image',icon('save')+' PNG');
+    patch($('plot-tools'),(dynamic?'<label class="inline overlay-choice" title="Show all linear spin-wave energies on the spectrum and cut">'+
+      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'> Linear spin waves</label>':'')+btn('csv',icon('save')+' CSV')+btn('image',icon('save')+' PNG')+intensity_controls());
     patch(panel,block('Calculation',
       (stale?'<p class="error">The model or plan has changed since this run.</p>':'')+precisionNote(result.model,p)+
       '<h3>'+esc(result.model.name)+'</h3><p>'+geometries[p.kind]+' · '+projections[p.channel]+'</p>'+
@@ -297,11 +333,11 @@ function showCalculation() {
         (result.negative && !contribution?'<p class="hint">The nonlinear total reaches '+decimal(result.negative)+
         '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':'')+
         '<p class="hint">Total = TT + LL + TL. The mixed term can be negative.</p>'):'')+
-      intensity_controls()+(dynamic?selected_modes():'')+
+      (dynamic?selected_modes():'')+
       block('Coordinates',p.kind==='path'?p.path.map(([label,...v])=>'<p class="row"><b>'+esc(label)+'</b><span>'+coord(v)+'</span></p>').join(''):
         p.kind==='plane'?'<p>O = '+coord(p.plane.origin)+'</p><p>u = '+coord(p.plane.u)+'</p><p>v = '+coord(p.plane.v)+'</p>':
         '<p>|Q| = '+p.powder.min+' to '+p.powder.max+' Å⁻¹</p>'));
-    foot.innerHTML=btn('plan','Edit calculation')+btn('back','Model');
+    patch(foot,btn('plan','Edit calculation')+btn('back','Model'));
   }
   axis_controls();Cut.setup();
   requestAnimationFrame(drawPlot);
@@ -436,10 +472,11 @@ function drawData({ctx,w,h,label,line}) {
   const data=result.channels?result.channels[contribution]:result.data;
   const signed=!!result.channels && contribution===3;
   const [low,high]=y?current_limits():[0,(data.reduce((a,v)=>Math.max(a,v),0)||1)*1.05];
-  const position=v=>Math.max(0,Math.min(1,(v-low)/(high-low)));
+  const scale=intensity_scale(low,high,!!y&&logarithmic,signed);
+  const {position}=scale;
   const tick=v=>v!==0&&(Math.abs(v)<.01||Math.abs(v)>=1e4)?v.toExponential(1).replace('e+','e'):String(Number(v.toPrecision(3)));
-  const left=w<460?(y?57:70):78,right=w-(y?(w<460?60:86):25);
-  const top=y?27:32,bottom=h-(result.channels?54:72);
+  const left=w<460?(y?57:70):78,right=w-(y?(w<460?79:103):25);
+  const top=y?27:32,bottom=h-(result.channels?35:61);
   const width=right-left,height=bottom-top;
   if (width<5 || height<5) return;
   const [lo,hi]=result.channels?energy_limits:y?[y[0],y.at(-1)]:[0,1];
@@ -451,12 +488,12 @@ function drawData({ctx,w,h,label,line}) {
   const small=w<450?12:14;
   if (y) {
     Cut.set_geometry({X,left,top,width,height});
-    if (result.channels) {
-      const axis=$('axis-window');
-      axis.style.setProperty('--left',left+'px');
-      axis.style.setProperty('--top',top+'px');
-      axis.style.setProperty('--bottom',bottom+'px');
-    }
+    const bar=right+(w<460?7:15);
+    const plot=$('plot').style;
+    plot.setProperty('--left',left+'px');
+    plot.setProperty('--bar',bar+'px');
+    plot.setProperty('--top',top+'px');
+    plot.setProperty('--bottom',bottom+'px');
     // Match logistics/plot.py. Column boundaries are the midpoints
     // of adjacent Q distances, including unequal steps on either side of a corner.
     const img=document.createElement('canvas');
@@ -480,13 +517,13 @@ function drawData({ctx,w,h,label,line}) {
     ctx.imageSmoothingEnabled=false;
     ctx.drawImage(img,0,from,img.width,rows,left,top,width,height);
     if (result.channels) Cut.draw_modes(ctx,X,Y,left,top,width,height);
-    const bar=right+(w<460?7:15);
     for (let k=0;k<height;k++) {
       ctx.fillStyle='rgb('+colorAt(1-k/height,signed).join(',')+')';
       ctx.fillRect(bar,top+k,11,1);
     }
     label('I',bar+6,top-14,13);
-    for (let n=0;n<=4;n++) label(tick(high-(high-low)*n/4),bar+15,top+height*n/4,12,'#4b4b4b','left');
+    const steps=height<120?2:4;
+    for (let n=0;n<=steps;n++) label(tick(scale.tick(1-n/steps)),bar+17,top+height*n/steps,13,'#4b4b4b','left');
   }
   for (const [name,v] of ticks||spaced(x[0],x.at(-1),5).map(v=>[decimal(v),v])) {
     if (v>x[0]&&v<x.at(-1)) line([X(v),top],[X(v),bottom],y?'#8888':'#e6e6e6');
@@ -512,7 +549,7 @@ function drawData({ctx,w,h,label,line}) {
     if (px<left||px>right||py<top||py>bottom) return '';
     const vy=lo+(bottom-py)/height*(hi-lo);
     const i=nearest(x,xAt((px-left)/width)),j=result.channels?energy_bin(vy):y?nearest(y,vy):0;
-    const coords=p.kind==='path'?coord(mul(result.points[i],y?1/p.L:1))+' · '+decimal(x[i])+' Å⁻¹'+(y?' · '+decimal(y[j])+' meV':''):
+    const coords=p.kind==='path'?coord(mul(result.points[i],y?1/p.L:1))+' · '+decimal(x[i])+' Å⁻¹':
       p.kind==='plane'?coord(planePoint(p.plane,x[i],y[j])):decimal(x[i])+' Å⁻¹';
     let peak='';
     if (result.channels && !signed && w>525) {
@@ -521,12 +558,34 @@ function drawData({ctx,w,h,label,line}) {
         if (y[k]<lo || y[k]>=hi) continue;
         if (data[k*x.length+i]>(best<0?0:data[best*x.length+i])) best=k;
       }
-      if (best>=0) peak=' · Column max at '+decimal(y[best])+' meV';
+      if (best>=0) peak='\nColumn max at '+decimal(y[best])+' meV';
     }
-    return 'Q = '+coords+'   ·   I = '+decimal(data[j*x.length+i])+peak;
+    return (p.kind==='powder'?'|Q| = ':'Q = ')+coords+'\n'+(result.channels?decimal(y[j])+' meV · ':'')+
+      'I = '+decimal(data[j*x.length+i])+peak;
   };
 }
-chart.onpointermove=e=>{$('readout').textContent=probe?.(e.offsetX,e.offsetY)||'';};
-chart.onpointerleave=()=>$('readout').textContent='';
+// Only show the raw value when the pointer rests on the map. Leave the
+// full height of the panel to the axes and never cover a drag operation.
+let probe_timer;
+function clear_probe() {
+  clearTimeout(probe_timer);
+  $('readout').textContent='';
+}
+chart.onpointermove=e=>{
+  clear_probe();
+  if (!probe || e.buttons || e.pointerType==='touch') return;
+  const {offsetX:x,offsetY:y}=e;
+  const at=probe;
+  probe_timer=setTimeout(()=>{
+    if (at!==probe || workspace!=='results') return;
+    const el=$('readout');
+    el.textContent=at(x,y);
+    el.style.left=Math.max(1,Math.min(x+13,chart.clientWidth-el.offsetWidth-2))+'px';
+    el.style.top=Math.max(1,Math.min(y>el.offsetHeight+14?y-el.offsetHeight-10:y+12,
+      chart.clientHeight-el.offsetHeight-2))+'px';
+  },280);
+};
+chart.addEventListener('pointerdown',clear_probe);
+chart.onpointerleave=clear_probe;
 
 ZoneView.bind(chart,drawPlot,append_waypoint);

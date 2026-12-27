@@ -311,9 +311,9 @@ function exchangesPanel() {
 function showModel(reset=false) {
   $('panel').inert=false;
   const items=[['lattice','cube'],['sites','sites'],['exchanges','bond']];
-  $('tabs').innerHTML=items.map(([k,id])=>btn('tab:'+k,icon(id)+titleCase(k),'','aria-pressed="'+(tab===k)+'"')).join('');
-  $('foot').innerHTML='<div class="inline">'+tool('undo','undo','Undo',!historyBack.length)+tool('redo','redo','Redo',!historyNext.length)+
-    '<span class="status">'+(saved?'Saved locally':'In memory')+'</span></div>'+btn('calculate','Plan calculation '+icon('arrow'),'primary');
+  patch($('tabs'),items.map(([k,id])=>btn('tab:'+k,icon(id)+titleCase(k),'','aria-pressed="'+(tab===k)+'"')).join(''));
+  patch($('foot'),'<div class="inline">'+tool('undo','undo','Undo',!historyBack.length)+tool('redo','redo','Redo',!historyNext.length)+
+    '<span class="status">'+(saved?'Saved locally':'In memory')+'</span></div>'+btn('calculate','Plan calculation '+icon('arrow'),'primary'));
   patch($('panel'),({lattice:latticePanel,sites:sitesPanel,exchanges:exchangesPanel})[tab]());
   const displayed=draft?.preview||model;
   $('title').textContent=displayed.name;
@@ -642,7 +642,12 @@ $('panel').onclick=e=>{
 $('panel').onchange=e=>{
   if (e.target.closest('#direction')) return;
   try {inputChanged(e.target);}
-  catch (err) {render();e.target.value=e.target.defaultValue;message(err);}
+  catch (err) {
+    // A rejected change restores the previous plan. Cancel any pending
+    // Run click so we never compute with the value that was just rejected.
+    if (workspace==='calculation') $('foot').replaceChildren();
+    render();e.target.value=e.target.defaultValue;message(err);
+  }
 };
 $('panel').onkeydown=e=>{
   if (e.key==='Enter' && e.target.tagName==='INPUT') {e.preventDefault();e.target.blur();}

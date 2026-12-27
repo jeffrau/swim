@@ -7,11 +7,13 @@ const Cut=(()=>{
     ['LL','#4d4d4d',[],1.5],['TL','#ad3030',[2,3],1.6]
   ];
   let selected=0,visible=[],geometry=null,drag=null,read=null,overlay=false;
+  let manual=null,shared=null;
   const active=()=>workspace==='results' && result?.y;
   const format=v=>String(Number(v.toPrecision(4)));
   function reset(data) {
     selected=data.ticks?.length>2?data.x.indexOf(data.ticks[1][1]):Math.floor(data.x.length/2);
     visible=styles.map(()=>true);
+    manual=shared=null;
     geometry=drag=read=null;
     $('cut-readout').hidden=true;
   }
@@ -87,7 +89,7 @@ const Cut=(()=>{
     if (!b) return;
     const i=+b.dataset.line;
     if (visible[i]&&visible.filter(Boolean).length===1) return;
-    visible[i]=!visible[i];b.setAttribute('aria-pressed',String(visible[i]));draw();
+    visible[i]=!visible[i];b.setAttribute('aria-pressed',String(visible[i]));shared=null;draw();
   };
   // Dashed curves with a halo remain visible on both bright and dark maps.
   function draw_modes(ctx,X,Y,left,top,width,height) {
@@ -104,6 +106,31 @@ const Cut=(()=>{
     ctx.lineWidth=1.4;ctx.strokeStyle='#131313';ctx.stroke();
     ctx.restore();
   }
+  function sampling() {
+    const {channels,y,plan:p}=result;
+    const [lo,hi]=channels?energy_limits:[y[0],y.at(-1)];
+    const first=channels?Math.max(0,Math.floor((lo-p.lo)*y.length/(p.hi-p.lo))):0;
+    const end=channels?Math.min(y.length,1+Math.ceil((hi-p.lo)*y.length/(p.hi-p.lo))):y.length;
+    const curves=(channels||[result.data]).map((a,i)=>({a,i})).filter(({i})=>!channels||visible[i]);
+    return {lo,hi,first,end,curves};
+  }
+  function bounds({curves,first,end},column=null) {
+    return cut_limits(curves.map(c=>c.a),result.x.length,first,end,column);
+  }
+  function range(sample) {
+    if (manual) return manual;
+    if (!shared || shared.first!==sample.first || shared.end!==sample.end)
+      shared={first:sample.first,end:sample.end,limits:bounds(sample)};
+    return shared.limits;
+  }
+  function set_limit(path,value) {
+    const [lo,hi]=range(sampling());
+    const a=path==='cut_min'?value:lo,b=path==='cut_max'?value:hi;
+    ensure(b>a && Number.isFinite(b-a),'Choose increasing cut intensity limits.');
+    manual=[a,b];
+  }
+  function fit() {manual=bounds(sampling(),selected);draw();}
+  function auto() {manual=null;draw();}
   function draw() {
     if (!active() || $('cut-panel').hidden) return;
     const w=canvas.clientWidth,h=canvas.clientHeight;
@@ -112,21 +139,22 @@ const Cut=(()=>{
     canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
     const ctx=canvas.getContext('2d');
     ctx.scale(ratio,ratio);ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
-    const {x,y,channels,plan:p}=result;
-    const [lo,hi]=channels?energy_limits:[y[0],y.at(-1)];
-    const values=channels||[result.data];
-    const first=channels?Math.max(0,Math.floor((lo-p.lo)*y.length/(p.hi-p.lo))):0;
-    const end=channels?Math.min(y.length,1+Math.ceil((hi-p.lo)*y.length/(p.hi-p.lo))):y.length;
-    const curves=values.map((a,i)=>({a,i})).filter(({i})=>!channels||visible[i]);
+    const {x,y,channels}=result;
+    const sample=sampling();
+    const {lo,hi,first,end,curves}=sample;
     const value=(a,k)=>a[k*x.length+selected];
-    let min=0,max=0;
-    for (const {a} of curves) for (let k=first;k<end;k++) {
-      const v=value(a,k);min=Math.min(min,v);max=Math.max(max,v);
+    const [min,max]=range(sample);
+    const left=w<460?57:78,right=w-22,top=15,bottom=h-43;
+    const axis=$('cut-window');
+    axis.style.setProperty('--left',left+'px');
+    axis.style.setProperty('--top',top+'px');
+    axis.style.setProperty('--bottom',bottom+'px');
+    // Moving the cursor should leave both the limits and any pending edit intact.
+    if (axis.dataset.range!==[min,max,!!manual].join()) {
+      axis.dataset.range=[min,max,!!manual].join();
+      patch(axis,num('cut_max',max,'Cut maximum',false,axis_text)+num('cut_min',min,'Cut minimum',false,axis_text));
+      $('reset-cut').hidden=!manual;
     }
-    const range=max-min||1;
-    if (min<0) min-=range*.06;
-    max+=range*.06;
-    const left=w<480?54:78,right=w-22,top=8,bottom=h-43;
     if (right<=left||bottom<=top) return;
     const X=v=>left+(v-lo)*(right-left)/(hi-lo);
     const Y=v=>bottom-(v-min)*(bottom-top)/(max-min);
@@ -137,7 +165,7 @@ const Cut=(()=>{
     ctx.fillStyle='#383838';ctx.textAlign='right';
     for (const v of axis_ticks(min,max,Math.max(2,Math.floor((bottom-top)/24)))) {
       grid(left,Y(v),right,Y(v),v===0?'#aaa':'#e6e6e6');
-      ctx.fillText(format(v),left-7,Y(v),left-22);
+      if (Y(v)>top+20&&Y(v)<bottom-20) ctx.fillText(format(v),left-7,Y(v),left-22);
     }
     ctx.textAlign='center';
     for (const v of axis_ticks(lo,hi,Math.min(12,Math.max(3,Math.floor((right-left)/64))))) {
@@ -146,17 +174,26 @@ const Cut=(()=>{
     ctx.font='15px STIX, serif';
     ctx.fillText(channels?'Energy (meV)':'v (r.l.u.)',(left+right)/2,h-10);
     ctx.save();ctx.translate(11,(top+bottom)/2);ctx.rotate(-Math.PI/2);
-    ctx.fillText('Intensity',0,0);ctx.restore();
+    ctx.fillText('Intensity',0,0,Math.max(10,bottom-top-20));ctx.restore();
     ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
     if (channels&&overlay) {
       ctx.setLineDash([3,4]);
       for(const mode of result.modes) grid(X(mode[selected]),top,X(mode[selected]),bottom,'#2229');
     }
     ctx.lineJoin='round';
+    const tolerance=1e-10*(max-min);
+    let highest=max+tolerance,lowest=min-tolerance,over,under;
     for (const {i,a} of curves) {
       const [,color,dash,width]=styles[i];
       ctx.beginPath();
-      for (let k=first;k<end;k++) ctx.lineTo(X(y[k]),Y(value(a,k)));
+      for (let k=first;k<end;k++) {
+        const v=value(a,k);
+        ctx.lineTo(X(y[k]),Y(v));
+        if (y[k]>=lo && y[k]<=hi) {
+          if (v>highest) {highest=v;over=k;}
+          if (v<lowest) {lowest=v;under=k;}
+        }
+      }
       ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.stroke();
       if (i===0) {
         ctx.lineTo(X(y[end-1]),Y(0));ctx.lineTo(X(y[first]),Y(0));ctx.closePath();
@@ -165,6 +202,13 @@ const Cut=(()=>{
     }
     ctx.restore();
     ctx.lineWidth=1;ctx.strokeStyle='#888';ctx.strokeRect(left,top,right-left,bottom-top);
+    for (const [index,edge,sign] of [[over,top,1],[under,bottom,-1]]) {
+      if (index==null) continue;
+      const x=X(y[index]);
+      ctx.fillStyle='#b21e20';ctx.beginPath();ctx.moveTo(x,edge-5*sign);
+      ctx.lineTo(x-5,edge+3*sign);ctx.lineTo(x+5,edge+3*sign);ctx.fill();
+    }
+    canvas.dataset.clipped=String(over!=null||under!=null);
     read=(px,py)=>{
       if(px<left||px>right||py<top||py>bottom) return '';
       const k=nearest(y,lo+(px-left)*(hi-lo)/(right-left));
@@ -180,6 +224,6 @@ const Cut=(()=>{
   };
   canvas.onpointerleave=()=>{$('cut-readout').hidden=true;};
   new ResizeObserver(draw).observe(canvas);
-  return {setup,reset,set_geometry,draw,draw_modes,get overlay(){return overlay;},
+  return {setup,reset,set_geometry,draw,draw_modes,fit,auto,set_limit,get overlay(){return overlay;},
     set overlay(show){overlay=show;drawPlot();},get index(){return selected;}};
 })();

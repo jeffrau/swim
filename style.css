@@ -163,17 +163,34 @@ summary {font-weight:bold;padding:3px 0}
   .minimum .search {min-width:96px}
   .minimum h2 {font-size:16px}
 }
-/* The two editable tick labels sit directly over their canvas equivalents.
-   The PNG keeps the original numbers without UI chrome. */
-#axis-window input {position:absolute;left:calc(var(--left) - 6px);transform:translate(-100%,-50%);width:clamp(46px,9cqw,64px);height:25px;padding:2px 4px;background:#fafafa;text-align:right;font-size:14px;color:var(--ink);border:1px solid var(--line)}
-#axis-window [data-set=y_max] {top:var(--top)}
-#axis-window [data-set=y_min] {top:var(--bottom)}
-#axis-window input:focus {border-color:#333;background:white}
-#axis-window button {position:absolute;left:2px;top:calc(var(--top) + 14px);width:24px;height:22px;color:#666}
-#axis-window button svg {width:15px;height:15px}
-.colour-range {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:9px}
-.colour-range label {display:grid;gap:3px;color:var(--muted);font-size:14px;min-width:0}
-.colour-range input {font-size:16px;color:var(--ink)}
+/* The PNG keeps the canvas tick labels behind editable endpoints. */
+.axis-window input {position:absolute;left:calc(var(--left) - 6px);transform:translate(-100%,-50%);width:clamp(46px,9cqw,64px);height:25px;padding:2px 4px;background:#fafafa;text-align:right;font-size:14px;color:var(--ink);border:1px solid var(--line)}
+.axis-window input:first-child {top:var(--top)}
+.axis-window input:nth-child(2) {top:var(--bottom)}
+.axis-window input:focus {border-color:#333;background:white}
+.axis-window button {position:absolute;left:1px;top:calc(var(--top) + 14px);width:23px;height:22px;color:#666}
+.axis-window button svg {width:15px;height:15px}
+#colour-window input {left:calc(var(--bar) + 16px);transform:translateY(-50%);width:calc(100% - var(--bar) - 19px);text-align:left}
+.colour-tools {gap:6px;margin-left:6px}
+.colour-tools select,.stage-head .colour-tools button {font-size:14px;padding:4px 7px}
+.colour-tools .switch {padding:2px}
+.colour-tools .switch button {padding-block:3px}
+.colour-tools [data-act=auto_colour][aria-pressed=true] {color:#565656;border-color:var(--line)}
+.grid-note {font-size:14px;margin:7px 0;color:#555}
+.grid-note summary {font-weight:400;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#ccc}
+@container (max-width:800px) {
+  #plot-tools:has(.colour-tools) {width:100%;gap:6px}
+  .colour-tools {margin-left:auto}
+}
+@container (max-width:555px) {
+  .colour-tools {flex-basis:100%;justify-content:end}
+  .colour-tools select {margin-right:auto}
+}
+@container (max-width:459px) {
+  .axis-window input {font-size:12px;padding-inline:2px}
+  .axis-window button {left:0;top:calc(var(--top) + 12px)}
+  .cut-tools .small {font-size:13px;padding-inline:5px}
+}
 .mode-row {display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:7px;font-size:15px}
 #map-cursor {position:absolute;width:0;border-left:1.5px dashed white;box-shadow:0 0 1px #000;pointer-events:none}
 #map-cursor::before {content:"";position:absolute;left:-6px;top:-6px;width:9px;height:9px;border-radius:50%;background:#c72828;border:1.5px solid white;box-shadow:0 0 0 1px #0007}
@@ -183,20 +200,33 @@ summary {font-weight:bold;padding:3px 0}
 .cut-heading {gap:4px;flex-wrap:wrap;margin-bottom:3px}
 .cut-heading h2 {font-size:17px;margin-right:6px}
 .cut-heading .inline {gap:4px}
-#cut-position {font-size:15px}
-#cut-prev {transform:rotate(180deg)}
-#cut-legend button {font-size:14px;gap:5px;min-height:28px;padding:2px 6px;border-color:transparent}
-#cut-legend [aria-pressed=false] {opacity:.4;text-decoration:line-through}
-#cut-readout {position:absolute;top:0;padding:4px 7px;background:#fffffff5;box-shadow:0 0 0 1px #ddd;max-width:75%;font-size:14px;pointer-events:none}
+#cut-position {font-size:15px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#cut-prev,#cut-next,#reset-cut {width:22px}
+#reset-cut {color:#555}
+#cut-panel:has([data-clipped=true]) [data-act=fit_cut] {color:var(--error);border-color:#d5a6a2}
+.cut-heading>.inline:first-child {flex:1 1 280px}
+.cut-heading>.cut-tools {flex:none}
 @container (max-width:610px) {
-  #cut-panel {flex-basis:clamp(202px,30dvh,300px)}
+  .cut-heading>.cut-tools {width:100%;justify-content:space-between}
+  .cut-heading>.inline:first-child {flex-basis:100%}
+  #cut-panel {flex-basis:clamp(220px,32dvh,300px)}
   #cut-legend button {padding-inline:3px}
   .cut-heading {gap:0}
   #cut-position {font-size:14px}
 }
+#cut-prev {transform:rotate(180deg)}
+#cut-legend button {font-size:14px;gap:5px;min-height:28px;padding:2px 6px;border-color:transparent}
+#cut-legend [aria-pressed=false] {opacity:.4;text-decoration:line-through}
+#readout.floating,#cut-readout {position:absolute;top:0;padding:4px 7px;background:#fffffff5;box-shadow:0 0 0 1px #ddd;max-width:75%;font-size:14px;pointer-events:none}
+@container (max-width:335px) {
+  #plot-tools button .ico {display:none}
+  #cut-legend svg {width:12px}
+  #cut-legend button {gap:2px;padding:1px 2px}
+  .cut-heading h2 {margin-right:0;font-size:15px}
+}
 @media(max-width:850px) {
   #cut-panel {flex-basis:235px}
-  #axis-window input {width:46px}
+  .axis-window input {width:46px}
   #plot:has(+ #cut-panel:not([hidden])) {height:clamp(270px,48dvh,470px)}
 }
 @media(min-width:851px) and (max-height:610px) {
@@ -234,7 +264,9 @@ dialog::backdrop {background:#1d1d1d40}
 #rename-dialog {width:340px}
 #model-name {width:100%;margin:10px 0 16px}
 #rename-form div {justify-content:flex-end}
-#readout {position:absolute;bottom:4px;left:0;right:0;color:var(--muted);font-size:14px;text-align:center;pointer-events:none}
+#readout:empty {display:none}
+#readout:not(.floating) {position:absolute;bottom:4px;left:0;right:0;color:var(--muted);font-size:14px;text-align:center;pointer-events:none}
+#readout.floating {max-width:min(230px,64%);white-space:pre-line;border-radius:3px;font-size:13px;line-height:1.45}
 #chart {cursor:crosshair}
 .pair {display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .path-row {display:grid;grid-template-columns:1fr repeat(3,1.25fr) 28px;gap:6px;align-items:center;margin:5px 0}
@@ -322,7 +354,7 @@ dialog::backdrop {background:#1d1d1d40}
 }
 @media(max-width:850px) {
   #scene {height:clamp(230px,70vw,440px)}
-  .stage {container-type:normal}
+  .stage:has(#plot[hidden]) {container-type:normal}
   .gestures {display:none}
   #visibility .inline {gap:6px 9px}
 }

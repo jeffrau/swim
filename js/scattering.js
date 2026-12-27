@@ -30,7 +30,7 @@ function validatePlan(p) {
   const bounded=(x,lo,hi=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
   ensure(Number.isFinite(p.spin)&&p.spin>0,'Spin length must be positive.');
   ensure(p.pinning===undefined || (Number.isFinite(p.pinning)&&p.pinning>=0),'Pinning must be a nonnegative energy.');
-  // Older projects included a log preference. All displays now use linear scales.
+  // Display settings are local to the viewer. New calculations start linear.
   delete p.intensity;
   ensure(['path','plane','powder'].includes(p.kind) && ['neutron','trace'].includes(p.channel)
     && ['elastic','inelastic'].includes(p.mode),'Choose a measurement and a projection.');
@@ -57,19 +57,31 @@ function reciprocalPoint(m,hkl) {
   return Model.cartesian({vectors:Model.reciprocal(m.cell)},hkl);
 }
 // Bounds in the shipped web/bridge.cpp, independent of plot resolution.
-function max_grid(m) {
+function grid_bounds(m) {
   const n=m.sites.length,d=m.cell.dimension;
-  if (!n || n>8 || m.groups.reduce((count,g)=>count+g.links.length,0)>2048) return 0;
-  let L=256;
-  while (L>0 && (L**d*n**2>262144 || L**d*n**4>2000000)) L--;
+  return [
+    {name:'grid length',cap:256,count:L=>L},
+    {name:'grid tables',cap:262144,count:L=>L**d*n**2,power:2},
+    {name:'two-magnon residues',cap:2000000,count:L=>L**d*n**4,power:4}
+  ];
+}
+function max_grid(m) {
+  if (!m.sites.length || m.sites.length>8 || m.groups.reduce((count,g)=>count+g.links.length,0)>2048) return 0;
+  const bounds=grid_bounds(m);
+  let L=bounds[0].cap;
+  while (L>0 && bounds.some(b=>b.count(L)>b.cap)) L--;
   return L;
 }
 function check_grid(m,p) {
   const max=max_grid(m);
   Model.ensure(m.sites.length,'Add a site to the model first.');
   Model.ensure(max,'This WebAssembly build accepts at most eight sites and 2,048 bond pairs.');
-  Model.ensure(p.L<=max,'For this cell the WebAssembly tables fit up to L = '+max+
-    '. A larger L exceeds the solver memory limits.');
+  if (p.L>max) {
+    const bound=grid_bounds(m).find(b=>b.count(max+1)>b.cap);
+    throw Error('The browser worker allows up to L = '+max+' for this cell. At L = '+p.L+
+      ' the size estimate for '+bound.name+' is '+bound.count(p.L).toLocaleString('en-US')+
+      ', above the cap of '+bound.cap.toLocaleString('en-US')+'.');
+  }
 }
 // One budget for sampled numbers across all geometries. Excludes browser
 // objects, renderer, exports and the solver's own working memory.
@@ -277,4 +289,44 @@ function colour_limits(data,columns,signed=false,first=0,end=data.length/columns
   const top=Number(peak.toPrecision(3))||peak;
   return [signed?-top:0,top];
 }
-if (typeof module!=='undefined') module.exports={defaultPlan,change_geometry,validatePlan,max_grid,check_grid,check_elastic,path_layout,pathSamples,distance_edges,axis_ticks,elasticIntensity,elasticRun,spectrum_cell,spectrumRun,colour_limits};
+// Colour and tick positions share the same transform. The mixed channel
+// crosses zero, so use a smooth symmetric log with a linear region near 0.
+function intensity_scale(low,high,log,signed) {
+  const knee=Math.max(Math.abs(low),Math.abs(high))*1e-4;
+  const forward=!log?v=>v:signed?v=>Math.asinh(v/knee):Math.log;
+  const inverse=!log?v=>v:signed?v=>Math.sinh(v)*knee:Math.exp;
+  const base=forward(low),span=forward(high)-base;
+  return {
+    position:v=>v<=low?0:v>=high?1:(forward(v)-base)/span,
+    tick:t=>t===0?low:t===1?high:inverse(base+t*span)
+  };
+}
+
+// Use a shared vertical scale while stepping along Q. If a few columns
+// have exceptionally large peaks, keep the other traces readable. Passing
+// a column explicitly fits that one trace, including its full signed range.
+function cut_limits(arrays,columns,first,end,column=null) {
+  const n=column===null?columns:1;
+  const up=new Float64Array(n),down=new Float64Array(n);
+  for (const a of arrays) for (let k=first;k<end;k++) {
+    const base=k*columns+(column??0);
+    for (let i=0;i<n;i++) {
+      const v=a[base+i];
+      if (v>up[i]) up[i]=v;
+      if (-v>down[i]) down[i]=-v;
+    }
+  }
+  function bound(peaks) {
+    peaks.sort();
+    const start=peaks.findIndex(v=>v>0);
+    if (start<0) return 0;
+    const typical=peaks[start+Math.floor(.85*(n-1-start))];
+    const peak=peaks[n-1]>2*typical?typical:peaks[n-1];
+    const unit=10**(Math.floor(Math.log10(peak))-1);
+    return Number((Math.ceil(1.05*peak/unit)*unit).toPrecision(3));
+  }
+  const lower=bound(down),upper=bound(up);
+  if (!lower && !upper) return [0,1];
+  return [lower>upper*1e-10?-lower:0,upper];
+}
+if (typeof module!=='undefined') module.exports={intensity_scale,cut_limits,defaultPlan,change_geometry,validatePlan,max_grid,check_grid,check_elastic,path_layout,pathSamples,distance_edges,axis_ticks,elasticIntensity,elasticRun,spectrum_cell,spectrumRun,colour_limits};

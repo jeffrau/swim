@@ -14,7 +14,8 @@ const Examples=(()=>{
   // in the primitive reciprocal basis of each magnetic cell.
   const square=[gamma,['X',.5,-.5,0],['M',1,0,0],gamma];
   const hex=[gamma,['M',.5,0,0],['K',1/3,1/3,0],gamma];
-  const pyrochlore=[gamma,['X',.5,0,.5],['L',.5,.5,.5],gamma];
+  // Cubic path in examples/yb_cut.py, expressed in the fcc primitive basis.
+  const scheie=[['(000)',0,0,0],['(2 −2 0)',-1,1,0],['(200)',0,1,1],['(000)',0,0,0]];
   const neel={number:61,letters:'c',params:{a:Math.SQRT2},bonds:[[0,1,[-1,0,0],[1,0,0,0]]]};
   const titanate={dimension:3,number:227,letters:'d'};
   // In Cartesian spin coordinates g = g_perp I + (g_parallel - g_perp) z zᵀ.
@@ -55,7 +56,15 @@ const Examples=(()=>{
       number:71,letters:'b',params:{a:Math.sqrt(3)},order:[up,up],field:[0,0,1.5],
       bonds:[[0,1,[-1,0,0],[1/3,-1/6,1/6,1/Math.sqrt(18)]]],
       plan:{path:hex,L:36,spin:.5,hi:2.5,nw:250,delta:.025}},
-    {id:'kagome_dm',name:'Kagome with DM',subtitle:'q = 0 order',
+    {id:'kagome_fm',name:'Kagome ferromagnet',subtitle:'In-plane order with DM',
+      cue:'Follow the two upper modes near Γ with the spins perpendicular to D.',
+      notes:'Nearest-neighbour exchange −1 meV, Dᶻ = 0.3 meV clockwise around each triangle. The moments point along y. The K–Γ–M–K path from Fig. 3 is shifted by (1, −1, 0) to give the upper modes neutron weight at Γ. Vertex uses a finite grid without the paper’s self-consistent damping.',
+      reference:'Chernyshev & Maksimov',url:'https://arxiv.org/abs/1606.09249',
+      number:80,letters:'d',params:{a:2},order:[[0,1,0],[0,1,0],[0,1,0]],
+      bonds:[[0,1,[0,-1,0],[-1,.3,0,0]]],
+      plan:{path:[['K',5/3,-4/3,0],['Γ',1,-1,0],['M',1.5,-1,0],['K',5/3,-4/3,0]],
+        L:60,spin:.5,hi:3.6,nw:360,delta:.025,pinning:.0001}},
+    {id:'kagome_dm',name:'Kagome antiferromagnet',subtitle:'q = 0 order with DM',
       cue:'Out-of-plane DM selects a chirality and lifts the flat mode.',
       notes:'J₁ = 3.34 meV, |Dᶻ| = 0.06 J₁ on nearest neighbours and J₂ = 0.03 J₁. The first triangle follows Fig. 10. The extra zone shows how neutron weights change with Q.',
       reference:'Chernyshev & Zhitomirsky',url:'https://arxiv.org/abs/1508.06632',
@@ -65,15 +74,15 @@ const Examples=(()=>{
         ['Γ′',1,0,0],['X′',5/3,-1/3,0],['Y′',1.5,0,0],['Γ′',1,0,0]],
         L:36,spin:2.5,hi:40,nw:500,delta:.16,pinning:.000334}},
     {...titanate,id:'yb',name:'Yb₂Ti₂O₇',subtitle:'Splayed ferromagnet',
-      cue:'Compare the six ⟨100⟩ domains and their neutron intensities.',
-      notes:'16d, Fd−3m. Local (Jzz, J±, J±±, Jz±) = (0.026, 0.074, 0.048, −0.159) meV. g⊥ = 4.17, g∥ = 2.14.',
-      reference:'Thompson et al.',url:'https://arxiv.org/abs/1703.04506',
+      cue:'Compare domains along the (000)–(2 −2 0)–(200)–(000) cut.',
+      notes:'Scheie et al., Fig. 2 path in cubic coordinates. Zero field, one [001] domain, Thompson exchanges (Jzz, J±, J±±, Jz±) = (0.026, 0.074, 0.048, −0.159) meV. g⊥ = 4.17, g∥ = 2.14. The zero-field nonlinear response can be unstable near K.',
+      reference:'Scheie et al.',url:'https://jeffrau.ca/assets/papers/ybtio-2025.pdf#page=3',
       units:10.026,g:trigonal(4.17,2.14),order:[[u,u,v],[-u,u,v],[-u,-u,v],[u,-u,v]],
       bonds:[[0,1,zero,[-.12720885014873082,-.04895331880577406,-.19860442507436546,-.27190663761154815]]],
-      plan:{path:pyrochlore,L:12,spin:.5,hi:1.25,nw:250,delta:.012}},
+      plan:{path:scheie,L:16,spin:.5,hi:1.25,nw:250,delta:.012}},
     {...titanate,id:'er',name:'Er₂Ti₂O₇',subtitle:'ψ₂ order',
       cue:'Look for the pseudo-Goldstone peak near 0.031 meV at (220).',
-      notes:'16d, Fd−3m. Local exchanges in the same order are (−0.025, 0.065, 0.042, −0.0088) meV. g⊥ = 5.97, g∥ = 2.45. The much smaller feature near zero is sensitive to pinning.',
+      notes:'16d, Fd−3m. Local (Jzz, J±, J±±, Jz±) = (−0.025, 0.065, 0.042, −0.0088) meV. g⊥ = 5.97, g∥ = 2.45. The much smaller feature near zero is sensitive to pinning.',
       reference:'Savary et al.',url:'https://arxiv.org/abs/1204.1320',
       units:10.0727,g:trigonal(5.97,2.45),order:[[-2,1,1],[-2,-1,-1],[2,-1,1],[2,1,-1]],
       bonds:[[0,1,zero,[.057937707245437155,.0028516402170389197,-.11353114637728148,-.09929671956592222]]],
