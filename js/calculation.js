@@ -11,19 +11,19 @@ const projections={neutron:'Unpolarized neutrons',trace:'Spin trace'};
 const labels={path:'Path',plane:'Plane',powder:'Powder'};
 const rangeFields=(label,low,high,a,b)=>field(label,'<span class="inline">'+num(low,a,label+' minimum',false,String)+' to '+num(high,b,label+' maximum',false,String)+'</span>');
 function precisionNote(m,p) {
-  if (p.mode!=='inelastic' || p.L>4 || m.cell.dimension!==3 || m.sites.length!==4 ||
+  if (p.L>4 || m.cell.dimension!==3 || m.sites.length!==4 ||
       p.lo>.01 || p.hi<=0) return '';
   // Custom models have no material identifier. Warn for the matching grid and
   // geometry without assuming that the current couplings are Thompson's.
   try {
-    if (!pathSamples(m,p).points.some(q=>q.every(i=>i%p.L===0))) return '';
+    if (p.kind==='path' && !pathSamples(m,p).points.some(q=>q.every(i=>i%p.L===0))) return '';
   } catch {return '';}
   return '<p class="error">On small grids, Thompson tests found TT precision differences near Γ below 0.01 meV. Check this region against a reference before interpreting it.</p>';
 }
 function samples(m,p) {
-  if (p.mode==='inelastic') check_grid(m,p);
-  else check_elastic(p);
+  check_grid(m,p);
   if (p.kind==='path') return plural(path_layout(m,p).count,'momentum point');
+  check_map(m,p);
   if (p.kind==='plane') return p.plane.n+' × '+p.plane.n+' points';
   return p.powder.n+' radii · '+p.powder.angles+' directions';
 }
@@ -32,40 +32,31 @@ function append_waypoint(row) {
   plan=clone(plan);plan.path.push([...row]);persist();render();
 }
 function suggested_grid(p) {
-  const max=max_grid(model);
-  const fits=L=>p.path.every(row=>row.slice(1).every(x=>Math.abs(L*x-Math.round(L*x))<1e-8));
+  const coords=p.path.flatMap(row=>row.slice(1));
+  const largest=coords.reduce((max,v)=>Math.max(max,Math.abs(v)),0);
+  const max=Math.min(max_grid(model,p),Math.floor(1e6/largest));
+  if (p.L>max) return;
+  const fits=L=>coords.every(x=>Math.abs(L*x-Math.round(L*x))<1e-8);
   for (let L=p.L;L<=max;L++) if (fits(L)) return L;
-  for (let L=Math.min(p.L-1,max);L>=1;L--) if (fits(L)) return L;
+  for (let L=p.L-1;L>=1;L--) if (fits(L)) return L;
 }
-function grid_note(m) {
-  const max=max_grid(m),n=m.sites.length,d=m.cell.dimension;
-  if (!max) return '';
-  const bound=grid_bounds(m).find(b=>b.count(max+1)>b.cap);
-  const count=L=>bound.count(L).toLocaleString('en-US');
-  return '<details class="grid-note"><summary>Why is L limited to '+max+'?</summary>'+
-    (bound.power?'<p>The browser worker uses '+bound.cap.toLocaleString('en-US')+' as a conservative cutoff for '+bound.name+
-      ' to leave room in its 1 GiB heap. The exact number is a rule of thumb. We have no measured failure threshold for this cell.</p>'+
-      '<p>For each path point, the solver sums over L<sup>'+d+'</sup> internal momenta. '+
-      (bound.power===4?'Each momentum has '+n+'² magnon pairs, each with a '+n+' × '+n+' matrix of weights. ':
-        'Each grid table holds a '+n+' × '+n+' matrix per momentum. ')+
-      'The size estimate is L<sup>'+d+'</sup> × '+n+'<sup>'+bound.power+'</sup>.</p>'+
-      '<p>L = '+max+' gives '+count(max)+'. L = '+(max+1)+' gives '+count(max+1)+'. Actual memory use also depends on the spectrum and broadening.</p>':
-      '<p>The worker caps each grid dimension at 256.</p>')+
-    '<p>Each coordinate denominator must divide L. Shortening the path or reducing energy points leaves the internal grid unchanged.</p></details>';
+function grid_note(m,p) {
+  const {minimum}=grid_bytes(m,p);
+  return '<details class="grid-note"><summary>'+ (p.L**m.cell.dimension).toLocaleString()+
+    ' internal momenta · ≥ '+decimal(minimum/2**20)+' MiB</summary>'+
+    '<p>Each momentum needs exchange, Hamiltonian, eigenvector and correlation tables. The estimate includes those tables and one response with its output copy. Temporary workspace depends on the bands and broadening, so a run can still exhaust the 1 GiB heap.</p>'+
+    (p.kind==='path'?'<p>Choose L divisible by every waypoint denominator.</p>':
+      '<p>Off-grid samples use linear interpolation along each periodic axis. Basis phases and neutron projection use the requested Q. Increase L to check convergence.</p>')+'</details>';
 }
 function sampling_note(p) {
-  const dynamic=p.mode==='inelastic';
-  const explanation=dynamic?
-    '<p>The solver uses every integer grid point on each segment. It accepts cells with one to eight sites and up to 2,048 bond pairs.</p>'+
-    '<p>The worker builds the full response tensor at each momentum and accepts 2–2,048 energies. Studio retains four 64-bit intensities per momentum and energy.</p>':
-    '<p>Sampling a plane uses one intensity per pixel. Powder averaging stores the radii, intensities and a set of directions. A path stores coordinates, distances and intensities.</p>';
-  return '<details class="sampling-note"><summary>Sampling limits</summary>'+explanation+
-    '<p>Studio limits the numeric sample arrays to 64 MiB per result. Plotting, exports and the solver need additional memory.</p></details>';
+  return '<details class="sampling-note"><summary>Sampling limits</summary>'+
+    '<p>The worker accepts up to eight sites, 2,048 bond pairs and 2–2,048 energies. '+
+    (p.kind==='path'?'Each segment includes every grid point on the line.':'The worker solves each distinct reduced momentum once.')+'</p>'+
+    '<p>Studio budgets 64 MiB for sampling arrays, separate from the worker heap.</p></details>';
 }
 function measurePanel() {
-  const p=plan, dynamic=p.mode==='inelastic';
-  const mode=field('Scattering',choose('mode',[['inelastic','Inelastic spectrum'],['elastic','Elastic']],p.mode,'Scattering'));
-  let html=block('Measurement',(p.kind==='path'?mode:'<p class="hint">Elastic scattering from the specified spin order.</p>')+
+  const p=plan;
+  let html=block('Measurement',
     field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection'))+
     field('Spin length <i>S</i>',num('spin',p.spin,'Spin length')));
   if (p.kind==='path') {
@@ -74,15 +65,14 @@ function measurePanel() {
       tool('remove:'+i,'close','Remove point '+(i+1))+'</div>').join('');
     const markers=zone_geometry?.points.map(({row},i)=>btn('zone_point:'+i,esc(row[0]),'',
       'title="'+esc(coord(row.slice(1)))+'" aria-label="Append '+esc(row[0])+'"')).join('');
-    const L=dynamic && suggested_grid(p);
+    const L=suggested_grid(p);
     html+=block('Waypoints',
       (markers?'<div class="zone-points">'+markers+'</div>':'')+
       (rows?'<div class="path-row muted"><span>Label</span><i>h</i><i>k</i><i>l</i></div>'+rows:
         '<p class="hint">Click points in the Brillouin zone or enter coordinates below.</p>')+
       '<div class="row">'+plus('waypoint','Add point')+'<span class="muted">Primitive r.l.u.</span></div>'+
-      (dynamic?field('Grid length <i>L</i>',num('L',p.L,'Grid length'))+
-        (L && L!==p.L?btn('fit_grid','Use compatible grid L = '+L,'small'):'')+grid_note(model):
-        field('Points on longest segment',num('count',p.count,'Points on longest segment'))),
+      field('Grid length <i>L</i>',num('L',p.L,'Grid length'))+
+      (L && L!==p.L?btn('fit_grid','Use compatible grid L = '+L,'small'):'')+grid_note(model,p),
       btn('clear_path','Clear all','small',rows?'':'disabled'));
   }
   if (p.kind==='plane') {
@@ -99,13 +89,14 @@ function measurePanel() {
       field('Directions per point',num('powder.angles',a.angles,'Directions per point'))+
       '<p class="hint">Equal weights over a Fibonacci sphere. Increase the direction count to check convergence.</p>');
   }
-  if (dynamic) html+=block('Energy',rangeFields('Range (meV)','lo','hi',p.lo,p.hi)+
-    field('Energy points <small>(2–2,048)</small>',num('nw',p.nw,'Energy points'))+field('Broadening δ (meV)',num('delta',p.delta,'Broadening'))+
+  if (p.kind!=='path') html+=field('Grid length <i>L</i>',num('L',p.L,'Grid length'))+grid_note(model,p);
+  html+=block(p.kind==='path'?'Energy':'Energy window',rangeFields('Range (meV)','lo','hi',p.lo,p.hi)+
+    (p.kind==='plane'?'<p class="hint">Integrate the inelastic intensity over this window at each Q.</p>':
+     p.kind==='powder'?'<p class="hint">Average the inelastic spectrum over directions at each |Q|.</p>':'')+
+    field('Energy points',num('nw',p.nw,'Energy points'))+field('Broadening δ (meV)',num('delta',p.delta,'Broadening'))+
     field('Order pinning (meV)',num('pinning',p.pinning??0,'Order pinning'))+
     (p.pinning?'<p class="hint">A shift along each ordered spin regularizes zero modes for this run. It can move or add low-energy features. Vary pinning and L to check them.</p>':
     '<p class="hint">Small positive pinning can regularize gapless modes. The upper energy limit is excluded.</p>'));
-  else html+=block('Finite crystal',field('Cells per periodic direction',num('cells',p.cells,'Calculation cells'))+
-    '<p class="hint">Uses the current spin directions, spin length and site frames. No minimization or ion form factor is applied.</p>');
   return html+sampling_note(p)+precisionNote(model,p);
 }
 
@@ -114,15 +105,14 @@ function current_limits() {
   if (custom) return custom;
   const {plan:p,x,channels}=result;
   const bin=v=>(v-p.lo)*p.nw/(p.hi-p.lo);
-  const [lo,hi]=channels?colour_limits(channels[contribution],x.length,contribution===3,
-    Math.max(0,Math.floor(bin(energy_limits[0]))),Math.min(p.nw,Math.ceil(bin(energy_limits[1])))):
-    [0,result.data.reduce((a,v)=>Math.max(a,v),0)||1];
+  const first=p.kind==='plane'?0:Math.max(0,Math.floor(bin(energy_limits[0])));
+  const end=p.kind==='plane'?x.length:Math.min(p.nw,Math.ceil(bin(energy_limits[1])));
+  const [lo,hi]=colour_limits(channels[contribution],x.length,contribution===3,first,end);
   return [logarithmic&&contribution!==3?Number((hi*1e-4).toPrecision(3)):lo,hi];
 }
 function intensity_controls() {
-  if (!result.y) return '';
   const signed=contribution===3;
-  const hint=result.channels?'Rescale from the 60th percentile of column peaks':'Rescale to the peak intensity';
+  const hint='Rescale from the 60th percentile of column peaks';
   return '<div class="inline colour-tools">'+choose('palette',palette_options,signed?signed_palette:palette,'Colour scale')+
     '<div title="'+(signed?'Symmetric logarithmic scale for signed intensity':'Intensity scale')+'">'+
     switches('colour_scale',[['linear','Lin'],['log','Log']],logarithmic?'log':'linear')+'</div>'+
@@ -139,7 +129,7 @@ function axis_text(v) {
 }
 function axis_controls() {
   const axis=$('axis-window'),colour=$('colour-window');
-  axis.hidden=workspace!=='results'||!result?.channels;
+  axis.hidden=workspace!=='results'||!result||result.plan.kind==='plane';
   colour.hidden=workspace!=='results'||!result?.y;
   if (axis.hidden) axis.replaceChildren();
   else patch(axis,num('y_max',energy_limits[1],'Y max',false,String)+
@@ -164,7 +154,7 @@ $('plot-tools').onchange=e=>{
 function calculationInput(path,value) {
   if (workspace==='results') {
     if (path==='palette') {
-      if (result.channels && contribution===3) signed_palette=value;
+      if (contribution===3) signed_palette=value;
       else palette=value;
     }
     if (path==='y_min'||path==='y_max') {
@@ -216,6 +206,7 @@ function calculationAction(act,key) {
     case 'plan':location.hash='calculation';return;
     case 'channel':contribution=Number(key);return render();
     case 'csv':return saveCSV();
+    case 'site_csv':return save_sites();
     case 'image':$('chart').toBlob(blob=>download(slug(result.model.name)+'-'+result.plan.kind+'.png',blob));return;
   }
 }
@@ -232,7 +223,7 @@ function show_progress(job) {
   }
   bar.max=job.total;bar.value=job.done;
   $('percent').textContent=Math.floor(100*job.done/job.total)+'%';
-  const unit=job.plan.kind==='powder'?'directions':'points';
+  const unit=job.plan.kind==='path'?'points':'grid points';
   $('progress-label').textContent=job.done.toLocaleString()+' / '+job.total.toLocaleString()+' '+unit;
 }
 async function run() {
@@ -252,16 +243,13 @@ async function run() {
   try {
     await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
     if (job.cancelled) throw Error('Calculation stopped.');
-    const data=job.plan.mode==='inelastic' ? await spectrumRun(job.model,job.plan,job,progress) :
-      await elasticRun(job.model,job.plan,progress);
+    const data=await spectrumRun(job.model,job.plan,job,progress);
     if (job.cancelled) throw Error('Calculation stopped.');
     result={model:job.model,plan:job.plan,...data};contribution=0;limits={};logarithmic=false;
-    if (data.channels) {
-      const total=data.channels[0];
-      const peak=total.reduce((a,b)=>Math.max(a,Math.abs(b)),0);
-      const lowest=total.reduce((a,b)=>Math.min(a,b),0);
-      if (lowest < -1e-8*peak) result.negative=lowest;
-    }
+    const total=data.channels[0];
+    const peak=total.reduce((a,b)=>Math.max(a,Math.abs(b)),0);
+    const lowest=total.reduce((a,b)=>Math.min(a,b),0);
+    if (lowest < -1e-8*peak) result.negative=lowest;
     Cut.reset(data);
     energy_limits=[job.plan.lo,job.plan.hi];
     running=null;
@@ -319,24 +307,24 @@ function showCalculation() {
     panel.innerHTML=block('No results yet','<p>Choose a momentum path, plane or powder average in Calculation and run the model.</p>');
     foot.innerHTML=btn('plan','Plan calculation '+icon('arrow'),'primary');
   } else {
-    const p=result.plan,dynamic=!!result.channels;
+    const p=result.plan,path=p.kind==='path';
     const stale=JSON.stringify([model,plan])!==JSON.stringify([result.model,p]);
-    $('title').textContent=dynamic?'Inelastic spectrum':p.kind==='plane'?'Elastic scattering map':'Elastic scattering';
+    $('title').textContent=path?'Inelastic spectrum':p.kind==='plane'?'Inelastic plane · '+p.lo+' – '+p.hi+' meV':'Powder spectrum';
 
-    patch($('plot-tools'),(dynamic?'<label class="inline overlay-choice" title="Show all linear spin-wave energies on the spectrum and cut">'+
+    patch($('plot-tools'),(path?'<label class="inline overlay-choice" title="Show all linear spin-wave energies on the spectrum and cut">'+
       '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'> Linear spin waves</label>':'')+btn('csv',icon('save')+' CSV')+btn('image',icon('save')+' PNG')+intensity_controls());
     patch(panel,block('Calculation',
       (stale?'<p class="error">The model or plan has changed since this run.</p>':'')+precisionNote(result.model,p)+
       '<h3>'+esc(result.model.name)+'</h3><p>'+geometries[p.kind]+' · '+projections[p.channel]+'</p>'+
       '<p class="hint"><i>S</i> = '+fmt(p.spin)+' · '+samples(result.model,p)+'</p>'+
-      (dynamic?'<p class="hint">L = '+p.L+' · '+p.nw+' energies · δ = '+p.delta+' meV</p>'+
-        (p.pinning?'<p class="hint">Pinning '+p.pinning+' meV · Check low-energy features against smaller pinning.</p>':''):
-       '<p class="hint">'+p.cells+' cells per periodic direction. Intensity is normalized by the square of the cell count.</p>'))+
-      (dynamic?block('Contribution',switches('channel',channels.map((s,i)=>[i,s]),contribution)+
+      '<p class="hint">L = '+p.L+' · '+p.nw+' energies · δ = '+p.delta+' meV</p>'+
+      (path?'':'<p class="hint">'+(p.kind==='plane'?'Integrated over ':'Energy window ')+p.lo+' – '+p.hi+' meV · '+result.solves.toLocaleString()+' grid points</p>')+
+      (p.pinning?'<p class="hint">Pinning '+p.pinning+' meV · Check low-energy features against smaller pinning.</p>':''))+
+      block('Contribution',switches('channel',channels.map((s,i)=>[i,s]),contribution)+
         (result.negative && !contribution?'<p class="hint">The nonlinear total reaches '+decimal(result.negative)+
         '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':'')+
-        '<p class="hint">Total = TT + LL + TL. The mixed term can be negative.</p>'):'')+
-      (dynamic?selected_modes():'')+
+        '<p class="hint">Total = TT + LL + TL. The mixed term can be negative.</p>')+
+      (path?selected_modes():'')+site_results(result)+
       block('Coordinates',p.kind==='path'?p.path.map(([label,...v])=>'<p class="row"><b>'+esc(label)+'</b><span>'+coord(v)+'</span></p>').join(''):
         p.kind==='plane'?'<p>O = '+coord(p.plane.origin)+'</p><p>u = '+coord(p.plane.u)+'</p><p>v = '+coord(p.plane.v)+'</p>':
         '<p>|Q| = '+p.powder.min+' to '+p.powder.max+' Å⁻¹</p>'));
@@ -345,19 +333,44 @@ function showCalculation() {
   axis_controls();Cut.setup();
   requestAnimationFrame(drawPlot);
 }
+function site_results({model,plan,expectations}) {
+  if (!expectations) return '<p class="hint">Reload with the current worker to see site averages.</p>';
+  const number=v=>Math.abs(v)<1e-12?'0':String(Number(v.toPrecision(6)));
+  const complex=([r,i])=>number(i)==='0'?number(r):number(r)+(i<0?' − ':' + ')+number(Math.abs(i))+'i';
+  const rows=expectations.map(({density,one,pair},i)=>{
+    const name=esc(model.sites[i].name),spin=plan.spin-density;
+    return '<details class="site-result"><summary><b>'+name+'</b><span>'+number(density)+'</span><span>'+number(spin)+'</span></summary>'+
+      '<div class="mode-row"><span>⟨a⟩</span><span>'+complex(one)+'</span></div>'+
+      '<div class="mode-row"><span>⟨aa⟩</span><span>'+complex(pair)+'</span></div>'+
+      '<div class="mode-row"><span>⟨S∥⟩ / S</span><span>'+number(spin/plan.spin)+'</span></div></details>';
+  }).join('');
+  return block('Ordered spin','<div class="site-head"><span>Site</span><span>ΔS = ⟨a†a⟩</span><span>S − ΔS</span></div>'+rows+
+    '<p class="hint">Zero-point reduction along each local order direction, in spin units. Expand a site for its boson averages.</p>'+
+    (expectations.some(e=>e.density>=plan.spin)?'<p class="error">The reduction reaches or exceeds S. Check the assumed order and spin-wave approximation.</p>':''),
+    btn('site_csv','CSV','small','title="Export per-site spin and boson averages"'));
+}
+function save_sites() {
+  const {model,plan,expectations}=result;
+  const rows=['site,S,delta_S,ordered_spin,ordered_fraction,one_real,one_imag,pair_real,pair_imag'];
+  for (const [i,{density,one,pair}] of expectations.entries()) {
+    const spin=plan.spin-density;
+    rows.push(['"'+model.sites[i].name.replaceAll('"','""')+'"',plan.spin,density,spin,spin/plan.spin,...one,...pair].join(','));
+  }
+  download(slug(model.name)+'-sites.csv',new Blob([rows.join('\n')+'\n'],{type:'text/csv'}));
+}
 function saveCSV() {
-  const {x,y,channels,data,plan:p,points}=result;
+  const {x,y,channels,plan:p,points}=result;
   const chunks=[];
   const rows=[(p.kind==='path'?'h,k,l,distance_A^-1':p.kind==='plane'?'u,v':'Q_A^-1')+
-    (channels?',energy_meV,total,TT,LL,TL':',intensity')];
+    (p.kind==='plane'?',lo_meV,hi_meV':',energy_meV')+',total,TT,LL,TL'];
   function flush() {
     if (rows.length) chunks.push(new Blob([rows.join('\n')+'\n']));
     rows.length=0;
   }
-  for (let j=0;j<(y?.length||1);j++) for(let i=0;i<x.length;i++) {
+  for (let j=0;j<y.length;j++) for(let i=0;i<x.length;i++) {
     const index=j*x.length+i;
-    const axis=p.kind==='path'?[...mul(points[i],channels?1/p.L:1),x[i]]:p.kind==='plane'?[x[i],y[j]]:[x[i]];
-    rows.push([...axis,...(channels?[y[j],...channels.map(c=>c[index])]:[data[index]])].join(','));
+    const axis=p.kind==='path'?[...mul(points[i],1/p.L),x[i]]:p.kind==='plane'?[x[i],y[j]]:[x[i]];
+    rows.push([...axis,...(p.kind==='plane'?[p.lo,p.hi]:[y[j]]),...channels.map(c=>c[index])].join(','));
     if (rows.length>=4096) flush();
   }
   flush();
@@ -472,24 +485,24 @@ function nearest(axis,value) {
 }
 function drawData({ctx,w,h,label,line}) {
   const {x,y,ticks,plan:p}=result;
-  const data=result.channels?result.channels[contribution]:result.data;
-  const signed=!!result.channels && contribution===3;
-  const [low,high]=y?current_limits():[0,(data.reduce((a,v)=>Math.max(a,v),0)||1)*1.05];
-  const scale=intensity_scale(low,high,!!y&&logarithmic,signed);
+  const energy=p.kind!=='plane',data=result.channels[contribution];
+  const signed=contribution===3;
+  const [low,high]=current_limits();
+  const scale=intensity_scale(low,high,logarithmic,signed);
   const {position}=scale;
   const tick=v=>v!==0&&(Math.abs(v)<.01||Math.abs(v)>=1e4)?v.toExponential(1).replace('e+','e'):String(Number(v.toPrecision(3)));
-  const left=w<460?(y?57:70):78,right=w-(y?(w<460?79:103):25);
-  const top=y?27:32,bottom=h-(result.channels?35:61);
+  const left=w<460?57:78,right=w-(w<460?79:103);
+  const top=27,bottom=h-(ticks?35:61);
   const width=right-left,height=bottom-top;
   if (width<5 || height<5) return;
-  const [lo,hi]=result.channels?energy_limits:y?[y[0],y.at(-1)]:[0,1];
-  const edges=y?distance_edges(x):null;
+  const [lo,hi]=energy?energy_limits:[y[0],y.at(-1)];
+  const edges=distance_edges(x);
   const energy_bin=v=>Math.max(0,Math.min(y.length-1,Math.floor((v-p.lo)*p.nw/(p.hi-p.lo))));
   const X=v=>left+width*(v-x[0])/(x.at(-1)-x[0]);
   const Y=v=>bottom-height*(v-lo)/(hi-lo);
   const xAt=f=>x[0]+f*(x.at(-1)-x[0]);
   const small=w<450?12:14;
-  if (y) {
+  {
     Cut.set_geometry({X,left,top,width,height});
     const bar=right+(w<460?7:15);
     const plot=$('plot').style;
@@ -514,12 +527,13 @@ function drawData({ctx,w,h,label,line}) {
       }
     }
     c.putImageData(pixels,0,0);
-    // The worker reports the lower edge of each uniform energy bin.
-    const from=result.channels?y.length*(p.hi-hi)/(p.hi-p.lo):0;
-    const rows=result.channels?y.length*(hi-lo)/(p.hi-p.lo):y.length;
+    // Energy samples are lower edges. Plane rows are centred at v,
+    // so clip half a pixel on each end to match the probe and the cut.
+    const from=energy?y.length*(p.hi-hi)/(p.hi-p.lo):.5;
+    const rows=energy?y.length*(hi-lo)/(p.hi-p.lo):y.length-1;
     ctx.imageSmoothingEnabled=false;
     ctx.drawImage(img,0,from,img.width,rows,left,top,width,height);
-    if (result.channels) Cut.draw_modes(ctx,X,Y,left,top,width,height);
+    if (result.modes) Cut.draw_modes(ctx,X,Y,left,top,width,height);
     for (let k=0;k<height;k++) {
       ctx.fillStyle='rgb('+colorAt(1-k/height,signed).join(',')+')';
       ctx.fillRect(bar,top+k,11,1);
@@ -529,33 +543,28 @@ function drawData({ctx,w,h,label,line}) {
     for (let n=0;n<=steps;n++) label(tick(scale.tick(1-n/steps)),bar+17,top+height*n/steps,13,'#4b4b4b','left');
   }
   for (const [name,v] of ticks||spaced(x[0],x.at(-1),5).map(v=>[decimal(v),v])) {
-    if (v>x[0]&&v<x.at(-1)) line([X(v),top],[X(v),bottom],y?'#8888':'#e6e6e6');
+    if (v>x[0]&&v<x.at(-1)) line([X(v),top],[X(v),bottom],'#8888');
     label(name,X(v),bottom+16,ticks&&w>500?16:small);
   }
-  const values=y?axis_ticks(lo,hi,Math.min(7,Math.max(2,Math.floor(height/44)))):spaced(lo,hi,6);
-  if (result.channels) {
+  const values=axis_ticks(lo,hi,Math.min(7,Math.max(2,Math.floor(height/44))));
+  if (energy) {
     values.splice(0,values.length,lo,...values.filter(v=>Y(v)-top>23&&bottom-Y(v)>23),hi);
   }
   for (const v of values) {
-    if (!y) line([left,Y(v)],[right,Y(v)],'#e6e6e6');
-    line([left-4,Y(v)],[left,Y(v)],'#282828');label(y?String(v):tick(low+v*(high-low)),left-8,Y(v),small,'#333','right');
-  }
-  if (!y) {
-    ctx.beginPath();x.forEach((v,i)=>ctx.lineTo(X(v),Y(position(data[i]))));
-    ctx.strokeStyle='#222222';ctx.lineWidth=2;ctx.stroke();
+    line([left-4,Y(v)],[left,Y(v)],'#282828');label(String(v),left-8,Y(v),small,'#333','right');
   }
   ctx.strokeStyle='#303030';ctx.lineWidth=1;ctx.strokeRect(left,top,width,height);
-  if (!result.channels) label(p.kind==='path'?'Momentum path':p.kind==='plane'?'u (r.l.u.)':'|Q| (Å⁻¹)',(left+right)/2,bottom+42,16);
+  if (!ticks) label(p.kind==='plane'?'u (r.l.u.)':'|Q| (Å⁻¹)',(left+right)/2,bottom+42,16);
   ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
-  label(!y?'Intensity':p.kind==='plane'?'v (r.l.u.)':'Energy (meV)',0,0,16);ctx.restore();
+  label(p.kind==='plane'?'v (r.l.u.)':'Energy (meV)',0,0,16);ctx.restore();
   probe=(px,py)=>{
     if (px<left||px>right||py<top||py>bottom) return '';
     const vy=lo+(bottom-py)/height*(hi-lo);
-    const i=nearest(x,xAt((px-left)/width)),j=result.channels?energy_bin(vy):y?nearest(y,vy):0;
-    const coords=p.kind==='path'?coord(mul(result.points[i],y?1/p.L:1))+' · '+decimal(x[i])+' Å⁻¹':
+    const i=nearest(x,xAt((px-left)/width)),j=energy?energy_bin(vy):nearest(y,vy);
+    const coords=p.kind==='path'?coord(mul(result.points[i],1/p.L))+' · '+decimal(x[i])+' Å⁻¹':
       p.kind==='plane'?coord(planePoint(p.plane,x[i],y[j])):decimal(x[i])+' Å⁻¹';
     let peak='';
-    if (result.channels && !signed && w>525) {
+    if (energy && !signed && w>525) {
       let best=-1;
       for (let k=0;k<y.length;k++) {
         if (y[k]<lo || y[k]>=hi) continue;
@@ -563,7 +572,7 @@ function drawData({ctx,w,h,label,line}) {
       }
       if (best>=0) peak='\nColumn max at '+decimal(y[best])+' meV';
     }
-    return (p.kind==='powder'?'|Q| = ':'Q = ')+coords+'\n'+(result.channels?decimal(y[j])+' meV · ':'')+
+    return (p.kind==='powder'?'|Q| = ':'Q = ')+coords+'\n'+(energy?decimal(y[j])+' meV · ':'')+
       'I = '+decimal(data[j*x.length+i])+peak;
   };
 }

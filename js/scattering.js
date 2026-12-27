@@ -11,20 +11,22 @@ function defaultPlan(id) {
   // Leave room above the easy-axis starter bands. A custom Hamiltonian
   // keeps the user's requested range when they change an exchange.
   const hi=({chain:2.5,ladder:4,honeycomb:2.5,kagome:4,diamond:3,cubic:7,bcc:10,fcc:10,hexagonal:8})[id]??5;
-  return {spin:.5,kind:'path',mode:'inelastic',channel:'neutron',path,count:13,
-    plane:{origin:[0,0,0],u:[1,0,0],v:[0,1,0],min:-2,max:2,n:161},
-    powder:{min:.1,max:7,n:180,angles:256},cells:7,lo:0,hi,nw:200,delta:.035,L:id==='honeycomb'?36:['fcc','diamond','pyrochlore','bcc'].includes(id)?8:6};
+  return {spin:.5,kind:'path',mode:'inelastic',channel:'neutron',path,
+    plane:{origin:[0,0,0],u:[1,0,0],v:[0,1,0],min:-1,max:1,n:25},
+    powder:{min:.1,max:7,n:49,angles:48},lo:0,hi,nw:200,delta:.035,L:id==='honeycomb'?36:['fcc','diamond','pyrochlore','bcc'].includes(id)?8:6};
 }
 
 function change_geometry(plan,kind) {
   if (kind===plan.kind) return plan;
-  const {path_mode,...next}=plan;
-  if (kind==='path') return {...next,kind,mode:path_mode||'inelastic'};
-  return {...next,kind,mode:'elastic',path_mode:plan.kind==='path'?plan.mode:path_mode||'inelastic'};
+  // Keep the last energy window and resolution for each geometry.
+  const {lo,hi,nw}=plan;
+  const windows={...plan.windows,[plan.kind]:{lo,hi,nw}};
+  const next=windows[kind]??windows.path??{lo,hi,nw};
+  delete windows[kind];
+  return {...plan,kind,windows,lo:next.lo,hi:next.hi,nw:next.nw};
 }
 
 // Plan coordinates use the primitive reciprocal basis in cycles per cell.
-// Transverse elastic coordinates use the model's Cartesian embedding.
 function validatePlan(p) {
   const {ensure,triple,cross,norm}=Model;
   const bounded=(x,lo,hi=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
@@ -34,54 +36,50 @@ function validatePlan(p) {
   delete p.intensity;
   ensure(['path','plane','powder'].includes(p.kind) && ['neutron','trace'].includes(p.channel)
     && ['elastic','inelastic'].includes(p.mode),'Choose a measurement and a projection.');
-  ensure(p.mode==='elastic'||p.kind==='path','Inelastic runs currently support momentum paths.');
-  ensure(p.path_mode===undefined || ['elastic','inelastic'].includes(p.path_mode),'Invalid path scattering mode.');
+  // A saved finite-crystal plan retains its geometry and energy bounds.
+  p.mode='inelastic';
+  delete p.path_mode;delete p.count;delete p.cells;
+  for (const w of Object.values(p.windows||{}))
+    ensure(w && Number.isFinite(w.lo)&&Number.isFinite(w.hi)&&Number.isFinite(w.hi-w.lo)&&w.hi>w.lo&&bounded(w.nw,2,2048),'Invalid saved energy window.');
   ensure(Array.isArray(p.path) &&
     p.path.every(v=>Array.isArray(v)&&typeof v[0]==='string'&&v[0].length<=20&&triple(v.slice(1))),
     'Use a label and three coordinates for each waypoint.');
-  ensure(bounded(p.count,2),'Use at least two points on the longest segment.');
   const {origin,u,v,min,max,n}=p.plane;
   ensure([origin,u,v].every(triple) && norm(cross(u,v))>1e-10,'Choose independent plane directions.');
   ensure(Number.isFinite(max-min) && max>min && bounded(n,2),'Choose increasing plane limits and at least two points per axis.');
   const powder=p.powder;
   ensure(Number.isFinite(powder.max-powder.min) && powder.max>powder.min && powder.min>=0 &&
     bounded(powder.n,2)&&bounded(powder.angles,1),'Use increasing nonnegative |Q| limits, at least two radii and a positive number of directions.');
-  ensure(bounded(p.cells,1),'Use a positive integer number of cells per periodic direction.');
-  ensure(bounded(p.L,1,256),'The WebAssembly solver accepts integer grid lengths from 1 to 256.');
+  ensure(bounded(p.L,1,0x7fffffff),'Use a positive integer grid length.');
   ensure(bounded(p.nw,2,2048),'The WebAssembly worker allocates the full frequency tensor at each Q. It accepts 2 to 2,048 energy points.');
-  ensure(Number.isFinite(p.hi-p.lo)&&p.hi>p.lo&&Number.isFinite(p.delta)&&p.delta>0,
+  ensure(Number.isFinite(p.lo)&&Number.isFinite(p.hi)&&Number.isFinite(p.hi-p.lo)&&p.hi>p.lo&&Number.isFinite(p.delta)&&p.delta>0,
     'Use increasing energy limits and positive broadening.');
   return p;
 }
 function reciprocalPoint(m,hkl) {
   return Model.cartesian({vectors:Model.reciprocal(m.cell)},hkl);
 }
-// Bounds in the shipped web/bridge.cpp, independent of plot resolution.
-function grid_bounds(m) {
-  const n=m.sites.length,d=m.cell.dimension;
-  return [
-    {name:'grid length',cap:256,count:L=>L},
-    {name:'grid tables',cap:262144,count:L=>L**d*n**2,power:2},
-    {name:'two-magnon residues',cap:2000000,count:L=>L**d*n**4,power:4}
-  ];
+// Necessary storage, excluding allocator overhead and the temporary
+// moment workspace. In sync with tools/worker.patch and the 1 GiB wasm heap.
+const heap_bytes=2**30;
+function grid_bytes(m,p) {
+  const n=m.sites.length;
+  const per_k=16*n*n*16+(n+3)*8;
+  // Three (3n x 3n) complex channels and the packed output coexist.
+  const response=2*3*(3*n)**2*16*(p.nw||0);
+  return {per_k,response,minimum:per_k*p.L**m.cell.dimension+response};
 }
-function max_grid(m) {
-  if (!m.sites.length || m.sites.length>8 || m.groups.reduce((count,g)=>count+g.links.length,0)>2048) return 0;
-  const bounds=grid_bounds(m);
-  let L=bounds[0].cap;
-  while (L>0 && bounds.some(b=>b.count(L)>b.cap)) L--;
-  return L;
+function max_grid(m,p={}) {
+  const {per_k,response}=grid_bytes(m,p);
+  return Math.floor(((heap_bytes-response-1)/per_k)**(1/m.cell.dimension));
 }
 function check_grid(m,p) {
-  const max=max_grid(m);
   Model.ensure(m.sites.length,'Add a site to the model first.');
-  Model.ensure(max,'This WebAssembly build accepts at most eight sites and 2,048 bond pairs.');
-  if (p.L>max) {
-    const bound=grid_bounds(m).find(b=>b.count(max+1)>b.cap);
-    throw Error('The browser worker allows up to L = '+max+' for this cell. At L = '+p.L+
-      ' the size estimate for '+bound.name+' is '+bound.count(p.L).toLocaleString('en-US')+
-      ', above the cap of '+bound.cap.toLocaleString('en-US')+'.');
-  }
+  Model.ensure(m.sites.length<=8 && m.groups.reduce((count,g)=>count+g.links.length,0)<=2048,
+    'This WebAssembly build accepts at most eight sites and 2,048 bond pairs.');
+  const {minimum}=grid_bytes(m,p);
+  Model.ensure(minimum<heap_bytes,'The grid and output alone need '+Math.ceil(minimum/2**20).toLocaleString()+
+    ' MiB, exceeding the 1 GiB worker heap. Reduce L or the number of energies.');
 }
 // One budget for sampled numbers across all geometries. Excludes browser
 // objects, renderer, exports and the solver's own working memory.
@@ -93,11 +91,9 @@ function check_samples(values) {
 function path_layout(m,p) {
   const {norm,sub,mul,ensure}=Model;
   ensure(p.path.length>=2,'Choose at least two waypoints.');
-  const discrete=p.mode==='inelastic';
   function gcd(a,b) { return b===0?Math.abs(a):gcd(b,a%b); }
   const way=p.path.map(row=>{
     const coords=row.slice(1);
-    if (!discrete) return coords;
     ensure(!coords.slice(m.cell.dimension).some(Boolean),'Use zero for nonperiodic directions on a solver path.');
     const grid=mul(coords,p.L);
     ensure(grid.every(x=>Math.abs(x)<=1e6),'Each solver grid index must be within ±1,000,000.');
@@ -108,25 +104,20 @@ function path_layout(m,p) {
   // Match the plotting scripts in Cartesian Q space. Preserve lifted Q
   // across zone boundaries, including equivalent but distinct Γ points.
   const vectors=Model.reciprocal(m.cell);
-  const factor=2*Math.PI/m.units/(discrete?p.L:1);
+  const factor=2*Math.PI/m.units/p.L;
   const length=v=>norm(Model.cartesian({vectors},v))*factor;
   const lengths=way.slice(1).map((to,i)=>length(sub(to,way[i])));
-  const longest=lengths.reduce((a,b)=>Math.max(a,b),0);
   const intervals=lengths.map((l,i)=>{
     ensure(l>1e-10 && Number.isFinite(l),'Successive waypoints must differ.');
-    return discrete?sub(way[i+1],way[i]).reduce(gcd):Math.max(1,Math.round((p.count-1)*l/longest));
+    return sub(way[i+1],way[i]).reduce(gcd);
   });
   const count=intervals.reduce((a,b)=>a+b,1);
-  check_samples(count*(4+(discrete?4*p.nw+m.sites.length+2:1))+(discrete?p.nw:0));
-  return {way,discrete,length,intervals,count};
-}
-function check_elastic(p) {
-  if (p.kind==='plane') check_samples(p.plane.n**2+p.plane.n);
-  if (p.kind==='powder') check_samples(2*p.powder.n+3*p.powder.angles);
+  check_samples(count*(6+4*p.nw+m.sites.length)+p.nw);
+  return {way,length,intervals,count};
 }
 function pathSamples(m,p,layout=path_layout(m,p)) {
   const {add,mul,sub}=Model;
-  const {way,discrete,length,intervals}=layout;
+  const {way,length,intervals}=layout;
   const points=[],ticks=[],x=[0];
   function append(q) {
     if (points.length) x.push(x.at(-1)+length(sub(q,points.at(-1))));
@@ -137,7 +128,7 @@ function pathSamples(m,p,layout=path_layout(m,p)) {
     const from=way[i],d=sub(to,from),count=intervals[i];
     for (let k=1;k<count;k++) {
       const q=add(from,mul(d,k/count));
-      append(discrete?q.map(Math.round):q);
+      append(q.map(Math.round));
     }
     append(to);
     ticks.push([p.path[i+1][0],x.at(-1)]);
@@ -160,78 +151,107 @@ function axis_ticks(lo,hi,count=6) {
   }
   return ticks;
 }
-function elasticIntensity(m,p) {
-  const {dot,unit,mul,norm}=Model;
-  const sites=m.sites.map(s=>{
-    const direction=unit(s.order);
-    return {moment:mul(s.frame.map(row=>dot(row,direction)),p.spin),r:s.position};
-  });
-  const twoPi=2*Math.PI;
-  return hkl=>{
-    // Squared finite lattice sum divided by the square of the number of cells.
-    let shape=1;
-    for(let k=0;k<m.cell.dimension;k++) {
-      const phase=Math.PI*(hkl[k]-Math.round(hkl[k]));
-      if (Math.abs(phase)>1e-10) shape*=(Math.sin(p.cells*phase)/(p.cells*Math.sin(phase)))**2;
-    }
-    const q=reciprocalPoint(m,hkl),qhat=norm(q)>1e-12?unit(q):[1,0,0];
-    const re=[0,0,0],im=[0,0,0];
-    for (const {moment,r} of sites) {
-      const angle=twoPi*dot(hkl,r),c=Math.cos(angle),s=Math.sin(angle);
-      for (let k=0;k<3;k++) {re[k]+=moment[k]*c;im[k]+=moment[k]*s;}
-    }
-    const total=dot(re,re)+dot(im,im);
-    const along=p.channel==='neutron'?dot(qhat,re)**2+dot(qhat,im)**2:0;
-    return Math.max(0,total-along)*shape;
-  };
-}
 const spaced=(lo,hi,n)=>Array.from({length:n},(_,i)=>lo+(hi-lo)*i/(n-1));
 function planePoint(plane,x,y) {
   return plane.origin.map((q,i)=>q+x*plane.u[i]+y*plane.v[i]);
 }
-async function elasticRun(m,p,progress) {
-  const intensity=elasticIntensity(m,p);
-  check_elastic(p);
-  if (p.kind==='path') {
-    const data=[];
-    const path=pathSamples(m,p);
-    for (const q of path.points) {
-      data.push(intensity(q));
-      if (data.length%32===0 || data.length===path.points.length) await progress(data.length,path.points.length);
+// The raw response is periodic. Basis phases and neutron polarization are
+// functions of the full scattering vector, also for layers and chains.
+function check_map(m,p) {
+  const plane=p.kind==='plane',d=m.cell.dimension;
+  const samples=plane?p.plane.n**2:p.powder.n*p.powder.angles;
+  const pixels=plane?samples:p.powder.n*p.nw;
+  // Each interpolation entry holds two Int32 indices and one Float64 weight.
+  check_samples(4*pixels+2*samples*2**d+p.L**d/2+(plane?p.plane.n:p.powder.n+p.nw));
+  return samples;
+}
+async function map_layout(m,p,progress) {
+  const {dot,mul,cartesian,reciprocal}=Model,{L}=p,d=m.cell.dimension;
+  const plane=p.kind==='plane',a=plane?p.plane:p.powder;
+  const count=check_map(m,p),x=spaced(a.min,a.max,a.n);
+  const reciprocal_cell={vectors:reciprocal(m.cell)};
+  // Q is in inverse model length units, matching the worker's site positions.
+  function vector_at(i) {
+    if (plane) return mul(cartesian(reciprocal_cell,planePoint(a,x[i%a.n],x[Math.floor(i/a.n)])),2*Math.PI);
+    const j=i%a.angles,z=1-2*(j+.5)/a.angles,r=Math.sqrt(1-z*z),phi=j*Math.PI*(3-Math.sqrt(5));
+    return mul([r*Math.cos(phi),r*Math.sin(phi),z],x[Math.floor(i/a.angles)]*m.units);
+  }
+  // Group all uses of each grid node. Only one raw tensor is live at a time.
+  const head=new Int32Array(L**d).fill(-1),size=count*2**d;
+  const next=new Int32Array(size),sample=new Int32Array(size),weight=new Float64Array(size);
+  let used=0,solves=0;
+  for (let i=0;i<count;i++) {
+    const q=vector_at(i);
+    const grid=m.cell.vectors.slice(0,d).map(row=>{
+      const z=dot(row,q)*L/(2*Math.PI);
+      Model.ensure(Number.isFinite(z)&&Math.abs(z)<=1e6,'Each solver grid index must be within ±1,000,000.');
+      return Math.abs(z-Math.round(z))<1e-9?Math.round(z):z;
+    });
+    for (let mask=0;mask<2**d;mask++) {
+      let index=0,w=plane?1:1/a.angles;
+      for (let k=0;k<d;k++) {
+        const low=Math.floor(grid[k]),frac=grid[k]-low,upper=(mask>>k)&1;
+        w*=upper?frac:1-frac;
+        index=index*L+((low+upper)%L+L)%L;
+      }
+      if (!w) continue;
+      if (head[index]===-1) solves++;
+      next[used]=head[index];head[index]=used;sample[used]=i;weight[used++]=w;
     }
-    return {...path,data};
+    if ((i+1)%2048===0) await progress(0,0);
   }
-  if (p.kind==='plane') {
-    const {min,max,n}=p.plane;
-    const x=spaced(min,max,n),data=new Float64Array(n*n);
-    let index=0;
-    for (const y of x) for (const u of x) {
-      data[index++]=intensity(planePoint(p.plane,u,y));
-      if (index%128===0 || index===n*n) await progress(index,n*n);
+  return {x,vector_at,head,next,sample,weight,solves,d};
+}
+// Retain the complex tensor through the integration and projection. The
+// worker samples the lower edge of each equal-width bin in [lo,hi).
+function integrate_tensor(raw,p) {
+  const stride=raw.length/(3*p.nw),out=new Float64Array(3*stride);
+  const dw=(p.hi-p.lo)/p.nw;
+  for (let h=0;h<3;h++) for (let j=0;j<p.nw;j++) {
+    const start=(h*p.nw+j)*stride;
+    for (let k=0;k<stride;k++) out[h*stride+k]+=dw*raw[start+k];
+  }
+  return out;
+}
+function accumulate_response(raw,sites,q,neutron,weight,channels,index,columns) {
+  const length=Math.hypot(...q),unit=length<1e-12?[1,0,0]:q.map(v=>v/length);
+  const angles=sites.map(r=>Model.dot(r,q));
+  const width=3*sites.length,stride=2*width*width,nw=raw.length/(3*stride);
+  for (let a=0;a<sites.length;a++) for (let b=0;b<sites.length;b++) {
+    const phase=angles[b]-angles[a],c=Math.cos(phase)*weight,s=Math.sin(phase)*weight;
+    for (let u=0;u<3;u++) for (let v=0;v<3;v++) {
+      const factor=Number(u===v)-(neutron?unit[u]*unit[v]:0);
+      if (!factor) continue;
+      let k=2*((3*a+u)*width+3*b+v);
+      for (let h=1;h<=3;h++) {
+        const out=channels[h];
+        for (let j=0;j<nw;j++,k+=stride) out[index+j*columns]+=factor*(raw[k]*s+raw[k+1]*c);
+      }
     }
-    return {data,x,y:x};
   }
-  const {min,max,n,angles}=p.powder;
-  // Equal-weight Fibonacci directions on each sphere, in Cartesian space.
-  const dirs=new Float64Array(3*angles);
-  for (let i=0;i<angles;i++) {
-    const z=1-2*(i+.5)/angles, r=Math.sqrt(1-z*z),phi=i*Math.PI*(3-Math.sqrt(5));
-    const v=[r*Math.cos(phi),r*Math.sin(phi),z];
-    for (let k=0;k<3;k++) dirs[3*i+k]=Model.dot(m.cell.vectors[k],v)*m.units/(2*Math.PI);
-    // Yield during setup without counting unevaluated directions.
-    if ((i+1)%8192===0 && i+1<angles) await progress(0,0);
-  }
-  const x=spaced(min,max,n),data=new Float64Array(n);
-  for (let i=0;i<n;i++) {
-    const q=x[i];
-    let sum=0;
-    for (let j=0;j<angles;j++) {
-      sum+=intensity([dirs[3*j]*q,dirs[3*j+1]*q,dirs[3*j+2]*q]);
-      if ((j+1)%128===0 && j+1<angles) await progress(i*angles+j+1,n*angles);
+}
+async function map_spectrum(p,layout,worker,progress) {
+  const {x,vector_at,head,next,sample,weight,solves,d}=layout,plane=p.kind==='plane';
+  const length=x.length*(plane?x.length:p.nw);
+  const channels=Array.from({length:4},()=>new Float64Array(length));
+  let y,expectations,done=0,uses=0;
+  for (let node=0;node<head.length;node++) {
+    if (head[node]===-1) continue;
+    const grid=[0,0,0];
+    for (let k=d-1,v=node;k>=0;k--,v=Math.floor(v/p.L)) grid[k]=v%p.L;
+    const point=await worker.point(grid,{raw:true});
+    expectations??=point.expectations;
+    y??=plane?x:point.ws;
+    const raw=plane?integrate_tensor(point.raw,p):point.raw;
+    for (let link=head[node];link!==-1;link=next[link]) {
+      const i=sample[link],dest=plane?i:Math.floor(i/p.powder.angles);
+      accumulate_response(raw,point.sites,vector_at(i),p.channel==='neutron',weight[link],channels,dest,x.length);
+      if (++uses%256===0) await progress(done,solves);
     }
-    data[i]=sum/angles;await progress((i+1)*angles,n*angles);
+    await progress(++done,solves);
   }
-  return {data,x};
+  for (let i=0;i<length;i++) channels[0][i]=channels[1][i]+channels[2][i]+channels[3][i];
+  return {x,y,channels,expectations,solves};
 }
 // The standalone worker reads h = Fᵀ B / S. Implement the native solver's
 // local longitudinal shift h += pinning * n on a calculation-only copy.
@@ -250,30 +270,47 @@ function spectrum_cell(m,p) {
 }
 async function spectrumRun(m,p,job,progress) {
   const {ensure}=Model;
-  ensure(typeof SpinWaveSolver!=='undefined','The solver bundle is missing. Elastic calculations are available offline.');
+  ensure(typeof SpinWaveSolver!=='undefined','The solver bundle is missing. Rebuild Studio or reload the page.');
   check_grid(m,p);
-  const path=pathSamples(m,p);
+  const path=p.kind==='path'?pathSamples(m,p):null;
+  const layout=path?null:await map_layout(m,p,progress);
   const {L,lo,hi,nw,delta}=p;
   const worker=new SpinWaveSolver({custom:spectrum_cell(m,p),S:p.spin,L,lo,hi,nw,delta});
   job.worker=worker;
+  try {
+    if (layout) return await map_spectrum(p,layout,worker,progress);
+    return await path_spectrum(m,p,path,worker,progress);
+  } finally {worker.close();}
+}
+async function path_spectrum(m,p,path,worker,progress) {
+  const {nw}=p;
   const channels=Array.from({length:4},()=>new Float64Array(path.x.length*nw));
   const modes=Array.from({length:m.sites.length},()=>new Float64Array(path.x.length));
   const edges=[new Float64Array(path.x.length),new Float64Array(path.x.length)];
-  let y;
-  try {
-    for (const [i,q] of path.points.entries()) {
-      const point=await worker.point(q);
-      y=point.ws;
-      // Keep energies ordered at each Q. At crossings the lines indicate
-      // the ordered eigenvalues, without claiming a particular eigenvector.
-      const energies=Array.from(point.energies).sort((a,b)=>a-b);
-      modes.forEach((branch,j)=>branch[i]=energies[j]);
-      edges.forEach((edge,j)=>edge[i]=point.edges[j]);
-      point[p.channel].forEach((row,j)=>row.forEach((value,k)=>channels[j][k*path.x.length+i]=value));
-      await progress(i+1,path.points.length);
+  let y,expectations;
+  for (const [i,q] of path.points.entries()) {
+    const point=await worker.point(q);
+    y=point.ws;expectations??=point.expectations;
+    // Keep energies ordered at each Q. At crossings the lines indicate
+    // the ordered eigenvalues, without claiming a particular eigenvector.
+    const energies=Array.from(point.energies).sort((a,b)=>a-b);
+    modes.forEach((branch,j)=>branch[i]=energies[j]);
+    edges.forEach((edge,j)=>edge[i]=point.edges[j]);
+    point[p.channel].forEach((row,j)=>row.forEach((value,k)=>channels[j][k*path.x.length+i]=value));
+    await progress(i+1,path.points.length);
+  }
+  return {...path,channels,y,modes,edges,expectations};
+}
+// Partial bins carry only their overlap with the visible energy window.
+function integrate_window({plan:p,channels,x,y},lo,hi) {
+  return channels.map(row=>{
+    const out=new Float64Array(x.length);
+    for (let j=0;j<y.length;j++) {
+      const width=Math.min(hi,y[j+1]??p.hi)-Math.max(lo,y[j]);
+      if (width>0) for (let i=0;i<x.length;i++) out[i]+=width*row[j*x.length+i];
     }
-  } finally {worker.close();}
-  return {...path,channels,y,modes,edges};
+    return out;
+  });
 }
 // Use one vote per momentum, so a narrow divergent mode cannot set the
 // brightness of the entire spectrum. Only the map uses these colour limits.
@@ -329,4 +366,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={intensity_scale,cut_limits,defaultPlan,change_geometry,validatePlan,max_grid,check_grid,check_elastic,path_layout,pathSamples,distance_edges,axis_ticks,elasticIntensity,elasticRun,spectrum_cell,spectrumRun,colour_limits};
+if (typeof module!=='undefined') module.exports={intensity_scale,cut_limits,defaultPlan,change_geometry,validatePlan,grid_bytes,max_grid,check_grid,check_map,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};

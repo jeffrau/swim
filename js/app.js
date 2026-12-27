@@ -233,7 +233,7 @@ function supercellPanel() {
       '<p class="hint">New translations in the current lattice basis</p><div class="primitive">'+vectors+'</div>'+
       '<p class="hint">The path and plane will keep their physical momenta.</p>'+
       (model.symmetry?'<p class="hint">The enlarged model uses unconstrained sites and the expanded exchange tensors.</p>':'')+
-      (count>8?'<p class="hint">The current inelastic solver supports up to eight sites. Elastic calculations remain available.</p>':'')+
+      (count>8?'<p class="hint">The browser solver supports up to eight sites.</p>':'')+
       btn('applySupercell','Apply supercell','primary'));
   } catch (err) {
     if (!repeat && !norm(draft.axis)) description=axisLabels()+vector('draft.axis',draft.axis,'u');

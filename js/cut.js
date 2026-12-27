@@ -7,13 +7,16 @@ const Cut=(()=>{
     ['LL','#4d4d4d',[],1.5],['TL','#ad3030',[2,3],1.6]
   ];
   let selected=0,visible=[],geometry=null,drag=null,read=null,overlay=false;
-  let manual=null,shared=null;
+  let manual=null,shared=null,integral=null;
+  const radial=()=>result.plan.kind==='powder' && $('powder-cut').value==='integral';
+  $('powder-cut').onchange=()=>{manual=shared=null;setup();drawPlot();};
   const active=()=>workspace==='results' && result?.y;
   const format=v=>String(Number(v.toPrecision(4)));
   function reset(data) {
     selected=data.ticks?.length>2?data.x.indexOf(data.ticks[1][1]):Math.floor(data.x.length/2);
     visible=styles.map(()=>true);
-    manual=shared=null;
+    manual=shared=integral=null;
+    $('powder-cut').value='energy';
     geometry=drag=read=null;
     $('cut-readout').hidden=true;
   }
@@ -21,12 +24,13 @@ const Cut=(()=>{
     geometry=null;cursor.hidden=true;
     map.tabIndex=active()?0:-1;
     if (!active()) return;
-    const energy=!!result.channels;
+    const energy=result.plan.kind!=='plane';
+    $('cut-title').hidden=result.plan.kind==='powder';
+    $('powder-cut').hidden=result.plan.kind!=='powder';
     map.setAttribute('aria-label','Select a column for a '+(energy?'constant momentum':'vertical')+' cut. Use left and right arrows to step.');
     $('cut-title').textContent=energy?'Energy cut':'Vertical cut';
-    canvas.setAttribute('aria-label',energy?'Intensity versus energy':'Intensity versus v');
-    legend.hidden=!energy;
-    if (energy) patch(legend,styles.map(([name,color,dash],i)=>
+    canvas.setAttribute('aria-label',radial()?'Window integral versus momentum magnitude':energy?'Intensity versus energy':'Intensity versus v');
+    patch(legend,styles.map(([name,color,dash],i)=>
       '<button data-line="'+i+'" aria-pressed="'+visible[i]+'" title="Show or hide '+name+'">'+
       '<svg viewBox="0 0 20 6" width="20" height="6" aria-hidden="true"><path d="M0 3H20" stroke="'+color+
       '" stroke-width="2" stroke-dasharray="'+(dash.join(' ')||'none')+'"/></svg>'+name+'</button>').join(''));
@@ -42,9 +46,10 @@ const Cut=(()=>{
     if (geometry) cursor.style.left=geometry.X(result.x[selected])+'px';
   }
   function update() {
-    const {x,plan:p,channels,modes,edges,ticks}=result;
+    const {x,plan:p,modes,edges,ticks}=result;
     const name=ticks?.find(t=>t[1]===x[selected])?.[0];
-    const q=channels?'Q = '+coord(mul(result.points[selected],1/p.L)):'u = '+format(x[selected]);
+    const q=p.kind==='path'?'Q = '+coord(mul(result.points[selected],1/p.L)):
+      p.kind==='powder'?'|Q| = '+format(x[selected])+' Å⁻¹':'u = '+format(x[selected]);
     $('cut-position').textContent=(name?name+' · ':'')+q;
     $('cut-position').title='Column '+(selected+1)+' of '+x.length;
     $('cut-prev').disabled=selected===0;$('cut-next').disabled=selected===x.length-1;
@@ -107,20 +112,26 @@ const Cut=(()=>{
     ctx.restore();
   }
   function sampling() {
-    const {channels,y,plan:p}=result;
-    const [lo,hi]=channels?energy_limits:[y[0],y.at(-1)];
-    const first=channels?Math.max(0,Math.floor((lo-p.lo)*y.length/(p.hi-p.lo))):0;
-    const end=channels?Math.min(y.length,1+Math.ceil((hi-p.lo)*y.length/(p.hi-p.lo))):y.length;
-    const curves=(channels||[result.data]).map((a,i)=>({a,i})).filter(({i})=>!channels||visible[i]);
-    return {lo,hi,first,end,curves};
+    const {channels,y,x,plan:p}=result;
+    const energy=p.kind!=='plane';
+    const [lo,hi]=energy?energy_limits:[y[0],y.at(-1)];
+    const curves=arrays=>arrays.map((a,i)=>({a,i})).filter(({i})=>visible[i]);
+    if (radial()) {
+      if (!integral || integral.lo!==lo || integral.hi!==hi)
+        integral={lo,hi,values:integrate_window(result,lo,hi)};
+      return {lo:x[0],hi:x.at(-1),first:0,end:x.length,curves:curves(integral.values),axis:x,columns:1};
+    }
+    const first=energy?Math.max(0,Math.floor((lo-p.lo)*y.length/(p.hi-p.lo))):0;
+    const end=energy?Math.min(y.length,1+Math.ceil((hi-p.lo)*y.length/(p.hi-p.lo))):y.length;
+    return {lo,hi,first,end,curves:curves(channels),axis:y,columns:x.length};
   }
-  function bounds({curves,first,end},column=null) {
-    return cut_limits(curves.map(c=>c.a),result.x.length,first,end,column);
+  function bounds({curves,first,end,columns},column=null) {
+    return cut_limits(curves.map(c=>c.a),columns,first,end,columns===1?0:column);
   }
   function range(sample) {
     if (manual) return manual;
-    if (!shared || shared.first!==sample.first || shared.end!==sample.end)
-      shared={first:sample.first,end:sample.end,limits:bounds(sample)};
+    if (!shared || shared.integral!==integral || shared.first!==sample.first || shared.end!==sample.end)
+      shared={integral,first:sample.first,end:sample.end,limits:bounds(sample)};
     return shared.limits;
   }
   function set_limit(path,value) {
@@ -139,10 +150,10 @@ const Cut=(()=>{
     canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
     const ctx=canvas.getContext('2d');
     ctx.scale(ratio,ratio);ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
-    const {x,y,channels}=result;
+    const energy=result.plan.kind!=='plane'&&!radial();
     const sample=sampling();
-    const {lo,hi,first,end,curves}=sample;
-    const value=(a,k)=>a[k*x.length+selected];
+    const {lo,hi,first,end,curves,axis:y,columns}=sample;
+    const value=(a,k)=>a[k*columns+(columns===1?0:selected)];
     const [min,max]=range(sample);
     const left=w<460?57:78,right=w-22,top=15,bottom=h-43;
     const axis=$('cut-window');
@@ -172,11 +183,15 @@ const Cut=(()=>{
       grid(X(v),top,X(v),bottom,'#ebebeb');ctx.fillText(format(v),X(v),bottom+13,42);
     }
     ctx.font='15px STIX, serif';
-    ctx.fillText(channels?'Energy (meV)':'v (r.l.u.)',(left+right)/2,h-10);
+    ctx.fillText(radial()?'|Q| (Å⁻¹)':energy?'Energy (meV)':'v (r.l.u.)',(left+right)/2,h-10);
     ctx.save();ctx.translate(11,(top+bottom)/2);ctx.rotate(-Math.PI/2);
-    ctx.fillText('Intensity',0,0,Math.max(10,bottom-top-20));ctx.restore();
+    ctx.fillText(radial()?'Integrated intensity':'Intensity',0,0,Math.max(10,bottom-top-20));ctx.restore();
     ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
-    if (channels&&overlay) {
+    if (radial()) {
+      const at=X(y[selected]);
+      grid(at,top,at,bottom,'#c72828');
+    }
+    if (result.modes&&overlay) {
       ctx.setLineDash([3,4]);
       for(const mode of result.modes) grid(X(mode[selected]),top,X(mode[selected]),bottom,'#2229');
     }
@@ -212,8 +227,8 @@ const Cut=(()=>{
     read=(px,py)=>{
       if(px<left||px>right||py<top||py>bottom) return '';
       const k=nearest(y,lo+(px-left)*(hi-lo)/(right-left));
-      return format(y[k])+(channels?' meV':'')+' · '+curves.map(({a,i})=>
-        (channels?styles[i][0]:'I')+' '+format(value(a,k))).join(' · ');
+      return format(y[k])+(radial()?' Å⁻¹':energy?' meV':'')+' · '+curves.map(({a,i})=>
+        styles[i][0]+' '+format(value(a,k))).join(' · ');
     };
   }
   canvas.onpointermove=e=>{
