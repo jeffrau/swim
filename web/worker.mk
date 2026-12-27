@@ -1,0 +1,35 @@
+CXX := em++
+EIGEN ?= /usr/include/eigen3
+OBJ := ../build/web-obj
+OUT := ../build/web
+export EM_CACHE ?= $(abspath ../build/wasm-cache)
+FLAGS := -std=c++17 -O3 -fexceptions
+CPPFLAGS := -Iinclude -I../include -isystem $(EIGEN) -MMD -MP
+SHARED := common model ewald pyrochlore spin-waves solver bridge
+OBJECTS := $(addprefix $(OBJ)/,$(addsuffix .o,$(SHARED) bubbles thermal bubbles_cpu))
+LINK_FLAGS := --no-entry -sMODULARIZE -sEXPORT_NAME=vertex_module \
+    -sENVIRONMENT=worker,node -sSINGLE_FILE -sALLOW_MEMORY_GROWTH \
+    -sSTACK_SIZE=4MB -sINITIAL_MEMORY=32MB -sMAXIMUM_MEMORY=1GB \
+    -sEXPORTED_RUNTIME_METHODS=HEAPF64,UTF8ToString,stringToNewUTF8 \
+    -sEXPORTED_FUNCTIONS=_free
+NOTICES := ../LICENSE ../licenses/randutils.txt ../licenses/apache-2.0.txt
+
+.PHONY: worker solver
+worker: $(OUT)/vertex.js
+solver: $(OBJ)/solver.cjs
+
+$(OUT)/vertex.js: $(OBJ)/solver.cjs engine.js client.js bundle.py $(NOTICES) | $(OUT)
+	python3 bundle.py $(OBJ)/solver.cjs $@ $(NOTICES)
+
+$(OBJ)/solver.cjs: $(OBJECTS)
+	$(CXX) $(FLAGS) $^ $(LINK_FLAGS) -o $@
+
+$(OBJ)/bridge.o: bridge.cpp
+$(filter-out $(OBJ)/bridge.o,$(OBJECTS)): $(OBJ)/%.o: ../%.cpp
+$(OBJECTS): worker.mk | $(OBJ)
+	$(CXX) $(FLAGS) $(CPPFLAGS) -DNDEBUG -I.. -c $(filter %.cpp,$^) -o $@
+
+$(OBJ) $(OUT):
+	mkdir -p $@ "$(EM_CACHE)"
+
+-include $(OBJECTS:.o=.d)

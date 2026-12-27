@@ -1,0 +1,16 @@
+/build*/
+*.o
+*.out
+*.data
+*.dat
+*.zip
+*.h5
+*.pdf
+*.png
+*.log
+*.pyc
+__pycache__/
+*~
+*.egg-info/
+/output/
+*.so

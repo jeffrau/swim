@@ -1,0 +1,301 @@
+#include <pybind11/pybind11.h>
+#include <pybind11/eigen.h>
+#include <pybind11/stl.h>
+#include <pybind11/numpy.h>
+#include "input.hpp"
+#include "simulation.hpp"
+
+namespace py = pybind11;
+namespace {
+struct cell_input {
+  unit_cell data;
+  std::optional<double> angstrom;
+  std::optional<mat3> hkl;
+};
+
+void require(bool ok, const char *why) {
+  if (!ok) throw py::value_error(why);
+}
+
+mat3 matrix(const py::object &v) {
+  auto a = py::array::ensure(v);
+  require(a && a.dtype().kind() != 'c', "Expected a real exchange or frame");
+  mat3 m;
+  if (a.ndim() == 0) {
+    m = v.cast<double>() * mat3::Identity();
+  } else {
+    require(a.ndim() == 2 && a.shape(0) == 3 && a.shape(1) == 3,
+            "Expected a scalar or 3 by 3 matrix");
+    m = a.cast<mat3>();
+  }
+  require(m.allFinite(), "Expected a finite scalar or 3 by 3 matrix");
+  return m;
+}
+
+void check_site(const unit_cell &c, int i) {
+  if (i < 0 || size_t(i) >= c.sites.size()) throw py::index_error("Invalid site index");
+}
+
+matd rows(const vector<vec3> &v) {
+  matd result(v.size(), 3);
+  for (size_t i = 0; i < v.size(); ++i) result.row(i) = v[i].transpose();
+  return result;
+}
+
+vector<vec3> vectors(const matd &x, int n, bool normalize = false) {
+  require(x.rows() == n && x.cols() == 3 && x.allFinite(), "Expected one finite 3-vector per site");
+  vector<vec3> result(n);
+  for (int i = 0; i < n; ++i) {
+    result[i] = x.row(i).transpose();
+    if (normalize) {
+      require(std::abs(result[i].norm()-1) < 1e-9, "Order must contain unit vectors");
+      result[i].normalize();
+    }
+  }
+  return result;
+}
+
+cell_input make_cell(const matd &axes, const py::object &sites, const py::object &frames,
+                     std::optional<double> length, std::optional<mat3> hkl) {
+  const int dim = axes.rows();
+  require(dim >= 1 && dim <= 3 && axes.cols() == 3 && axes.allFinite(),
+          "Use one to three Cartesian lattice vectors as rows");
+  require(dim == 3 || axes.rightCols(3-dim).isZero(), "Use x for 1D and xy for 2D");
+  require(axes.fullPivLu().rank() == dim, "Dependent lattice vectors");
+  require(!length || (*length > 0 && std::isfinite(*length)), "Invalid angstrom scale");
+  require(!hkl || (hkl->allFinite() && hkl->fullPivLu().rank() == 3),
+          "Use three independent reciprocal vectors for hkl");
+  const vec3 a = axes.row(0).transpose();
+  cell_input c;
+  if (dim == 1) c.data = unit_cell(a);
+  if (dim == 2) c.data = unit_cell(a, axes.row(1).transpose());
+  if (dim == 3) c.data = unit_cell(a, axes.row(1).transpose(), axes.row(2).transpose());
+  require(std::isfinite(c.data.volume()) && c.data.volume() != 0 &&
+          c.data.b1.allFinite() && c.data.b2.allFinite() && c.data.b3.allFinite(), "Invalid cell volume");
+  c.angstrom = length;
+  c.hkl = hkl;
+  c.data.units = length.value_or(1.);
+  if (!sites.is_none()) {
+    const matd points = sites.cast<matd>();
+    const auto positions = vectors(points, points.rows());
+    require(frames.is_none() || py::len(frames) == positions.size(), "One frame per site required");
+    for (size_t i = 0; i < positions.size(); ++i)
+      c.data.add_site(positions[i], frames.is_none() ? mat3::Identity().eval() : matrix(frames[py::int_(i)]));
+  } else require(frames.is_none(), "Specify sites with frames");
+  return c;
+}
+
+cell_input cell_from_axes(vec3 a1, std::optional<vec3> a2, std::optional<vec3> a3,
+                          const py::object &sites, const py::object &frames,
+                          std::optional<double> length, std::optional<mat3> hkl) {
+  require(!a3 || a2, "Specify a2 before a3");
+  vector<vec3> axes{a1};
+  if (a2) axes.push_back(*a2);
+  if (a3) axes.push_back(*a3);
+  return make_cell(rows(axes), sites, frames, length, hkl);
+}
+
+model_input make_model(const cell_input &c, const py::object &fields, const py::object &order) {
+  model_input m;
+  m.h.cell = c.data;
+  m.angstrom = c.angstrom;
+  m.hkl = c.hkl;
+  const int n = c.data.sites.size();
+  m.h.fields = fields.is_none() ? vector<vec3>(n, vec3::Zero()) : vectors(fields.cast<matd>(), n);
+  if (!order.is_none()) m.order = vectors(order.cast<matd>(), n, true);
+  return m;
+}
+
+void set_order(model_input &m, const py::object &order) {
+  if (!order.is_none()) m.order = vectors(order.cast<matd>(), m.h.cell.sites.size(), true);
+}
+
+simulation classical(model_input &m, double spin, int64 seed) {
+  require(!m.h.cell.sites.empty(), "Minimization needs a nonempty model");
+  require(std::isfinite(spin) && spin > 0, "Use a finite positive spin");
+  validate_exchanges(m.h);
+  return simulation(m.h, spin, 1, 1, 1, seed);
+}
+
+void enable_dipolar(simulation &sim, std::optional<double> lambda, int cutoff) {
+  const double scale = lambda.value_or(std::sqrt(pi / std::abs(sim.base_model.cell.volume())));
+  require(std::isfinite(scale) && scale > 0 && cutoff > 0, "Invalid Ewald parameters");
+  sim.enable_dipolar(scale, cutoff);
+}
+
+double energy(model_input m, const py::object &order, double spin, bool dipolar,
+              std::optional<double> lambda, int cutoff) {
+  set_order(m, order);
+  require(!m.order.empty(), "Supply an order or set model.order");
+  py::gil_scoped_release release;
+  auto sim = classical(m, spin, 0);
+  if (dipolar) enable_dipolar(sim, lambda, cutoff);
+  std::copy(m.order.begin(), m.order.end(), sim.s);
+  return sim.naive_energy();
+}
+
+py::object minimize(model_input m, const py::object &order, double spin, int starts, int64 seed,
+                    double tolerance, int max_iter, bool dipolar, std::optional<double> lambda,
+                    int cutoff, bool full_output) {
+  set_order(m, order);
+  require(starts > 0 && max_iter > 0 && std::isfinite(tolerance) && tolerance > 0,
+          "Use positive starts, max_iter and tol");
+  classical_minimum best{};
+  {
+    py::gil_scoped_release release;
+    auto sim = classical(m, spin, seed);
+    if (dipolar) enable_dipolar(sim, lambda, cutoff);
+    if (m.order.empty()) sim.initialize();
+    else std::copy(m.order.begin(), m.order.end(), sim.s);
+    best = sim.minimize_order(tolerance, max_iter, starts);
+  }
+  if (full_output) return py::cast(std::move(best));
+  if (!best.converged && PyErr_WarnEx(PyExc_RuntimeWarning,
+      "Spin minimization reached max_iter. Use full_output=True to inspect the residual.", 1) < 0)
+    throw py::error_already_set();
+  return py::cast(std::move(best.order));
+}
+
+vector<bond> neighbour_shell(const cell_input &c, int shell) {
+  require(!c.data.sites.empty(), "Add at least one site before generating neighbours");
+  require(shell > 0 && shell <= 100, "Use a positive shell number up to 100");
+  return neighbours(c.data, shell);
+}
+
+void add_exchange(model_input &m, int i, int j, vec3 d, const py::object &value, bool reverse) {
+  const auto &c = m.h.cell;
+  check_site(c, i);
+  check_site(c, j);
+  require(d.allFinite() && (d.array() == d.array().round()).all() &&
+          d.cwiseAbs().maxCoeff() < double(std::numeric_limits<int>::max()) &&
+          d.tail(3-c.dim).isZero(), "Use integer translations along active lattice vectors");
+  const auto exchange = matrix(value);
+  m.h.exchanges.emplace_back(i, j, d, exchange);
+  if (reverse && (i != j || !d.isZero()))
+    m.h.exchanges.emplace_back(j, i, -d, exchange.transpose());
+}
+} // namespace
+
+PYBIND11_MODULE(_spinwaves_model, m) {
+  using namespace pybind11::literals;
+  py::class_<bond>(m, "bond")
+    .def_readonly("i", &bond::site1)
+    .def_readonly("j", &bond::site2)
+    .def_property_readonly("index", [](const bond &b){ return b.index.cast<int>().eval(); });
+
+  py::class_<cell_input>(m, "unit_cell")
+    .def(py::init(&cell_from_axes), "a1"_a, "a2"_a=py::none(), "a3"_a=py::none(),
+         py::kw_only(), "sites"_a=py::none(), "frames"_a=py::none(),
+         "angstrom"_a=py::none(), "hkl"_a=py::none())
+#ifdef vertex_legacy_names
+    .def(py::init(&cell_from_axes), "A1"_a, "A2"_a=py::none(), "A3"_a=py::none(),
+         py::kw_only(), "sites"_a=py::none(), "frames"_a=py::none(), "angstrom"_a=py::none(), "hkl"_a=py::none())
+#endif
+    .def(py::init(&make_cell), "vectors"_a, "sites"_a=py::none(), "frames"_a=py::none(),
+         py::kw_only(), "angstrom"_a=py::none(), "hkl"_a=py::none())
+    .def_property_readonly("dim", [](const cell_input &c){ return c.data.dim; })
+    .def_readonly("angstrom", &cell_input::angstrom)
+    .def_property_readonly("a1", [](const cell_input &c){ return c.data.a1; })
+    .def_property_readonly("a2", [](const cell_input &c) -> std::optional<vec3> {
+      if (c.data.dim < 2) return std::nullopt;
+      return c.data.a2;
+    })
+    .def_property_readonly("a3", [](const cell_input &c) -> std::optional<vec3> {
+      if (c.data.dim < 3) return std::nullopt;
+      return c.data.a3;
+    })
+    .def_property_readonly("vectors", [](const cell_input &c) {
+      return rows({c.data.a1, c.data.a2, c.data.a3}).topRows(c.data.dim).eval();
+    })
+    .def_property_readonly("reciprocal", [](const cell_input &c) {
+      return rows({c.data.b1, c.data.b2, c.data.b3});
+    })
+    .def_property_readonly("sites", [](const cell_input &c){ return rows(c.data.sites); })
+    .def_property_readonly("frames", [](const cell_input &c) {
+      py::array_t<double> result({int(c.data.frames.size()), 3, 3});
+      auto data = result.mutable_unchecked<3>();
+      for (size_t n = 0; n < c.data.frames.size(); ++n)
+        for (int i = 0; i < 3; ++i)
+          for (int j = 0; j < 3; ++j) data(n,i,j) = c.data.frames[n](i,j);
+      return result;
+    })
+    .def_property_readonly("volume", [](cell_input &c){ return c.data.volume(); })
+    .def_readonly("hkl", &cell_input::hkl)
+    .def("add_site", [](cell_input &c, vec3 r, py::object frame) {
+      require(r.allFinite(), "Invalid site");
+      c.data.add_site(r, matrix(frame));
+      return c.data.sites.size()-1;
+    }, "position"_a, "frame"_a=1.)
+    .def("neighbours", &neighbour_shell, "shell"_a=1,
+         "Return each bond once in the requested distance shell, starting at 1.")
+    .def("delta", [](const cell_input &c, const bond &b) {
+      check_site(c.data,b.site1);
+      check_site(c.data,b.site2);
+      return delta(c.data, b);
+    });
+
+  auto cell = m.attr("unit_cell");
+#ifdef vertex_legacy_names
+  cell.attr("A1") = cell.attr("a1");
+  cell.attr("A2") = cell.attr("a2");
+  cell.attr("A3") = cell.attr("a3");
+#endif
+  cell.attr("neighbors") = cell.attr("neighbours");
+  m.def("neighbours", &neighbour_shell, "cell"_a, "shell"_a=1,
+        "Return cell.neighbours(shell), with one representative per reverse pair.");
+
+  py::class_<classical_minimum>(m, "minimum")
+    .def_readonly("order", &classical_minimum::order)
+    .def_readonly("energy", &classical_minimum::energy)
+    .def_readonly("initial_energy", &classical_minimum::initial_energy)
+    .def_readonly("iterations", &classical_minimum::iterations)
+    .def_readonly("start", &classical_minimum::start)
+    .def_readonly("residual", &classical_minimum::residual)
+    .def_readonly("max_torque", &classical_minimum::max_torque)
+    .def_readonly("converged", &classical_minimum::converged);
+
+  py::class_<model_input>(m, "spin_model")
+    .def(py::init(&make_model), "cell"_a, py::kw_only(), "fields"_a=py::none(), "order"_a=py::none())
+    .def(py::init([](const matd &a, std::optional<double> length, std::optional<mat3> hkl) {
+      return make_model(make_cell(a,py::none(),py::none(),length,hkl),py::none(),py::none());
+    }), "vectors"_a, py::kw_only(), "angstrom"_a=py::none(), "hkl"_a=py::none())
+    .def("energy", &energy, "order"_a=py::none(), py::kw_only(), "spin"_a=.5,
+         "dipolar"_a=false, "ew_lambda"_a=py::none(), "ew_cutoff"_a=8,
+         "Classical energy per supplied cell, using local unit spin directions.")
+    .def("minimize", &minimize, "order"_a=py::none(), py::kw_only(), "spin"_a=.5,
+         "starts"_a=1, "seed"_a=0, "tol"_a=1e-14, "max_iter"_a=10000,
+         "dipolar"_a=false, "ew_lambda"_a=py::none(), "ew_cutoff"_a=8, "full_output"_a=false,
+         "Relax order (default model.order or a random start) without changing the model. "
+         "Return the lowest-energy order, or its diagnostics with full_output=True.")
+    .def("copy", [](const model_input &m){ return m; })
+    .def_property_readonly("cell", [](const model_input &m) {
+      return cell_input{m.h.cell, m.angstrom, m.hkl};
+    })
+    .def_readonly("angstrom", &model_input::angstrom)
+    .def_readonly("hkl", &model_input::hkl)
+    .def_property("fields", [](const model_input &m){ return rows(m.h.fields); },
+        [](model_input &m, const matd &x){ m.h.fields = vectors(x,m.h.cell.sites.size()); })
+    .def_property("order", [](const model_input &m){ return rows(m.order); },
+        [](model_input &m, const matd &x){ m.order = vectors(x,m.h.cell.sites.size(),true); })
+    .def("add_site", [](model_input &m, vec3 r, std::optional<vec3> order, py::object frame, vec3 field) {
+      require(order ? m.h.cell.sites.size()==m.order.size() : m.order.empty(),
+              "Set order for every site or supply the entire array separately");
+      require((!order || std::abs(order->norm()-1) < 1e-9) && field.allFinite() && r.allFinite(),
+              "Invalid site or order");
+      m.h.cell.add_site(r, matrix(frame));
+      m.h.fields.push_back(field);
+      if (order) m.order.push_back(*order);
+      return m.h.cell.sites.size()-1;
+    }, "position"_a, py::kw_only(), "order"_a=py::none(), "frame"_a=1., "field"_a=vec3::Zero().eval())
+    .def("add_exchange", &add_exchange, "i"_a, "j"_a, "index"_a, "exchange"_a,
+         py::kw_only(), "reverse"_a=true)
+    .def("add_exchange", [](model_input &m, const bond &b, py::object value, bool reverse) {
+      add_exchange(m,b.site1,b.site2,b.index,value,reverse);
+    }, "bond"_a, "exchange"_a, py::kw_only(), "reverse"_a=true)
+    .def_property_readonly("exchanges", [](const model_input &m) {
+      py::list terms;
+      for (const auto &e : m.h.exchanges)
+        terms.append(py::make_tuple(e.site1,e.site2,e.index.cast<int>().eval(),e.t));
+      return terms;
+    });
+}
