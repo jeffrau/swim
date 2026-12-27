@@ -293,7 +293,7 @@ function detach(model) {
         let name=g.name;
         if (distinct.length) {
           let i=2;
-          while(names.has(name)) name=g.name.slice(0,70)+'_'+i++;
+          while(names.has(name)) name=g.name+'_'+i++;
           names.add(name);
         }
         target={name,links:[],J};distinct.push(target);

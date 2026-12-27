@@ -37,7 +37,7 @@ const btn=(act,text,cls='',attrs='')=>`<button data-act="${act}" class="${cls}" 
 const tool=(act,id,title,disabled=false)=>btn(act,icon(id),'icon',`title="${esc(title)}" aria-label="${esc(title)}" ${disabled?'disabled':''}`);
 const plus=(act,label)=>btn(act,icon('plus')+label,'action');
 const field=(label,control)=>`<label class="field"><span>${label}</span>${control}</label>`;
-const textBox=(path,x,label,max=40)=>`<input data-set="${path}" value="${esc(x)}" aria-label="${esc(label)}" maxlength="${max}" autocomplete="off">`;
+const textBox=(path,x,label)=>`<input data-set="${path}" value="${esc(x)}" aria-label="${esc(label)}" autocomplete="off">`;
 const num=(path,x,label,disabled=false,display=fmt)=>`<input type="text" data-set="${path}" value="${display(x)}" class="num" aria-label="${esc(label)}" spellcheck="false" autocomplete="off" title="${esc(label)} · ${x}" ${disabled?'disabled':''}>`;
 const axisLabels=(axes='xyz')=>`<div class="axis-labels"><span></span>${[...axes].map(x=>'<span>'+x+'</span>').join('')}</div>`;
 const vector=(path,v,label,lock=3)=>`<div class="vector"><b><i>${label}</i></b>${v.map((x,i)=>num(path+'.'+i,x,label+' '+'xyz'[i],i>=lock)).join('')}</div>`;
@@ -104,9 +104,16 @@ function persist() {
   try {localStorage.setItem(storage,JSON.stringify({version:3,model,plan}));saved=true;}
   catch {saved=false;}
 }
-function refreshShells() {
-  try {shells=Model.findShells(model,5);shellError='';}
-  catch (e) {shells=[];shellError=e.message;}
+// Enumerate only when adding exchanges. Five shells is the initial page.
+function load_shells(count=5) {
+  try {
+    const used=usedBonds();
+    do {
+      shells=Model.findShells(model,count);
+      count*=2;
+    } while (shells.length&&!shells.some(s=>s.links.some(l=>!used.has(Model.key(l)))));
+    shellError='';
+  } catch (e) {shells=[];shellError=e.message;}
 }
 function replace(next,reset=false,nextPlan=plan) {
   if (next.symmetry) Symmetry.rebuild(next);
@@ -114,14 +121,13 @@ function replace(next,reset=false,nextPlan=plan) {
   // A plain model edit must not roll back a later calculation setting.
   // Loading a project or remapping a supercell replaces both together.
   historyBack.push({model,plan:nextPlan===plan?null:plan});
-  if (historyBack.length>80) historyBack.shift();
   historyNext.length=0;
   model=next;plan=nextPlan;
   if (reset) {
     pending.clear();tab='lattice';site=group=0;draft=first=pickedBond=null;
     workspace='model';location.hash='model';
   }
-  refreshShells();persist();render(reset);
+  persist();render(reset);
 }
 function edit(change,refit=false) {
   const next=clone(model);
@@ -138,7 +144,7 @@ function undoRedo(undo) {
   draft=first=pickedBond=null;
   if (!model.sites[site]) site=0;
   if (!model.groups[group]) group=0;
-  refreshShells();persist();render(reset);view.fit();
+  persist();render(reset);view.fit();
 }
 
 // Preserve focused controls and pending pointer clicks while updating derived values.
@@ -171,7 +177,7 @@ function siteList() {
         (model.cell.dimension===1?'':tool('place:'+i,'centre','Place '+s.name+' in cell'))+tool('deleteSite:'+i,'trash','Remove '+s.name+' and its bonds'):
         tool('site:'+i,'right','Edit site '+s.name);
       return '<div class="site-row" data-site="'+i+'" '+(editing&&i===site?'aria-current="true"':'')+'>'+
-        textBox('sites.'+i+'.name',s.name,'Site '+(i+1)+' label',80)+
+        textBox('sites.'+i+'.name',s.name,'Site '+(i+1)+' label')+
         points.map((x,k)=>num('position.'+i+'.'+k,x,s.name+' '+axes[k])).join('')+
         '<span class="inline">'+actions+'</span></div>';
     }).join('')+'</div>';
@@ -265,7 +271,6 @@ function supercellPanel() {
       '<p class="hint">New translations in the current lattice basis</p><div class="primitive">'+vectors+'</div>'+
       '<p class="hint">The path and plane will keep their physical momenta.</p>'+
       (model.symmetry?'<p class="hint">The enlarged model uses unconstrained sites and the expanded exchange tensors.</p>':'')+
-      (count>8?'<p class="hint">The browser solver supports up to eight sites.</p>':'')+
       btn('applySupercell','Apply supercell','primary'));
   } catch (err) {
     if (!repeat && !norm(draft.axis)) description=axisLabels()+vector('draft.axis',draft.axis,'u');
@@ -297,7 +302,7 @@ function exchangeKind(g) {
 }
 function exchangeFields(g,prefix) {
   const kind=exchangeKind(g);
-  return field('Name',textBox(prefix+'.name',g.name,'Exchange name',20))+
+  return field('Name',textBox(prefix+'.name',g.name,'Exchange name'))+
     '<div class="exchange-kind">'+switches('kind',[['scalar','Isotropic'],['parts','Components'],['matrix','Matrix']],kind)+'</div>'+
     (kind==='scalar'?field('Coupling '+mathematical(g.name),num(prefix+'.J',g.J,'Coupling')):
       kind==='parts'?componentFields(g):tensor(prefix+'.J',g.J,'Exchange'));
@@ -316,7 +321,7 @@ function draftPanel() {
       const count=available(s).length;
       return btn('shell:'+i,'Shell '+(i+1)+'<span class="info"><i>d</i> = '+fmt(s.distance)+'</span>'+(count?plural(count,'bond'):'Assigned'),
         'line-item','aria-pressed="'+(shell===i)+'" '+(!count?'disabled':''));
-    }).join('')) :
+    }).join('')+btn('more_shells','More shells','small')) :
     '<p class="hint">Pick two sites in the view, including neighbouring cells, or enter the translation below.</p>'+
     field('From',choose('draft.link.a',items,link.a,'From site'))+field('To',choose('draft.link.b',items,link.b,'To site'))+
     axisLabels('abc')+vector('draft.link.shift',link.shift,'Δ',model.cell.dimension);
@@ -482,6 +487,13 @@ function handleAction(action) {
   if (act==='reset_energy') pending.delete('y_range');
   if (act==='fit_cut'||act==='reset_cut'||act==='channel') pending.delete('cut_range');
   if (workspace!=='model') return calculationAction(act,k);
+  if (act==='addGroup') load_shells();
+  if (act==='more_shells') {
+    const next=Model.findShells(model,shells.length*2);
+    if (model.symmetry) draft.options=Symmetry.available(model,next);
+    shells=next;
+    return render();
+  }
   if (act==='constraint' || model.symmetry && SymmetryUI.actions.includes(act)) return SymmetryUI.action(act,k);
   switch (act) {
     case 'find_minimum':return find_minimum();
@@ -524,7 +536,7 @@ function handleAction(action) {
       for (let d=1;;d++) {
         s.position=[d===1?0:1/d,0,0];
         if (model.sites.every(r=>norm(cartesian(model.cell,sub(s.position,r.position).map((x,i)=>i<model.cell.dimension?x-Math.round(x):x)))>1e-8)) break;
-        ensure(d<1000,'No free position found.');
+        ensure(d<=model.sites.length,'No free position found. Check the lattice spacing.');
       }
       edit(m=>m.sites.push(s),true);
       selectSite(model.sites.length-1);
@@ -813,7 +825,13 @@ document.addEventListener('click',e=>{
 });
 $('fit').onclick=()=>view.fit();
 $('expand').onclick=()=>document.querySelector('main').classList.toggle('expanded');
-$('repeat').onchange=e=>{view.options.repeat=+e.target.value;view.fit();};
+$('repeat').onchange=e=>{
+  const select=e.target,n=+select.value;
+  if (n===select.options.length-1)
+    for(let i=n+1;i<=2*n;i++) select.add(new Option('± '+i,i));
+  view.options.repeat=n;
+  view.fit();
+};
 document.querySelectorAll('[data-layer]').forEach(el=>el.onchange=()=>{view.options[el.dataset.layer]=el.checked;render();});
 $('rename').onclick=()=>{
   $('model-name').value=model.name;$('rename-dialog').showModal();$('model-name').select();
@@ -965,6 +983,6 @@ window.addEventListener('DOMContentLoaded',()=>{
     if (prior) ({model,plan}=readProject(prior));
   } catch {failed=true;}
   if (!failed) persist();
-  refreshShells();route();
+  route();
   if (failed) message('The previous draft could not be restored. Showing an example.');
 });

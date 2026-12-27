@@ -100,10 +100,6 @@ function latticeView(canvas, onPick, onHover) {
       model=m;
       orient();
     }
-    // Start dense cells with a manageable number of translated copies.
-    if (m.sites.length!==model.sites.length || reset) {
-      while (options.repeat && m.sites.length*(2*options.repeat+1)**m.cell.dimension>1200) options.repeat--;
-    }
     model=m; selection=sel; hover=null;
     directions=Sublattices.classify(m.sites);
     origin_canvas.hidden=!options.spins||!options.origin||!directions.groups.length;

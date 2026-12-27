@@ -7,12 +7,12 @@ const {add,sub,mul,dot,cross,norm,cartesian,identity,clone,ensure}=M;
 const zero=[0,0,0];
 const mod=(x,n)=>((x%n)+n)%n;
 const clean=x=>Math.abs(x-Math.round(x))<1e-11?Math.round(x)||0:x;
-const siteBudget=512; // Interactive pair enumeration is quadratic in the basis size.
+const too_large='Even one momentum and two energies for this supercell exceed the wasm32 address space.';
 
 function repeats(counts,budget) {
   ensure(counts.every(n=>Number.isSafeInteger(n)&&n>0),'Use positive integer repeats.');
   const [a,b,c]=counts;
-  ensure(a*b*c<=budget,'This supercell exceeds the '+siteBudget+'-site interactive limit.');
+  ensure(a*b*c<=budget,too_large);
   const reps=[];
   for(let k=0;k<c;k++) for(let j=0;j<b;j++) for(let i=0;i<a;i++) reps.push([i,j,k]);
   const index=([x,y,z])=>mod(x,a)+a*(mod(y,b)+b*mod(z,c));
@@ -25,7 +25,7 @@ function repeats(counts,budget) {
 function commensurate(cell,k,budget) {
   let n=1;
   while (n<=budget&&!k.every(x=>Math.abs(x*n-Math.round(x*n))<1e-9)) n++;
-  ensure(n<=budget,'Enter a commensurate vector giving at most '+siteBudget+' sites. Fractions such as 1/3 work.');
+  ensure(n<=budget,'Enter a commensurate vector whose supercell fits in wasm32. Fractions such as 1/3 work.');
   const p=mul(k,n).map(x=>mod(Math.round(x),n));
   const index=t=>mod(dot(p,t),n);
   const images=new Map([[0,zero]]),rows=[];
@@ -42,7 +42,7 @@ function commensurate(cell,k,budget) {
   ensure(images.size===n,'Unable to resolve the ordering period.');
   // Shorten long oblique basis vectors by whole rows. This preserves the
   // lattice and its handedness, e.g. a square (½,½) order becomes √2 × √2.
-  for (let pass=0;pass<12;pass++) {
+  for (;;) {
     let changed=false;
     for(let i=0;i<cell.dimension;i++) for(let j=0;j<cell.dimension;j++) if(i!==j) {
       const u=cartesian(cell,rows[i]),v=cartesian(cell,rows[j]);
@@ -58,7 +58,8 @@ function geometry(m,mode,v) {
   const d=m.cell.dimension;
   ensure(m.sites.length,'Add a site before enlarging the cell.');
   ensure(M.triple(v),'Enter three finite components.');
-  const budget=Math.floor(siteBudget/m.sites.length);
+  const ceiling=typeof module!=='undefined'?require('./scattering.js').largest_basis():largest_basis();
+  const budget=Math.floor(ceiling/m.sites.length);
   const periodic=v.map((x,i)=>i<d?x:mode==='repeat'?1:0);
   return mode==='repeat'?repeats(periodic,budget):commensurate(m.cell,periodic,budget);
 }
@@ -76,18 +77,14 @@ function build(m,{rows,reps,index},axis) {
   const cell={dimension:m.cell.dimension,vectors:rows.map(row=>cartesian(m.cell,row))};
   const dual=M.reciprocal({vectors:rows});
   const convert=t=>dual.map(r=>clean(dot(r,t)));
-  const offsets=[],sites=[],names=new Set(m.sites.map(s=>s.name));
+  const offsets=[],sites=[];
   for (const [i,t] of reps.entries()) for (const s of m.sites) {
     const position=convert(add(s.position,t)),offset=position.map((x,k)=>k<cell.dimension?Math.floor(x):0);
     offsets.push(offset);
     const next=clone(s);
     next.position=sub(position,offset);
     if (axis) next.order=rotate(s.order,axis,i,n);
-    if (i) {
-      let j=i+1;
-      do { next.name=s.name.slice(0,70)+'·'+j++; } while (names.has(next.name));
-      names.add(next.name);
-    }
+    next.name=s.name+'·'+(i+1);
     sites.push(next);
   }
   const groups=m.groups.map(g=>{

@@ -137,7 +137,8 @@ function exchanges() {
     const opts=draft.options.map(({ref,shell,members},i)=>[i,'Shell '+shell+'  ·  '+bond(ref)+'  ·  '+plural(members.length,'bond')]);
     const option=draft.options[draft.index];
     header=block('New exchange','<div class="orbit-select">'+choose('draft.index',opts,draft.index,'Bond orbit')+'</div>'+
-      '<p class="hint">Distance '+fmt(option.distance)+' · '+plural(option.members.length,'equivalent bond')+' per primitive cell</p>',
+      '<div class="row"><span class="hint">Distance '+fmt(option.distance)+' · '+plural(option.members.length,'equivalent bond')+'</span>'+
+        btn('more_shells','More shells','small')+'</div>',
       btn('cancelGroup','Cancel','small'));
   } else {
     if (!model.sites.length) return orbits();
@@ -148,7 +149,7 @@ function exchanges() {
   const prefix=adding?'draft':'symmetry.terms.'+group;
   const fields=analysis.basis.map(({label},i)=>field(parameter(label),num(prefix+'.values.'+i,term.values[i],label+' (meV)'))).join('');
   const coefficients=block('Independent coefficients',
-    field('Name',textBox(prefix+'.name',term.name,'Exchange name',20))+
+    field('Name',textBox(prefix+'.name',term.name,'Exchange name'))+
     '<p class="hint">Reference bond &nbsp; '+esc(bond(analysis.ref))+' &nbsp;·&nbsp; meV</p>'+
     '<div class="parameters">'+fields+'</div>'+
     (adding?'<div class="row">'+btn('commitGroup','Add exchange','primary')+'</div>':''),
@@ -232,7 +233,7 @@ function action(act,k) {
     case 'addGroup': {
       ensure(model.sites.length,'Add a Wyckoff position first.');
       const options=S.available(model,shells);
-      ensure(options.length,shellError||'Every bond orbit in the first five shells is assigned.');
+      ensure(options.length,shellError||'No unassigned bond orbit found.');
       draft={mode:'orbit',name:nextName(),options};
       tab='exchanges';$('panel').scrollTop=0;return chooseOrbit(0);
     }

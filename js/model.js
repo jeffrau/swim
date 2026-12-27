@@ -100,27 +100,40 @@ const eps = 1e-8;
 // Enumerate one representative of each undirected edge, counting both ends for coordination.
 function findShells(model, count = 4) {
   const {cell,sites} = model;
-  const dual = reciprocal(cell);
   if (!sites.length) return [];
-  let radius = Math.min(...cell.vectors.slice(0,cell.dimension).map(norm));
-  if (radius <= 2*eps) throw new Error('Cell lengths are below the neighbour tolerance.');
+  // Enumerate in a shorter integer basis so a sheared cell need not scan
+  // a huge box of translations. Express each link in the user's basis.
+  const d=cell.dimension,rows=identity.slice(),basis=cell.vectors.slice();
+  for (;;) {
+    let changed=false;
+    for (let i=0;i<d;i++) for (let j=0;j<d;j++) if (i!==j) {
+      const k=Math.round(dot(basis[i],basis[j])/dot(basis[j],basis[j]));
+      if (!k) continue;
+      const row=sub(rows[i],mul(rows[j],k)),next=cartesian(cell,row);
+      if (norm(next)<norm(basis[i])*(1-1e-12)) {
+        basis[i]=next;rows[i]=row;changed=true;
+      }
+    }
+    if (!changed) break;
+  }
+  const dual=reciprocal({vectors:basis}),shortest=Math.min(...basis.slice(0,d).map(norm));
+  if (shortest <= 2*eps) throw new Error('Cell lengths are below the neighbour tolerance.');
+  const volume=Math.abs(dot(basis[0],cross(basis[1],basis[2])));
+  let radius=Math.min(shortest,(volume/sites.length)**(1/d));
   for (;;) {
     const bounds = dual.map(v => (radius+2*eps)*norm(v));
     const candidates = [];
-    let budget = 500000;
     for (let i=0; i<sites.length; i++) for (let j=i; j<sites.length; j++) {
       const delta = sub(sites[j].position,sites[i].position);
-      const ranges = bounds.map((r,d) => d < cell.dimension ?
-        [Math.ceil(-r-delta[d]), Math.floor(r-delta[d])] : [0,0]);
+      const offset=cartesian(cell,delta);
+      const ranges = bounds.map((r,k) => k < d ?
+        [Math.ceil(-r-dot(dual[k],offset)), Math.floor(r-dot(dual[k],offset))] : [0,0]);
       const [[x0,x1],[y0,y1],[z0,z1]] = ranges;
       if (ranges.some(([a,b]) => a>b)) continue;
-      budget -= (x1-x0+1)*(y1-y0+1)*(z1-z0+1);
-      if (budget < 0 || ranges.flat().some(n => !Number.isSafeInteger(n))) {
-        throw new Error('This cell needs too many neighbour candidates. Reduce the aspect ratio or enter bonds manually.');
-      }
+      ensure(ranges.flat().every(Number.isSafeInteger),'Neighbour translations exceed integer precision.');
       for (let x=x0;x<=x1;x++) for (let y=y0;y<=y1;y++) for (let z=z0;z<=z1;z++) {
-        if (i === j && (x||y||z) >= 0) continue;
-        const shift = [x||0,y||0,z||0];
+        const shift=cartesian({vectors:rows},[x,y,z]);
+        if (i === j && (shift[0]||shift[1]||shift[2]) >= 0) continue;
         const distance = norm(cartesian(cell,add(delta,shift)));
         if (distance <= eps) throw new Error(`Sites ${i+1} and ${j+1} overlap under translation.`);
         if (distance <= radius+2*eps) candidates.push({a:i, b:j, shift, distance});
@@ -140,7 +153,8 @@ function findShells(model, count = 4) {
       for (const shell of shells) {
         shell.links.sort((p,q) => +p.a-q.a || +p.b-q.b ||
           p.shift[0]-q.shift[0] || p.shift[1]-q.shift[1] || p.shift[2]-q.shift[2]);
-        shell.coordination = sites.map((_,id) => shell.links.reduce((z,b) => z+(id===b.a)+(id===b.b),0));
+        shell.coordination = sites.map(()=>0);
+        for (const {a,b} of shell.links) {shell.coordination[a]++;shell.coordination[b]++;}
       }
       return shells;
     }
@@ -201,7 +215,7 @@ function ensure(condition, message) {
 }
 const triple = v => Array.isArray(v) && v.length===3 && v.every(Number.isFinite);
 const tensor = m => Array.isArray(m) && m.length===3 && m.every(triple);
-const named = s => typeof s==='string' && s.trim().length && s.length<=80;
+const named = s => typeof s==='string' && s.trim().length;
 
 function validate(m) {
   const {name,units,sites,groups,cell} = m;

@@ -54,8 +54,7 @@ function append_waypoint(row) {
 }
 function suggested_grid(p) {
   const coords=p.path.flatMap(row=>row.slice(1));
-  const largest=coords.reduce((max,v)=>Math.max(max,Math.abs(v)),0);
-  const max=Math.min(max_grid(model,p),Math.floor(1e6/largest));
+  const max=coords.reduce((limit,v)=>v?Math.min(limit,Math.floor((v<0?-0x80000000:0x7fffffff)/v)):limit,max_grid(model,p));
   if (p.L>max) return;
   const fits=L=>coords.every(x=>Math.abs(L*x-Math.round(L*x))<1e-8);
   for (let L=p.L;L<=max;L++) if (fits(L)) return L;
@@ -63,20 +62,19 @@ function suggested_grid(p) {
 }
 function grid_note(m,p) {
   const {minimum}=grid_bytes(m,p);
+  let sampling='';
+  try {
+    const mib=sampling_bytes(m,p)/2**20;
+    sampling='<p>Sampling arrays on the page add about '+decimal(mib)+' MiB per run, shared across workers.</p>';
+  } catch {} // The invalid path or raster is already marked in the editor.
   return '<details class="grid-note"><summary>'+ (p.L**m.cell.dimension).toLocaleString()+
-    ' internal momenta · ≥ '+decimal(minimum/2**20)+' MiB per worker</summary>'+
-    '<p>Each momentum needs exchange, Hamiltonian, eigenvector and correlation tables. The estimate includes those tables and one response with its output copy. Temporary workspace depends on the bands and broadening, so a run can still exhaust the 1 GiB heap.</p>'+
-    '<p>Each worker prepares its own copy. Auto allows for temporary memory and uses fewer workers for short runs. Choose 1 to run serially.</p>'+
+    ' internal momenta · grid + output '+decimal(minimum/2**20)+' MiB/worker</summary>'+
+    '<p>Each worker also needs temporary arrays. Their size depends on the bands, broadening and temperature. Check the peak heap size in Results.</p>'+
+    '<p>Each worker can grow within the 4 GiB wasm32 address space. Available memory may be lower. Fewer workers reduce total memory use.</p>'+sampling+
     (p.kind==='path'?'<p>Choose L divisible by every waypoint denominator.</p>':
       p.kind==='plane'&&p.plane.sampling==='cells'?
       '<p>Each pixel uses the nearest grid point in Cartesian space. Basis phases use the grid point and neutron polarization uses the requested Q.</p>':
       '<p>Off-grid samples use linear interpolation along each periodic axis. Basis phases and neutron projection use the requested Q. Increase L to check convergence.</p>')+'</details>';
-}
-function sampling_note(p) {
-  return '<details class="sampling-note"><summary>Sampling limits</summary>'+
-    '<p>The worker accepts up to eight sites, 2,048 bond pairs and 2–2,048 energies. '+
-    (p.kind==='path'?'Each segment includes every grid point on the line.':'The worker solves each distinct reduced momentum once.')+'</p>'+
-    '<p>Studio budgets 64 MiB for sampling arrays, separate from the worker heap.</p></details>';
 }
 function plane_panel(p,summary) {
   const a=p.plane,cart=a.basis==='cartesian',cells=a.sampling==='cells';
@@ -86,8 +84,8 @@ function plane_panel(p,summary) {
   let counts='';
   if (summary) {
     const {exact,total,solves,match}=summary;
-    counts='<div class="plane-stats"><div class="row"><b>'+solves.toLocaleString()+' solver points</b><span>'+total.toLocaleString()+' pixels</span></div>'+
-      '<div class="row"><span>'+exact.toLocaleString()+' on grid · '+(total-exact).toLocaleString()+(cells?' nearest':' interpolated')+'</span>'+
+    counts='<div class="plane-stats"><div class="row"><b>'+(solves===undefined?'Count solver points on run':solves.toLocaleString()+' solver points')+'</b><span>'+total.toLocaleString()+' pixels</span></div>'+
+      '<div class="row">'+(exact===undefined?'':'<span>'+exact.toLocaleString()+' on grid · '+(total-exact).toLocaleString()+(cells?' nearest':' interpolated')+'</span>')+
       (match&&match!==a.n?btn('plane_match:'+match,'Match grid · '+match,'small','title="Use the finest uniform spacing with every pixel on the grid"'):'')+'</div></div>';
   }
   return block('Plane coordinates',
@@ -104,7 +102,7 @@ function measurePanel(summary) {
   const p=plan;
   let html=block('Measurement',measurement_settings(p));
   if (p.kind==='path') {
-    const rows=p.path.map(([name,...point],i)=>'<div class="path-row">'+textBox('path.'+i+'.0',name,'Label '+(i+1),20)+
+    const rows=p.path.map(([name,...point],i)=>'<div class="path-row">'+textBox('path.'+i+'.0',name,'Label '+(i+1))+
       point.map((v,j)=>num('path.'+i+'.'+(j+1),v,'Point '+(i+1)+' '+'hkl'[j])).join('')+
       tool('remove:'+i,'close','Remove point '+(i+1))+'</div>').join('');
     const markers=zone_geometry?.points.map(({row},i)=>btn('zone_point:'+i,esc(row[0]),'',
@@ -135,7 +133,7 @@ function measurePanel(summary) {
     field('Order pinning (meV)',num('pinning',p.pinning??0,'Order pinning'))+
     (p.pinning?'<p class="hint">A shift along each ordered spin regularizes zero modes for this run. It can move or add low-energy features. Vary pinning and L to check them.</p>':
     '<p class="hint">Small positive pinning can regularize gapless modes. The upper energy limit is excluded.</p>'));
-  return html+sampling_note(p)+precisionNote(model,p);
+  return html+precisionNote(model,p);
 }
 
 function current_limits() {
@@ -332,6 +330,14 @@ async function run() {
     if (!job.cancelled) message(e);
   }
 }
+function worker_summary({worker_count,worker_heaps}) {
+  const label=plural(worker_count,'worker');
+  if (!worker_heaps?.every(Number.isFinite)) return label;
+  const peak=Math.ceil(Math.max(...worker_heaps)/2**20);
+  const total=Math.ceil(worker_heaps.reduce((a,b)=>a+b,0)/2**20);
+  return label+' · <span title="WebAssembly heap capacity including unused space. All workers combined reached '+
+    total+' MiB. Excludes the page and browser.">'+peak+' MiB peak heap/worker</span>';
+}
 function showCalculation() {
   const planning=workspace==='calculation';
   const tabs=$('tabs'),panel=$('panel'),foot=$('foot');
@@ -366,8 +372,8 @@ function showCalculation() {
     } else try {
       $('counts').textContent=samples(model,plan);
       if (plan.kind==='plane') {
-        summary=plane_sampling(model,plan);
-        $('counts').textContent+=' · '+summary.solves.toLocaleString()+' solver points';
+        summary=plane_sampling(model,plan,innerWidth*innerHeight);
+        if (summary.solves!==undefined) $('counts').textContent+=' · '+summary.solves.toLocaleString()+' solver points';
       }
       ensure(model.sites.length,'Add a site to the model first.');
     } catch (e) {problem=e;$('counts').textContent='Check inputs';}
@@ -404,7 +410,7 @@ function showCalculation() {
       '<p class="hint"><i>S</i> = '+fmt(result.model.spin)+' · '+samples(result.model,p)+'</p>'+
       '<p class="hint"><i>T</i> = '+decimal(p.temperature/kb_mev_per_k)+' K'+
         (p.temperature?' · <i>k</i><sub>B</sub><i>T</i> = '+decimal(p.temperature)+' meV':'')+
-        ' · '+plural(result.worker_count,'worker')+'</p>'+
+        ' · '+worker_summary(result)+'</p>'+
       '<p class="hint">L = '+p.L+' · '+p.nw+' energies · δ = '+p.delta+' meV</p>'+
       (path?'':'<p class="hint">'+(p.kind==='plane'?'Integrated over ':'Energy window ')+p.lo+' – '+p.hi+' meV · '+result.solves.toLocaleString()+' grid points</p>')+
       (p.pinning?'<p class="hint">Pinning '+p.pinning+' meV · Check low-energy features against smaller pinning.</p>':'')+
@@ -594,7 +600,7 @@ function draw_plane(view,planning) {
   // independently rounded h, k and l. Show sparse sample centres as dots.
   const lookup=planning?null:Plane.pixel_lookup(m,p.plane);
   const display=Math.ceil(Math.max(width,height)*window.devicePixelRatio);
-  const r=planning?Math.max(321,Math.min(641,display)):lookup?Math.max(n,Math.min(1025,display)):n;
+  const r=planning?Math.max(321,Math.min(641,display)):Math.max(2,lookup?display:Math.min(n,display));
   const zones=planning&&show_zones?Plane.zone_edges(m,p.plane,8*r):[];
   const boundary=[56,56,56];
   img.width=img.height=r;
@@ -623,7 +629,7 @@ function draw_plane(view,planning) {
     const bins=Array.from({length:1025},(_,i)=>[...colorAt(i/1024,signed),255]);
     const values=result.channels[contribution],step=(n-1)/(r-1);
     for (let j=0;j<r;j++) for (let i=0;i<r;i++) {
-      const index=lookup?lookup(i*step,j*step):j*r+i;
+      const index=lookup?lookup(i*step,j*step):Math.round(j*step)*n+Math.round(i*step);
       pixels.data.set(bins[Math.round(scale.position(values[index])*1024)]||bins[0],4*(j*r+i));
     }
     colour_bar(view,left,right,top,bottom,scale,signed);
@@ -706,24 +712,26 @@ function drawData(view) {
     // Match logistics/plot.py. Column boundaries are the midpoints
     // of adjacent Q distances, including unequal steps on either side of a corner.
     const img=document.createElement('canvas');
-    img.width=Math.ceil(width*window.devicePixelRatio);img.height=y.length;
+    // Sample the visible window directly. Arbitrarily fine energy grids can
+    // exceed a browser's canvas dimensions even when the data fit easily.
+    img.width=Math.ceil(width*window.devicePixelRatio);
+    img.height=Math.ceil(height*window.devicePixelRatio);
+    const rows=Array.from({length:img.height},(_,k)=>energy_bin(hi-(k+.5)*(hi-lo)/img.height));
     const c=img.getContext('2d'), pixels=c.createImageData(img.width,img.height);
     const bins=Array.from({length:1025},(_,i)=>[...colorAt(i/1024,signed),255]);
     let j=0;
     for (let i=0;i<img.width;i++) {
       const distance=xAt((i+.5)/img.width);
       while (j+1<x.length && distance>=edges[j+1]) j++;
-      for (let k=0;k<y.length;k++) {
-        const v=position(data[(y.length-1-k)*x.length+j]);
+      for (let k=0;k<img.height;k++) {
+        const v=position(data[rows[k]*x.length+j]);
         const color=bins[Math.round(1024*v)];
         pixels.data.set(color||bins[0],(k*img.width+i)*4);
       }
     }
     c.putImageData(pixels,0,0);
-    const from=y.length*(p.hi-hi)/(p.hi-p.lo);
-    const rows=y.length*(hi-lo)/(p.hi-p.lo);
     ctx.imageSmoothingEnabled=false;
-    ctx.drawImage(img,0,from,img.width,rows,left,top,width,height);
+    ctx.drawImage(img,left,top,width,height);
     if (result.modes) Cut.draw_modes(ctx,X,Y,left,top,width,height);
     colour_bar(view,left,right,top,bottom,scale,signed);
   }

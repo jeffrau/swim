@@ -45,9 +45,9 @@ function validatePlan(p) {
   p.mode='inelastic';
   delete p.path_mode;delete p.count;delete p.cells;
   for (const w of Object.values(p.windows||{}))
-    ensure(w && Number.isFinite(w.lo)&&Number.isFinite(w.hi)&&Number.isFinite(w.hi-w.lo)&&w.hi>w.lo&&bounded(w.nw,2,2048),'Invalid saved energy window.');
+    ensure(w && Number.isFinite(w.lo)&&Number.isFinite(w.hi)&&Number.isFinite(w.hi-w.lo)&&w.hi>w.lo&&bounded(w.nw,2,0x7fffffff),'Invalid saved energy window.');
   ensure(Array.isArray(p.path) &&
-    p.path.every(v=>Array.isArray(v)&&typeof v[0]==='string'&&v[0].length<=20&&triple(v.slice(1))),
+    p.path.every(v=>Array.isArray(v)&&typeof v[0]==='string'&&triple(v.slice(1))),
     'Use a label and three coordinates for each waypoint.');
   p.plane.basis??='primitive';
   p.plane.sampling??='linear';
@@ -60,7 +60,7 @@ function validatePlan(p) {
   ensure(Number.isFinite(powder.max-powder.min) && powder.max>powder.min && powder.min>=0 &&
     bounded(powder.n,2)&&bounded(powder.angles,1),'Use increasing nonnegative |Q| limits, at least two radii and a positive number of directions.');
   ensure(bounded(p.L,1,0x7fffffff),'Use a positive integer grid length.');
-  ensure(bounded(p.nw,2,2048),'The WebAssembly worker allocates the full frequency tensor at each Q. It accepts 2 to 2,048 energy points.');
+  ensure(bounded(p.nw,2,0x7fffffff),'Choose at least two energy points using a signed 32-bit count.');
   ensure(Number.isFinite(p.lo)&&Number.isFinite(p.hi)&&Number.isFinite(p.hi-p.lo)&&p.hi>p.lo&&Number.isFinite(p.delta)&&p.delta>0,
     'Use increasing energy limits and positive broadening.');
   return p;
@@ -69,47 +69,52 @@ function reciprocalPoint(m,hkl) {
   return Model.cartesian({vectors:Model.reciprocal(m.cell)},hkl);
 }
 // Necessary storage, excluding allocator overhead and the temporary
-// moment workspace. In sync with tools/worker.patch and the 1 GiB wasm heap.
-const heap_bytes=2**30;
-function grid_bytes(m,p) {
-  const n=m.sites.length;
-  const per_k=16*n*n*16+(n+3+(p.temperature>0?n:0))*8;
+// moment workspace. Emscripten leaves one page free so the wasm32 byte
+// length itself fits in size_t, even at maximum growth.
+const heap_bytes=2**32-65536;
+function worker_arrays(n,cells,nw,thermal) {
+  const per_k=16*n*n*16+(n+3+(thermal?n:0))*8;
   // Three (3n x 3n) complex channels and the packed output coexist.
-  const response=2*3*(3*n)**2*16*(p.nw||0);
-  return {per_k,response,minimum:per_k*p.L**m.cell.dimension+response};
+  const response=2*3*(3*n)**2*16*nw;
+  return {per_k,response,minimum:per_k*cells+response};
+}
+function grid_bytes(m,p) {
+  return worker_arrays(m.sites.length,p.L**m.cell.dimension,p.nw||0,p.temperature>0);
+}
+// Even the smallest calculation needs a single momentum and two energies.
+function largest_basis() {
+  const fits=n=>worker_arrays(n,1,2,false).minimum<heap_bytes;
+  let lo=1,hi=2;
+  while (fits(hi)) {lo=hi;hi*=2;}
+  while (hi-lo>1) {
+    const mid=Math.floor((hi+lo)/2);
+    if (fits(mid)) lo=mid; else hi=mid;
+  }
+  return lo;
 }
 // Reserve one logical processor for the page. The browser reports a coarse
-// memory estimate on some systems. Auto budgets a quarter (up to 2 GiB),
+// memory estimate on some systems. Auto budgets a quarter of that estimate,
 // allowing room beyond the table sizes for the temporary moment workspace.
 // This heuristic only selects a default. A manual choice overrides it.
 function worker_settings(m,p,device=globalThis.navigator) {
   const available=device?.hardwareConcurrency||1;
-  const budget=Math.min(2**31,(device?.deviceMemory||4)*2**28);
+  const budget=(device?.deviceMemory||4)*2**28;
   const per_worker=Math.max(256*2**20,4*grid_bytes(m,p).minimum);
   const auto=Math.max(1,Math.min(available-1,Math.floor(budget/per_worker)));
   return {available,auto};
 }
 function max_grid(m,p={}) {
   const {per_k,response}=grid_bytes(m,p);
-  return Math.floor(((heap_bytes-response-1)/per_k)**(1/m.cell.dimension));
+  return Math.floor((Math.max(0,heap_bytes-response-1)/per_k)**(1/m.cell.dimension));
 }
 function require_inputs(ok,message,fields) {
   if (!ok) throw Object.assign(Error(message),{fields});
 }
 function check_grid(m,p) {
   Model.ensure(m.sites.length,'Add a site to the model first.');
-  Model.ensure(m.sites.length<=8 && m.groups.reduce((count,g)=>count+g.links.length,0)<=2048,
-    'This WebAssembly build accepts at most eight sites and 2,048 bond pairs.');
   const {minimum}=grid_bytes(m,p);
   require_inputs(minimum<heap_bytes,'The grid and output alone need '+Math.ceil(minimum/2**20).toLocaleString()+
-    ' MiB, exceeding the 1 GiB worker heap. Reduce L or the number of energies.',['nw','L']);
-}
-// One budget for sampled numbers across all geometries. Excludes browser
-// objects, renderer, exports and the solver's own working memory.
-function check_samples(values,fields) {
-  const mib=values*Float64Array.BYTES_PER_ELEMENT/(1024*1024);
-  require_inputs(mib<=64,'This sampling needs about '+Math.ceil(mib).toLocaleString()+
-    ' MiB for numeric arrays. Studio allows up to 64 MiB per result to keep the browser responsive. Reduce the sampling.',fields);
+    ' MiB, beyond the 4 GiB wasm32 address space. Reduce L or the number of energies.',['nw','L']);
 }
 function gcd(a,b) { return b===0?Math.abs(a):gcd(b,a%b); }
 function path_layout(m,p) {
@@ -121,8 +126,8 @@ function path_layout(m,p) {
     const transverse=fields((x,k)=>k>=m.cell.dimension&&x!==0);
     require_inputs(!transverse.length,'Use zero for nonperiodic directions on a solver path.',transverse);
     const grid=mul(coords,p.L);
-    const large=fields((x,k)=>Math.abs(grid[k])>1e6);
-    require_inputs(!large.length,'Each solver grid index must be within ±1,000,000.',large);
+    const large=fields((x,k)=>grid[k]<-0x80000000 || grid[k]>0x7fffffff);
+    require_inputs(!large.length,'Solver momentum indices must fit in a signed 32-bit integer.',large);
     const off=fields((x,k)=>Math.abs(grid[k]-Math.round(grid[k]))>=1e-8);
     require_inputs(!off.length,'A waypoint is off the solver grid. Choose L divisible by every coordinate denominator.',[...off,'L']);
     return grid.map(Math.round);
@@ -138,7 +143,8 @@ function path_layout(m,p) {
     return sub(way[i+1],way[i]).reduce(gcd);
   });
   const count=intervals.reduce((a,b)=>a+b,1);
-  check_samples(count*(6+4*p.nw+m.sites.length)+p.nw,['nw','L']);
+  require_inputs(count<=0xffffffff && Number.isSafeInteger(count*p.nw*8),
+    'This path exceeds JavaScript array indexing. Reduce the path length or grid.', ['L']);
   return {way,length,intervals,count};
 }
 function pathSamples(m,p,layout=path_layout(m,p)) {
@@ -186,10 +192,23 @@ function check_map(m,p) {
   const pixels=plane?samples:p.powder.n*p.nw;
   // Each interpolation entry holds two Int32 indices and one Float64 weight.
   // A cell lookup uses one entry and d lifted indices for the basis phase.
-  const per_sample=plane&&p.plane.sampling==='cells'?2+d/2:2*2**d;
-  check_samples(4*pixels+samples*per_sample+p.L**d/2+(plane?p.plane.n:p.powder.n+p.nw),
+  const entries=plane&&p.plane.sampling==='cells'?samples:samples*2**d;
+  require_inputs(entries<=2**31 && Number.isSafeInteger(pixels*8),
+    'The interpolation lists use signed 32-bit indices. Reduce the sample count.',
     plane?['plane.n']:['powder.n','powder.angles']);
   return samples;
+}
+// Page-side numeric arrays are shared across workers. Exclude object
+// overhead, messages, rendering and exports, which vary by browser.
+function sampling_bytes(m,p) {
+  if (p.kind==='path') {
+    const {count}=path_layout(m,p);
+    return 8*(count*(6+4*p.nw+m.sites.length)+p.nw);
+  }
+  const samples=check_map(m,p),plane=p.kind==='plane',d=m.cell.dimension;
+  const pixels=plane?samples:p.powder.n*p.nw;
+  const per_sample=plane&&p.plane.sampling==='cells'?2+d:2*2**d;
+  return 8*(4*pixels+samples*per_sample+(plane?p.plane.n:p.powder.n+p.nw))+4*p.L**d;
 }
 // Enumerate distinct tensor contributions, wrapping only the solver index.
 function grid_uses(grid,L,weight,emit) {
@@ -205,19 +224,10 @@ function grid_uses(grid,L,weight,emit) {
     if (w) emit(index,w);
   }
 }
-function plane_sampling(m,p) {
+function plane_sampling(m,p,preview_pixels=Infinity) {
   check_grid(m,p);
   const total=check_map(m,p),{min,max,n}=p.plane,{L}=p;
   const {grid,nearest}=plane_tools.sampler(m,p);
-  const seen=new Uint8Array(L**m.cell.dimension);
-  let exact=0,solves=0;
-  const visit=i=>{if (!seen[i]) {seen[i]=1;solves++;}};
-  const axis=spaced(min,max,n);
-  for (const y of axis) for (const x of axis) {
-    const q=grid(x,y);
-    if (q.every(Number.isInteger)) exact++;
-    grid_uses(nearest?nearest(q):q,L,1,visit);
-  }
   // With both endpoints included, all steps must be integer grid vectors.
   const corners=[grid(min,min),grid(max,min),grid(min,max),grid(max,max)];
   let match;
@@ -227,8 +237,19 @@ function plane_sampling(m,p) {
       try {
         check_map(m,{...p,plane:{...p.plane,n:intervals+1}});
         match=intervals+1;
-      } catch {} // Do not offer a raster larger than the sampling budget.
+      } catch {} // The matching mesh may overflow the interpolation indices.
     }
+  }
+  // Count dense planes in the actual run, avoiding a full scan on every edit.
+  if (total>preview_pixels) return {total,match};
+  const seen=new Uint8Array(L**m.cell.dimension);
+  let exact=0,solves=0;
+  const visit=i=>{if (!seen[i]) {seen[i]=1;solves++;}};
+  const axis=spaced(min,max,n);
+  for (const y of axis) for (const x of axis) {
+    const q=grid(x,y);
+    if (q.every(Number.isInteger)) exact++;
+    grid_uses(nearest?nearest(q):q,L,1,visit);
   }
   return {exact,total,solves,match};
 }
@@ -237,7 +258,7 @@ async function map_layout(m,p,progress) {
   const plane=p.kind==='plane',a=plane?p.plane:p.powder;
   const count=check_map(m,p),x=spaced(a.min,a.max,a.n);
   const sampler=plane?plane_tools.sampler(m,p):null;
-  const nodes=sampler?.nearest?new Int32Array(count*d):null;
+  const nodes=sampler?.nearest?new Float64Array(count*d):null;
   // Q is in inverse model length units, matching the worker's site positions.
   function vector_at(i) {
     if (plane) return sampler.vector(x[i%a.n],x[Math.floor(i/a.n)]);
@@ -263,7 +284,7 @@ async function map_layout(m,p,progress) {
       const q=vector_at(i);
       grid=m.cell.vectors.slice(0,d).map(row=>{
         const z=dot(row,q)*L/(2*Math.PI);
-        Model.ensure(Number.isFinite(z)&&Math.abs(z)<=1e6,'Each solver grid index must be within ±1,000,000.');
+        Model.ensure(Number.isSafeInteger(Math.ceil(Math.abs(z))),'Momentum exceeds exact integer grid precision.');
         return Math.abs(z-Math.round(z))<1e-9?Math.round(z):z;
       });
     }
@@ -372,7 +393,9 @@ async function spectrumRun(m,p,job,progress) {
     await progress(0,count);
     const data=layout?await map_spectrum(p,layout,workers,progress):
       await path_spectrum(m,p,path,workers,progress);
-    return {...data,worker_count:workers.length};
+    // Wasm memory grows but cannot shrink. Each worker's last reply
+    // therefore records its peak heap capacity, including allocator slack.
+    return {...data,worker_count:workers.length,worker_heaps:workers.map(w=>w.heap_bytes)};
   } finally {job.close();}
 }
 async function path_spectrum(m,p,path,workers,progress) {
@@ -457,4 +480,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};
+if (typeof module!=='undefined') module.exports={largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};

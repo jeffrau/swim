@@ -103,7 +103,7 @@ const Plane=(()=>{
       const q=[];
       for (let k=0;k<d;k++) {
         const t=L*(a.origin[k]+x*a.u[k]+y*a.v[k]);
-        M.ensure(Number.isFinite(t)&&Math.abs(t)<=1e6,'Each solver grid index must be within ±1,000,000.');
+        M.ensure(Number.isSafeInteger(Math.ceil(Math.abs(t))),'Momentum exceeds exact integer grid precision.');
         q.push(Math.abs(t-Math.round(t))<1e-9?Math.round(t):t);
       }
       return q;

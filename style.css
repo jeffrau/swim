@@ -477,9 +477,6 @@ dialog::backdrop {background:#1d1d1d40}
 #chart.zone {cursor:grab}
 #plot:has(.zone) #readout {bottom:28px;background:#ffffffd9}
 #plot:has(.zone) #readout:empty {display:none}
-.sampling-note {font-size:14px;color:var(--muted);margin:12px 0 16px}
-.sampling-note summary {color:var(--ink);font-weight:normal}
-.sampling-note p {margin-top:7px}
 .site-result summary,.site-head {display:grid;grid-template-columns:1fr 1.4fr 1.4fr;align-items:baseline;gap:6px;text-align:right;font-variant-numeric:tabular-nums}
 .site-head {margin:10px 0 5px;color:var(--muted);font-size:14px}
 .site-head>span:first-child,.site-result b {text-align:left;overflow-wrap:anywhere}
