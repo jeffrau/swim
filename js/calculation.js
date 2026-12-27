@@ -348,7 +348,14 @@ function calculationAction(act,key) {
       lo.focus({preventScroll:true});
       return;
     }
-    case 'theory':return calculationInput('linear',key==='linear');
+    case 'sc':return QuarticUI.select(key);
+    case 'sc_csv':return QuarticUI.csv();
+    case 'theory':
+      if (key==='linear'&&plan.self_consistent) {
+        QuarticUI.clear_inputs();
+        return calculationInput('linear',true,{linear:true,self_consistent:''});
+      }
+      return calculationInput('linear',key==='linear');
     case 'geometry':
       if (plan.kind!==key) pending.clear();
       plan=change_geometry(plan,key);persist();return render();
@@ -415,7 +422,7 @@ function remaining_time(ms) {
 }
 function show_progress(job) {
   const bar=$('progress');
-  if (!bar) return;
+  if (!bar||QuarticUI.progress(job)) return;
   if (!job.total) {
     $('progress-label').textContent='Preparing calculation…';
     return;
@@ -430,6 +437,8 @@ async function run() {
   if (running||pending.size) return guard_inputs();
   ensure(model.sites.length,'Add a basis site before running.');
   const job={model:clone(model),plan:clone(plan),worker_limit,cancelled:false};
+  job.source_plan=plan;job.source_model=model;
+  QuarticUI.attach(job);
   running=job;render();
   let last=performance.now();
   async function progress(n,total) {
@@ -461,8 +470,9 @@ async function run() {
     if (workspace==='calculation') location.hash='results';
     else render();
   } catch(e) {
+    const reported=QuarticUI.failure(job,e);
     running=null;render();
-    if (!job.cancelled) message(/supplied order is not stationary/.test(e.message)?
+    if (!job.cancelled&&!reported) message(/supplied order is not stationary/.test(e.message)?
       e.message+' Go to Model → Magnetic order and select Find minimum.':e);
   }
 }
@@ -503,6 +513,7 @@ function path_layout_ui(path) {
 }
 function showCalculation() {
   const planning=workspace==='calculation';
+  const incompatible=QuarticUI.editor();
   const tabs=$('tabs'),panel=$('panel'),foot=$('foot');
   $('plot-tools').classList.toggle('result-tools',!planning && !!result);
   $('readout').textContent='';
@@ -552,7 +563,7 @@ function showCalculation() {
     // original button alive until the browser delivers that click.
     patch(foot,running?progress_bar():
       btn('back','Back to model')+btn('energy','Energy'+icon('down'),'energy-jump','title="Show energy settings"')+
-      btn('run',icon('play')+' Run','primary',problem?'disabled':''));
+      btn('run',icon('play')+' Run','primary',problem||incompatible?'disabled':''));
     if (running) show_progress(running);
   } else if (!result) {
     $('plot-tools').replaceChildren();
@@ -566,11 +577,12 @@ function showCalculation() {
   } else {
     const p=result.plan,path=p.kind==='path';
     const stale=JSON.stringify([model,plan])!==JSON.stringify([result.model,p]);
+    if (!path) $('run-alerts').replaceChildren();
     const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
     const selector=p.linear?'<b>LSWT</b>':'<div id="contribution" role="group" aria-label="Scattering contribution">'+
       switches('channel',contribution_names.map((name,i)=>[i,name]),contribution)+'</div>';
-    const overlay=path?'<div class="inline overlays"><label class="inline overlay-choice" title="Show all linear spin-wave energies on the spectrum and cut">'+
-      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'>'+(p.linear?' Bands':' LSWT')+'</label>'+
+    const overlay=path?'<div class="inline overlays"><label class="inline overlay-choice" title="Show '+(p.self_consistent?'self-consistent':'linear')+' spin-wave energies on the spectrum and cut">'+
+      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'>'+(p.self_consistent?' Dressed bands':p.linear?' Bands':' LSWT')+'</label>'+
       '<label class="inline overlay-choice" title="Lower and upper edges of the two-magnon continuum">'+
       '<input type="checkbox" id="show-continuum" aria-label="Two-magnon continuum" '+(Cut.continuum?'checked':'')+'> Continuum</label>'+
       (result.onsets?'<label class="inline overlay-choice" title="Dashed thresholds for individual band pairs" '+(Cut.continuum?'':'hidden')+'>'+
@@ -578,6 +590,7 @@ function showCalculation() {
     patch($('plot-tools'),selector+overlay+(plane?switches('plane_view',plane_bases,plane_view):'')+
       intensity_controls()+'<button id="export-plot" popovertarget="exports-menu">'+icon('save')+'Export'+icon('down')+'</button>');
     patch($('exports-menu'),btn('csv',icon('save')+(plane?'Plane CSV':'Spectrum CSV'))+btn('image',icon('save')+'Plot PNG')+
+      (result.residuals?btn('sc_csv',icon('save')+'Convergence CSV'):'')+
       btn('run_inputs',icon('save')+'Model and plan (.json)'));
     chart.setAttribute('aria-label',contribution_names[contribution]+' · '+geometries[p.kind]);
     const spin=tex('S = '+quantity(fmt(result.model.spin)));
@@ -588,7 +601,7 @@ function showCalculation() {
     const title='<div class="run-name"><h2>'+math_title(result.model.name)+'</h2><span class="muted">'+
       (p.linear?'LSWT':'NLSWT')+' · '+projections[p.channel]+'</span></div>';
     const metadata='<div class="run-meta">'+parameters.map(s=>'<span>'+s+'</span>').join('')+'</div>';
-    const warnings=RunHistory.notice()+(stale?'<p class="hint">This run uses different inputs from the current draft.</p>':'')+precisionNote(result.model,p)+
+    const warnings=QuarticUI.report(result)+RunHistory.notice()+(stale?'<p class="hint">This run uses different inputs from the current draft.</p>':'')+precisionNote(result.model,p)+
       (p.pinning?'<p class="hint">Pinning '+tex('\\eta = '+quantity(p.pinning))+' meV · Check low-energy features against smaller pinning.</p>':'')+
       (result.negative && !contribution?'<p class="hint">The total intensity reaches '+decimal(result.negative)+
         '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':'');

@@ -4,6 +4,12 @@ Eigen 5.0.1 headers
 Source available at https://gitlab.com/libeigen/eigen/-/tree/5.0.1
 
 
+Eigen FFT (unsupported/Eigen/src/FFT/kissfft_impl.h)
+Copyright (C) 2009 Mark Borgerding mark a borgerding net
+Derived from kissfft, Copyright 2003-2009 Mark Borgerding
+Mozilla Public License v. 2.0 (see COPYING.MPL2 below)
+
+
 eigen / COPYING.APACHE
 
 /*

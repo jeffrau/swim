@@ -30,9 +30,10 @@ const RunHistory=(()=>{
       };
     });
   }
-  function summary({model:m,plan:p,x,y}) {
+  function summary({model:m,plan:p,x,y,residuals}) {
     const field=Model.local_fields(m)?null:m.sites[0].field;
     return {when:Date.now(),name:m.name,kind:p.kind,channel:p.channel,linear:p.linear,field,
+      iterations:residuals?.length,mu:p.mu,mixing:p.mixing,
       grid:Model.grid_lengths(m,p).filter((_,i)=>!m.cell.open?.[i]),temperature:p.temperature,
       lo:p.lo,hi:p.hi,delta:p.delta,nw:p.nw,width:x.length,height:y.length,
       route:p.kind==='path'?p.path.map(t=>t[0]).join(' → '):''};
@@ -123,11 +124,11 @@ const RunHistory=(()=>{
     let count=0;
     list.innerHTML=entries.map(row=>{
       const {id,name,kind,channel,linear,grid,width,height,nw,lo,hi,temperature,delta,route}=row;
-      const date=when.format(row.when),method=linear?'LSWT':'NLSWT';
+      const date=when.format(row.when),method=linear?'LSWT':row.iterations?'Quartic':'NLSWT';
       const count_label=kind==='plane'?width+' × '+height+' pixels':kind==='path'?plural(width,'point'):width.toLocaleString()+' radii';
       const temp=decimal(temperature/kb_mev_per_k);
       const field=row.field===null?'Local fields':row.field?.some(Boolean)?math_coord(row.field,'B')+' meV':'';
-      const details=[name,row.field?.join(' '),labels[kind],projections[channel],method,route,date,grid.join('×'),temp+' K',delta].join(' ');
+      const details=[name,row.field?.join(' '),labels[kind],projections[channel],method,row.mu,row.mixing,route,date,grid.join('×'),temp+' K',delta].join(' ');
       if (!details.toLowerCase().includes(query)) return '';
       count++;
       return '<div class="run-row"><button class="open-run" data-run="'+id+'" aria-current="'+(id===current)+'">'+
@@ -137,6 +138,8 @@ const RunHistory=(()=>{
         '<span class="run-settings">'+(grid.length?tex('L = '+grid.join('\\times ')):'Finite cluster')+' · '+
           tex('T = '+quantity(temp))+' K · '+esc(lo+' – '+hi)+' meV · '+nw+' energies · '+
           tex('\\delta = '+quantity(delta))+' meV'+(field?' · '+field:'')+'</span>'+
+        (row.iterations?'<span class="run-settings">'+plural(row.iterations,'iteration')+' · '+
+          tex('\\mu = '+quantity(row.mu))+' meV · Mixing '+esc(row.mixing)+'</span>':'')+
         (route?'<span class="run-route" title="'+esc(route)+'">'+esc(route)+'</span>':'')+'</button>'+
         '<button class="icon" data-remove-run="'+id+'" aria-label="Remove '+esc(name)+' from history" title="Remove from history">'+icon('trash')+'</button></div>';
     }).join('')||'<p class="muted">'+(entries.length?'No matching calculations.':'No saved calculations in this browser.')+'</p>';

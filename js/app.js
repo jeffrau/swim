@@ -77,7 +77,7 @@ function field_error(fields,error,group) {
   // Keep plots unobstructed. Their editable limits carry the same explanation
   // on hover and for screen readers.
   const last=group==='plane.axes'?document.querySelector('[data-set="plane.v.2"]'):controls.at(-1);
-  const anchor=last.closest('.energy-grid,.conventional,.sym-cell')||last.closest('.field,.vector,.repeat-grid,.path-row,.matrix,.site-table,.parameters,.order-settings');
+  const anchor=last.closest('.energy-grid,.iteration-grid,.conventional,.sym-cell')||last.closest('.field,.vector,.repeat-grid,.path-row,.matrix,.site-table,.parameters,.order-settings');
   if (!anchor) return;
   const hint=document.createElement('p');
   if (group) {
@@ -482,6 +482,7 @@ function render(reset=false) {
   $('cut-panel').hidden=workspace!=='results'||!result?.y||result.plan.kind==='plane';
   path_layout_ui(workspace==='results' && result?.plan.kind==='path');
   show_order_tools();
+  if (editing) $('quartic-tools').hidden=true;
   if (editing) showModel(reset);
   else showCalculation();
   restore_inputs();

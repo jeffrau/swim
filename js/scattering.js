@@ -2,6 +2,40 @@
 const plane_tools=typeof module!=='undefined'?require('./plane.js'):Plane;
 // Studio uses meV for energies, including the solver parameter k_B T.
 const kb_mev_per_k=0.08617333262145;
+const quartic_defaults={mf_iter:1000,mu:0,mixing:.5,mf_tol:1e-8};
+function quartic_options(p) {
+  return Object.fromEntries(Object.entries(quartic_defaults).map(([key,v])=>[key,p[key]===undefined?v:p[key]]));
+}
+// Mirror the worker's directed real-space test. A vanishing *sum* of
+// torques is sufficient for stationarity but says nothing about H3.
+function cubic_bond(m) {
+  const {cross,dot,transpose,matrix,unit,cut_bond}=Model;
+  const order=m.sites.map(s=>unit(s.order));
+  const parallel=(u,v)=>cross(u,v).every(x=>x===0);
+  function longitudinal(n,J,t) {
+    if (parallel(n,J.map(row=>dot(row,t)))) return true;
+    const [[a,b,c],[d,e,f],[g,h,i]]=J;
+    // Keep the exact collinear identity for a tilted Heisenberg axis.
+    return (n.every((v,k)=>v===t[k])||n.every((v,k)=>v===-t[k]))&&
+      a===e&&e===i&&b===-d&&c===-g&&f===-h&&parallel([f,g,b],n);
+  }
+  for (const group of m.groups) for (const link of group.links) {
+    if (cut_bond(m.cell,link)) continue;
+    const J=matrix(m.symmetry?link.J:group.J),a=order[link.a],b=order[link.b];
+    if (!longitudinal(a,J,b)||!longitudinal(b,transpose(J),a)) return {group,link};
+  }
+}
+function check_quartic(p) {
+  const {ensure}=Model;
+  ensure(p.self_consistent===undefined||p.self_consistent===''||p.self_consistent==='quartic',
+    'Choose Off or Quartic for self-consistency.');
+  ensure(!p.linear||!p.self_consistent,'Quartic self-consistency requires nonlinear spin waves.');
+  const {mu,mixing,mf_iter,mf_tol}=quartic_options(p);
+  ensure(Number.isInteger(mf_iter)&&mf_iter>0&&mf_iter<=0x7fffffff,'Use a positive 32-bit iteration count.');
+  ensure(Number.isFinite(mu),'Enter a finite initial shift.');
+  ensure(Number.isFinite(mixing)&&mixing>0&&mixing<=1,'Mixing must be greater than 0 and at most 1.');
+  ensure(Number.isFinite(mf_tol)&&mf_tol>0,'Use a positive convergence tolerance.');
+}
 function defaultPlan(id) {
   const path=['fcc','diamond','pyrochlore'].includes(id)?
     [['Γ',0,0,0],['X',.5,0,.5],['L',.5,.5,.5],['Γ',0,0,0]]:
@@ -102,6 +136,8 @@ function validatePlan(p,dimension) {
   delete p.spin;
   if (p.linear===undefined) p.linear=false;
   ensure(typeof p.linear==='boolean','Choose linear or nonlinear spin waves.');
+  check_quartic(p);
+  if (p.self_consistent) Object.assign(p,quartic_options(p));
   if (p.temperature===undefined) p.temperature=0;
   ensure(Number.isFinite(p.temperature)&&p.temperature>=0,'Temperature must be nonnegative.');
   ensure(p.pinning===undefined || (Number.isFinite(p.pinning)&&p.pinning>=0),'Pinning must be a nonnegative energy.');
@@ -485,12 +521,26 @@ async function spectrumRun(m,p,job,progress) {
   const {L,lo,hi,nw,delta,temperature}=p;
   const grid=m.cell.open?Model.grid_lengths(m,p):L;
   ensure(!p.linear||vertex.supports_linear,'Reload Studio to load the linear solver.');
-  const config={linear:!!p.linear,custom:spectrum_cell(m,p),spin:m.spin,grid,lo,hi,nw,delta,temperature};
+  check_quartic(p);
+  const quartic=p.self_consistent==='quartic';
+  const config={linear:!!p.linear,custom:quartic?Model.native(m):spectrum_cell(m,p),spin:m.spin,grid,lo,hi,nw,delta,temperature};
+  if (quartic) {
+    ensure(vertex.supports_quartic,'Reload Studio with the current quartic solver.');
+    ensure(!cubic_bond(m),'Quartic self-consistency requires vanishing three-boson terms.');
+    Object.assign(config,quartic_options(p),{self_consistent:p.self_consistent,pinning:p.pinning??0});
+    job.residuals=[];
+    // Every worker prepares one independent grid. Report one trajectory.
+    config.on_iteration=(i,r)=>{
+      if (job.cancelled) return;
+      job.residuals.push(r);
+      job.on_iteration?.(i,r);
+    };
+  }
   const workers=[];
   job.close=()=>{for (const worker of workers) worker.close();};
   try {
     for (let i=0;i<limit;i++) {
-      try {workers.push(new vertex.solver(config));}
+      try {workers.push(new vertex.solver(config));delete config.on_iteration;}
       catch (error) {
         if (!workers.length || error.name!=='QuotaExceededError') throw error;
         break;
@@ -502,6 +552,10 @@ async function spectrumRun(m,p,job,progress) {
       await path_spectrum(m,p,path,workers,progress);
     // Wasm memory grows but cannot shrink. Each worker's last reply
     // therefore records its peak heap capacity, including allocator slack.
+    if (quartic) {
+      ensure(job.residuals.at(-1)<=config.mf_tol,'Missing quartic convergence data. Reload Studio and retry.');
+      data.residuals=Float64Array.from(job.residuals);
+    }
     return {...data,worker_count:workers.length,worker_heaps:workers.map(w=>w.heap_bytes)};
   } finally {job.close();}
 }
@@ -593,4 +647,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};
+if (typeof module!=='undefined') module.exports={cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};

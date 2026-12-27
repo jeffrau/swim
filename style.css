@@ -689,3 +689,27 @@ dialog::backdrop {background:#1d1d1d40}
   #foot:has([data-act="run_history"]) button {padding-inline:6px;font-size:14px}
   #foot [data-act="run_history"] .ico {display:none}
 }
+
+/* Fixed-order self-consistency shares the magnetic order shelf. */
+#quartic-tools {background:var(--shelf);padding-inline:var(--gutter);margin-inline:calc(-1 * var(--gutter));overflow-y:auto;max-height:46vh}
+aside.more #quartic-tools:not([hidden]) {box-shadow:0 -6px 12px -7px #1323324d;z-index:2}
+aside.more #quartic-tools:not([hidden])~#foot {box-shadow:none}
+#quartic-tools .order-toggle {position:static}
+#quartic-tools .cell-info {margin:0;border:0;padding:0}
+#quartic-tools .cell-info summary {color:var(--ink)}
+#quartic-tools .cell-info summary span {margin-left:auto}
+#quartic-tools p {margin:6px 0 0;font-size:14px;line-height:1.35}
+.sc-heading {flex-wrap:wrap}
+.sc-heading>.inline {gap:5px;margin-left:auto}
+.iteration-grid {display:grid;grid-template-columns:1fr 1fr;gap:7px 12px;margin-top:9px}
+.iteration-grid label {min-width:0;color:var(--muted);font-size:14px}
+.iteration-grid .num {margin-top:3px;color:var(--ink);font-size:16px}
+.sc-help {font-size:14px;margin-top:8px;color:var(--muted)}
+.sc-report {font-size:14px;min-width:0}
+.sc-report summary {cursor:pointer}
+.sc-report div {color:var(--muted);margin-top:3px}
+@media(max-width:400px) {
+  #quartic-tools h2 {font-size:16px}
+  #quartic-tools .switch button {padding-inline:6px}
+  #quartic-tools .order-toggle {width:22px;min-width:22px}
+}
