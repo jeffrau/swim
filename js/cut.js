@@ -132,9 +132,9 @@ const Cut=(()=>{
       shared={integral,first:sample.first,end:sample.end,limits:bounds(sample)};
     return shared.limits;
   }
-  function set_limit(path,value) {
+  function set_limit(values) {
     const [lo,hi]=range(sampling());
-    const a=path==='cut_min'?value:lo,b=path==='cut_max'?value:hi;
+    const a=values.cut_min??lo,b=values.cut_max??hi;
     ensure(b>a && Number.isFinite(b-a),'Choose increasing cut intensity limits.');
     manual=[a,b];
   }

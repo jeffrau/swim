@@ -78,32 +78,38 @@ function max_grid(m,p={}) {
   const {per_k,response}=grid_bytes(m,p);
   return Math.floor(((heap_bytes-response-1)/per_k)**(1/m.cell.dimension));
 }
+function require_inputs(ok,message,fields) {
+  if (!ok) throw Object.assign(Error(message),{fields});
+}
 function check_grid(m,p) {
   Model.ensure(m.sites.length,'Add a site to the model first.');
   Model.ensure(m.sites.length<=8 && m.groups.reduce((count,g)=>count+g.links.length,0)<=2048,
     'This WebAssembly build accepts at most eight sites and 2,048 bond pairs.');
   const {minimum}=grid_bytes(m,p);
-  Model.ensure(minimum<heap_bytes,'The grid and output alone need '+Math.ceil(minimum/2**20).toLocaleString()+
-    ' MiB, exceeding the 1 GiB worker heap. Reduce L or the number of energies.');
+  require_inputs(minimum<heap_bytes,'The grid and output alone need '+Math.ceil(minimum/2**20).toLocaleString()+
+    ' MiB, exceeding the 1 GiB worker heap. Reduce L or the number of energies.',['nw','L']);
 }
 // One budget for sampled numbers across all geometries. Excludes browser
 // objects, renderer, exports and the solver's own working memory.
-function check_samples(values) {
+function check_samples(values,fields) {
   const mib=values*Float64Array.BYTES_PER_ELEMENT/(1024*1024);
-  Model.ensure(mib<=64,'This sampling needs about '+Math.ceil(mib).toLocaleString()+
-    ' MiB for numeric arrays. Studio allows up to 64 MiB per result to keep the browser responsive. Reduce the sampling.');
+  require_inputs(mib<=64,'This sampling needs about '+Math.ceil(mib).toLocaleString()+
+    ' MiB for numeric arrays. Studio allows up to 64 MiB per result to keep the browser responsive. Reduce the sampling.',fields);
 }
 function gcd(a,b) { return b===0?Math.abs(a):gcd(b,a%b); }
 function path_layout(m,p) {
   const {norm,sub,mul,ensure}=Model;
   ensure(p.path.length>=2,'Choose at least two waypoints.');
-  const way=p.path.map(row=>{
+  const way=p.path.map((row,i)=>{
     const coords=row.slice(1);
-    ensure(!coords.slice(m.cell.dimension).some(Boolean),'Use zero for nonperiodic directions on a solver path.');
+    const fields=test=>coords.flatMap((x,k)=>test(x,k)?['path.'+i+'.'+(k+1)]:[]);
+    const transverse=fields((x,k)=>k>=m.cell.dimension&&x!==0);
+    require_inputs(!transverse.length,'Use zero for nonperiodic directions on a solver path.',transverse);
     const grid=mul(coords,p.L);
-    ensure(grid.every(x=>Math.abs(x)<=1e6),'Each solver grid index must be within ±1,000,000.');
-    ensure(grid.every(x=>Math.abs(x-Math.round(x))<1e-8),
-      'A waypoint is off the solver grid. Choose L divisible by every coordinate denominator.');
+    const large=fields((x,k)=>Math.abs(grid[k])>1e6);
+    require_inputs(!large.length,'Each solver grid index must be within ±1,000,000.',large);
+    const off=fields((x,k)=>Math.abs(grid[k]-Math.round(grid[k]))>=1e-8);
+    require_inputs(!off.length,'A waypoint is off the solver grid. Choose L divisible by every coordinate denominator.',[...off,'L']);
     return grid.map(Math.round);
   });
   // Match the plotting scripts in Cartesian Q space. Preserve lifted Q
@@ -113,11 +119,11 @@ function path_layout(m,p) {
   const length=v=>norm(Model.cartesian({vectors},v))*factor;
   const lengths=way.slice(1).map((to,i)=>length(sub(to,way[i])));
   const intervals=lengths.map((l,i)=>{
-    ensure(l>1e-10 && Number.isFinite(l),'Successive waypoints must differ.');
+    require_inputs(l>1e-10 && Number.isFinite(l),'Successive waypoints must differ.',[1,2,3].map(k=>'path.'+(i+1)+'.'+k));
     return sub(way[i+1],way[i]).reduce(gcd);
   });
   const count=intervals.reduce((a,b)=>a+b,1);
-  check_samples(count*(6+4*p.nw+m.sites.length)+p.nw);
+  check_samples(count*(6+4*p.nw+m.sites.length)+p.nw,['nw','L']);
   return {way,length,intervals,count};
 }
 function pathSamples(m,p,layout=path_layout(m,p)) {
@@ -166,7 +172,8 @@ function check_map(m,p) {
   // Each interpolation entry holds two Int32 indices and one Float64 weight.
   // A cell lookup uses one entry and d lifted indices for the basis phase.
   const per_sample=plane&&p.plane.sampling==='cells'?2+d/2:2*2**d;
-  check_samples(4*pixels+samples*per_sample+p.L**d/2+(plane?p.plane.n:p.powder.n+p.nw));
+  check_samples(4*pixels+samples*per_sample+p.L**d/2+(plane?p.plane.n:p.powder.n+p.nw),
+    plane?['plane.n']:['powder.n','powder.angles']);
   return samples;
 }
 // Enumerate distinct tensor contributions, wrapping only the solver index.

@@ -1,9 +1,9 @@
 "use strict";
-let running=null, contribution=0, palette='reds', probe;
+let running=null, contribution=0, palette='reds', probe,plane_ready=false;
 let energy_limits=null,signed_palette='diverging',zone_geometry=null;
 const palette_options=[...Object.keys(palettes).map(k=>[k,titleCase(k)]),['ember','Ember'],
   ['sea','Ocean'],['gray','Greyscale'],['diverging','Blue–red']];
-let limits={},logarithmic=false,plane_view='primitive';
+let limits={},logarithmic=false,plane_view='primitive',show_zones=true;
 const plane_bases=[['primitive','HKL'],['cartesian','Cartesian']];
 const scale_key=()=>contribution+(logarithmic?'_log':'_linear');
 const geometries={path:'Momentum path',plane:'Momentum plane',powder:'Powder average'};
@@ -166,10 +166,16 @@ for (const axis of document.querySelectorAll('.axis-window')) {
 }
 $('plot-tools').onchange=e=>{
   if (e.target.id==='show-modes') Cut.overlay=e.target.checked;
+  else if (e.target.id==='show-zones') {show_zones=e.target.checked;drawPlot();}
   else $('panel').onchange(e);
 };
 
-function calculationInput(path,value) {
+function edited_plan(values) {
+  const next=clone(plan);
+  for (const [key,v] of Object.entries(values)) setValue(next,key,v);
+  return validatePlan(next);
+}
+function calculationInput(path,value,values={[path]:value}) {
   if (workspace==='results') {
     if (path==='palette') {
       if (contribution===3) signed_palette=value;
@@ -177,31 +183,30 @@ function calculationInput(path,value) {
     }
     if (path==='y_min'||path==='y_max') {
       const [a,b]=energy_limits;
-      const lo=path==='y_min'?value:a,hi=path==='y_max'?value:b;
+      const lo=values.y_min??a,hi=values.y_max??b;
       const p=result.plan;
       ensure(lo>=p.lo && hi<=p.hi && hi>lo,
         'Choose increasing limits within '+p.lo+' to '+p.hi+' meV. Change the calculation range to go further.');
       energy_limits=[lo,hi];
     }
     if (path==='c_min'||path==='c_max') {
-      const [lo,hi]=current_limits(),a=path==='c_min'?value:lo,b=path==='c_max'?value:hi;
+      const [lo,hi]=current_limits(),a=values.c_min??lo,b=values.c_max??hi;
       ensure(b>a && Number.isFinite(b-a),'Choose increasing colour limits.');
       ensure(!logarithmic||contribution===3||a>0,'The logarithmic scale needs a positive minimum.');
       limits[scale_key()]=[a,b];
     }
     if (path==='cut_min'||path==='cut_max') {
-      Cut.set_limit(path,value);
+      Cut.set_limit(values);
     }
     render();return;
   }
-  const next=clone(plan);
-  setValue(next,path,value);
-  plan=validatePlan(next);persist();render();
+  plan=edited_plan(values);persist();render();
 }
 
 function calculationAction(act,key) {
   switch (act) {
     case 'geometry':
+      if (plan.kind!==key) pending.clear();
       plan=change_geometry(plan,key);persist();return render();
     case 'plane_basis':return calculationInput('plane',Plane.convert(model,plan.plane,key));
     case 'plane_axes': {
@@ -262,7 +267,7 @@ function show_progress(job) {
   $('progress-label').textContent=job.done.toLocaleString()+' / '+job.total.toLocaleString()+' '+unit;
 }
 async function run() {
-  if (running) return;
+  if (running||pending.size) return guard_inputs();
   ensure(model.sites.length,'Add a basis site before running.');
   const job={model:clone(model),plan:clone(plan),cancelled:false};
   running=job;render();
@@ -298,10 +303,10 @@ async function run() {
     energy_limits=[job.plan.lo,job.plan.hi];
     running=null;
     if (workspace==='calculation') location.hash='results';
-    else {render();toast('Calculation complete. Open Results to inspect it.');}
+    else render();
   } catch(e) {
     running=null;render();
-    if (!job.cancelled) message(e);else toast('Calculation stopped.');
+    if (!job.cancelled) message(e);
   }
 }
 function showCalculation() {
@@ -322,7 +327,9 @@ function showCalculation() {
     $('title').textContent=geometries[plan.kind];
     $('formula').textContent=model.name;
     let problem,summary;
-    patch($('plot-tools'),plan.kind==='path'?btn('zone_reset',icon('fit')+' Reset view'):'');
+    patch($('plot-tools'),plan.kind==='path'?btn('zone_reset',icon('fit')+' Reset view'):
+      plan.kind==='plane'?'<label class="inline overlay-choice"><input type="checkbox" id="show-zones" '+
+        (show_zones?'checked':'')+'> Brillouin zones</label>':'');
     if (plan.kind==='path') {
       $('title').textContent='Brillouin zone';
       try {
@@ -340,8 +347,11 @@ function showCalculation() {
         $('counts').textContent+=' · '+summary.solves.toLocaleString()+' solver points';
       }
       ensure(model.sites.length,'Add a site to the model first.');
-    } catch (e) {problem=e;$('counts').textContent='Check inputs';message(e);}
+    } catch (e) {problem=e;$('counts').textContent='Check inputs';}
+    plane_ready=!!summary;
     patch(panel,measurePanel(summary));
+    if (problem?.fields) field_error(problem.fields,problem);
+    else if (problem?.message) message(problem);
     // Blurring an input commits it between mousedown and click. Keep the
     // original button alive until the browser delivers that click.
     patch(foot,running?progress_bar():
@@ -484,7 +494,7 @@ function preview({ctx,w,h,label,marker,line}) {
     return;
   }
 
-  if (!$('notice').hidden) return;
+  if (!plane_ready) return;
   draw_plane({ctx,w,h,label,marker,line},true);
 }
 
@@ -545,11 +555,14 @@ function draw_plane(view,planning) {
   const lookup=planning?null:Plane.pixel_lookup(m,p.plane);
   const display=Math.ceil(Math.max(width,height)*window.devicePixelRatio);
   const r=planning?Math.max(321,Math.min(641,display)):lookup?Math.max(n,Math.min(1025,display)):n;
+  const zones=planning&&show_zones?Plane.zone_edges(m,p.plane,8*r):[];
   img.width=img.height=r;
   const c=img.getContext('2d'),pixels=c.createImageData(r,r);
   if (planning) {
     const row=new Array(r),axis=spaced(min,max,r);
     const same=(a,b)=>a&&a.every((x,i)=>x===b[i]);
+    const zone_at=zones===null?Plane.nearest_node(m.cell):null;
+    const zone_row=[];
     for (let j=0;j<r;j++) for (let i=0;i<r;i++) {
       const q=sampler.grid(axis[i],axis[j]);
       const node=sampler.nearest?sampler.nearest(q):q.map(Math.floor);
@@ -557,6 +570,12 @@ function draw_plane(view,planning) {
       const shade=edge?145:246;
       pixels.data.set([shade,shade,shade,255],4*(j*r+i));
       row[i]=node;
+      if (zone_at) {
+        const z=zone_at(mul(q,1/p.L));
+        if ((i&&!same(zone_row[i-1],z))||(j&&!same(zone_row[i],z)))
+          pixels.data.set([185,36,36,255],4*(j*r+i));
+        zone_row[i]=z;
+      }
     }
   } else {
     const signed=contribution===3,scale=intensity_scale(...current_limits(),logarithmic,signed);
@@ -575,9 +594,17 @@ function draw_plane(view,planning) {
   ctx.imageSmoothingEnabled=planning;
   ctx.drawImage(img,.5,.5,r-1,r-1,0,0,1,1);
   ctx.restore();
+  if (zones?.length) {
+    const screen=([s,t])=>o.map((v,k)=>v+(a[k]-v)*s+(b[k]-v)*t);
+    ctx.beginPath();
+    for (const [start,end] of zones) {
+      ctx.moveTo(...screen(start));ctx.lineTo(...screen(end));
+    }
+    ctx.strokeStyle='#b92424';ctx.lineWidth=1.7;ctx.stroke();
+  }
   if (planning&&n<=41) for(let j=0;j<n;j++) for(let i=0;i<n;i++) {
     const at=o.map((v,k)=>v+((a[k]-v)*i+(b[k]-v)*j)/(n-1));
-    view.marker(at,1.8,'#ad2525');
+    view.marker(at,1.8,'#333');
   }
   for (let i=0;i<4;i++) line(points[i],points[(i+1)%4],'#383838');
   line([left,top],[left,bottom],'#333');line([left,bottom],[right,bottom],'#333');

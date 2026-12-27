@@ -15,18 +15,21 @@ const Plane=(()=>{
   function point(p,x,y) {
     return p.origin.map((q,i)=>q+x*p.u[i]+y*p.v[i]);
   }
-
-  // Fold the residual into the Wigner-Seitz cell of the finite grid.
-  // The same bisectors as the zone construction work in units of 1/L.
-  // Independent rounding alone fails even on a triangular lattice.
-  function nearest_node(cell) {
+  function bisectors(cell) {
     const zone=typeof module!=='undefined'?require('./zone.js'):Zone;
     const d=cell.dimension,b=reciprocal(cell).slice(0,d);
-    const sides=zone.normals(b).map(v=>({
+    return zone.normals(b).map(v=>({
       offset:cell.vectors.slice(0,d).map(a=>Math.round(dot(a,v))),
       // Twice the projection onto v, in fractional grid coordinates.
       normal:b.map(a=>2*dot(a,v)/dot(v,v))
     }));
+  }
+
+  // Fold the residual into the Wigner-Seitz cell of the finite grid.
+  // The same bisectors as the zone construction work in units of 1/L.
+  // Independent rounding alone fails even on a triangular lattice.
+  function nearest_node(cell,sides=bisectors(cell)) {
+    const d=cell.dimension;
     return grid=>{
       const node=grid.map(t=>Math.floor(t+.5+1e-12));
       for (let step=0;step<256;step++) {
@@ -43,6 +46,54 @@ const Plane=(()=>{
       }
       throw Error('Cannot locate the nearest momentum for this cell.');
     };
+  }
+  // Intersect the actual plane patch with successive reciprocal Wigner-Seitz
+  // cells, walking from its centre. Coordinates run from 0 to 1 along each
+  // edge of the patch, independent of both the display basis and solver L.
+  function zone_edges(m,p,budget=Infinity) {
+    const a=convert(m,p,'primitive'),sides=bisectors(m.cell);
+    const {min,max}=a,d=m.cell.dimension,mid=(min+max)/2;
+    const start=point(a,min,min).slice(0,d);
+    const seed=nearest_node(m.cell,sides)(point(a,mid,mid).slice(0,d));
+    const queue=[seed],seen=new Set([seed.join()]),edges=[];
+    const cuts=sides.map(({normal,offset})=>({normal,offset,
+      u:dot(normal,a.u)*(max-min),v:dot(normal,a.v)*(max-min)}));
+    const eps=1e-10;
+    for (const centre of queue) {
+      const origin=M.sub(start,centre);
+      let poly=[[0,0],[1,0],[1,1],[0,1]];
+      for (const {normal,u,v} of cuts) {
+        const c=dot(origin,normal)-1;
+        const distance=([x,y])=>c+x*u+y*v;
+        const out=[];
+        let prev=poly.at(-1),dp=distance(prev);
+        for (const curr of poly) {
+          const dc=distance(curr);
+          if ((dp>eps)!==(dc>eps)) {
+            const t=Math.max(0,Math.min(1,dp/(dp-dc)));
+            out.push([prev[0]+t*(curr[0]-prev[0]),prev[1]+t*(curr[1]-prev[1])]);
+          }
+          if (dc<=eps) out.push(curr);
+          prev=curr;dp=dc;
+        }
+        poly=out;
+        if (!poly.length) break;
+      }
+      if (poly.length<3) continue;
+      for (let i=0;i<poly.length;i++) {
+        const x=poly[i],y=poly[(i+1)%poly.length];
+        if (Math.hypot(x[0]-y[0],x[1]-y[1])<eps) continue;
+        if (x.some((t,k)=>Math.abs(t-y[k])<eps&&(t<eps||t>1-eps))) continue;
+        edges.push([x,y]);
+      }
+      for (const {offset} of sides) {
+        const next=M.add(centre,offset),key=next.join();
+        if (!seen.has(key)) {seen.add(key);queue.push(next);}
+      }
+      // At extreme zoom-out, rasterize directly at preview resolution.
+      if (queue.length>budget) return null;
+    }
+    return edges;
   }
   function sampler(m,p) {
     const {L}=p,d=m.cell.dimension;
@@ -120,6 +171,6 @@ const Plane=(()=>{
     }
     return {plane:a,labels,corners,inverse};
   }
-  return {convert,point,nearest_node,sampler,pixel_lookup,axes};
+  return {convert,point,nearest_node,sampler,pixel_lookup,axes,zone_edges};
 })();
 if (typeof module!=='undefined') module.exports=Plane;

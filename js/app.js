@@ -52,13 +52,39 @@ function setValue(obj,path,value) {
   obj[last]=value;
 }
 function message(error) {
-  $('notice').hidden=!error;
-  $('notice').firstElementChild.textContent=error?.message || error || '';
+  const el=$('feedback');
+  el.hidden=!error;
+  el.textContent=error?.message || error || '';
+  el.className=error?'error':'';
 }
-let toastTimer;
-function toast(text) {
-  $('toast').textContent=text; $('toast').hidden=false;
-  clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,2600);
+function mark_invalid(input,error) {
+  const text=error.message||error;
+  input.setAttribute('aria-invalid','true');
+  input.setAttribute('aria-description',text);
+  input.dataset.tooltip??=input.title;
+  input.title=text;
+}
+function clear_invalid(input) {
+  input.removeAttribute('aria-invalid');
+  input.removeAttribute('aria-description');
+  if (input.dataset.tooltip!==undefined) {input.title=input.dataset.tooltip;delete input.dataset.tooltip;}
+}
+function field_error(fields,error,group) {
+  const controls=fields.map(path=>document.querySelector('input[data-set="'+path+'"]')).filter(Boolean);
+  if (!controls.length) return message(error);
+  for (const el of controls) mark_invalid(el,error);
+  // Keep plots unobstructed. Their editable limits carry the same explanation
+  // on hover and for screen readers.
+  const last=group==='plane.axes'?document.querySelector('[data-set="plane.v.2"]'):controls.at(-1);
+  const anchor=last.closest('.field,.vector,.path-row,.matrix,.site-table,.parameters,.order-settings');
+  if (!anchor) return;
+  const hint=document.createElement('p');
+  if (group) {
+    for (const other of document.querySelectorAll('.field-error')) if (other.dataset.group===group) other.remove();
+    hint.dataset.group=group;
+  }
+  hint.className='field-error';hint.textContent=error.message||error;
+  anchor.after(hint);
 }
 function download(name,data,type='text/plain') {
   const a=document.createElement('a');
@@ -92,7 +118,7 @@ function replace(next,reset=false,nextPlan=plan) {
   historyNext.length=0;
   model=next;plan=nextPlan;
   if (reset) {
-    tab='lattice';site=group=0;draft=first=pickedBond=null;
+    pending.clear();tab='lattice';site=group=0;draft=first=pickedBond=null;
     workspace='model';location.hash='model';
   }
   refreshShells();persist();render(reset);
@@ -103,6 +129,7 @@ function edit(change,refit=false) {
   if (refit) view.fit();
 }
 function undoRedo(undo) {
+  if (pending.size) {pending.clear();return render();}
   const [from,to]=undo?[historyBack,historyNext]:[historyNext,historyBack];
   if (!from.length) return;
   const previous=from.pop(),reset=model.cell.dimension!==previous.model.cell.dimension;
@@ -345,6 +372,7 @@ function showModel(reset=false) {
 }
 function render(reset=false) {
   if (minimum_job && (model!==minimum_job.model || workspace!=='model' || draft)) stop_minimum();
+  document.querySelectorAll('.field-error').forEach(el=>el.remove());
   message();$('tip').hidden=true;
   document.querySelectorAll('nav a').forEach(a=>{
     if (a.hash==='#'+workspace) a.setAttribute('aria-current','page');
@@ -358,9 +386,11 @@ function render(reset=false) {
   show_order_tools();
   if (editing) showModel(reset);
   else showCalculation();
+  restore_inputs();
 }
 
 function goTab(name) {
+  pending.clear();
   if (draft?.preview) view.fit();
   tab=name;draft=first=pickedBond=null;SymmetryUI.resetSelection();render();$('panel').scrollTop=0;
 }
@@ -436,6 +466,15 @@ function hover(hit,p) {
 function handleAction(action) {
   const [act,k]=action.split(':'),i=Number(k);
   const g=model.groups[group];
+  if (act==='resetCell') for (const key of ['cell.vectors','symmetry.params','units']) pending.delete(key);
+  if (act==='plane_axes') pending.delete('plane.axes');
+  if (act==='plane_basis'&&pending.has('plane.axes')) return guard_inputs();
+  if (act==='coords'&&pending.has('position')) return guard_inputs();
+  if (act==='resetField') pending.delete('sites.'+site+'.field');
+  if (act==='resetFrame') pending.delete('sites.'+site+'.frame');
+  if (act==='auto_colour'||act==='colour_scale'||act==='channel') pending.delete('c_range');
+  if (act==='reset_energy') pending.delete('y_range');
+  if (act==='fit_cut'||act==='reset_cut') pending.delete('cut_range');
   if (workspace!=='model') return calculationAction(act,k);
   if (act==='constraint' || model.symmetry && SymmetryUI.actions.includes(act)) return SymmetryUI.action(act,k);
   switch (act) {
@@ -569,12 +608,9 @@ function handleAction(action) {
     });
   }
 }
-function inputChanged(el) {
-  const path=el.dataset.set;
-  if (!path) return;
-  const value=el.classList.contains('num') ? readNumber(el.value) : el.value.trim();
-  if (el.classList.contains('num')) ensure(Number.isFinite(value),'Enter a finite number, fraction or expression.');
-  if (workspace!=='model') return calculationInput(path,value);
+function inputChanged(el,values) {
+  const [[path,value]]=Object.entries(values);
+  if (workspace!=='model') return calculationInput(path,value,values);
   if (path==='preset') {
     if (value) return startModel(value,model.spin);
     el.value=Model.preset(model);
@@ -590,7 +626,7 @@ function inputChanged(el) {
   }
   if (path.startsWith('draft.')) {
     if (path.startsWith('draft.link.')) first=null;
-    setValue(draft,path.slice(6),el.tagName==='SELECT'?Number(value):value);
+    for (const [key,v] of Object.entries(values)) setValue(draft,key.slice(6),el.tagName==='SELECT'?Number(v):v);
     render();
     if (draft.mode==='wyckoff'||draft.mode==='supercell') view.fit();
     return;
@@ -598,10 +634,15 @@ function inputChanged(el) {
   edit(next=>{
     if (path.startsWith('cell.')) next.cell.preset=Model.preset(model);
     if (path.startsWith('position.')) {
-      const s=next.sites[+path.split('.')[1]],frac=tab!=='sites'||coordinateMode==='fractional';
-      const p=frac?s.position:cartesian(next.cell,s.position);
-      p[Number(path.at(-1))]=value;s.position=frac?p:fractional(next.cell,p);
-    } else setValue(next,path,value);
+      const frac=tab!=='sites'||coordinateMode==='fractional';
+      const points=new Map();
+      for (const [key,v] of Object.entries(values)) {
+        const [,i,k]=key.split('.'),s=next.sites[i];
+        if (!points.has(i)) points.set(i,frac?s.position:cartesian(next.cell,s.position));
+        points.get(i)[k]=v;
+      }
+      for (const [i,p] of points) next.sites[i].position=frac?p:fractional(next.cell,p);
+    } else for (const [key,v] of Object.entries(values)) setValue(next,key,v);
   },/^(cell|position|symmetry\.(params|orbits))\./.test(path));
 }
 function read_direction(text) {
@@ -611,27 +652,120 @@ function read_direction(text) {
   const v=parts.map(readNumber);
   if (Model.triple(v)) return v;
 }
-$('panel').addEventListener('paste',e=>{
-  if (!e.target.closest('#direction')) return;
-  const order=read_direction(e.clipboardData.getData('text'));
-  if (!order) return;
-  e.preventDefault();
-  try {edit(m=>m.sites[site].order=order);}
-  catch(err) {render();message(err);}
+// Keep incomplete text separate from the valid model, plan and result.
+// Connected fields can pass through a singular or empty intermediate state.
+const pending=new Map();
+function input_group(path) {
+  if (!path) return;
+  if (/^plane\.(origin|u|v)\./.test(path)) return 'plane.axes';
+  if (/^cell\.vectors\./.test(path)) return 'cell.vectors';
+  if (/^symmetry\.params\./.test(path)) return 'symmetry.params';
+  if (/^symmetry\.orbits\.\d+\.xyz\./.test(path)) return 'wyckoff';
+  if (/^position\./.test(path)) return 'position';
+  if (/^sites\.\d+\.name$/.test(path)) return 'names';
+  if (/^sites\.\d+\.(order|field|frame)\./.test(path)) return path.split('.').slice(0,3).join('.');
+  if (/^groups\.\d+\.J\./.test(path)) return path.split('.').slice(0,3).join('.');
+  if (/^draft\.(repeat|vector|axis|link\.shift)\./.test(path)) return path.slice(0,-2);
+  if (path==='lo'||path==='hi') return 'energy';
+  return path.replace(/([._])(min|max)$/,'$1range');
+}
+function guard_inputs() {
+  const error=[...pending.values()].find(p=>p.error)?.error;
+  for (const button of document.querySelectorAll('button[data-edit-blocked]')) {
+    button.disabled=false;delete button.dataset.editBlocked;
+  }
+  if (!error) return;
+  for (const act of ['run','calculate','find_minimum','applySupercell','commitOrbit','commitGroup','applyLink']) {
+    const button=document.querySelector('[data-act="'+act+'"]');
+    if (button&&!button.disabled) {button.dataset.editBlocked='';button.disabled=true;}
+  }
+}
+function restore_inputs() {
+  if (!pending.size) return;
+  const visible=new Set();
+  for (const el of document.querySelectorAll('input[data-set]')) {
+    const path=el.dataset.set,group=input_group(path),entry=pending.get(group);
+    if (!entry || !Object.hasOwn(entry.fields,path)) continue;
+    visible.add(group);
+    if (el.value!==entry.fields[path]) el.value=entry.fields[path];
+    if (entry.error&&!entry.finished) mark_invalid(el,entry.error);
+  }
+  for (const [group,entry] of pending) {
+    if (!visible.has(group)) pending.delete(group);
+    else if (entry.error && entry.finished) field_error(Object.keys(entry.fields),entry.error,group);
+  }
+  guard_inputs();
+}
+function read_inputs(entry) {
+  const values={};
+  for (const [path,text] of Object.entries(entry.fields)) {
+    if (!entry.numeric) {values[path]=text.trim();continue;}
+    const value=readNumber(text);
+    ensure(Number.isFinite(value),'Enter a number, fraction or expression.');
+    values[path]=value;
+  }
+  return values;
+}
+function stage_input(el) {
+  const path=el.dataset.set,group=input_group(path);
+  const entry=pending.get(group)??{fields:{},numeric:el.classList.contains('num')};
+  if (entry.error) {
+    for (const input of document.querySelectorAll('input[aria-invalid]'))
+      if (input_group(input.dataset.set)===group) clear_invalid(input);
+    for (const hint of document.querySelectorAll('.field-error')) if (hint.dataset.group===group) hint.remove();
+    delete entry.error;delete entry.finished;
+    guard_inputs();
+  }
+  if (el.value===el.defaultValue) delete entry.fields[path];
+  else entry.fields[path]=el.value;
+  if (Object.keys(entry.fields).length) pending.set(group,entry);
+  else pending.delete(group);
+  // A quick check can colour the draft without touching the DOM tree, the
+  // saved plan, or the preview. In particular, never replace a focused input.
+  if (workspace==='calculation' && pending.has(group)) {
+    try {edited_plan(read_inputs(entry));}
+    catch (err) {entry.error=err;mark_invalid(el,err);guard_inputs();}
+  }
+}
+function commit_inputs(el) {
+  const group=input_group(el.dataset.set),entry=pending.get(group);
+  if (!entry) return;
+  pending.delete(group);
+  try {inputChanged(el,read_inputs(entry));}
+  catch (error) {
+    entry.error=error;entry.finished=true;pending.set(group,entry);
+    field_error(Object.keys(entry.fields),error,group);
+    guard_inputs();
+  }
+}
+document.addEventListener('input',e=>{
+  if (e.target.matches('input[data-set]')) stage_input(e.target);
 });
-// Treat the three components as one edit so Tab can traverse e.g. 1, 1, 1
-// before normalization. Preserve the exact values of any untouched entries.
-$('panel').addEventListener('focusout',e=>{
-  const row=e.target.closest('#direction');
-  if (!row || row.contains(e.relatedTarget)) return;
-  const inputs=[...row.querySelectorAll('input')];
-  if (inputs.every(el=>el.value===el.defaultValue)) return;
-  try {
-    const order=read_direction(e.target.value)||inputs.map((el,i)=>
-      el.value===el.defaultValue?model.sites[site].order[i]:readNumber(el.value));
-    ensure(Model.triple(order),'Enter a finite direction.');
-    edit(m=>m.sites[site].order=order);
-  } catch (err) {render();message(err);}
+document.addEventListener('focusout',e=>{
+  const el=e.target;
+  if (!el.matches('input[data-set]')||!el.isConnected) return;
+  const group=input_group(el.dataset.set);
+  if (el.closest('.vector') && pending.get(group)?.fields[el.dataset.set]) {
+    const vector=read_direction(el.value);
+    if (vector) fill_vector(el,vector);
+  }
+  if (group===input_group(e.relatedTarget?.dataset?.set)) return;
+  commit_inputs(el);
+});
+function fill_vector(el,values) {
+  const inputs=[...el.closest('.vector').querySelectorAll('input')];
+  if (inputs.some((input,i)=>input.disabled&&values[i]!==0)) return false;
+  inputs.forEach((input,i)=>{
+    if (!input.disabled) {input.value=String(values[i]);stage_input(input);}
+  });
+  return true;
+}
+$('panel').addEventListener('paste',e=>{
+  if (!e.target.closest('.vector')) return;
+  const values=read_direction(e.clipboardData.getData('text'));
+  if (!values||!fill_vector(e.target,values)) return;
+  e.preventDefault();
+  commit_inputs(e.target);
 });
 $('panel').addEventListener('focusin',e=>{
   const row=e.target.closest('[data-site]');
@@ -645,22 +779,21 @@ $('panel').onclick=e=>{
   if (row && !e.target.closest('button,input')) selectSite(+row.dataset.site);
 };
 $('panel').onchange=e=>{
-  if (e.target.closest('#direction')) return;
-  try {inputChanged(e.target);}
-  catch (err) {
-    // A rejected change restores the previous plan. Cancel any pending
-    // Run click so we never compute with the value that was just rejected.
-    if (workspace==='calculation') $('foot').replaceChildren();
-    render();e.target.value=e.target.defaultValue;message(err);
-  }
+  const el=e.target;
+  if (el.tagName!=='SELECT'||!el.dataset.set) return;
+  try {inputChanged(el,{[el.dataset.set]:el.value});}
+  catch (err) {render();message(err);}
 };
 $('panel').onkeydown=e=>{
-  if (e.key==='Enter' && e.target.tagName==='INPUT') {e.preventDefault();e.target.blur();}
-  if (e.key==='Escape' && e.target.tagName==='INPUT') {
+  if (e.target.tagName!=='INPUT'||e.isComposing) return;
+  if (e.key==='Enter') {e.preventDefault();e.target.blur();}
+  if (e.key==='Escape') {
     e.stopPropagation();
-    const row=e.target.closest('#direction');
-    for (const el of row?row.querySelectorAll('input'):[e.target]) el.value=el.defaultValue;
-    e.target.blur();
+    const group=input_group(e.target.dataset.set);
+    pending.delete(group);
+    for (const el of document.querySelectorAll('input[data-set]'))
+      if (input_group(el.dataset.set)===group) {el.value=el.defaultValue;clear_invalid(el);}
+    e.target.blur();render();
   }
 };
 document.addEventListener('click',e=>{
@@ -671,7 +804,6 @@ document.addEventListener('click',e=>{
   const close=e.target.closest('[data-close]');
   if (close) close.closest('dialog').close();
 });
-$('notice').querySelector('button').onclick=()=>message();
 $('fit').onclick=()=>view.fit();
 $('expand').onclick=()=>document.querySelector('main').classList.toggle('expanded');
 $('repeat').onchange=e=>{view.options.repeat=+e.target.value;view.fit();};
@@ -694,6 +826,7 @@ resize.ondblclick=()=>document.documentElement.style.removeProperty('--side');
 resize.onkeydown=e=>{if (['ArrowRight','ArrowLeft'].includes(e.key)) setWidth(document.querySelector('aside').clientWidth+(e.key==='ArrowLeft'?15:-15));};
 window.addEventListener('keydown',e=>{
   if (e.key==='Escape') {
+    if (pending.size) {pending.clear();return render();}
     document.querySelector('main').classList.remove('expanded');
     if (draft && workspace==='model') goTab(tab);
   }
@@ -778,13 +911,14 @@ function startModel(id,spin) {
 $('templates').onclick=e=>{const el=e.target.closest('[data-model]');if(el)startModel(el.dataset.model);};
 $('blank').onclick=()=>startModel('blank');
 $('save').onclick=()=>{
+  if (pending.size && workspace!=='results') return guard_inputs();
   const menu=$('menu');
   menu.innerHTML='<button id="project">'+icon('save')+' Model and plan (.json)</button><button id="native">'+icon('save')+' Solver cell (.txt)</button>';
   menu.showPopover();
   $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:3,model,plan},null,2),'application/json');};
   $('native').onclick=()=>{
     menu.hidePopover();
-    try {download(slug(model.name)+'.txt',Model.native(model));toast('Cell saved. Use −S '+model.spin+' for the spin length.');}
+    try {download(slug(model.name)+'.txt',Model.native(model));}
     catch(e) {message(e);}
   };
 };
@@ -800,13 +934,14 @@ async function openFile(file) {
   if (!file) return;
   try {
     const p=readProject(await file.text());
-    replace(p.model,true,p.plan);toast('Opened '+file.name);
+    replace(p.model,true,p.plan);
   } catch(e) {message('Could not open model. '+e.message);}
 }
 $('file').onchange=e=>{openFile(e.target.files[0]);e.target.value='';};
 window.addEventListener('dragover',e=>e.preventDefault());
 window.addEventListener('drop',e=>{e.preventDefault();openFile(e.dataTransfer.files[0]);});
 function route() {
+  pending.clear();
   const requested=location.hash.slice(1);
   workspace=['model','calculation','results'].includes(requested)?requested:'model';
   document.querySelector('main').classList.remove('expanded');
