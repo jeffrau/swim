@@ -11,7 +11,7 @@ function defaultPlan(id) {
   // Leave room above the easy-axis starter bands. A custom Hamiltonian
   // keeps the user's requested range when they change an exchange.
   const hi=({chain:2.5,ladder:4,honeycomb:2.5,kagome:4,diamond:3,cubic:7,bcc:10,fcc:10,hexagonal:8})[id]??5;
-  return {spin:.5,kind:'path',mode:'inelastic',channel:'neutron',path,
+  return {kind:'path',mode:'inelastic',channel:'neutron',path,
     plane:{origin:[0,0,0],u:[1,0,0],v:[0,1,0],min:-1,max:1,n:25},
     powder:{min:.1,max:7,n:49,angles:48},lo:0,hi,nw:200,delta:.035,L:id==='honeycomb'?36:['fcc','diamond','pyrochlore','bcc'].includes(id)?8:6};
 }
@@ -30,7 +30,7 @@ function change_geometry(plan,kind) {
 function validatePlan(p) {
   const {ensure,triple,cross,norm}=Model;
   const bounded=(x,lo,hi=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
-  ensure(Number.isFinite(p.spin)&&p.spin>0,'Spin length must be positive.');
+  delete p.spin;
   ensure(p.pinning===undefined || (Number.isFinite(p.pinning)&&p.pinning>=0),'Pinning must be a nonnegative energy.');
   // Display settings are local to the viewer. New calculations start linear.
   delete p.intensity;
@@ -263,7 +263,7 @@ function spectrum_cell(m,p) {
     try {inverse_transpose=Model.reciprocal({vectors:s.frame});}
     catch {throw Error('Order pinning requires invertible site frames. Check site '+s.name+'.');}
     const n=Model.unit(s.order);
-    const shift=inverse_transpose.map(row=>Model.dot(row,n)*p.pinning*p.spin);
+    const shift=inverse_transpose.map(row=>Model.dot(row,n)*p.pinning*m.spin);
     s.field=Model.add(s.field,shift);
   }
   return Model.native(cell);
@@ -275,7 +275,7 @@ async function spectrumRun(m,p,job,progress) {
   const path=p.kind==='path'?pathSamples(m,p):null;
   const layout=path?null:await map_layout(m,p,progress);
   const {L,lo,hi,nw,delta}=p;
-  const worker=new SpinWaveSolver({custom:spectrum_cell(m,p),S:p.spin,L,lo,hi,nw,delta});
+  const worker=new SpinWaveSolver({custom:spectrum_cell(m,p),S:m.spin,L,lo,hi,nw,delta});
   job.worker=worker;
   try {
     if (layout) return await map_spectrum(p,layout,worker,progress);

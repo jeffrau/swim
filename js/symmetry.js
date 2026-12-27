@@ -268,10 +268,10 @@ function removeOrbit(m,i) {
     ref.a=map[ref.a];ref.b=map[ref.b];return true;
   });
 }
-function create(d,number) {
+function create(d,number,spin=.5) {
   const info=tables[d][number];
   const symmetry={number,orbits:[],terms:[],params:defaults(d,info)};
-  return rebuild({name:info.hm.replaceAll(' ', '')+' model',units:1,
+  return rebuild({name:info.hm.replaceAll(' ', '')+' model',spin,units:1,
     cell:{dimension:d},symmetry,sites:[],groups:[]});
 }
 function detach(model) {

@@ -1,7 +1,8 @@
 "use strict";
 // One editor link represents a pair of directed native terms. The cell is
 // periodic, so a translated endpoint uses the same local spin as its basis site.
-function classical_cell(model,spin) {
+function classical_cell(model) {
+  const {spin}=model;
   const M=typeof module!=='undefined'?require('./model.js'):Model;
   const order=model.sites.flatMap(s=>M.unit(s.order));
   const field=model.sites.flatMap(s=>M.transpose(s.frame).map(v=>-spin*M.dot(v,s.field)));

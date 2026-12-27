@@ -17,7 +17,7 @@ function inspect(i) {
   render();
 }
 function start(d,n,seed) {
-  const next=S.create(d,n),data=S.byModel(next);
+  const next=S.create(d,n,model.spin),data=S.byModel(next);
   next.name=label(data)+' model';
   if (seed) {
     next.symmetry.orbits.push(newOrbit(seeds[seed][1]));
@@ -207,7 +207,7 @@ function action(act,k) {
     }
     case 'dim': {
       if (+k===d) return;
-      if (+k===1) return startModel('chain');
+      if (+k===1) return startModel('chain',model.spin);
       return start(+k,+k===2?61:221);
     }
     case 'resetCell':return edit(m=>{m.symmetry.params=S.defaults(d,info());m.units=1;},true);

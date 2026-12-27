@@ -13,21 +13,23 @@ function domain_label(order,index) {
 
 function show_order_tools() {
   const pane=$('order-tools');
-  pane.hidden=workspace!=='model' || !!draft || !model.sites.length;
-  if (pane.hidden) return;
-  const info=minima.get(model),result=info?.spin===plan.spin?info:null;
+  pane.hidden=workspace!=='model' || !!draft;
+  if (pane.hidden) {pane.replaceChildren();return;}
+  const result=minima.get(model);
   const active=minimum_job?.visible,view=domain_views.get(model);
   const can_run=model.groups.length || model.sites.some(s=>norm(s.field));
   const status=active?'<span id="relaxing">Finding minimum…</span>':
-    result?'<span class="minimum-info" title="Local search · S = '+fmt(result.spin)+' · Residual '+result.residual.toExponential(2)+'">'+
-      result.message+' · <i>E</i> = '+Number(result.energy.toPrecision(7))+' meV/cell</span>':
-    'Classical order · <i>S</i> = '+fmt(plan.spin);
+    result?'<span class="minimum-info" title="Local search · S = '+fmt(model.spin)+' · Residual '+result.residual.toExponential(2)+'">'+
+      result.message+'<span class="minimum-energy"><i>E</i> = '+Number(result.energy.toPrecision(7))+' meV/cell</span></span>':
+    '';
   let html='<div class="row"><h2>Magnetic order</h2><div class="inline">'+
-    btn('domains','Domains','small','aria-expanded="'+!!view+'" '+(active?'disabled':''))+
+    btn('domains','Domains','small','aria-expanded="'+!!view+'" '+(active||!model.sites.length?'disabled':''))+
     (active?btn('stop_minimum','Stop','small search'):
       btn('find_minimum','Find minimum','small search',(can_run?'':'disabled ')+
         'title="Relax the periodic spin order from five starting points"'))+
-    '</div></div><div class="order-status muted" role="status">'+status+'</div>';
+    '</div></div><div class="row order-settings">'+
+    '<label class="inline">Spin length <i>S</i>'+num('spin',model.spin,'Spin length',!!active)+'</label>'+
+    '<div class="order-status muted" role="status">'+status+'</div></div>';
   if (view) {
     const {orders,index,operations,reverse,zero}=view,n=orders.length;
     const description=operations?plural(operations,'spatial operation')+' preserve'+(operations===1?'s':'')+' the model':
@@ -69,7 +71,9 @@ function select_domain(delta) {
   if (info) minima.set(next,{...info,message:'Symmetry-related order'});
   replace(next);
 }
+document.getElementById('order-tools').onkeydown=e=>$('panel').onkeydown(e);
 document.getElementById('order-tools').onchange=e=>{
+  if (e.target.dataset.set==='spin') return $('panel').onchange(e);
   try {
     if (e.target.id==='domain-index') select_domain(Number(e.target.value)-domain_views.get(model).index);
     if (e.target.id==='reverse-domains') open_domains(e.target.checked);
@@ -83,14 +87,14 @@ function stop_minimum() {
 }
 function find_minimum() {
   if (minimum_job || draft) return;
-  const cell=classical_cell(model,plan.spin);
+  const cell=classical_cell(model);
   const source=minimize_order.toString()+'\nself.onmessage=({data})=>{'+
     'try {const result=minimize_order(data,(start,count)=>postMessage({start,count}));postMessage({result});}'+
     'catch(e){postMessage({error:e.message});}}';
   const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
   let worker;
   try {worker=new Worker(url);} finally {URL.revokeObjectURL(url);}
-  const job=minimum_job={worker,model,spin:plan.spin};
+  const job=minimum_job={worker,model};
   // Fast jobs should make just one visible edit. Longer jobs update only
   // the fixed order controls, leaving the editor, camera and focus alone.
   job.timer=setTimeout(()=>{
@@ -99,7 +103,7 @@ function find_minimum() {
   function finish(result,error) {
     if (job!==minimum_job) return;
     stop_minimum();
-    if (job.model!==model || job.spin!==plan.spin) return;
+    if (job.model!==model) return;
     if (error) {show_order_tools();message(error);return;}
     const {order,initial_energy,energy,residual,converged}=result;
     if (!converged || energy>initial_energy+Math.abs(initial_energy)*1e-12) {
@@ -111,7 +115,7 @@ function find_minimum() {
       const changed=order.some((v,i)=>Math.abs(v-cell.order[i])>1e-13);
       const next=changed?clone(model):model;
       if (changed) next.sites.forEach((s,i)=>s.order=order.slice(3*i,3*i+3));
-      minima.set(next,{spin:job.spin,energy,residual,message:changed?'Order updated':'Order unchanged'});
+      minima.set(next,{energy,residual,message:changed?'Order updated':'Order unchanged'});
       const view=domain_views.get(model);
       if (changed && view) domain_views.set(next,{...Domains.orbit(next,view.reverse),base:next,reverse:view.reverse,index:0});
       if (changed) replace(next);

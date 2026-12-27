@@ -75,7 +75,7 @@ let shells=[],shellError='';
 const view=latticeView($('lattice'),pick,hover);
 const bondCount=(m=model)=>m.groups.reduce((total,g)=>total+g.links.length,0);
 function persist() {
-  try {localStorage.setItem(storage,JSON.stringify({version:2,model,plan}));saved=true;}
+  try {localStorage.setItem(storage,JSON.stringify({version:3,model,plan}));saved=true;}
   catch {saved=false;}
 }
 function refreshShells() {
@@ -344,7 +344,7 @@ function showModel(reset=false) {
   $('repeat').value=view.options.repeat;
 }
 function render(reset=false) {
-  if (minimum_job && (model!==minimum_job.model || workspace!=='model' || draft || minimum_job.spin!==plan.spin)) stop_minimum();
+  if (minimum_job && (model!==minimum_job.model || workspace!=='model' || draft)) stop_minimum();
   message();$('tip').hidden=true;
   document.querySelectorAll('nav a').forEach(a=>{
     if (a.hash==='#'+workspace) a.setAttribute('aria-current','page');
@@ -453,7 +453,7 @@ function handleAction(action) {
     case 'calculate': ensure(model.sites.length,'Add a site before planning a calculation.');location.hash='calculation';return;
     case 'dim': {
       if (i===model.cell.dimension) return;
-      if (starterId()) return startModel(Model.presets[i][0]);
+      if (starterId()) return startModel(Model.presets[i][0],model.spin);
       const next=clone(model);
       const {cell}=next;
       cell.dimension=i;
@@ -576,7 +576,7 @@ function inputChanged(el) {
   if (el.classList.contains('num')) ensure(Number.isFinite(value),'Enter a finite number, fraction or expression.');
   if (workspace!=='model') return calculationInput(path,value);
   if (path==='preset') {
-    if (value) return startModel(value);
+    if (value) return startModel(value,model.spin);
     el.value=Model.preset(model);
     return;
   }
@@ -745,7 +745,7 @@ $('examples').onclick=()=>{
       '<button data-model="'+id+'">'+thumbnail(id)+name+'</button>').join('');
     $('example-list').innerHTML=Examples.entries.map(e=>
       '<button data-example="'+e.id+'"><img src="previews/'+e.id+'.png" alt="">'+
-      '<span><b>'+esc(e.name)+'</b><span class="example-meta">'+esc(e.subtitle)+' · <i>S</i> = '+fmt(e.plan.spin)+'</span>'+
+      '<span><b>'+esc(e.name)+'</b><span class="example-meta">'+esc(e.subtitle)+' · <i>S</i> = '+fmt(e.spin)+'</span>'+
       '<span class="example-cue">'+esc(e.cue)+'</span></span></button>').join('');
     $('sources').insertAdjacentHTML('beforeend',
       '<p>Each model includes a symmetry group, spin directions and an editable neutron path. The previews use the same linear intensity limits as the results.</p>'+
@@ -768,12 +768,12 @@ function starterId() {
   if (model.symmetry) return;
   const id=Object.keys(Model.lattices).find(key=>model.name.startsWith(Model.lattices[key][0]+' '));
   if (!id) return;
-  const start=Model.template(id);
+  const start=Model.template(id,model.spin);
   start.cell.preset=model.cell.preset;
   if (JSON.stringify(start)===JSON.stringify(model)) return id;
 }
-function startModel(id) {
-  $('library').close();replace(Model.template(id),true,defaultPlan(id));$('panel').scrollTop=0;
+function startModel(id,spin) {
+  $('library').close();replace(Model.template(id,spin),true,defaultPlan(id));$('panel').scrollTop=0;
 }
 $('templates').onclick=e=>{const el=e.target.closest('[data-model]');if(el)startModel(el.dataset.model);};
 $('blank').onclick=()=>startModel('blank');
@@ -781,22 +781,19 @@ $('save').onclick=()=>{
   const menu=$('menu');
   menu.innerHTML='<button id="project">'+icon('save')+' Model and plan (.json)</button><button id="native">'+icon('save')+' Solver cell (.txt)</button>';
   menu.showPopover();
-  $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:2,model,plan},null,2),'application/json');};
+  $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:3,model,plan},null,2),'application/json');};
   $('native').onclick=()=>{
     menu.hidePopover();
-    try {download(slug(model.name)+'.txt',Model.native(model));toast('Cell saved. Use −S '+plan.spin+' for the spin length.');}
+    try {download(slug(model.name)+'.txt',Model.native(model));toast('Cell saved. Use −S '+model.spin+' for the spin length.');}
     catch(e) {message(e);}
   };
 };
 $('open').onclick=()=>$('file').click();
 function readProject(json) {
   const data=JSON.parse(json);
-  ensure(data.version===1||data.version===2,'Open a Vertex model and plan (.json).');
-  if (data.version===1) {
-    data.plan.spin=data.model.spin;
-    delete data.model.spin;
-    for (const s of data.model.sites) delete s.color;
-  }
+  ensure([1,2,3].includes(data.version),'Open a Vertex model and plan (.json).');
+  if (data.version===1) for (const s of data.model.sites) delete s.color;
+  if (data.version===2) data.model.spin=data.plan.spin;
   return {model:data.model?.symmetry?Symmetry.rebuild(data.model):Model.validate(data.model),plan:validatePlan(data.plan)};
 }
 async function openFile(file) {

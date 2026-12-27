@@ -177,9 +177,9 @@ function site(i, position) {
     position:[...position], order:[0,0,1], frame:clone(identity), field:[0,0,0] };
 }
 
-function template(id) {
+function template(id,spin=.5) {
   const [name,dimension,vectors,positions] = lattices[id==='blank'?'square':id];
-  const m = {name, units:1, cell:{dimension, vectors:clone(vectors)}, sites:[], groups:[]};
+  const m = {name, spin, units:1, cell:{dimension, vectors:clone(vectors)}, sites:[], groups:[]};
   if (presets[dimension].includes(id)) m.cell.preset=id;
   if (id==='blank') { m.name='Untitled model'; return m; }
   m.sites = positions.map((p,i)=>site(i,p));
@@ -206,6 +206,7 @@ const named = s => typeof s==='string' && s.trim().length && s.length<=80;
 function validate(m) {
   const {name,units,sites,groups,cell} = m;
   ensure(named(name),'Give the model a name.');
+  ensure(Number.isFinite(m.spin)&&m.spin>0,'Spin length must be positive.');
   ensure(Number.isFinite(units) && units>0,'Length unit must be positive.');
   ensure(cell && [1,2,3].includes(cell.dimension) && tensor(cell.vectors),'Invalid lattice vectors.');
   const dim=cell.dimension;

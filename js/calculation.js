@@ -57,8 +57,7 @@ function sampling_note(p) {
 function measurePanel() {
   const p=plan;
   let html=block('Measurement',
-    field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection'))+
-    field('Spin length <i>S</i>',num('spin',p.spin,'Spin length')));
+    field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection')));
   if (p.kind==='path') {
     const rows=p.path.map(([name,...point],i)=>'<div class="path-row">'+textBox('path.'+i+'.0',name,'Label '+(i+1),20)+
       point.map((v,j)=>num('path.'+i+'.'+(j+1),v,'Point '+(i+1)+' '+'hkl'[j])).join('')+
@@ -211,8 +210,16 @@ function calculationAction(act,key) {
   }
 }
 function progress_bar() {
-  return '<div class="run-progress"><div class="row"><span id="progress-label"></span><b id="percent"></b></div>'+
+  return '<div class="run-progress"><div class="row"><span id="progress-label"></span><span class="progress-time"><b id="percent"></b><span id="eta" title="Estimated time remaining based on this run"></span></span></div>'+
     '<progress id="progress" aria-label="Calculation progress"></progress></div>'+btn('stop','Stop','primary');
+}
+function remaining_time(ms) {
+  if (ms<1000) return '<1 s';
+  const seconds=Math.ceil(ms/1000);
+  if (seconds<60) return seconds+' s';
+  const minutes=Math.floor(seconds/60);
+  if (minutes<60) return minutes+'m '+seconds%60+'s';
+  return Math.floor(minutes/60)+'h '+minutes%60+'m';
 }
 function show_progress(job) {
   const bar=$('progress');
@@ -223,6 +230,7 @@ function show_progress(job) {
   }
   bar.max=job.total;bar.value=job.done;
   $('percent').textContent=Math.floor(100*job.done/job.total)+'%';
+  $('eta').textContent=job.remaining>0?' · '+remaining_time(job.remaining)+' left':'';
   const unit=job.plan.kind==='path'?'points':'grid points';
   $('progress-label').textContent=job.done.toLocaleString()+' / '+job.total.toLocaleString()+' '+unit;
 }
@@ -233,7 +241,15 @@ async function run() {
   running=job;render();
   let last=performance.now();
   async function progress(n,total) {
-    if (!job.total || n===total || performance.now()-last>32) {
+    // The first point includes model preparation. Time only subsequent
+    // completed points, ignoring setup and repeated interpolation updates.
+    const now=performance.now();
+    if (n>0 && n!==job.timed) {
+      job.timed=n;
+      if (n===1) job.first_at=now;
+      else job.remaining=(now-job.first_at)*(total-n)/(n-1);
+    }
+    if ((total && (!job.total || n===total)) || now-last>32) {
       job.done=n;job.total=total;show_progress(job);
       await new Promise(resolve=>setTimeout(resolve,0));
       last=performance.now();
@@ -316,7 +332,7 @@ function showCalculation() {
     patch(panel,block('Calculation',
       (stale?'<p class="error">The model or plan has changed since this run.</p>':'')+precisionNote(result.model,p)+
       '<h3>'+esc(result.model.name)+'</h3><p>'+geometries[p.kind]+' · '+projections[p.channel]+'</p>'+
-      '<p class="hint"><i>S</i> = '+fmt(p.spin)+' · '+samples(result.model,p)+'</p>'+
+      '<p class="hint"><i>S</i> = '+fmt(result.model.spin)+' · '+samples(result.model,p)+'</p>'+
       '<p class="hint">L = '+p.L+' · '+p.nw+' energies · δ = '+p.delta+' meV</p>'+
       (path?'':'<p class="hint">'+(p.kind==='plane'?'Integrated over ':'Energy window ')+p.lo+' – '+p.hi+' meV · '+result.solves.toLocaleString()+' grid points</p>')+
       (p.pinning?'<p class="hint">Pinning '+p.pinning+' meV · Check low-energy features against smaller pinning.</p>':''))+
@@ -333,28 +349,28 @@ function showCalculation() {
   axis_controls();Cut.setup();
   requestAnimationFrame(drawPlot);
 }
-function site_results({model,plan,expectations}) {
+function site_results({model,expectations}) {
   if (!expectations) return '<p class="hint">Reload with the current worker to see site averages.</p>';
   const number=v=>Math.abs(v)<1e-12?'0':String(Number(v.toPrecision(6)));
   const complex=([r,i])=>number(i)==='0'?number(r):number(r)+(i<0?' − ':' + ')+number(Math.abs(i))+'i';
   const rows=expectations.map(({density,one,pair},i)=>{
-    const name=esc(model.sites[i].name),spin=plan.spin-density;
+    const name=esc(model.sites[i].name),spin=model.spin-density;
     return '<details class="site-result"><summary><b>'+name+'</b><span>'+number(density)+'</span><span>'+number(spin)+'</span></summary>'+
       '<div class="mode-row"><span>⟨a⟩</span><span>'+complex(one)+'</span></div>'+
       '<div class="mode-row"><span>⟨aa⟩</span><span>'+complex(pair)+'</span></div>'+
-      '<div class="mode-row"><span>⟨S∥⟩ / S</span><span>'+number(spin/plan.spin)+'</span></div></details>';
+      '<div class="mode-row"><span>⟨S∥⟩ / S</span><span>'+number(spin/model.spin)+'</span></div></details>';
   }).join('');
   return block('Ordered spin','<div class="site-head"><span>Site</span><span>ΔS = ⟨a†a⟩</span><span>S − ΔS</span></div>'+rows+
     '<p class="hint">Zero-point reduction along each local order direction, in spin units. Expand a site for its boson averages.</p>'+
-    (expectations.some(e=>e.density>=plan.spin)?'<p class="error">The reduction reaches or exceeds S. Check the assumed order and spin-wave approximation.</p>':''),
+    (expectations.some(e=>e.density>=model.spin)?'<p class="error">The reduction reaches or exceeds S. Check the assumed order and spin-wave approximation.</p>':''),
     btn('site_csv','CSV','small','title="Export per-site spin and boson averages"'));
 }
 function save_sites() {
-  const {model,plan,expectations}=result;
+  const {model,expectations}=result;
   const rows=['site,S,delta_S,ordered_spin,ordered_fraction,one_real,one_imag,pair_real,pair_imag'];
   for (const [i,{density,one,pair}] of expectations.entries()) {
-    const spin=plan.spin-density;
-    rows.push(['"'+model.sites[i].name.replaceAll('"','""')+'"',plan.spin,density,spin,spin/plan.spin,...one,...pair].join(','));
+    const spin=model.spin-density;
+    rows.push(['"'+model.sites[i].name.replaceAll('"','""')+'"',model.spin,density,spin,spin/model.spin,...one,...pair].join(','));
   }
   download(slug(model.name)+'-sites.csv',new Blob([rows.join('\n')+'\n'],{type:'text/csv'}));
 }
