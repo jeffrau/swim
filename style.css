@@ -467,8 +467,6 @@ dialog::backdrop {background:#1d1d1d40}
 #directions input::-webkit-color-swatch-wrapper {padding:0}
 #directions input::-webkit-color-swatch {border:0;border-radius:50%}
 #directions input::-moz-color-swatch {border:0;border-radius:50%}
-.axis-key {display:grid;grid-template-columns:1fr 1fr;gap:3px 12px}
-.axis-key span::before {content:'';display:inline-block;border-radius:50%;background:var(--color);width:10px;height:10px;margin-right:4px}
 #visibility .inline:has([data-layer]) {gap:7px 13px}
 @container (max-width:1070px) {.gestures {display:none}}
 @container (max-width:580px) {

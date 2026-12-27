@@ -34,21 +34,12 @@ const Sublattices=(()=>{
     const rank=x=>Math.round(x*1e7);
     groups.sort((a,b)=>b.members.length-a.members.length || rank(b.v[2])-rank(a.v[2]) ||
       rank(b.v[0])-rank(a.v[0]) || rank(b.v[1])-rank(a.v[1]));
-    groups.forEach((g,i)=>g.color=groups.length>6?axis_colour(g.v):custom.get(g.id)||palette[i]);
+    groups.forEach((g,i)=>g.color=groups.length>palette.length?axis_colour(g.v):custom.get(g.id)||palette[i]);
     return {groups,by_site};
   }
   function legend(el,groups,show,refresh) {
-    el.replaceChildren();el.hidden=!show||groups.length<2;
+    el.replaceChildren();el.hidden=!show||groups.length<2||groups.length>palette.length;
     if (el.hidden) return;
-    if (groups.length>6) {
-      const key=document.createElement('div');key.className='axis-key';
-      pairs.forEach((pair,i)=>pair.forEach((color,sign)=>{
-        const span=document.createElement('span');
-        span.style.setProperty('--color',color);
-        span.textContent=(sign?'−':'+')+'xyz'[i];key.append(span);
-      }));
-      el.append(key);return;
-    }
     for (const g of groups) {
       const row=document.createElement('label'),swatch=document.createElement('input');
       const vector='('+g.v.map(x=>Number(x.toFixed(2))).join(', ')+')';
