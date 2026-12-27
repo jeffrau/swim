@@ -4,6 +4,7 @@
 const Sublattices=(()=>{
   const M=typeof module!=='undefined'?require('./model.js'):Model;
   const palette=['#c62828','#1f62c9','#009e73','#e69f00','#cc79a7','#56b4e9'];
+  const moment_colour=(group,coloured)=>coloured?group.color:palette[0];
   const pairs=[['#c62828','#1f62c9'],['#e69f00','#7b3294'],['#d01c8b','#009e73']];
   const linear=x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4;
   const srgb=x=>x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055;
@@ -86,7 +87,7 @@ const Sublattices=(()=>{
       }
       for (const g of groups) {
         const to=screen(g.v),base=screen(M.mul(g.v,.78));
-        const color=coloured?g.color:'#414141';
+        const color=moment_colour(g,coloured);
         solids.cylinder(centre,base,r*.036,color,null);
         solids.cylinder(base,to,r*.086,color,null,true);
       }
@@ -94,6 +95,6 @@ const Sublattices=(()=>{
       solids.present();
     };
   }
-  return {classify,axis_colour,legend,common_origin};
+  return {classify,axis_colour,legend,common_origin,moment_colour};
 })();
 if(typeof module!=='undefined') module.exports=Sublattices;

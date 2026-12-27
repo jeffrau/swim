@@ -204,7 +204,7 @@ function sitesPanel() {
 function orderSection() {
   const s=model.sites[site];
   const colours=Sublattices.classify(model.sites);
-  const color=view.options.sublattices&&colours.groups.length>1?colours.by_site[site].color:'#414141';
+  const color=Sublattices.moment_colour(colours.by_site[site],view.options.sublattices&&colours.groups.length>1);
   const direction=vector('sites.'+site+'.order',s.order,'n');
   return block('Magnetic order <span class="order-name" style="--color:'+color+'">'+esc(s.name)+'</span>',
     '<div id="direction" title="Enter three components or paste a vector. Press Enter to normalize.">'+axisLabels()+direction+'</div>',
@@ -316,6 +316,7 @@ function showModel(reset=false) {
     '<span class="status">'+(saved?'Saved locally':'In memory')+'</span></div>'+btn('calculate','Plan calculation '+icon('arrow'),'primary'));
   patch($('panel'),({lattice:latticePanel,sites:sitesPanel,exchanges:exchangesPanel})[tab]());
   const displayed=draft?.preview||model;
+  $('field-toggle').hidden=!displayed.sites.some(s=>norm(s.field)>0);
   $('title').textContent=displayed.name;
   const select={};
   if (tab==='sites' && !draft) select.site=site;
@@ -397,6 +398,10 @@ function pick(hit) {
   if (hit?.n) {
     selectSite(hit.n.i,hit.spin);
     if (hit.label) $('panel').querySelector('[data-set="sites.'+site+'.name"]')?.select();
+    if (hit.field) {
+      const input=$('panel').querySelector('[data-set="sites.'+site+'.field.0"]');
+      input?.select();input?.scrollIntoView({block:'nearest'});
+    }
   }
   else if (hit?.rod) {
     const {index,link,a}=hit.rod;

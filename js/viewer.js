@@ -44,10 +44,19 @@ function site_vectors(site,selected) {
   if (selected) transpose(site.frame).forEach((v,i)=>{
     if (norm(v)) arrows.push({axis:i,v:unit(v),color:['#c62828','#707070','#242424'][i]});
   });
-  if (norm(site.field)) arrows.push({field:true,v:unit(site.field),color:'#b52020'});
+  if (norm(site.field)) arrows.push({field:true,v:unit(site.field),color:'#272727'});
   return arrows;
 }
-if(typeof module!=='undefined') module.exports={lattice_patch,layer_fade,site_vectors};
+// Keep a parallel or antiparallel field clear of the solid spin arrow.
+// The start and end remain on the field ray through the centre of the site.
+function field_span(site,size,spin_half) {
+  const {unit,dot}=typeof module!=='undefined'?require('./model.js'):Model;
+  const parallel=spin_half && Math.abs(dot(unit(site.order),unit(site.field)))>1-1e-7;
+  const start=size*(parallel?spin_half:.145)+4;
+  const length=Math.max(50,Math.min(size*.8,215));
+  return [start,Math.max(length,start+36)];
+}
+if(typeof module!=='undefined') module.exports={lattice_patch,layer_fade,site_vectors,field_span};
 
 // Orthographic projection in model units. Keep the drawing and picking geometry together.
 function latticeView(canvas, onPick, onHover) {
@@ -58,7 +67,7 @@ function latticeView(canvas, onPick, onHover) {
   function hit(p) {
     return label_boxes.find(box=>Math.abs(p[0]-box.x)<=box.half && Math.abs(p[1]-box.y)<=10) || solids.hit(p);
   }
-  const options={cell:true, spins:true, bonds:true, labels:true, sublattices:true, origin:true, repeat:0};
+  const options={cell:true, spins:true, fields:true, bonds:true, labels:true, sublattices:true, origin:true, repeat:0};
   let directions;
   let model, selection={}, yaw, elevation, zoom, pan, hover, queued=false;
   let fitScale, center, spacing, ratio, extentKey;
@@ -137,27 +146,31 @@ function latticeView(canvas, onPick, onHover) {
   }
   // Like Vista's triad, keep the axes in front of a collinear spin. Use a
   // common depth above the lattice for both WebGL and software rendering.
-  function draw_vectors(nodes,size) {
+  function draw_vectors(nodes,size,spin_half) {
     const labels=[],front=nodes.reduce((z,n)=>Math.max(z,n.at[2]),0)+size+250;
     const axes=Math.min(86,Math.max(36,size*.36));
     for (const n of nodes) {
       if (!n.central) continue;
       const s=model.sites[n.i];
       for (const {axis,field,v,color} of site_vectors(s,n.i===selection.site)) {
+        if (field&&!options.fields) continue;
         const start=[n.at[0],n.at[1],front+(field?105:0)];
-        const dir=project(v),length=field?Math.max(54,Math.min(size*.72,215)):axes;
-        const radius=Math.min(3,Math.max(1.65,length*.036));
+        const dir=project(v),[tail,length]=field?field_span(s,size,spin_half):[0,axes];
+        const radius=field?1.7:Math.min(3,Math.max(1.65,length*.036));
         const planar=Math.hypot(dir[0],dir[1]);
         const label=field?'B':'xyz'[axis]+'̂';
-        // Keep the field on the ray through the exact site centre.
-        // With a parallel axis, leave its shorter arrow visible underneath.
-        const end=add(start,mul(dir,length)),base=add(start,mul(dir,length*.77));
+        const point=t=>add(start,mul(dir,t));
+        const end=point(length),base=field?length-13:length*.77;
         const head_on=planar*length<8;
         const target={n,axis,field};
         if (!head_on) {
-          const tail=field?add(start,mul(dir,Math.min(length*.48,size*.145))):start;
-          solids.cylinder(tail,base,radius,color,target);
-          solids.cylinder(base,end,radius*2.7,color,target,true);
+          if (field) {
+            const steps=Math.max(2,Math.round((base-tail)/10));
+            const pitch=(base-tail)/steps;
+            for (let i=0;i<steps;i++)
+              solids.cylinder(point(tail+i*pitch),point(tail+(i+.64)*pitch),radius,color,target);
+          } else solids.cylinder(start,point(base),radius,color,target);
+          solids.cylinder(point(base),end,radius*2.7,color,target,true);
         }
         labels.push(()=>{
           if (head_on) {
@@ -168,6 +181,7 @@ function latticeView(canvas, onPick, onHover) {
           }
           const [x,y]=head_on?add(start,[field?14:-14,-10,0]):add(end,mul(dir,11/planar));
           text(label,x,y,color,field?'bold italic 18px STIX, serif':'bold italic 16px STIX, serif');
+          if (field) label_boxes.push({...target,x,y,half:9});
         });
       }
     }
@@ -191,6 +205,10 @@ function latticeView(canvas, onPick, onHover) {
       if (options.spins) for (const n of nodes) {
         const half=mul(unit(sites[n.i].order),spacing*halfLength);
         bounds.push(add(n.p,half),sub(n.p,half));
+      }
+      if (options.fields) for (const n of nodes) {
+        const field=sites[n.i].field;
+        if (n.central&&norm(field)) bounds.push(add(n.p,mul(unit(field),spacing*.8)));
       }
       const projected=bounds.map(project);
       const low=[Infinity,Infinity,Infinity],high=mul(low,-1);
@@ -221,7 +239,7 @@ function latticeView(canvas, onPick, onHover) {
         // The entire arrow is centred on the site. Each cap and the cone's
         // circular base participate in the same depth test as the bonds.
         const half=mul(dir,size*halfLength),join=add(n.at,mul(dir,size*halfLength*.61));
-        const arrow=options.sublattices&&directions.groups.length>1?directions.by_site[n.i].color:'#414141';
+        const arrow=Sublattices.moment_colour(directions.by_site[n.i],options.sublattices&&directions.groups.length>1);
         const spin={...target,spin:true};
         solids.cylinder(sub(n.at,half),join,size*.036,arrow,spin);
         solids.cylinder(join,add(n.at,half),size*.104,arrow,spin,true);
@@ -235,7 +253,7 @@ function latticeView(canvas, onPick, onHover) {
       const fade=inspected?0:layer_fade(Math.min(rod.a.level,rod.b.level));
       solids.cylinder(rod.a.at,rod.b.at,radius,inspected?'#c32424':active?'#a76b6b':'#aaaaaa',{rod,fade});
     }
-    const labels=draw_vectors(nodes,size);
+    const labels=draw_vectors(nodes,size,options.spins?halfLength:0);
     solids.present();
     draw_origin(directions.groups,project,options.sublattices&&directions.groups.length>1);
     label_boxes.length=0;

@@ -43,10 +43,13 @@ function grid_note(m) {
   const bound=grid_bounds(m).find(b=>b.count(max+1)>b.cap);
   const count=L=>bound.count(L).toLocaleString('en-US');
   return '<details class="grid-note"><summary>Why is L limited to '+max+'?</summary>'+
-    '<p>The worker sums over the entire '+d+'D grid for each point on the path. This build sets conservative size limits to keep its WebAssembly heap within 1 GiB.</p>'+
-    (bound.power?'<p>For '+plural(n,'site')+', the limiting estimate is for '+bound.name+
-      ', L<sup>'+d+'</sup> × '+n+'<sup>'+bound.power+'</sup>. The cap is '+bound.cap.toLocaleString('en-US')+'.</p>'+
-      '<p>L = '+max+' gives '+count(max)+'. L = '+(max+1)+' gives '+count(max+1)+'.</p>':
+    (bound.power?'<p>The browser worker uses '+bound.cap.toLocaleString('en-US')+' as a conservative cutoff for '+bound.name+
+      ' to leave room in its 1 GiB heap. The exact number is a rule of thumb. We have no measured failure threshold for this cell.</p>'+
+      '<p>For each path point, the solver sums over L<sup>'+d+'</sup> internal momenta. '+
+      (bound.power===4?'Each momentum has '+n+'² magnon pairs, each with a '+n+' × '+n+' matrix of weights. ':
+        'Each grid table holds a '+n+' × '+n+' matrix per momentum. ')+
+      'The size estimate is L<sup>'+d+'</sup> × '+n+'<sup>'+bound.power+'</sup>.</p>'+
+      '<p>L = '+max+' gives '+count(max)+'. L = '+(max+1)+' gives '+count(max+1)+'. Actual memory use also depends on the spectrum and broadening.</p>':
       '<p>The worker caps each grid dimension at 256.</p>')+
     '<p>Each coordinate denominator must divide L. Shortening the path or reducing energy points leaves the internal grid unchanged.</p></details>';
 }
