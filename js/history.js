@@ -1,0 +1,200 @@
+"use strict";
+// The compact catalogue and the full binary snapshots commit together.
+// IndexedDB's structured clone preserves typed arrays, including non-finite
+// samples. Listing previous runs never has to load the spectra themselves.
+const RunHistory=(()=>{
+  const last_key=storage+'.last_run',modal=$('runs'),list=$('runs-list'),filter=$('runs-filter');
+  const status=$('runs-status'),undo=$('undo-remove');
+  let current=null,started=false,loading=false,issue='',writing=null,removed=null,entries=[];
+  let generation=0;
+
+  function transaction(mode,action) {
+    return new Promise((resolve,reject)=>{
+      const request=indexedDB.open('vertex.studio.results',1);
+      request.onupgradeneeded=()=>{
+        request.result.createObjectStore('catalogue',{keyPath:'id',autoIncrement:true});
+        request.result.createObjectStore('spectra');
+      };
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>{
+        const db=request.result;
+        try {
+          const tx=db.transaction(['catalogue','spectra'],mode);
+          let value;
+          tx.oncomplete=()=>resolve(value);
+          tx.onabort=()=>reject(tx.error||Error('Storage transaction failed.'));
+          try {
+            action(tx.objectStore('catalogue'),tx.objectStore('spectra'),v=>{value=v;});
+          } catch (error) {tx.abort();reject(error);}
+        } finally {db.close();}
+      };
+    });
+  }
+  function summary({model:m,plan:p,x,y}) {
+    const field=Model.local_fields(m)?null:m.sites[0].field;
+    return {when:Date.now(),name:m.name,kind:p.kind,channel:p.channel,linear:p.linear,field,
+      grid:Model.grid_lengths(m,p).filter((_,i)=>!m.cell.open?.[i]),temperature:p.temperature,
+      lo:p.lo,hi:p.hi,delta:p.delta,nw:p.nw,width:x.length,height:y.length,
+      route:p.kind==='path'?p.path.map(t=>t[0]).join(' → '):''};
+  }
+  function store_run(data,record=summary(data)) {
+    return transaction('readwrite',(catalogue,spectra,done)=>{
+      // A failed structured clone must also roll back the catalogue entry.
+      const add=catalogue.add(record);
+      add.onsuccess=()=>{
+        try {spectra.add(data,add.result);done(add.result);}
+        catch {catalogue.transaction.abort();}
+      };
+    });
+  }
+  function read_run(id,latest=false) {
+    return transaction('readonly',(catalogue,spectra,done)=>{
+      function fetch(key) {
+        const get=spectra.get(key);
+        get.onsuccess=()=>{
+          if (get.result) done({id:key,data:get.result});
+          else if (latest&&key===id) newest();
+        };
+      }
+      function newest() {
+        const cursor=catalogue.openKeyCursor(null,'prev');
+        cursor.onsuccess=()=>{
+          if (cursor.result && cursor.result.key!==id) fetch(cursor.result.key);
+        };
+      }
+      if (id) fetch(id);else newest();
+    });
+  }
+  function remember(id) {
+    current=id;
+    try {
+      if (id) localStorage.setItem(last_key,id);else localStorage.removeItem(last_key);
+    } catch {} // The newest stored run still works without this preference.
+  }
+  function activate(record) {
+    const {data,id}=record;
+    if (!data?.model||!data.plan||!data.x?.length||!data.y?.length||
+        data.channels?.length!==4||!data.channels.every(c=>c.length===data.x.length*data.y.length))
+      throw Error('Incomplete result.');
+    show_result(data);
+    remember(id);issue='';
+  }
+  function refresh() {
+    if (workspace==='results') render();
+  }
+  async function restore() {
+    if (started) return;
+    started=loading=true;
+    const token=++generation;
+    let id;
+    try {id=Number(localStorage.getItem(last_key));} catch {}
+    if (!Number.isSafeInteger(id)||id<=0) id=null;
+    try {
+      const record=await read_run(id,true);
+      if (token===generation&&record) activate(record);
+    } catch {
+      if (token===generation) issue='Could not open local results. Check browser storage access.';
+    } finally {
+      if (token===generation) {loading=false;refresh();}
+    }
+  }
+  function save(data) {
+    started=true;loading=false;issue='';remember(null);
+    const token=++generation;
+    writing=store_run(data).then(id=>{
+      if (token===generation) remember(id);
+    }).catch(error=>{
+      if (token!==generation) return;
+      issue=error.name==='QuotaExceededError'?
+        'Browser storage is full. Remove an older run from History or export this result.':
+        'This run is only in memory. Check browser storage access or export the result.';
+      refresh();
+    }).finally(()=>{if (token===generation) writing=null;});
+    return writing;
+  }
+  function notice() {
+    return issue?'<p class="error" role="status">'+esc(issue)+' '+
+      (result?btn('save_run','Save result','small'):'')+'</p>':'';
+  }
+  const button=()=>btn('run_history',icon('history')+'History','','aria-haspopup="dialog"');
+  const when=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'medium'});
+  function draw_list() {
+    const query=filter.value.trim().toLowerCase();
+    let count=0;
+    list.innerHTML=entries.map(row=>{
+      const {id,name,kind,channel,linear,grid,width,height,nw,lo,hi,temperature,delta,route}=row;
+      const date=when.format(row.when),method=linear?'LSWT':'NLSWT';
+      const count_label=kind==='plane'?width+' × '+height+' pixels':kind==='path'?plural(width,'point'):width.toLocaleString()+' radii';
+      const temp=decimal(temperature/kb_mev_per_k);
+      const field=row.field===null?'Local fields':row.field?.some(Boolean)?math_coord(row.field,'B')+' meV':'';
+      const details=[name,row.field?.join(' '),labels[kind],projections[channel],method,route,date,grid.join('×'),temp+' K',delta].join(' ');
+      if (!details.toLowerCase().includes(query)) return '';
+      count++;
+      return '<div class="run-row"><button class="open-run" data-run="'+id+'" aria-current="'+(id===current)+'">'+
+        '<span class="run-line"><strong>'+math_title(name)+'</strong><time>'+esc(date)+'</time></span>'+
+        '<span class="run-line"><span>'+labels[kind]+' · '+method+' · '+projections[channel]+'</span>'+
+          '<span class="muted">'+count_label+'</span></span>'+
+        '<span class="run-settings">'+(grid.length?tex('L = '+grid.join('\\times ')):'Finite cluster')+' · '+
+          tex('T = '+quantity(temp))+' K · '+esc(lo+' – '+hi)+' meV · '+nw+' energies · '+
+          tex('\\delta = '+quantity(delta))+' meV'+(field?' · '+field:'')+'</span>'+
+        (route?'<span class="run-route" title="'+esc(route)+'">'+esc(route)+'</span>':'')+'</button>'+
+        '<button class="icon" data-remove-run="'+id+'" aria-label="Remove '+esc(name)+' from history" title="Remove from history">'+icon('trash')+'</button></div>';
+    }).join('')||'<p class="muted">'+(entries.length?'No matching calculations.':'No saved calculations in this browser.')+'</p>';
+    status.textContent=removed?'Removed from history.':plural(count,'calculation')+' in this browser';
+    undo.hidden=!removed;
+  }
+  async function perform(action) {
+    list.inert=undo.disabled=filter.disabled=true;
+    try {await action();}
+    catch {status.textContent='Could not access this calculation. Check browser storage and try again.';}
+    finally {list.inert=undo.disabled=filter.disabled=false;}
+  }
+  async function show() {
+    removed=null;filter.value='';list.replaceChildren();undo.hidden=true;
+    status.textContent='Opening history…';modal.showModal();
+    await perform(async()=>{
+      await writing;
+      entries=await transaction('readonly',(catalogue,_,done)=>{
+        const rows=catalogue.getAll();
+        rows.onsuccess=()=>done(rows.result.reverse());
+      });
+      draw_list();
+    });
+    list.scrollTop=0;
+  }
+  async function open(id) {
+    const record=await read_run(id);
+    if (!modal.open) return;
+    if (!record) {status.textContent='This run is no longer stored.';return;}
+    generation++;loading=false;
+    activate(record);modal.close();refresh();
+    $('panel').scrollTop=0;window.scrollTo(0,0);
+  }
+  async function remove(id) {
+    const row=entries.find(t=>t.id===id);
+    const data=await transaction('readwrite',(catalogue,spectra,done)=>{
+      const get=spectra.get(id);
+      get.onsuccess=()=>done(get.result);
+      catalogue.delete(id);spectra.delete(id);
+    });
+    entries=entries.filter(t=>t.id!==id);
+    const active=current===id;
+    if (active) {remember(null);issue='Removed from history. The displayed run is only in memory.';refresh();}
+    removed=modal.open&&data?{row,data,active}:null;
+    draw_list();
+  }
+  undo.onclick=()=>perform(async()=>{
+    const {row,data,active}=removed;
+    await store_run(data,row);
+    if (active) {remember(row.id);issue='';refresh();}
+    entries.push(row);entries.sort((a,b)=>b.id-a.id);removed=null;draw_list();
+  });
+  list.onclick=e=>{
+    const el=e.target.closest('button');
+    if (el) perform(()=>el.dataset.run?open(+el.dataset.run):remove(+el.dataset.removeRun));
+  };
+  filter.oninput=draw_list;
+  modal.onclose=()=>{removed=null;entries=[];list.replaceChildren();};
+  return {button,notice,show,restore,save,get loading(){return loading;},
+    async retry(){if (!writing) {await save(result);refresh();}}};
+})();

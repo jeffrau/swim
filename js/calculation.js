@@ -388,6 +388,14 @@ function calculationAction(act,key) {
     case 'back':location.hash='model';return;
     case 'plan':location.hash='calculation';return;
     case 'channel':contribution=Number(key);return render();
+    case 'run_history':return RunHistory.show();
+    case 'save_run':return RunHistory.retry();
+    case 'load_inputs': {
+      const next=readProject(JSON.stringify({version:3,model:result.model,plan:result.plan}));
+      replace(next.model,true,next.plan);return;
+    }
+    case 'run_inputs':return download(slug(result.model.name)+'.json',
+      JSON.stringify({version:3,model:result.model,plan:result.plan},null,2),'application/json');
     case 'csv':return saveCSV();
     case 'site_csv':return save_sites();
     case 'image':$('chart').toBlob(blob=>download(slug(result.model.name)+(result.plan.linear?'-lswt-':'-')+result.plan.kind+'.png',blob));return;
@@ -442,14 +450,13 @@ async function run() {
     if (job.cancelled) throw Error('Calculation stopped.');
     const data=await spectrumRun(job.model,job.plan,job,progress);
     if (job.cancelled) throw Error('Calculation stopped.');
-    result={model:job.model,plan:job.plan,...data};contribution=0;limits={};logarithmic=false;
-    plane_view=job.plan.plane.basis;
+    const snapshot={model:job.model,plan:job.plan,...data};
     const total=data.channels[0];
     const peak=total.reduce((a,b)=>Math.max(a,Math.abs(b)),0);
     const lowest=total.reduce((a,b)=>Math.min(a,b),0);
-    if (lowest < -1e-8*peak) result.negative=lowest;
-    Cut.reset(data);
-    energy_limits=full_window();
+    if (lowest < -1e-8*peak) snapshot.negative=lowest;
+    show_result(snapshot);
+    RunHistory.save(snapshot);
     running=null;
     if (workspace==='calculation') location.hash='results';
     else render();
@@ -458,6 +465,14 @@ async function run() {
     if (!job.cancelled) message(/supplied order is not stationary/.test(e.message)?
       e.message+' Go to Model → Magnetic order and select Find minimum.':e);
   }
+}
+function show_result(snapshot) {
+  if (workspace==='results') pending.clear();
+  result=snapshot;contribution=0;limits={};logarithmic=false;
+  plane_view=result.plan.plane.basis;
+  Cut.reset(result);
+  energy_limits=full_window();
+  clear_probe();
 }
 function worker_summary({worker_count,worker_heaps}) {
   const label=plural(worker_count,'worker');
@@ -544,8 +559,10 @@ function showCalculation() {
     $('title').textContent='Results';
     $('formula').innerHTML=math_title(model.name);
     $('counts').textContent='';
-    panel.innerHTML=block('No results yet','<p>Choose a momentum path, plane or powder average in Calculation and run the model.</p>');
-    foot.innerHTML=btn('plan','Plan calculation '+icon('arrow'),'primary');
+    RunHistory.restore();
+    panel.innerHTML=block(RunHistory.loading?'Opening results…':'No results yet',
+      RunHistory.loading?'':'<p>Run a calculation or open a previous result from History.</p>'+RunHistory.notice());
+    foot.innerHTML=RunHistory.button()+btn('plan','Plan calculation '+icon('arrow'),'primary');
   } else {
     const p=result.plan,path=p.kind==='path';
     const stale=JSON.stringify([model,plan])!==JSON.stringify([result.model,p]);
@@ -560,7 +577,8 @@ function showCalculation() {
         '<input type="checkbox" id="show-onsets" '+(Cut.onsets?'checked':'')+'> Onsets</label>':'')+'</div>':'';
     patch($('plot-tools'),selector+overlay+(plane?switches('plane_view',plane_bases,plane_view):'')+
       intensity_controls()+'<button id="export-plot" popovertarget="exports-menu">'+icon('save')+'Export'+icon('down')+'</button>');
-    patch($('exports-menu'),btn('csv',icon('save')+(plane?'Plane CSV':'Spectrum CSV'))+btn('image',icon('save')+'Plot PNG'));
+    patch($('exports-menu'),btn('csv',icon('save')+(plane?'Plane CSV':'Spectrum CSV'))+btn('image',icon('save')+'Plot PNG')+
+      btn('run_inputs',icon('save')+'Model and plan (.json)'));
     chart.setAttribute('aria-label',contribution_names[contribution]+' · '+geometries[p.kind]);
     const spin=tex('S = '+quantity(fmt(result.model.spin)));
     const temperature=tex('T = '+quantity(decimal(p.temperature/kb_mev_per_k)))+' K'+
@@ -570,7 +588,7 @@ function showCalculation() {
     const title='<div class="run-name"><h2>'+math_title(result.model.name)+'</h2><span class="muted">'+
       (p.linear?'LSWT':'NLSWT')+' · '+projections[p.channel]+'</span></div>';
     const metadata='<div class="run-meta">'+parameters.map(s=>'<span>'+s+'</span>').join('')+'</div>';
-    const warnings=(stale?'<p class="error">The model or plan has changed since this run.</p>':'')+precisionNote(result.model,p)+
+    const warnings=RunHistory.notice()+(stale?'<p class="hint">This run uses different inputs from the current draft.</p>':'')+precisionNote(result.model,p)+
       (p.pinning?'<p class="hint">Pinning '+tex('\\eta = '+quantity(p.pinning))+' meV · Check low-energy features against smaller pinning.</p>':'')+
       (result.negative && !contribution?'<p class="hint">The total intensity reaches '+decimal(result.negative)+
         '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':'');
@@ -588,7 +606,9 @@ function showCalculation() {
         '<p class="hint">'+(plane?'Integrated over ':'Energy window ')+p.lo+' – '+p.hi+' meV · '+
         result.solves.toLocaleString()+' grid points</p>'+warnings)+site_results(result)+block('Coordinates',details));
     }
-    patch(foot,btn('back','Back to model')+btn('plan','Edit calculation '+icon('arrow'),'primary'));
+    patch(foot,RunHistory.button()+btn('back','Model')+
+      (stale?btn('load_inputs','Load inputs '+icon('arrow'),'primary','title="Replace the draft with this run’s model and plan. Undo restores your draft."'):
+        btn('plan','Edit calculation '+icon('arrow'),'primary')));
   }
   axis_controls();Cut.setup();
   requestAnimationFrame(drawPlot);

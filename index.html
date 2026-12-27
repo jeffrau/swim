@@ -37,6 +37,7 @@
   <script defer src="js/palettes.js"></script>
   <script defer src="js/observables.js"></script>
   <script defer src="js/cut.js"></script>
+  <script defer src="js/history.js"></script>
   <script defer src="js/calculation.js"></script>
 </head>
 <body>
@@ -153,6 +154,17 @@
   <div id="menu" class="file-menu" popover></div>
   <div id="exports-menu" class="file-menu" popover></div>
   <div id="context" role="menu" popover></div>
+  <dialog id="runs" aria-labelledby="runs-title">
+    <div class="row">
+      <h2 id="runs-title">Calculation history</h2>
+      <button class="icon" aria-label="Close" data-close><span data-icon="close"></span></button>
+    </div>
+    <input type="search" id="runs-filter" placeholder="Search calculations" aria-label="Search calculations">
+    <div id="runs-list"></div>
+    <div class="row"><span id="runs-status" role="status"></span>
+      <button id="undo-remove" class="small" hidden><span data-icon="undo"></span>Undo</button>
+    </div>
+  </dialog>
   <dialog id="library" aria-labelledby="library-heading">
     <div class="row">
       <h2 id="library-heading">Examples</h2>
