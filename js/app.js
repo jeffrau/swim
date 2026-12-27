@@ -76,7 +76,7 @@ function field_error(fields,error,group) {
   // Keep plots unobstructed. Their editable limits carry the same explanation
   // on hover and for screen readers.
   const last=group==='plane.axes'?document.querySelector('[data-set="plane.v.2"]'):controls.at(-1);
-  const anchor=last.closest('.field,.vector,.repeat-grid,.path-row,.matrix,.site-table,.parameters,.order-settings');
+  const anchor=last.closest('.energy-grid,.conventional,.sym-cell')||last.closest('.field,.vector,.repeat-grid,.path-row,.matrix,.site-table,.parameters,.order-settings');
   if (!anchor) return;
   const hint=document.createElement('p');
   if (group) {
@@ -223,8 +223,9 @@ function latticePanel() {
   const reset=btn('resetCell',icon('undo')+'Reset','small','title="Restore lattice vectors and length unit. Keep sites and exchanges."');
   const enlarge=model.sites.length?plus('supercell','Supercell'):'';
   const exchange=block('Exchanges',groupList(),plus('addGroup','Add exchange'));
-  const length='<div class="row cell-controls">'+field('Length unit','<span class="inline">'+num('units',model.units,'Length unit')+' Å</span>')+enlarge+'</div>'+
-    edge_controls(model.cell.open,d);
+  const length='<div class="cell-controls">'+
+    '<div class="row">'+field('Length unit','<span class="inline">'+num('units',model.units,'Length unit')+' Å</span>')+
+    edge_controls(model.cell.open,d)+'</div>'+enlarge+'</div>';
   if (model.symmetry) return block('Unit cell',mode+SymmetryUI.cell(reset)+length,dims)+SymmetryUI.orbits()+exchange;
   const id=Model.preset(model);
   const choices=Model.presets[d].map(key=>[key,({bcc:'BCC · Body-centred cubic',fcc:'FCC · Face-centred cubic'})[key]||Model.lattices[key][0]]);
@@ -429,6 +430,7 @@ function render(reset=false) {
   if (editing) showModel(reset);
   else showCalculation();
   restore_inputs();
+  if (workspace==='calculation' && pending.size) preview_energy();
   requestAnimationFrame(panelScroll);
 }
 
@@ -801,6 +803,14 @@ function stage_input(el) {
   else pending.delete(group);
   // A quick check can colour the draft without touching the DOM tree, the
   // saved plan, or the preview. In particular, never replace a focused input.
+  if (group==='symmetry.params') {
+    try {SymmetryUI.preview_cell(read_inputs(entry));}
+    catch (err) {
+      for (const output of $('panel').querySelectorAll('[data-primitive]')) output.value='—';
+      entry.error=err;mark_invalid(el,err);guard_inputs();
+    }
+  }
+  if (workspace==='calculation' && ['lo','hi','nw','pinning'].includes(path)) preview_energy();
   if (workspace==='calculation' && pending.has(group)) {
     try {edited_plan(read_inputs(entry));}
     catch (err) {entry.error=err;mark_invalid(el,err);guard_inputs();}
@@ -832,6 +842,7 @@ document.addEventListener('focusout',e=>{
   commit_inputs(el);
 });
 function fill_vector(el,values) {
+  if (el.closest('.sym-cell')) return false;
   const inputs=[...el.closest('.vector,.repeat-grid').querySelectorAll('input[data-set]')];
   if (inputs.some((input,i)=>input.disabled&&values[i]!==0)) return false;
   inputs.forEach((input,i)=>{

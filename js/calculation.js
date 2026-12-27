@@ -27,8 +27,44 @@ function measurement_settings(p) {
     '<div class="field"><span>'+(kelvin?'Temperature':'Temperature '+tex('k_{\\mathrm B}T'))+
     '</span><span class="inline">'+num('temperature',displayed,'Temperature',false,String)+
     choose('temperature_unit',[['K','K'],['meV','meV']],temperature_unit,'Temperature units')+'</span></div>'+
+    '<details id="solver-settings" '+($('solver-settings')?.open||pending.get('pinning')?.error?'open':'')+'>'+
+    '<summary>Solver settings<span class="muted" id="pin-status">'+pin_status(p.pinning??0)+'</span>'+icon('down')+'</summary>'+
+    field('Order pinning '+tex('\\eta')+' (meV)',num('pinning',p.pinning??0,'Order pinning',false,String))+
     field('Workers',choose('workers',choices,String(worker_limit),'Workers'))+
+    '<p class="hint">Pinning shifts each local field along the ordered spin for this calculation. It can move low-energy features.</p></details>'+
     (p.temperature>0?'<p class="hint">Fixed order at '+decimal(p.temperature/kb_mev_per_k)+' K · '+tex('k_{\\mathrm B}T = '+quantity(decimal(p.temperature)))+' meV. Use a negative lower energy for neutron energy gain.</p>':'');
+}
+function pin_status(eta) {
+  if (!Number.isFinite(eta)||eta<0) return 'Check pinning';
+  if (!eta) return 'Pinning off';
+  const value=eta<.001?quantity(decimal(eta).toExponential()).replace(/^1\\times /,''):quantity(decimal(eta));
+  return 'Pinning '+tex(value)+' meV';
+}
+function energy_step({lo,hi,nw}) {
+  const step=(hi-lo)/nw;
+  return step>0&&Number.isFinite(step)&&Number.isInteger(nw)&&nw>=2?
+    'Step '+tex(quantity(decimal(step)))+' meV':'Step —';
+}
+function energy_panel(p) {
+  const input=(path,name,label)=>'<label><span>'+name+'</span>'+
+    num(path,p[path],label,false,String)+'</label>';
+  const grid='<div class="energy-grid">'+input('lo','From','Lower energy in meV')+
+    input('hi','To','Upper energy in meV, excluded')+input('nw','Points','Energy points')+
+    input('delta','Broadening '+tex('\\delta'),'Broadening in meV')+'</div>';
+  const title=p.kind==='plane'?'Integration window':'Energy';
+  return block(title+' <small>(meV)</small>',grid+
+    '<p class="hint energy-bound">The upper limit is excluded.</p>',
+    '<output class="muted" id="energy-step" aria-live="polite">'+energy_step(p)+'</output>');
+}
+// A live readout follows incomplete edits without replacing the focused
+// field, committing a saved window or triggering a new plot.
+function preview_energy() {
+  const read=key=>{
+    const input=$('panel').querySelector('[data-set="'+key+'"]');
+    try {return readNumber(input.value);} catch {return NaN;}
+  };
+  $('energy-step').innerHTML=energy_step({lo:read('lo'),hi:read('hi'),nw:read('nw')});
+  $('pin-status').innerHTML=pin_status(read('pinning'));
 }
 const rangeFields=(label,low,high,a,b,display=label)=>field(display,'<span class="inline">'+num(low,a,label+' minimum',false,String)+' to '+num(high,b,label+' maximum',false,String)+'</span>');
 function precisionNote(m,p) {
@@ -143,7 +179,7 @@ function plane_panel(p,summary) {
 }
 function measurePanel(summary) {
   const p=plan;
-  let html=block('Measurement',measurement_settings(p));
+  let html=block('Measurement',measurement_settings(p))+energy_panel(p);
   if (p.kind==='path') {
     const axes=model.cell.open?Model.periodic_axes(model.cell):[0,1,2];
     const layout=' style="--coords:'+axes.length+'"';
@@ -173,13 +209,6 @@ function measurePanel(summary) {
       '<p class="hint">Equal weights over a Fibonacci sphere. Increase the direction count to check convergence.</p>');
   }
   if (p.kind==='powder') html+=grid_controls(model,p)+grid_note(model,p);
-  html+=block(p.kind==='path'?'Energy':'Energy window',rangeFields('Range (meV)','lo','hi',p.lo,p.hi)+
-    (p.kind==='plane'?'<p class="hint">Integrate the inelastic intensity over this window at each '+tex(bold('Q'))+'.</p>':
-     p.kind==='powder'?'<p class="hint">Average the inelastic spectrum over directions at each '+tex(magnitude)+'.</p>':'')+
-    field('Energy points',num('nw',p.nw,'Energy points'))+field('Broadening '+tex('\\delta')+' (meV)',num('delta',p.delta,'Broadening'))+
-    field('Order pinning (meV)',num('pinning',p.pinning??0,'Order pinning'))+
-    (p.pinning?'<p class="hint">A shift along each ordered spin regularizes zero modes for this run. It can move or add low-energy features. Vary pinning and '+tex('L')+' to check them.</p>':
-    '<p class="hint">Small positive pinning can regularize gapless modes. The upper energy limit is excluded.</p>'));
   return html+precisionNote(model,p);
 }
 
@@ -536,7 +565,7 @@ function showCalculation() {
       (p.linear?'LSWT':'NLSWT')+' · '+projections[p.channel]+'</span></div>';
     const metadata='<div class="run-meta">'+parameters.map(s=>'<span>'+s+'</span>').join('')+'</div>';
     const warnings=(stale?'<p class="error">The model or plan has changed since this run.</p>':'')+precisionNote(result.model,p)+
-      (p.pinning?'<p class="hint">Pinning '+p.pinning+' meV · Check low-energy features against smaller pinning.</p>':'')+
+      (p.pinning?'<p class="hint">Pinning '+tex('\\eta = '+quantity(p.pinning))+' meV · Check low-energy features against smaller pinning.</p>':'')+
       (result.negative && !contribution?'<p class="hint">The total intensity reaches '+decimal(result.negative)+
         '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':'');
     if (path) {

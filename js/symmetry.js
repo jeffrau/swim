@@ -28,13 +28,29 @@ const parameters={
 };
 const fields=(d,info)=>parameters[info.system].filter(k=>d===3||k!=='c');
 const defaults=(d,info)=>Object.fromEntries(fields(d,info).map(k=>[k,'abc'.includes(k)?1:90]));
+const fixed_gamma=info=>['Hexagonal','Trigonal'].includes(info.system)?120:90;
+// A conventional length can occupy a primitive component only when that
+// translation is unmixed and the axis stays aligned for every allowed metric.
+// An oblique cell at 90° still needs an independent conventional b.
+function parameter_slots(d,info) {
+  const keys=fields(d,info),slots={},P=centering[info.centering];
+  const aligned=[true,!keys.includes('γ') && fixed_gamma(info)===90,
+    !keys.includes('α') && !keys.includes('β')];
+  for (const key of keys) {
+    const col='abc'.indexOf(key);
+    if (!aligned[col]) continue;
+    const row=P.findIndex(r=>r.every((x,j)=>x===identity[col][j]));
+    if (row>=0 && row<d) slots[3*row+col]=key;
+  }
+  return {slots,extra:keys.filter(k=>!Object.values(slots).includes(k))};
+}
 function geometry(d,info,params) {
   const keys=fields(d,info);
   for (const k of keys) ensure(Number.isFinite(params[k])&&params[k]>0&&('abc'.includes(k)||params[k]<180),
     'Use positive lengths and angles between 0° and 180°.');
   const {a,b=a,c=info.system==='Cubic'?a:1,α=90,β=90,γ=0}=Object.fromEntries(keys.map(k=>[k,params[k]]));
   const cos=angle=>clean(Math.cos(angle*Math.PI/180));
-  const ca=cos(α),cb=cos(β),cg=cos(γ||(['Hexagonal','Trigonal'].includes(info.system)?120:90));
+  const ca=cos(α),cb=cos(β),cg=cos(γ||fixed_gamma(info));
   const sg=Math.sqrt(1-cg*cg),cy=(ca-cb*cg)/sg,cz=Math.sqrt(1-cb*cb-cy*cy);
   ensure(cz>1e-8 && sg>1e-8,'The angles must form a nondegenerate cell.');
   const conventional=[[a,0,0],[b*cg,b*sg,0],[c*cb,c*cy,c*cz]];
@@ -304,6 +320,6 @@ function detach(model) {
   });
   return M.validate(m);
 }
-return {tables,centering,byModel,fields,defaults,entry,create,expand,geometry,context,transform,analyse,available,imageBasis,evaluate,addExchange,removeOrbit,rebuild,detach,moment_basis};
+return {tables,centering,byModel,fields,defaults,fixed_gamma,parameter_slots,entry,create,expand,geometry,context,transform,analyse,available,imageBasis,evaluate,addExchange,removeOrbit,rebuild,detach,moment_basis};
 })();
 if (typeof module!=='undefined') module.exports=Symmetry;

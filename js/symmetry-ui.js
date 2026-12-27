@@ -34,11 +34,42 @@ function cell(reset) {
   const d=model.cell.dimension,g=info(),s=model.symmetry;
   const title=d===3?'Space group':'Layer group';
   const groups=S.tables[d].slice(1).map(x=>[x.number,x.number+'   ·   '+label(x)]);
-  const fields=S.fields(d,g).map(k=>field(tex(scalar(k))+('abc'.includes(k)?'':' (°)'),num('symmetry.params.'+k,s.params[k],'Cell '+k))).join('');
-  return field(title,choose('groupNumber',groups,g.number,title))+
-    '<div class="row"><span class="muted">'+g.system+' · Hall '+g.hall+(g.setting?' · Setting '+esc(g.setting):'')+'</span>'+reset+'</div>'+
-    '<div class="parameters">'+fields+'</div>'+
-    '<div class="primitive">'+model.cell.vectors.slice(0,d).map((v,i)=>'<span>'+math_coord(v,'abc'[i])+'</span>').join('')+'</div>';
+  const {slots,extra}=S.parameter_slots(d,g),keys=S.fields(d,g);
+  const parameter=k=>num('symmetry.params.'+k,s.params[k],'Conventional '+k);
+  const rows=model.cell.vectors.slice(0,d).map((v,i)=>
+    '<div class="vector"><b>'+tex(bold('abc'[i]))+'</b>'+
+    v.map((x,j)=>{
+      const index=i*3+j,key=slots[index];
+      if (key) return parameter(key);
+      return '<input class="num" disabled data-primitive="'+index+'" aria-label="Primitive '+'abc'[i]+
+        ' '+'xyz'[j]+', determined by symmetry" value="'+fmt(x)+'">';
+    }).join('')+'</div>').join('');
+  const more=extra.map(k=>field(tex(scalar(k))+('abc'.includes(k)?'':' (°)'),parameter(k))).join('');
+  const constraints=[g.system];
+  if (g.centering!=='P') {
+    const name={A:'A-centred',C:'C-centred',I:'Body-centred',F:'Face-centred',R:'Rhombohedral'};
+    constraints.push(name[g.centering],'primitive vectors');
+  } else {
+    if (!keys.includes('b')) constraints.push(tex(d===3&&!keys.includes('c')?'a=b=c':'b=a'));
+    const right=[...(d===3?'αβγ':'γ')].filter(k=>!keys.includes(k)&&(k!=='γ'||S.fixed_gamma(g)===90));
+    if (right.length) constraints.push(tex(right.map(scalar).join('=')+'=90^\\circ'));
+    if (S.fixed_gamma(g)!==90) constraints.push(tex('\\gamma='+S.fixed_gamma(g)+'^\\circ'));
+  }
+  return '<div class="row cell-choice"><span>'+title+'</span>'+choose('groupNumber',groups,g.number,title)+reset+'</div>'+
+    '<div class="sym-cell" role="group" aria-label="Primitive cell vectors">'+axisLabels()+rows+'</div>'+
+    (more?'<div class="conventional"><span>Conventional</span>'+more+'</div>':'')+
+    '<details class="cell-info" '+($('panel').querySelector('.cell-info[open]')?'open':'')+'>'+
+    '<summary><span>'+constraints.join(' · ')+'</span>'+icon('down')+'</summary>'+
+    '<p>Hall '+g.hall+(g.setting?' · Setting '+esc(g.setting):'')+'</p></details>';
+}
+// Preview only derived slots. The user can still edit several parameters
+// (including temporarily degenerate angles) before committing one undo step.
+function preview_cell(values) {
+  const params={...model.symmetry.params};
+  for (const [key,x] of Object.entries(values)) params[key.split('.').at(-1)]=x;
+  const vectors=S.geometry(model.cell.dimension,info(),params).vectors.flat();
+  for (const el of $('panel').querySelectorAll('[data-primitive]'))
+    el.value=fmt(vectors[el.dataset.primitive]);
 }
 function orbitIndices(i) {
   return model.sites.flatMap((site,j)=>site.orbit===i?[j]:[]);
@@ -247,5 +278,5 @@ function action(act,k) {
     case 'tensorDisplay':symbolic=k==='formula';return render();
   }
 }
-return {cell,orbits,sites,exchanges,selection,resetSelection,inspect,change,actions,action};
+return {cell,preview_cell,orbits,sites,exchanges,selection,resetSelection,inspect,change,actions,action};
 })();
