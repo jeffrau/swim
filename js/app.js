@@ -228,12 +228,17 @@ function sitesPanel() {
       norm(s.field)?btn('resetField','Zero','small'):'')+
     block('Site frame',tensor(prefix+'.frame',s.frame,'Site frame'),btn('resetFrame','Identity','small'));
 }
+function display_sites(m) {
+  if (!m.spin_axes) return m.sites;
+  return m.sites.map(s=>({...s,order:m.spin_axes.map(row=>dot(row,s.order))}));
+}
 function orderSection() {
   const s=model.sites[site];
-  const colours=Sublattices.classify(model.sites);
+  const colours=Sublattices.classify(display_sites(model));
   const color=Sublattices.moment_colour(colours.by_site[site],view.options.sublattices&&colours.groups.length>1);
   const direction=vector('sites.'+site+'.order',s.order,'n');
   return block('Magnetic order <span class="order-name" style="--color:'+color+'">'+esc(s.name)+'</span>',
+    (model.spin_axes?'<p class="hint">Order in spin axes · field in laboratory axes</p>':'')+
     '<div id="direction" title="Enter three components or paste a vector. Press Enter to normalize.">'+axisLabels()+direction+'</div>',
     btn('reverseSite:'+site,icon('flipSpin')+'Flip spin','small'));
 }
@@ -367,7 +372,7 @@ function showModel(reset=false) {
     draft.mode==='orbit'?plural(select.preview.length,'equivalent bond')+' per cell':
     draft.mode==='shell'?(draft.shell>=0?'Shell '+(draft.shell+1)+' · '+plural(select.preview.length,'unassigned bond'):'Choose a shell'):
     first?'Pick the second site':'Pick two sites or enter the cell offset';
-  view.update(displayed,select,reset);
+  view.update(displayed.spin_axes?{...displayed,sites:display_sites(displayed)}:displayed,select,reset);
   $('repeat').value=view.options.repeat;
 }
 function render(reset=false) {
@@ -513,6 +518,7 @@ function handleAction(action) {
     case 'addSite': {
       let n=model.sites.length;
       const s=Model.site(n,[0,0,0]);
+      if (model.spin_axes) s.frame=clone(model.spin_axes);
       while (model.sites.some(r=>r.name===s.name)) s.name=Model.site(++n,[]).name;
       for (let d=1;;d++) {
         s.position=[d===1?0:1/d,0,0];

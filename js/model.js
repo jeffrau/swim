@@ -205,6 +205,12 @@ const named = s => typeof s==='string' && s.trim().length && s.length<=80;
 
 function validate(m) {
   const {name,units,sites,groups,cell} = m;
+  if (m.spin_axes!==undefined) {
+    const axes=m.spin_axes;
+    ensure(tensor(axes)&&axes.every(v=>Math.abs(norm(v)-1)<1e-10)&&
+      norm(sub(cross(axes[0],axes[1]),axes[2]))<1e-10&&Math.abs(dot(axes[0],axes[1]))<1e-10,
+      'Spin axes must form a right-handed orthonormal basis.');
+  }
   ensure(named(name),'Give the model a name.');
   ensure(Number.isFinite(m.spin)&&m.spin>0,'Spin length must be positive.');
   ensure(Number.isFinite(units) && units>0,'Length unit must be positive.');

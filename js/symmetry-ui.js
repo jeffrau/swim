@@ -100,7 +100,7 @@ function site_response(i) {
     (uniform?'':btn('uniform_field','Apply to all sites','small'))+'</div>')+
     block('Site frame · <i>g</i> tensor',
       '<p class="hint">Independent components at '+esc(ref.name)+' in Cartesian axes</p>'+
-      '<div class="parameters">'+controls+'</div><p class="hint">Tensor at '+esc(selected.name)+'</p>'+
+      '<div class="parameters">'+controls+'</div><p class="hint">'+(model.spin_axes?'Spin to laboratory frame':'Tensor')+' at '+esc(selected.name)+'</p>'+
       '<div class="tensor-view" aria-label="Site g tensor">'+entries+'</div>',
       orbit.g?btn('identity_moment','Identity','small'):'');
 }
@@ -126,7 +126,7 @@ function matrixPanel(analysis,values) {
   const items=links.map((l,i)=>[i,(i+1)+' · '+bond(l)]);
   return block('Bond tensor',field('Inspect bond',choose('inspected',items,inspected,'Inspect bond'))+
     '<div class="tensor-view" aria-label="Exchange tensor">'+entries+'</div>'+
-    '<p class="hint">Cartesian <i>x</i>, <i>y</i>, <i>z</i> in meV. Reversing the bond transposes the tensor.</p>',
+    '<p class="hint">'+(model.spin_axes?'Spin axes':'Cartesian')+' <i>x</i>, <i>y</i>, <i>z</i> in meV. Reversing the bond transposes the tensor.</p>',
     switches('tensorDisplay',[['numeric','Values'],['formula','Formula']],symbolic?'formula':'numeric'));
 }
 function exchanges() {

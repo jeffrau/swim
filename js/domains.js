@@ -23,10 +23,10 @@ const Domains=(()=>{
       const bonds=new Map();
       for (const g of m.groups) for (const l of g.links) bonds.set(M.key(l),l);
       for (const op of S.context(m)) {
-        const axial=op.R.map(v=>mul(v,Math.sign(det(op.R))));
-        // The symmetry editor uses Cartesian spins, including when the
-        // moment tensor has a null direction. No inverse g is required.
-        if (op.sites.some(({i},j)=>!match(product(axial,m.sites[j].frame),product(m.sites[i].frame,axial)) ||
+        const sign=Math.sign(det(op.R));
+        const lab=op.R.map(v=>mul(v,sign)),axial=op.spin_rotation.map(v=>mul(v,sign));
+        // The frame maps spin components to lab moments. No inverse g is required.
+        if (op.sites.some(({i},j)=>!match(product(lab,m.sites[j].frame),product(m.sites[i].frame,axial)) ||
             !near(apply(axial,fields[j]),fields[i]))) continue;
         let preserves=true;
         for (const bond of bonds.values()) {

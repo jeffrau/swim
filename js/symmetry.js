@@ -91,7 +91,11 @@ function mappings(m,ops) {
       }
       throw Error('The generated sites do not form a complete orbit.');
     });
-    return {...op,sites};
+    // The columns of U are explicit spin axes in laboratory coordinates.
+    // Positions and g tensors still transform in the laboratory frame.
+    const U=m.spin_axes;
+    const spin_rotation=U?product(product(transpose(U),op.R),U).map(row=>row.map(clean)):op.R;
+    return {...op,sites,spin_rotation};
   });
 }
 function transform({a,b,shift},op) {
@@ -141,8 +145,9 @@ function analyse({a,b,shift},ops) {
   members.set(key,{link:ref,R:identity});
   for (const op of ops) {
     const link=transform(ref,op),id=M.key(link);
-    if (!members.has(id)) members.set(id,{link,R:op.R});
-    if (key===id) stabilizer.push({R:op.R,swapped:ref.a!==link.a||!same(ref.shift,link.shift)});
+    const R=op.spin_rotation??op.R;
+    if (!members.has(id)) members.set(id,{link,R});
+    if (key===id) stabilizer.push({R,swapped:ref.a!==link.a||!same(ref.shift,link.shift)});
   }
   return {ref,basis:allowed(stabilizer),members:[...members.values()]};
 }
@@ -240,6 +245,7 @@ function rebuild(m) {
   for (const [i,orbit] of s.orbits.entries()) {
     if (orbit.g!==undefined) expand_moment(m,i,orbit.g);
   }
+  if (m.spin_axes) for (const site of m.sites) site.frame=product(site.frame,m.spin_axes);
   for (const term of s.terms) {
     const {a,b,shift}=term.ref;
     ensure([a,b].every(i=>Number.isInteger(i)&&m.sites[i]) && M.triple(shift) && shift.every(Number.isSafeInteger),'Invalid reference bond.');
