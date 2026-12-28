@@ -1,5 +1,5 @@
 "use strict";
-let running=null, contribution=0, palette='reds', probe,plane_ready=false;
+let running=null, contribution=0, palette='reds', plane_ready=false;
 let energy_limits=null,signed_palette='diverging',zone_geometry=null;
 const palette_options=[...Object.keys(palettes).map(k=>[k,titleCase(k)]),['ember','Ember'],
   ['sea','Ocean'],['gray','Greyscale'],['diverging','Blue–red']];
@@ -254,10 +254,19 @@ function measurePanel(summary,domain_error) {
 function current_limits() {
   const custom=limits[scale_key()];
   if (custom) return custom;
+  const a=auto_limits(result);
+  if (!Comparison.active) return a;
+  const b=auto_limits(Comparison.data);
+  if (!a||!b) return a||b||[0,1];
+  const high=Math.max(a[1],b[1]);
+  return [contribution===3?-high:logarithmic?high*1e-4:0,high];
+}
+function auto_limits(result) {
   const {plan:p,x,channels}=result;
   const bin=v=>(v-p.lo)*p.nw/(p.hi-p.lo);
   const first=p.kind==='plane'?0:Math.max(0,Math.floor(bin(energy_limits[0])));
   const end=p.kind==='plane'?x.length:Math.min(p.nw,Math.ceil(bin(energy_limits[1])));
+  if (end<=first&&Comparison.active) return null;
   const [lo,hi]=colour_limits(channels[contribution],x.length,contribution===3,first,end);
   return [logarithmic&&contribution!==3?Number((hi*1e-4).toPrecision(3)):lo,hi];
 }
@@ -276,6 +285,12 @@ function axis_text(v) {
 // The harmonic thresholds are known even outside the frequency sweep.
 // Extend only the unzoomed view, leaving the actual sampled window intact.
 function full_window(show=Cut.continuum) {
+  const a=run_window(result,show);
+  if (!Comparison.active) return a;
+  const b=run_window(Comparison.data,show);
+  return [Math.min(a[0],b[0]),Math.max(a[1],b[1])];
+}
+function run_window(result,show) {
   const {lo,hi}=result.plan;
   if (!show||!result.edges) return [lo,hi];
   if (result.edge_window) return result.edge_window;
@@ -295,17 +310,22 @@ function uncomputed(ctx,x,y,w,h) {
   ctx.stroke();ctx.restore();
 }
 function axis_controls() {
-  const axis=$('axis-window'),colour=$('colour-window');
+  const range=workspace==='results'&&result?.y?current_limits():null;
+  axis_fields('','',range);
+  if (Comparison.active) axis_fields('-b','b_',range);
+}
+function axis_fields(suffix,prefix,range) {
+  const axis=$('axis-window'+suffix),colour=$('colour-window'+suffix);
   axis.hidden=workspace!=='results'||!result||result.plan.kind==='plane';
   colour.hidden=workspace!=='results'||!result?.y;
   if (axis.hidden) axis.replaceChildren();
-  else patch(axis,num('y_max',energy_limits[1],'Y max',false,String)+
-    num('y_min',energy_limits[0],'Y min',false,String)+
+  else patch(axis,num(prefix+'y_max',energy_limits[1],'Y max',false,String)+
+    num(prefix+'y_min',energy_limits[0],'Y min',false,String)+
     (energy_limits.some((x,i)=>x!==full_window()[i])?tool('reset_energy','undo','Reset energy range'):''));
   if (colour.hidden) colour.replaceChildren();
   else {
-    const [lo,hi]=current_limits();
-    patch(colour,num('c_max',hi,'Colour maximum',false,axis_text)+num('c_min',lo,'Colour minimum',false,axis_text));
+    const [lo,hi]=range;
+    patch(colour,num(prefix+'c_max',hi,'Colour maximum',false,axis_text)+num(prefix+'c_min',lo,'Colour minimum',false,axis_text));
   }
 }
 for (const axis of document.querySelectorAll('.axis-window')) {
@@ -343,6 +363,10 @@ function edited_plan(values) {
 }
 function calculationInput(path,value,values={[path]:value}) {
   if (workspace==='results') {
+    if (/^b_[yc]_/.test(path)) {
+      path=path.slice(2);
+      values=Object.fromEntries(Object.entries(values).map(([k,v])=>[k.slice(2),v]));
+    }
     if (path==='palette') {
       if (contribution===3) signed_palette=value;
       else palette=value;
@@ -352,7 +376,7 @@ function calculationInput(path,value,values={[path]:value}) {
       const lo=values.y_min??a,hi=values.y_max??b;
       const p=result.plan;
       const [start,end]=full_window();
-      ensure(lo>=start && hi<=end && hi>lo && hi>p.lo && lo<p.hi,
+      ensure(lo>=start && hi<=end && hi>lo && [p,Comparison.data?.plan].some(v=>v&&hi>v.lo&&lo<v.hi),
         'Choose increasing limits within '+start+' to '+end+' meV that overlap the calculated range.');
       energy_limits=[lo,hi];
     }
@@ -364,6 +388,9 @@ function calculationInput(path,value,values={[path]:value}) {
     }
     if (path==='cut_min'||path==='cut_max') {
       Cut.set_limit(values);
+    }
+    if (path==='b_cut_min'||path==='b_cut_max') {
+      Comparison.other.set_limit({cut_min:values.b_cut_min,cut_max:values.b_cut_max});
     }
     render();return;
   }
@@ -413,8 +440,8 @@ function calculationAction(act,key) {
     case 'plane_view':plane_view=key;return render();
     case 'colour_scale':logarithmic=key==='log';return render();
     case 'auto_colour':delete limits[scale_key()];return render();
-    case 'fit_cut':return Cut.fit();
-    case 'reset_cut':return Cut.auto();
+    case 'fit_cut':return (key==='b'?Comparison.other:Cut).fit();
+    case 'reset_cut':return (key==='b'?Comparison.other:Cut).auto();
     case 'clear_path':plan={...plan,path:[]};persist();return render();
     case 'slab_path':return calculationInput('path',slab_path(model.cell,plan));
     case 'zone_reset':ZoneView.reset();return drawPlot();
@@ -439,16 +466,26 @@ function calculationAction(act,key) {
     case 'plan':location.hash='calculation';return;
     case 'channel':contribution=Number(key);return render();
     case 'run_history':return RunHistory.show();
+    case 'compare':return RunHistory.show(true);
+    case 'end_compare':Comparison.end();return render();
+    case 'open_b':return Comparison.open_b();
     case 'save_run':return RunHistory.retry();
     case 'load_inputs': {
       const next=readProject(JSON.stringify({version:3,model:result.model,plan:result.plan}));
       replace(next.model,true,next.plan);return;
     }
+    case 'run_python': {
+      const data=key==='b'?Comparison.data:result;
+      return save_python(data.model,data.plan);
+    }
     case 'run_inputs':return download(slug(result.model.name)+'.json',
       JSON.stringify({version:3,model:result.model,plan:result.plan},null,2),'application/json');
-    case 'csv':return saveCSV();
+    case 'csv':return saveCSV(key==='b'?Comparison.data:result);
     case 'site_csv':return save_sites();
-    case 'image':$('chart').toBlob(blob=>download(slug(result.model.name)+(result.plan.linear?'-lswt-':'-')+result.plan.kind+'.png',blob));return;
+    case 'image': {
+      const data=key==='b'?Comparison.data:result;
+      $(key==='b'?'chart-b':'chart').toBlob(blob=>download(slug(data.model.name)+(data.plan.linear?'-lswt-':'-')+data.plan.kind+'.png',blob));return;
+    }
   }
 }
 function progress_bar() {
@@ -520,6 +557,7 @@ async function run() {
   }
 }
 function show_result(snapshot) {
+  Comparison.end();
   if (workspace==='results') pending.clear();
   result=snapshot;contribution=0;limits={};logarithmic=false;
   plane_view=result.plan.plane.basis;
@@ -628,24 +666,34 @@ function showCalculation() {
     const stale=JSON.stringify([model,plan])!==JSON.stringify([result.model,p]);
     if (!path) $('run-alerts').replaceChildren();
     const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
-    const selector=p.linear?'<b>LSWT</b>':'<div id="contribution" role="group" aria-label="Scattering contribution">'+
+    const second=Comparison.data;
+    const selector=p.linear||second?.plan.linear?'<b>'+(second?'Total':'LSWT')+'</b>':'<div id="contribution" role="group" aria-label="Scattering contribution">'+
       switches('channel',contribution_names.map((name,i)=>[i,name]),contribution)+'</div>';
-    const compare=path&&p.self_consistent==='quartic';
+    const compare=path&&(p.self_consistent==='quartic'||second?.plan.self_consistent==='quartic');
     const overlay=path?'<div class="inline overlays"><label class="inline overlay-choice" title="Show '+(compare?'self-consistent':'linear')+' spin-wave energies on the spectrum and cut">'+
-      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'>'+(compare?'<span class="dressed-key"></span>Dressed bands':p.linear?' Bands':' LSWT')+'</label>'+
+      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'>'+(compare?'<span class="dressed-key"></span>'+(second&&!([p,second.plan].every(v=>v.self_consistent))?'Bands':'Dressed bands'):p.linear?' Bands':' LSWT')+'</label>'+
       (compare?'<label class="inline overlay-choice" title="Show the original harmonic energies on the spectrum and cut">'+
-        '<input type="checkbox" id="show-linear-modes" '+(!result.linear_modes?'disabled':Cut.linear?'checked':'')+'>'+
+        '<input type="checkbox" id="show-linear-modes" '+(!result.linear_modes&&!second?.linear_modes?'disabled':Cut.linear?'checked':'')+'>'+
         '<span class="linear-key"></span>Linear spin-wave bands</label>':'')+
       '<label class="inline overlay-choice" title="Lower and upper edges of the two-magnon continuum">'+
       '<input type="checkbox" id="show-continuum" aria-label="Two-magnon continuum" '+(Cut.continuum?'checked':'')+'> Continuum</label>'+
-      (result.onsets?'<label class="inline overlay-choice" title="Dashed thresholds for individual band pairs" '+(Cut.continuum?'':'hidden')+'>'+
+      (result.onsets||second?.onsets?'<label class="inline overlay-choice" title="Dashed thresholds for individual band pairs" '+(Cut.continuum?'':'hidden')+'>'+
         '<input type="checkbox" id="show-onsets" '+(Cut.onsets?'checked':'')+'> Onsets</label>':'')+'</div>':'';
     patch($('plot-tools'),selector+overlay+(plane?switches('plane_view',plane_bases,plane_view):'')+
       intensity_controls()+'<button id="export-plot" popovertarget="exports-menu">'+icon('save')+'Export'+icon('down')+'</button>');
+    chart.setAttribute('aria-label',contribution_names[contribution]+' · '+geometries[p.kind]);
+    if (second) {
+      Comparison.layout();
+      patch($('exports-menu'),['A','B'].map((name,i)=>{
+        const k=i?':b':'';
+        return btn('csv'+k,name+' · '+(plane?'Plane':'Spectrum')+' CSV')+
+          btn('image'+k,name+' · Plot PNG')+btn('run_python'+k,name+' · Python script (.py)');
+      }).join(''));
+      axis_controls();Cut.setup();requestAnimationFrame(drawPlot);return;
+    }
     patch($('exports-menu'),btn('csv',icon('save')+(plane?'Plane CSV':'Spectrum CSV'))+btn('image',icon('save')+'Plot PNG')+
       (result.residuals?btn('sc_csv',icon('save')+'Convergence CSV'):'')+
-      btn('run_inputs',icon('save')+'Model and plan (.json)'));
-    chart.setAttribute('aria-label',contribution_names[contribution]+' · '+geometries[p.kind]);
+      btn('run_python',icon('save')+'Python script (.py)')+btn('run_inputs',icon('save')+'Model and plan (.json)'));
     const spin=tex('S = '+quantity(fmt(result.model.spin)));
     const temperature=tex('T = '+quantity(decimal(p.temperature/kb_mev_per_k)))+' K'+
       (p.temperature?' · '+tex('k_{\\mathrm B}T = '+quantity(decimal(p.temperature)))+' meV':'');
@@ -698,7 +746,7 @@ function save_sites() {
   }
   download(slug(model.name)+(p.linear?'-lswt':'')+'-sites.csv',new Blob([rows.join('\n')+'\n'],{type:'text/csv'}));
 }
-function saveCSV() {
+function saveCSV(result) {
   const {x,y,channels,plan:p,points}=result;
   const chunks=[];
   const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
@@ -725,6 +773,10 @@ new ResizeObserver(drawPlot).observe(chart);
 document.fonts.ready.then(drawPlot);
 function drawPlot() {
   if (workspace==='model') return;
+  draw_chart(chart,result,Cut,'');
+  if (Comparison.active) draw_chart($('chart-b'),Comparison.data,Comparison.other,'-b');
+}
+function draw_chart(chart,result,cut,suffix) {
   const w=chart.clientWidth,h=chart.clientHeight;
   if (!w||!h) return;
   const ratio=Math.max(1,window.devicePixelRatio);
@@ -741,7 +793,7 @@ function drawPlot() {
   function marker([x,y],r,color) {
     ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fillStyle=color;ctx.fill();
   }
-  probe=null;
+  chart.probe=null;
   if (workspace==='calculation') {
     if (plan.kind==='path') {
       if (zone_geometry) ZoneView.draw({ctx,w,h,label,marker,line},zone_geometry);
@@ -750,8 +802,8 @@ function drawPlot() {
     return preview({ctx,w,h,label,marker,line});
   }
   if (!result) {label('Run a calculation to see its result here.',w/2,h/2,18,'#6d6d6d');return;}
-  drawData({ctx,w,h,label,line});
-  Cut.draw();
+  drawData({ctx,w,h,label,line,chart,result,cut,suffix});
+  cut.draw();
 }
 
 // Plane and powder previews.
@@ -801,12 +853,12 @@ function nearest(axis,value) {
   return value-axis[i]<axis[j]-value?i:j;
 }
 const map_top=27;
-function colour_bar({ctx,w,label},left,right,top,bottom,scale,signed) {
+function colour_bar({ctx,w,label,suffix},left,right,top,bottom,scale,signed) {
   const tick=v=>v!==0&&(Math.abs(v)<.01||Math.abs(v)>=1e4)?v.toExponential(1).replace('e+','e'):String(Number(v.toPrecision(3)));
   const bar=Math.round(right)+(w<460?7:15),width=11;
   top=Math.round(top);bottom=Math.round(bottom);
   const height=bottom-top;
-  const plot=$('plot').style;
+  const plot=$('plot'+suffix).style;
   for (const [k,v] of Object.entries({left,bar,top,bottom})) plot.setProperty('--'+k,v+'px');
   for (let k=0;k<height;k++) {
     ctx.fillStyle='rgb('+colorAt(1-k/height,signed).join(',')+')';
@@ -829,7 +881,7 @@ function colour_bar({ctx,w,label},left,right,top,bottom,scale,signed) {
 // Draw the actual affine image of the sample rectangle in the selected
 // coordinates. No interpolation or solver calls are needed to change axes.
 function draw_plane(view,planning) {
-  const {ctx,w,h,label,line}=view;
+  const {ctx,w,h,label,line,result}=view;
   const m=planning?model:result.model,p=planning?plan:result.plan;
   const basis=planning?p.plane.basis:plane_view;
   const {plane,labels,corners,inverse}=Plane.axes(m,p.plane,basis);
@@ -920,7 +972,7 @@ function draw_plane(view,planning) {
   ctx.save();ctx.translate(left-pad+13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
   draw_plane_axis(ctx,labels[1],0,0);ctx.restore();
   if (planning) return;
-  probe=(px,py)=>{
+  view.chart.probe=(px,py)=>{
     const [s,t]=inverse(x0+(px-left)/size,y0+(bottom-py)/size);
     if (s<min||s>max||t<min||t>max) return '';
     const to_index=(n-1)/(max-min);
@@ -942,8 +994,22 @@ function draw_plane(view,planning) {
 }
 // Overlay focus and touch targets on the actual canvas ticks. Match by path
 // index, since a repeated label can refer to a different reciprocal zone.
-function waypoint_labels(X,bottom) {
-  const bar=$('waypoints'),info=$('waypoint-info'),ticks=result.ticks;
+function tick_rows(ctx,ticks,X,size) {
+  if (!ticks) return [];
+  // Compact a crowded path without moving any of its actual momentum ticks.
+  // Leave every tick focusable even if neither row can fit its full label.
+  ctx.font=size+'px STIX, serif';
+  const ends=[-Infinity,-Infinity];
+  return ticks.map(([name,v])=>{
+    const bounds=plot_tex.symbols['point:'+name]?.bounds;
+    const half=(bounds?bounds[2]*size/1000:ctx.measureText(name).width)/2;
+    const row=ends.findIndex(right=>X(v)-half>=right+5);
+    if (row>=0) ends[row]=X(v)+half;
+    return row;
+  });
+}
+function waypoint_labels(X,bottom,result,suffix,rows) {
+  const bar=$('waypoints'+suffix),info=$('waypoint-info'+suffix),ticks=result.ticks;
   const axes=Model.periodic_axes(result.model.cell);
   const basis=axes.length===result.model.cell.dimension?'Primitive':'Periodic';
   const at=i=>axes.map(axis=>result.plan.path[i][axis+1]);
@@ -953,13 +1019,15 @@ function waypoint_labels(X,bottom) {
     const half=Math.max(1,Math.min(20,i?(x-X(ticks[i-1][1]))/2:Infinity,
       i+1<ticks.length?(X(ticks[i+1][1])-x)/2:Infinity));
     const label=(name||'Point')+' · waypoint '+(i+1)+' · Q = '+coord(q)+' · '+basis+' r.l.u.';
-    return '<button aria-label="'+esc(label)+'" data-tick="'+i+'" style="left:'+x+'px;width:'+2*half+'px"></button>';
+    const dy=rows[i]===1?18:0;
+    return '<button aria-label="'+esc(label)+'" data-tick="'+i+'" style="top:'+dy+'px;left:'+x+'px;width:'+2*half+'px"></button>';
   });
   bar.style.top=bottom+'px';
   patch(bar,labels.join(''));
   function show(button) {
     const q=at(+button.dataset.tick);
-    info.innerHTML=math_coord(q,'Q')+' <span>'+basis+' '+tex('('+coordinates+')')+' · r.l.u.</span>';
+    const i=+button.dataset.tick;
+    info.innerHTML=(rows[i]<0?math_name(ticks[i][0])+' · ':'')+math_coord(q,'Q')+' <span>'+basis+' '+tex('('+coordinates+')')+' · r.l.u.</span>';
     info.hidden=false;
     const x=parseFloat(button.style.left),left=Math.max(2,Math.min(x-info.offsetWidth/2,bar.clientWidth-info.offsetWidth-2));
     info.style.left=left+'px';info.style.top=bottom-info.offsetHeight-5+'px';
@@ -975,13 +1043,16 @@ function waypoint_labels(X,bottom) {
   bar.onkeydown=e=>{if (e.key==='Escape') hide_waypoint();};
 }
 function hide_waypoint() {
-  $('waypoint-info').hidden=true;
-  $('waypoints').querySelector('.active')?.classList.remove('active');
+  for (const suffix of ['','-b']) {
+    $('waypoint-info'+suffix).hidden=true;
+    $('waypoints'+suffix).querySelector('.active')?.classList.remove('active');
+  }
 }
 document.addEventListener('pointerdown',e=>{
-  if (!$('waypoint-info').hidden && !e.target.closest('#waypoints')) hide_waypoint();
+  if (!e.target.closest('#waypoints,#waypoints-b')) hide_waypoint();
 });
 function drawData(view) {
+  const {result,cut,suffix}=view;
   if (result.plan.kind==='plane') return draw_plane(view,false);
   const {ctx,w,h,label,line}=view;
   const {x,y,ticks,plan:p}=result;
@@ -991,18 +1062,20 @@ function drawData(view) {
   const scale=intensity_scale(low,high,logarithmic,signed);
   const {position}=scale;
   const left=w<460?57:78,right=w-(w<460?79:103);
-  const top=map_top,bottom=h-(ticks?35:61);
-  const width=right-left,height=bottom-top;
+  const width=right-left;
+  const X=v=>left+width*(v-x[0])/(x.at(-1)-x[0]);
+  const small=w<450?12:14,size=ticks&&w>500?16:small;
+  const rows=tick_rows(ctx,ticks,X,size);
+  const top=map_top,bottom=h-(ticks?(rows.includes(1)?53:35):61);
+  const height=bottom-top;
   if (width<5 || height<5) return;
   const [lo,hi]=energy_limits;
   const edges=distance_edges(x);
   const energy_bin=v=>Math.max(0,Math.min(y.length-1,Math.floor((v-p.lo)*p.nw/(p.hi-p.lo))));
-  const X=v=>left+width*(v-x[0])/(x.at(-1)-x[0]);
   const Y=v=>bottom-height*(v-lo)/(hi-lo);
   const xAt=f=>x[0]+f*(x.at(-1)-x[0]);
-  const small=w<450?12:14;
   {
-    Cut.set_geometry({X,left,top,width,height});
+    cut.set_geometry({X,left,top,width,height});
     // Match logistics/plot.py. Column boundaries are the midpoints
     // of adjacent Q distances, including unequal steps on either side of a corner.
     const img=document.createElement('canvas');
@@ -1010,7 +1083,7 @@ function drawData(view) {
     // exceed a browser's canvas dimensions even when the data fit easily.
     img.width=Math.ceil(width*window.devicePixelRatio);
     img.height=Math.ceil(height*window.devicePixelRatio);
-    const rows=Array.from({length:img.height},(_,k)=>energy_bin(hi-(k+.5)*(hi-lo)/img.height));
+    const bins_y=Array.from({length:img.height},(_,k)=>energy_bin(hi-(k+.5)*(hi-lo)/img.height));
     const c=img.getContext('2d'), pixels=c.createImageData(img.width,img.height);
     const bins=Array.from({length:1025},(_,i)=>[...colorAt(i/1024,signed),255]);
     let j=0;
@@ -1018,7 +1091,7 @@ function drawData(view) {
       const distance=xAt((i+.5)/img.width);
       while (j+1<x.length && distance>=edges[j+1]) j++;
       for (let k=0;k<img.height;k++) {
-        const v=position(data[rows[k]*x.length+j]);
+        const v=position(data[bins_y[k]*x.length+j]);
         const color=bins[Math.round(1024*v)];
         pixels.data.set(color||bins[0],(k*img.width+i)*4);
       }
@@ -1028,13 +1101,15 @@ function drawData(view) {
     ctx.drawImage(img,left,top,width,height);
     if (hi>p.hi) uncomputed(ctx,left,top,width,Y(p.hi)-top);
     if (lo<p.lo) uncomputed(ctx,left,Y(p.lo),width,bottom-Y(p.lo));
-    if (result.modes) Cut.draw_modes(ctx,X,Y,left,top,width,height);
+    if (result.modes) cut.draw_modes(ctx,X,Y,left,top,width,height);
     colour_bar(view,left,right,top,bottom,scale,signed);
   }
-  for (const [name,v] of ticks||spaced(x[0],x.at(-1),5).map(v=>[decimal(v),v])) {
+  const marks=ticks||spaced(x[0],x.at(-1),w<480?3:5).map(v=>[decimal(v),v]);
+  for (const [i,[name,v]] of marks.entries()) {
     if (v>x[0]&&v<x.at(-1)) line([X(v),top],[X(v),bottom],'#8888');
-    const size=ticks&&w>500?16:small;
-    if (!ticks || !draw_tex(ctx,'point:'+name,X(v),bottom+16,size)) label(name,X(v),bottom+16,size);
+    if (rows[i]<0) continue;
+    const at=bottom+16+(rows[i]===1?18:0);
+    if (!ticks || !draw_tex(ctx,'point:'+name,X(v),at,size)) label(name,X(v),at,size);
   }
   const values=axis_ticks(lo,hi,Math.min(7,Math.max(2,Math.floor(height/44))));
   values.splice(0,values.length,lo,...values.filter(v=>Y(v)-top>23&&bottom-Y(v)>23),hi);
@@ -1045,10 +1120,11 @@ function drawData(view) {
   if (!ticks) draw_tex(ctx,'powder',(left+right)/2,bottom+42,16);
   ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
   label('Energy (meV)',0,0,16);ctx.restore();
-  if (ticks) return waypoint_labels(X,bottom);
-  probe=(px,py)=>{
+  if (ticks) return waypoint_labels(X,bottom,result,suffix,rows);
+  view.chart.probe=(px,py)=>{
     if (px<left||px>right||py<top||py>bottom) return '';
     const vy=lo+(bottom-py)/height*(hi-lo);
+    if (vy<p.lo||vy>=p.hi) return '';
     const i=nearest(x,xAt((px-left)/width)),j=energy_bin(vy);
     let peak='';
     if (!signed && w>525) {
@@ -1069,23 +1145,26 @@ let probe_timer;
 function clear_probe() {
   clearTimeout(probe_timer);
   $('readout').textContent='';
+  $('readout-b').textContent='';
 }
-chart.onpointermove=e=>{
-  if (workspace==='calculation' && plan.kind==='path') return;
-  clear_probe();
-  if (!probe || e.buttons || e.pointerType==='touch') return;
-  const {offsetX:x,offsetY:y}=e;
-  const at=probe;
-  probe_timer=setTimeout(()=>{
-    if (at!==probe || workspace!=='results') return;
-    const el=$('readout');
-    el.innerHTML=at(x,y);
-    el.style.left=Math.max(1,Math.min(x+13,chart.clientWidth-el.offsetWidth-2))+'px';
-    el.style.top=Math.max(1,Math.min(y>el.offsetHeight+14?y-el.offsetHeight-10:y+12,
-      chart.clientHeight-el.offsetHeight-2))+'px';
-  },280);
-};
-chart.addEventListener('pointerdown',clear_probe);
-chart.onpointerleave=clear_probe;
+for (const chart of [$('chart'),$('chart-b')]) {
+  chart.onpointermove=e=>{
+    if (workspace==='calculation' && plan.kind==='path') return;
+    clear_probe();
+    if (!chart.probe || e.buttons || e.pointerType==='touch') return;
+    const {offsetX:x,offsetY:y}=e;
+    const at=chart.probe;
+    probe_timer=setTimeout(()=>{
+      if (at!==chart.probe || workspace!=='results') return;
+      const el=$(chart.id==='chart'?'readout':'readout-b');
+      el.innerHTML=at(x,y);
+      el.style.left=Math.max(1,Math.min(x+13,chart.clientWidth-el.offsetWidth-2))+'px';
+      el.style.top=Math.max(1,Math.min(y>el.offsetHeight+14?y-el.offsetHeight-10:y+12,
+        chart.clientHeight-el.offsetHeight-2))+'px';
+    },280);
+  };
+  chart.addEventListener('pointerdown',clear_probe);
+  chart.onpointerleave=clear_probe;
+}
 
 ZoneView.bind(chart,drawPlot,append_waypoint);

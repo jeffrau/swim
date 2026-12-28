@@ -101,11 +101,14 @@ const RunHistory=(()=>{
       if (id) localStorage.setItem(last_key,id);else localStorage.removeItem(last_key);
     } catch {} // The newest stored run still works without this preference.
   }
-  function activate(record) {
-    const {data,id}=record;
+  function validate_record({data}) {
     if (!data?.model||!data.plan||!data.x?.length||!data.y?.length||
         data.channels?.length!==4||!data.channels.every(c=>c.length===data.x.length*data.y.length))
       throw Error('Incomplete result.');
+  }
+  function activate(record) {
+    validate_record(record);
+    const {data,id}=record;
     show_result(data);
     remember(id);issue='';
   }
@@ -146,13 +149,16 @@ const RunHistory=(()=>{
     return issue?'<p class="error" role="status">'+esc(issue)+' '+
       (result?btn('save_run','Save result','small'):'')+'</p>':'';
   }
-  const button=()=>btn('run_history',icon('history')+'History','','aria-haspopup="dialog"');
+  let comparing=false;
+  const button=()=>btn('run_history',icon('history')+'History','','aria-haspopup="dialog"')+
+    (result?btn('compare','Compare','','aria-haspopup="dialog"'):'');
   const when=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'medium'});
   function draw_list() {
     const query=filter.value.trim().toLowerCase();
     let count=0;
     list.innerHTML=entries.map(row=>{
       const {id,name,kind,channel,linear,grid,width,height,nw,lo,hi,temperature,delta,route}=row;
+      if (comparing&&(kind!==result.plan.kind||id===current)) return '';
       const date=when.format(row.when),method=linear?'LSWT':row.iterations?'Quartic':'NLSWT';
       const count_label=kind==='plane'?width+' × '+height+' pixels':kind==='path'?plural(width,'point'):width.toLocaleString()+' radii';
       const temp=decimal(temperature/kb_mev_per_k);
@@ -171,8 +177,10 @@ const RunHistory=(()=>{
         (row.iterations?'<span class="run-settings">'+plural(row.iterations,'iteration')+' · '+
           tex('\\mu = '+quantity(row.mu))+' meV · Mixing '+esc(row.mixing)+'</span>':'')+
         (route?'<span class="run-route" title="'+esc(route)+'">'+esc(route)+'</span>':'')+'</button>'+
-        '<button class="icon" data-remove-run="'+id+'" aria-label="Remove '+esc(name)+' from history" title="Remove from history">'+icon('trash')+'</button></div>';
+        (comparing?'':'<button class="icon" data-remove-run="'+id+'" aria-label="Remove '+esc(name)+' from history" title="Remove from history">'+icon('trash')+'</button>')+'</div>';
     }).join('')||'<p class="muted">'+(entries.length?'No matching calculations.':'No saved calculations in this browser.')+'</p>';
+    if (comparing&&!count&&!query) list.innerHTML='<p>Save another '+labels[result.plan.kind].toLowerCase()+
+      ' calculation to compare it with this one.</p>';
     status.textContent=removed?'Removed from history.':plural(count,'calculation')+' in this browser';
     undo.hidden=!removed;
   }
@@ -205,7 +213,9 @@ const RunHistory=(()=>{
       if (label) label.textContent=size_label(row.bytes);
     }
   }
-  async function show() {
+  async function show(compare=false) {
+    comparing=compare;
+    $('runs-title').textContent=compare?'Compare with another '+labels[result.plan.kind].toLowerCase():'Calculation history';
     removed=null;filter.value='';list.replaceChildren();undo.hidden=true;
     status.textContent='Opening history…';modal.showModal();
     await perform(async()=>{
@@ -225,8 +235,10 @@ const RunHistory=(()=>{
     const record=await read_run(id);
     if (!modal.open) return;
     if (!record) {status.textContent='This run is no longer stored.';return;}
-    generation++;loading=false;
-    activate(record);modal.close();refresh();
+    validate_record(record);
+    if (comparing) Comparison.start(record);
+    else {generation++;loading=false;activate(record);}
+    modal.close();refresh();
     $('panel').scrollTop=0;window.scrollTo(0,0);
   }
   async function remove(id) {
@@ -254,6 +266,6 @@ const RunHistory=(()=>{
   };
   filter.oninput=draw_list;
   modal.onclose=()=>{removed=null;entries=[];list.replaceChildren();};
-  return {button,notice,show,restore,save,get loading(){return loading;},
+  return {button,notice,show,restore,save,activate,get loading(){return loading;},
     async retry(){if (!writing) {await save(result);refresh();}}};
 })();

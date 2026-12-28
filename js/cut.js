@@ -1,15 +1,20 @@
 "use strict";
 // Linked cuts use the sampled columns, independent of colour clipping.
-const Cut=(()=>{
+// Each plot owns its cursor and manual cut scale. The overlays follow
+// the shared toolbar, including when two results have different grids.
+function energy_cut(suffix,options) {
+  const $=id=>document.getElementById(id+suffix);
+  let result;
   const map=$('chart'),cursor=$('map-cursor'),canvas=$('cut');
-  let selected=0,geometry=null,drag=null,read=null,overlay=false;
-  let linear=false,continuum=false,onsets=false;
+  let selected=0,geometry=null,drag=null,read=null;
   let manual=[],shared=null,integral=null;
   const radial=()=>result.plan.kind==='powder' && $('powder-cut').value==='integral';
   $('powder-cut').onchange=()=>{manual=[];shared=null;setup();drawPlot();};
-  const active=()=>!$('cut-panel').hidden;
+  const active=()=>!!result&&!$('cut-panel').hidden;
   const format=v=>String(Number(v.toPrecision(4)));
   function reset(data) {
+    result=data;
+    if (!data) {shared=integral=geometry=read=drag=null;return;}
     selected=data.ticks?.length>2?data.x.indexOf(data.ticks[1][1]):Math.floor(data.x.length/2);
     manual=[];shared=integral=null;
     $('powder-cut').value='energy';
@@ -42,20 +47,22 @@ const Cut=(()=>{
     const point=ticks&&Model.grid_rlu(result.points[selected],p.L);
     const q=point?math_coord(Model.periodic_axes(result.model.cell).map(i=>point[i]),'Q'):
       tex(magnitude+' = '+quantity(format(x[selected]))+'\\,'+inverse_angstrom);
-    const edges=continuum&&result.edges?' · '+result.edges.map(edge=>format(edge[selected])).join(' – ')+' meV':'';
+    const edges=options.continuum&&result.edges?' · '+result.edges.map(edge=>format(edge[selected])).join(' – ')+' meV':'';
     $('cut-position').innerHTML=(name?math_name(name)+' · ':'')+q+edges;
     $('cut-position').title='Column '+(selected+1)+' of '+x.length;
     $('cut-prev').disabled=selected===0;$('cut-next').disabled=selected===x.length-1;
     position();
     draw();
   }
-  function select(i) {
-    if (!active()) return;
+  function select(i,link=true) {
+    if (!result) return;
     const next=Math.max(0,Math.min(result.x.length-1,i));
     if (next===selected) return;
     selected=next;
+    if (!active()) return;
     $('cut-readout').hidden=true;
     update();
+    if (link) Comparison.sync(suffix,selected);
   }
   function pick(e) {
     const {left,width}=geometry,{x}=result;
@@ -81,6 +88,7 @@ const Cut=(()=>{
   // Trace only the physical edges. The shaded spectrum can have gaps
   // between different band pairs, so leave the intensities untouched.
   function draw_modes(ctx,X,Y,left,top,width,height) {
+    const {overlay,linear,continuum,onsets}=options;
     if (!overlay&&!continuum&&!(linear&&result.linear_modes)) return;
     ctx.save();
     ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();
@@ -118,10 +126,19 @@ const Cut=(()=>{
     return {lo,hi,first,end,data:channels[contribution],axis:y,columns:x.length};
   }
   function bounds({data,first,end,columns},column=null) {
+    if (first>=end) return [0,1];
     return cut_limits([data],columns,first,end,columns===1?0:column);
   }
   function range(sample) {
     if (manual[contribution]) return manual[contribution];
+    const a=auto_range(sample);
+    if (!Comparison.active) return a;
+    const other=suffix?Cut:Comparison.other;
+    if (radial()!==other.radial()) return a;
+    const b=other.auto_range();
+    return [Math.min(a[0],b[0]),Math.max(a[1],b[1])];
+  }
+  function auto_range(sample=sampling()) {
     if (!shared || shared.data!==sample.data || shared.first!==sample.first || shared.end!==sample.end)
       shared={data:sample.data,first:sample.first,end:sample.end,limits:bounds(sample)};
     return shared.limits;
@@ -155,13 +172,14 @@ const Cut=(()=>{
     const range_key=[contribution,min,max,!!manual[contribution]].join();
     if (axis.dataset.range!==range_key) {
       axis.dataset.range=range_key;
-      patch(axis,num('cut_max',max,'Cut maximum',false,axis_text)+num('cut_min',min,'Cut minimum',false,axis_text));
+      const prefix=suffix?'b_':'';
+      patch(axis,num(prefix+'cut_max',max,'Cut maximum',false,axis_text)+num(prefix+'cut_min',min,'Cut minimum',false,axis_text));
       $('reset-cut').hidden=!manual[contribution];
     }
     if (right<=left||bottom<=top) return;
     const X=v=>left+(v-lo)*(right-left)/(hi-lo);
     const Y=v=>bottom-(v-min)*(bottom-top)/(max-min);
-    if (result.edges) {
+    if (!radial()) {
       const {lo:a,hi:b}=result.plan;
       if (lo<a) uncomputed(ctx,left,top,X(a)-left,bottom-top);
       if (hi>b) uncomputed(ctx,X(b),top,right-X(b),bottom-top);
@@ -192,6 +210,7 @@ const Cut=(()=>{
       const at=X(y[selected]);
       grid(at,top,at,bottom,'#c72828');
     }
+    const {overlay,linear,continuum,onsets}=options;
     if (result.edges&&continuum) {
       if (onsets&&result.onsets) {
         ctx.setLineDash([2,4]);
@@ -222,7 +241,9 @@ const Cut=(()=>{
       }
     }
     ctx.strokeStyle='#171717';ctx.lineWidth=2;ctx.setLineDash([]);ctx.stroke();
-    ctx.lineTo(X(y[end-1]),Y(0));ctx.lineTo(X(y[first]),Y(0));ctx.closePath();
+    if (first<end) {
+      ctx.lineTo(X(y[end-1]),Y(0));ctx.lineTo(X(y[first]),Y(0));ctx.closePath();
+    }
     ctx.fillStyle='#1919190f';ctx.fill();
     ctx.restore();
     ctx.lineWidth=1;ctx.strokeStyle='#888';ctx.strokeRect(left,top,right-left,bottom-top);
@@ -235,7 +256,7 @@ const Cut=(()=>{
     canvas.dataset.clipped=String(over!=null||under!=null);
     read=(px,py)=>{
       if(px<left||px>right||py<top||py>bottom) return '';
-      if (result.edges&&(px<X(result.plan.lo)||px>X(result.plan.hi))) return '';
+      if (!radial()&&(px<X(result.plan.lo)||px>X(result.plan.hi))) return '';
       const k=nearest(y,lo+(px-left)*(hi-lo)/(right-left));
       return format(y[k])+(radial()?' '+tex(inverse_angstrom):' meV')+' · '+contribution_names[contribution]+' '+format(value(k));
     };
@@ -248,9 +269,11 @@ const Cut=(()=>{
   };
   canvas.onpointerleave=()=>{$('cut-readout').hidden=true;};
   new ResizeObserver(draw).observe(canvas);
-  return {setup,reset,set_geometry,draw,draw_modes,fit,auto,set_limit,get overlay(){return overlay;},
-    set overlay(show){overlay=show;drawPlot();},get index(){return selected;},
-    get linear(){return linear;},set linear(show){linear=show;drawPlot();},
-    get continuum(){return continuum;},set continuum(show){continuum=show;},
-    get onsets(){return onsets;},set onsets(show){onsets=show;drawPlot();}};
-})();
+  return {setup,reset,select,radial,auto_range,set_geometry,draw,draw_modes,fit,auto,set_limit,
+    create:id=>energy_cut(id,options),get index(){return selected;},
+    get overlay(){return options.overlay;},set overlay(show){options.overlay=show;drawPlot();},
+    get linear(){return options.linear;},set linear(show){options.linear=show;drawPlot();},
+    get continuum(){return options.continuum;},set continuum(show){options.continuum=show;},
+    get onsets(){return options.onsets;},set onsets(show){options.onsets=show;drawPlot();}};
+}
+const Cut=energy_cut('',{overlay:false,linear:false,continuum:false,onsets:false});

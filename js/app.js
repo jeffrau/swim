@@ -481,7 +481,8 @@ function render(reset=false) {
   $('title').parentElement.hidden=workspace==='results'&&!!result;
   $('caption').hidden=workspace!=='calculation';
   $('cut-panel').hidden=workspace!=='results'||!result?.y||result.plan.kind==='plane';
-  path_layout_ui(workspace==='results' && result?.plan.kind==='path');
+  if (workspace!=='results') Comparison.end();
+  path_layout_ui(workspace==='results' && (result?.plan.kind==='path'||Comparison.active));
   show_order_tools();
   if (editing) $('quartic-tools').hidden=true;
   if (editing) showModel(reset);
@@ -598,7 +599,9 @@ function handleAction(action) {
     return render();
   }
   if (act==='auto_colour'||act==='colour_scale'||act==='channel') pending.delete('c_range');
-  if (act==='reset_energy') pending.delete('y_range');
+  if (act==='reset_energy') {pending.delete('y_range');pending.delete('b_y_range');}
+  if (act==='auto_colour'||act==='colour_scale'||act==='channel') pending.delete('b_c_range');
+  if (act==='fit_cut'||act==='reset_cut'||act==='channel') pending.delete('b_cut_range');
   if (act==='fit_cut'||act==='reset_cut'||act==='channel') pending.delete('cut_range');
   if (workspace!=='model') return calculationAction(act,k);
   if (act==='addGroup') load_shells();
@@ -1136,9 +1139,10 @@ for (const [menu,trigger] of [['menu','save'],['exports-menu','export-plot']]) {
 $('save').onclick=()=>{
   if (pending.size && workspace!=='results') return guard_inputs();
   const menu=$('menu');
-  menu.innerHTML='<button id="project">'+icon('save')+' Model and plan (.json)</button><button id="native">'+icon('save')+' Solver cell (.txt)</button>';
+  menu.innerHTML='<button id="project">'+icon('save')+' Model and plan (.json)</button><button id="python">'+icon('save')+' Python script (.py)</button><button id="native">'+icon('save')+' Solver cell (.txt)</button>';
   menu.showPopover();
   $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:3,model,plan},null,2),'application/json');};
+  $('python').onclick=()=>{menu.hidePopover();save_python(model,plan);};
   $('native').onclick=()=>{
     menu.hidePopover();
     try {download(slug(model.name)+'.txt',Model.native(model));}

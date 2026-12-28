@@ -345,6 +345,12 @@ function validate(m) {
 }
 
 // One undirected link in the editor yields the two directed terms of swim.model.
+function* exchanges(m) {
+  for (const g of m.groups) for (const l of g.links) {
+    if (!cut_bond(m.cell,l)) yield {group:g,link:l,J:m.symmetry?l.J:matrix(g.J)};
+  }
+}
+
 function native(m) {
   validate(m);
   ensure(m.sites.length,'Add a site before exporting.');
@@ -355,9 +361,7 @@ function native(m) {
   row(cell.dimension,units,sites.length,terms);
   row(momentum_cell(cell).vectors.slice(0,cell.dimension));
   for (const s of sites) row(cartesian(cell,s.position),s.frame,s.field,unit(s.order));
-  for (const g of groups) for (const l of g.links) {
-    if (cut_bond(cell,l)) continue;
-    const J=m.symmetry ? l.J : matrix(g.J);
+  for (const {link:l,J} of exchanges(m)) {
     row(l.a,l.b,l.shift,J);
     row(l.b,l.a,mul(l.shift,-1),transpose(J));
   }
@@ -377,7 +381,7 @@ function format(x) {
   }
   return String(Number(x.toPrecision(8)));
 }
-return {identity,local_fields,set_field,make_axes,site_axes,check_axes,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
+return {identity,exchanges,local_fields,set_field,make_axes,site_axes,check_axes,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
   periodic_axes,cut_bond,momentum_cell,reduced_cell,
   readNumber,format,site,template,matrix,dm,gamma,components,compose,transpose,key,flip,distance,findShells,validate,ensure,native,triple};
 })();

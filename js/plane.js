@@ -196,6 +196,6 @@ const Plane=(()=>{
     }
     return {plane:a,labels,corners,inverse};
   }
-  return {convert,point,slab,nearest_node,sampler,pixel_lookup,axes,zone_edges};
+  return {convert,point,slab,bisectors,nearest_node,sampler,pixel_lookup,axes,zone_edges};
 })();
 if (typeof module!=='undefined') module.exports=Plane;
