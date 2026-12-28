@@ -36,7 +36,9 @@ using Parts = tuple<vector<mat>, vector<mat>, vector<mat>>;
 struct Batch : EqualTime {
   explicit Batch(spin_waves &sw, double temperature = 0.,
                  diagram_set diagrams = diagram_set::full, bool cubic = true);
-  bool mixed() const { return !sw.no_decay && !block_diagonal(); }
+  bool mixed() const {
+    return !sw.no_decay && !block_diagonal() && diagrams != diagram_set::longitudinal;
+  }
   bool dressed = false;  // the static self-energy is already included in tdM
   ~Batch();
   Batch(const Batch &) = delete;

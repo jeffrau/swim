@@ -6,7 +6,6 @@ import swim as sw
 
 
 def compare(preview, exact, destination):
-    import matplotlib as mpl
     import matplotlib.pyplot as plt
 
     # Restore s = (h + k)/2 on the horizontal axis, keeping the half cells.
@@ -14,12 +13,13 @@ def compare(preview, exact, destination):
     difference = preview.data - exact.data
     limit = np.percentile(exact.data.compressed(), 99)
     error = np.percentile(abs(difference.compressed()), 99)
-    with mpl.rc_context({"text.usetex": False, "font.family": "DejaVu Sans"}):
+    with plt.style.context(Path(__file__).resolve().parents[1] / "notebooks" / "default.mplstyle"):
+        intensity = plt.get_cmap().with_extremes(under="0.65")
         fig, axes = plt.subplots(3, 1, figsize=(6.8, 8), sharex=True, layout="constrained")
         panels = [
-            ("Full window average", exact.data, "magma", 0, limit),
-            ("Six samples per slice", preview.data, "magma", 0, limit),
-            ("Sampled minus full", difference, "RdBu_r", -error, error),
+            ("Full window average", exact.data, intensity, -1e-10, limit),
+            ("Six samples per slice", preview.data, intensity, -1e-10, limit),
+            ("Sampled minus full", difference, "turbo", -error, error),
         ]
         for ax, (name, data, cmap, lo, hi) in zip(axes, panels):
             mesh = ax.pcolormesh(s, exact.y_edges, data, cmap=cmap, vmin=lo, vmax=hi)
@@ -28,7 +28,7 @@ def compare(preview, exact, destination):
             ax.tick_params(labelsize=10)
             fig.colorbar(mesh, ax=ax, pad=.02)
         axes[-1].set_xlabel("s along (s − 1, s + 1, 0) in cubic r.l.u.")
-        fig.savefig(destination, dpi=160)
+        fig.savefig(destination)
         plt.close(fig)
 
 

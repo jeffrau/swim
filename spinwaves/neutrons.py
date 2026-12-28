@@ -19,7 +19,7 @@ _source = ("P. J. Brown, International Tables C, 4.4.5, via periodictable 2.1.0 
 
 @dataclass(frozen=True)
 class form_factor:
-    """Amplitude F(|Q|). Coefficients are (A,a,B,b,C,c,D), Q in inverse angstroms."""
+    """Amplitude F(|Q|). Three or four Gaussian pairs and a constant, Q in inverse angstroms."""
     j0: tuple
     source: str
     j2: tuple | None = None
@@ -27,9 +27,13 @@ class form_factor:
     name: str = "custom"
 
     def __post_init__(self):
-        _array(self.j0, (7,))
+        def validate(coefficients):
+            if np.shape(coefficients) not in ((7,), (9,)):
+                raise ValueError("Supply three or four Gaussian pairs followed by a constant")
+            _array(coefficients, (len(coefficients),))
+        validate(self.j0)
         if self.j2 is not None:
-            _array(self.j2, (7,))
+            validate(self.j2)
         if not self.source or not np.isfinite(self.g) or self.g <= 0:
             raise ValueError("Supply a source and a positive g")
         if self.g != 2 and self.j2 is None:
@@ -38,8 +42,8 @@ class form_factor:
     def __call__(self, q):
         s2 = (np.asarray(q) / (4 * np.pi))**2
         def radial(coef):
-            a, x, b, y, c, z, d = coef
-            return a*np.exp(-x*s2) + b*np.exp(-y*s2) + c*np.exp(-z*s2) + d
+            amplitudes, exponents = coef[0:-1:2], coef[1::2]
+            return sum(a*np.exp(-b*s2) for a, b in zip(amplitudes, exponents)) + coef[-1]
         answer = radial(self.j0)
         if self.g != 2:
             answer += (2 / self.g - 1) * s2 * radial(self.j2)

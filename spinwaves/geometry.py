@@ -101,12 +101,13 @@ def _exact(coords, step):
     return iq.astype(np.int64)
 
 
-def _centers(g, frame, step):
+def _centers(g, frame, step, other_steps=()):
     kind = g["kind"]
     if kind == "path":
         way = _array(g["points"], (len(g["points"]), 3)) @ frame
         if g["count"] is None:
-            nodes = _exact(way @ np.linalg.inv(step), step)
+            # A path with implicit sampling visits the common exact points.
+            nodes = np.hstack([_exact(way @ np.linalg.inv(s), s) for s in (step, *other_steps)])
         segments, directions, ticks = [], [], [0.]
         for i, (a, b) in enumerate(zip(way, way[1:])):
             n = g["count"] or (1 + math.gcd(*(nodes[i+1] - nodes[i])))
@@ -178,6 +179,9 @@ class geometry:
     eligible: np.ndarray
     drawn: np.ndarray
     shells: shells | None = None
+    domain: np.ndarray | None = None
+    domain_eligible: np.ndarray | None = None
+    domain_drawn: np.ndarray | None = None
 
     @property
     def shape(self):
@@ -188,9 +192,9 @@ class geometry:
         return tuple(map(len, self.axes.values()))
 
 
-def resolve(calc, g, window, method):
+def resolve(calc, g, window, method, *, steps=()):
     kind = g["kind"]
-    step = calc.step
+    step = steps[0] if steps else calc.step
     if method != "exact":
         if not isinstance(method, dict):
             raise ValueError("Use method='exact' or sample(n, seed)")
@@ -207,22 +211,38 @@ def resolve(calc, g, window, method):
         return geometry(kind, axes, q, directions, target, grid.iq, grid.counts, grid.drawn, grid)
     else:
         frame = calc.frame(g["frame"])
-        q, directions, axes = _centers(g, frame, step)
+        q, directions, axes = _centers(g, frame, step, steps[1:])
         if window is None:
             if method != "exact":
                 raise ValueError("Sample a window or a powder")
             iq = _exact(q @ np.linalg.inv(step), step)
             drawn = np.ones(len(q), dtype=int)
             return geometry(kind, axes, q, directions, np.arange(len(q)), iq, drawn, drawn)
-        sets = _boxes(q, window, frame, step)
+    if not steps:
+        eligible, drawn, iq = _samples(q, window, frame, step, method)
+        return geometry(kind, axes, q, directions, np.repeat(np.arange(len(q)), drawn),
+                        iq, eligible, drawn)
+
+    # The lab window stays fixed. Enumerate it on each rotated reciprocal
+    # lattice and retain the lift and domain of every selected point.
+    samples = [_samples(q, window, frame, s, method) for s in steps]
+    eligible, drawn, iq = map(list, zip(*samples))
+    drawn = np.array(drawn)
+    return geometry(kind, axes, q, directions,
+                    np.repeat(np.tile(np.arange(len(q)), len(steps)), drawn.ravel()),
+                    np.concatenate(iq), np.sum(eligible,axis=0), drawn.sum(axis=0),
+                    domain=np.repeat(np.arange(len(steps)), drawn.sum(axis=1)),
+                    domain_eligible=np.array(eligible), domain_drawn=drawn)
+
+
+def _samples(q, window, frame, step, method):
     selections, eligible = [], []
     if method != "exact":
         rng = np.random.default_rng(method["seed"])
-    for nodes in sets:
+    for nodes in _boxes(q, window, frame, step):
         eligible.append(len(nodes))
         if method != "exact" and len(nodes) > method["n"]:
             nodes = nodes[rng.choice(len(nodes), size=method["n"], replace=False)]
         selections.append(nodes)
     drawn = np.array(list(map(len, selections)))
-    return geometry(kind, axes, q, directions, np.repeat(np.arange(len(q)), drawn),
-                    np.concatenate(selections), np.array(eligible), drawn)
+    return np.array(eligible), drawn, np.concatenate(selections)

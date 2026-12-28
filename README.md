@@ -4,10 +4,12 @@ Swim calculates magnon energies, linewidths and neutron scattering
 intensities in ordered magnets at zero and finite temperature. It uses
 linear and nonlinear spin-wave theory and runs on CPUs and NVIDIA GPUs.
 
+[What's new in Swim 0.3.0](docs/releases.md)
+
 [Open Swim](https://jeffrau.github.io/swim/) to build a model
 and plot a spectrum in your browser. No installation is needed.
 
-[Website guide](docs/solver.md#swim-website) · [Python API reference](docs/python.md) · [Python examples](spinwaves/README.md)
+[Website guide](docs/solver.md#swim-website) · [Jupyter notebooks](notebooks/) · [Python API reference](docs/python.md) · [Python examples](spinwaves/README.md)
 
 ## Install the Python interface
 

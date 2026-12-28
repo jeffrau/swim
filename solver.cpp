@@ -158,6 +158,10 @@ struct solver::state {
 
   void iterate_quartic() {
     const int n = sw.ns;
+    // H3 is omitted by prescription, even when it is present in the model.
+    // Keep the unreduced implementation available for numerical comparisons.
+    const auto response = diagrams == "full" ? bubbles::diagram_set::full
+                                             : bubbles::diagram_set::longitudinal;
     history.residuals.clear();
     // A stabilizing initial guess. No chemical potential enters the target.
     for (auto &shift : sw.tdM) shift.diagonal().setConstant(options.mu);
@@ -165,8 +169,7 @@ struct solver::state {
     vector<mat> normal, anomalous;
     for (int step = 0; step < options.mf_iter; ++step) {
       diagonalize(true);
-      auto trial = std::make_unique<bubbles::Batch>(sw, temperature,
-                                                    bubbles::diagram_set::full, false);
+      auto trial = std::make_unique<bubbles::Batch>(sw, temperature, response, false);
       grid.residual(*trial, normal, anomalous);
       double residual = 0.;
       for (int k = 0; k < sw.nk; ++k) {
@@ -494,7 +497,7 @@ self_energies solver::self_energy(grid indices, const vector<double> &frequencie
             vector<mat>(z.size(), shift.topRightCorner(n,n))};
   }
   auto &batch = *data->batch;
-  batch.prepare_sweep(k, z.size(), delta);
+  if (!bubbles::ll_only(batch.diagrams)) batch.prepare_sweep(k, z.size(), delta);
   return {batch.mp(k, z), batch.mm(k, z)};
 }
 

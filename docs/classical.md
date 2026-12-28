@@ -53,6 +53,10 @@ settings and model header. An absent statistics key means quantum.
 
 ## Thermal gap of the square-lattice compass ferromagnet
 
+Open [notebook 08](../notebooks/08_classical_compass.ipynb) for the
+free-energy curvature, self-consistent spectra, finite-size gap and
+magnetization derivative from the 2023 paper.
+
 Run `PYTHONPATH=. python3 examples/classical_compass.py` from the source tree
 with the CPU extension built. The [example](../examples/classical_compass.py)
 uses unit spins ordered along $x$, $J=1$, and $K=5$ as in

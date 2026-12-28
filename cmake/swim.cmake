@@ -9,6 +9,10 @@ option(swim_gsl "Include the GSL classical minimizers" OFF)
 
 add_library(spin_waves STATIC common.cpp model.cpp args.cpp simulation.cpp ewald.cpp
             spin-waves.cpp bubbles.cpp thermal.cpp solver.cpp transport.cpp)
+# Keep the historical entry points in separate archive members. A client of
+# swim::solver only pulls them in if it calls one of those entry points.
+target_sources(spin_waves PRIVATE legacy/cli.cpp legacy/io.cpp legacy/order.cpp
+               legacy/self_consistency.cpp legacy/compatibility.cpp)
 add_library(swim::solver ALIAS spin_waves)
 target_include_directories(spin_waves PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
                                            "${CMAKE_CURRENT_SOURCE_DIR}")

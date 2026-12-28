@@ -106,7 +106,7 @@ bubbles::Parts bubbles::Batch::thermal_parts(int k, const vector<double> &ws,
   auto each = [&](auto update) {
     update(std::get<0>(ret), std::get<0>(weighted), std::get<0>(zero), 0);
     update(std::get<1>(ret), std::get<1>(weighted), std::get<1>(zero), 1);
-    update(std::get<2>(ret), std::get<2>(weighted), std::get<2>(zero), 2);
+    if (mixed()) update(std::get<2>(ret), std::get<2>(weighted), std::get<2>(zero), 2);
   };
   each([&](const auto &r, auto &dst, const auto &stat, int) {
     for (size_t i = 0; i < ws.size(); ++i) {
@@ -257,12 +257,14 @@ void pack_probe(matd &values, int j, const mat &c) {
 }
 
 void project_window(bubbles::Parts &real_axis, const bubbles::Parts &imag_axis,
-                    const vector<double> &ws, double delta, const nodes &probes, int threads) {
+                    const vector<double> &ws, double delta, const nodes &probes, int threads,
+                    bool mixed) {
   vector<mat> *r[] = {&std::get<0>(real_axis), &std::get<1>(real_axis), &std::get<2>(real_axis)};
   const vector<mat> *c[] = {&std::get<0>(imag_axis), &std::get<1>(imag_axis), &std::get<2>(imag_axis)};
   const int n = r[0]->front().rows(), count = probes.size();
+  const int channels = mixed ? 3 : 2;
   matd basis[3];
-  for (int channel = 0; channel < 3; ++channel) {
+  for (int channel = 0; channel < channels; ++channel) {
     basis[channel].resize(n*n, 2*count);
     for (int j = 0; j < count; ++j)
       pack_probe(basis[channel], j, (*c[channel])[j]);
@@ -285,7 +287,7 @@ void project_window(bubbles::Parts &real_axis, const bubbles::Parts &imag_axis,
         coefficients(2*j+1,i) = v*scale.imag();
       }
     }
-    for (int channel = 0; channel < 3; ++channel) {
+    for (int channel = 0; channel < channels; ++channel) {
       correction.noalias() = basis[channel] * coefficients;
       for (int i = 0; i < length; ++i) {
         mat &x = (*r[channel])[start+i];
@@ -315,6 +317,6 @@ bubbles::Parts bubbles::Batch::window_parts(int k, const vector<double> &ws, dou
   vector<double> widths;
   for (const auto &node : probes) widths.push_back(node.first);
   const auto imag = assemble(k, vector<double>(widths.size()), delta, false, &widths);
-  project_window(ret, imag, ws, delta, probes, sw.num_threads);
+  project_window(ret, imag, ws, delta, probes, sw.num_threads, mixed());
   return ret;
 }

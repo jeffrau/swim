@@ -45,6 +45,11 @@ class reduction:
             f["solver_iq"] = g.shells.active
         else:
             f["iq"], f["target"] = g.iq, g.target
+            if g.domain is not None:
+                f["sample_domain"] = g.domain
+                f["domain_eligible"], f["domain_drawn"] = g.domain_eligible, g.domain_drawn
+            elif job.rotated_grid and g.kind != "powder":
+                f["domain_iq"] = np.stack(job.queries)
             f["solver_iq"] = np.array([k for group in job.groups.values() for k in group],
                                       dtype=int).reshape(-1, 3)
         f.create_dataset("point_ms", (job.count,), dtype="f8")
@@ -78,6 +83,7 @@ class reduction:
                 self.buffers[key] = (np.zeros(shape, dtype=dtype) if work is None else
                                      np.memmap(work / key, dtype=dtype, mode="w+", shape=shape))
         self.accepted = np.zeros((self.n, self.work_nw), dtype=np.int64)
+        self.domain_counts = None
         if self.measure_error:
             self.squares = np.zeros_like(self.accepted, dtype=float)
             f.create_dataset("stderr", (self.n, self.nw), "f8")
@@ -89,6 +95,24 @@ class reduction:
             self.ff = job.factor(self.radius)**2
             if not np.isfinite(self.ff).all():
                 raise ValueError("Nonfinite form factor")
+        if g.domain is not None and len(job.weights) > 1:
+            # Divide by each domain's own number of accepted samples before
+            # applying populations. A domain can have a different set at every energy.
+            counts = g.domain_drawn[..., None]
+            if job.instrument:
+                counts = np.zeros((*g.domain_drawn.shape, self.work_nw), dtype=np.int64)
+                for start in range(0, len(g.iq), 1024):
+                    block = slice(start, start + 1024)
+                    valid, _ = job.instrument.weights(self.radius[block], self.en)
+                    np.add.at(counts, (g.domain[block], g.target[block]), valid)
+            self.domain_counts = counts
+            self.accepted[:] = counts.sum(axis=0)
+            present = counts[job.weights > 0] > 0
+            if job.band:
+                # Integrate each domain over its own kinematically allowed bins.
+                present = present.any(axis=-1, keepdims=True)
+            self.complete = np.all(present, axis=0)
+            f["domain_accepted"] = counts
 
     def add(self, k, raw, dos, modes, point_ms):
         job, f = self.job, self.f
@@ -113,9 +137,11 @@ class reduction:
                 valid, flux = job.instrument.weights(self.radius[sample], self.en)
             else:
                 valid, flux = np.ones(self.work_nw, dtype=bool), 1.
-            if domain == 0:
+            if domain == 0 and self.domain_counts is None:
                 self.accepted[row] += valid
             scale = valid * (job.weights[domain] * (self.ff[sample] if job.factor else 1.)) * flux
+            if self.domain_counts is not None:
+                scale /= np.maximum(1, self.domain_counts[domain, row])
             values = dict(intensity=intensity * scale)
             if tensor is not None:
                 tensor = r @ tensor @ r.T
@@ -139,7 +165,7 @@ class reduction:
         self.rows += 1
 
     def write(self, row, values):
-        count = self.accepted[row]
+        count = self.accepted[row] if self.domain_counts is None else self.complete[row]
         for key, data in values.items():
             if not np.isfinite(data).all():
                 raise ValueError(f"Nonfinite {key} at row {row}")

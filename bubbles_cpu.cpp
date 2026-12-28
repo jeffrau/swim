@@ -266,9 +266,12 @@ struct CpuSums::Impl {
   const vector<double> &occupation;
   const diagram_set diagrams;
   const int n, threads;
-  size_t leg_stride() const {
-    return 1 + size_t(n) * (diagrams == diagram_set::density ? 2 : 4 + 2*n);
+  int site_stride() const {
+    if (diagrams == diagram_set::density) return 2;       // X
+    if (diagrams == diagram_set::longitudinal) return 4;  // X and Y
+    return 4 + 2*n;                                      // plus n cubic terms
   }
+  size_t leg_stride() const { return 1 + size_t(n) * site_stride(); }
   signed_pair signs_for(int index) const {
     if (diagrams == diagram_set::density) return signed_pair(2 + (index >= branch));
     return signed_pair(temperature > 0. ? index / branch : int(index >= branch));
@@ -329,7 +332,7 @@ void CpuSums::Impl::layout() {
   for (int ch = 0; ch < channels; ++ch) {
     if (only != all && ch != only)
       continue;
-    if (diagrams == diagram_set::density && ch != int(Channel::LL)) continue;
+    if (ll_only(diagrams) && ch != int(Channel::LL)) continue;
     if (diagrams == diagram_set::decay && ch != int(Channel::Normal) &&
         ch != reverse_normal) continue;
     const bool hermitian = ch == int(Channel::Normal) ||
@@ -515,6 +518,7 @@ void CpuSums::Impl::pack() {
         write(X(r, a));
         if (diagrams == diagram_set::density) continue;
         write(Y(r, a));
+        if (diagrams == diagram_set::longitudinal) continue;
         for (int m = 0; m < n; ++m)
           write(conj(Q(m, a)) * X(r, m) + mQ(m, a) * Y(r, m));
       }
@@ -569,7 +573,7 @@ void CpuSums::Impl::make_residues(int index, double *v, double &energy,
   std::array<complex, 3 * sites> local;
   complex *l = sites ? local.data() : work, *h = l + n, *d = h + n;
   auto read = [](const double *v, int i) { return complex(v[i], v[i + 1]); };
-  const int pitch = 4 + 2 * n;
+  const int pitch = site_stride();
   auto leg = [read](const double *v, int i, bool hole) {
     const complex z = read(v, i);
     return hole ? conj(z) : z;
@@ -598,23 +602,25 @@ void CpuSums::Impl::make_residues(int index, double *v, double &energy,
       const auto v2 = leg(B, signs.second ? 0 : 2, signs.second);
       d[a] = mul(x, v2) + mul(y, u);
     }
-    for (int a = 0; a < n; ++a) {
-      const double *A = first + a * pitch, *B = second + a * pitch;
-      const auto x = leg(A, signs.first ? 2 : 0, signs.first);
-      const auto u = leg(B, signs.second ? 2 : 0, signs.second);
-      const auto y = conj(leg(A, signs.first ? 0 : 2, signs.first));
-      const auto z = conj(leg(B, signs.second ? 0 : 2, signs.second));
-      complex left{}, right{};
-      for (int m = 0; m < n; ++m) {
-        const auto first_amp = leg(A, 4 + 2 * m, signs.first);
-        const auto second_amp = leg(B, 4 + 2 * m, signs.second);
-        left += mul(x, second_amp) + mul(u, first_amp) + mul(K(a, m), d[m]);
-        if (only != int(Channel::Normal))
-          right += mul(y, conj(second_amp)) + mul(z, conj(first_amp)) +
-                   mul(mK(a, m), conj(d[m]));
+    if (diagrams != diagram_set::longitudinal) {
+      for (int a = 0; a < n; ++a) {
+        const double *A = first + a * pitch, *B = second + a * pitch;
+        const auto x = leg(A, signs.first ? 2 : 0, signs.first);
+        const auto u = leg(B, signs.second ? 2 : 0, signs.second);
+        const auto y = conj(leg(A, signs.first ? 0 : 2, signs.first));
+        const auto z = conj(leg(B, signs.second ? 0 : 2, signs.second));
+        complex left{}, right{};
+        for (int m = 0; m < n; ++m) {
+          const auto first_amp = leg(A, 4 + 2 * m, signs.first);
+          const auto second_amp = leg(B, 4 + 2 * m, signs.second);
+          left += mul(x, second_amp) + mul(u, first_amp) + mul(K(a, m), d[m]);
+          if (only != int(Channel::Normal))
+            right += mul(y, conj(second_amp)) + mul(z, conj(first_amp)) +
+                     mul(mK(a, m), conj(d[m]));
+        }
+        l[a] = left;
+        h[a] = right;
       }
-      l[a] = left;
-      h[a] = right;
     }
   }
   int c = 0;
@@ -628,7 +634,7 @@ void CpuSums::Impl::make_residues(int index, double *v, double &energy,
         put(mul(scale * b[i], conj(b[j])));
   };
   const double scale = weight * sw.S;
-  if (diagrams == diagram_set::density) {
+  if (ll_only(diagrams)) {
     normal(d, weight);
   } else if (diagrams == diagram_set::decay) {
     normal(l, scale);

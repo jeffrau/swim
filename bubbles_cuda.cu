@@ -144,7 +144,8 @@ struct Vertices {
   double2 *l, *r, *d;
 
   Vertices slice(int offset) const {
-    return {e + offset, weight + offset, l + offset, r + offset, d + offset};
+    return {e + offset, weight + offset, l ? l + offset : nullptr,
+            r ? r + offset : nullptr, d + offset};
   }
 };
 
@@ -180,7 +181,8 @@ __global__ void vertices(Tables t, int k, int mk, const int4 *pairs,
     out.d[a * count + i] = signs.first ? cc(x)*u : x*cc(u);
     return;
   }
-  if (t.diagrams != diagram_set::full && signs.first == signs.second) {
+  if ((t.diagrams == diagram_set::decay || t.diagrams == diagram_set::thermal) &&
+      signs.first == signs.second) {
     const auto x = t.x[t.at(q,r,a)], u = t.x[t.at(p,s,a)];
     double2 sum{};
     for (int m = 0; m < n; ++m)
@@ -195,6 +197,8 @@ __global__ void vertices(Tables t, int k, int mk, const int4 *pairs,
   const auto ua = signs.second ? cc(t.y[t.at(p, s, a)]) : t.x[t.at(p, s, a)];
   const auto ya = signs.first ? cc(t.x[t.at(q, r, a)]) : t.y[t.at(q, r, a)];
   const auto va = signs.second ? cc(t.x[t.at(p, s, a)]) : t.y[t.at(p, s, a)];
+  out.d[a * count + i] = xa * va + ya * ua;
+  if (t.diagrams == diagram_set::longitudinal) return;
   double2 left{}, right{};
   for (int m = 0; m < n; ++m) {
     const auto x = signs.first ? cc(t.y[t.at(q, r, m)]) : t.x[t.at(q, r, m)];
@@ -212,7 +216,6 @@ __global__ void vertices(Tables t, int k, int mk, const int4 *pairs,
   }
   out.l[a * count + i] = left;
   out.r[a * count + i] = right;
-  out.d[a * count + i] = xa * va + ya * ua;
 }
 
 __device__ inline double2 residue_at(Vertices v, int count, int row, int col,
@@ -345,7 +348,7 @@ struct MomentRows {
     auto &index = host_lookup;
     index.resize(channels * n * n);
     for (int ch = 0; ch < channels; ++ch) {
-      if (diagrams == diagram_set::density && ch != int(Channel::LL)) continue;
+      if (ll_only(diagrams) && ch != int(Channel::LL)) continue;
       if (diagrams == diagram_set::decay && ch != int(Channel::Normal) &&
           ch != channels - 1) continue;
       const bool hermitian = ch == int(Channel::Normal) ||
@@ -891,8 +894,8 @@ void Device::Impl::prepare_moments(double requested) {
   // into energy order once per window. When space is tight, gather
   // the same poles a chunk at a time in the original sorted order.
   const size_t chunk_cap = std::min(size_t(segments * threads), window);
-  const size_t vertex_bytes = 2 * sizeof(double) + 3 * n * sizeof(double2);
-  bool scatter = window == chunk_cap || l.reserved() >= n * window;
+  const size_t vertex_bytes = 2 * sizeof(double) + (ll_only(diagrams) ? 1 : 3) * n * sizeof(double2);
+  bool scatter = window == chunk_cap || d.reserved() >= n * window;
   if (!scatter) {
     size_t available, capacity;
     check(cudaMemGetInfo(&available, &capacity), "query CUDA vertex space");
@@ -908,8 +911,10 @@ void Device::Impl::prepare_moments(double requested) {
                  scatter ? "scatter" : "gather", cap * vertex_bytes / 1048576.);
   e.reserve(cap);
   weight.reserve(cap);
-  l.reserve(cap * n);
-  r.reserve(cap * n);
+  if (!ll_only(diagrams)) {
+    l.reserve(cap * n);
+    r.reserve(cap * n);
+  }
   d.reserve(cap * n);
 
   // A synchronous host upload between launches would drain the stream.
@@ -1139,10 +1144,10 @@ Device::Device(int n, int nk, double spin, const double *energies,
   b.host_e.assign(energies, energies + size_t(nk) * n);
   b.energies.upload(energies, size_t(nk) * n);
   b.x.upload(x, size_t(nk) * n * n);
-  if (diagrams != diagram_set::density) {
+  if (diagrams != diagram_set::density)
     b.y.upload(y, size_t(nk) * n * n);
+  if (!ll_only(diagrams))
     b.j.upload(j, size_t(nk) * n * n);
-  }
 }
 Device::~Device() = default;
 
@@ -1193,8 +1198,10 @@ std::vector<Complex> Device::sum(Channel channel, int k,
   const int nf = std::min(ws.size(), 2 * budget / nt);
   const int rows = std::min(
       {size_t(elements), budget / cap, 2 * budget / nt / nf, size_t(65535)});
-  b.l.reserve(cap * n);
-  b.r.reserve(cap * n);
+  if (!ll_only(b.diagrams)) {
+    b.l.reserve(cap * n);
+    b.r.reserve(cap * n);
+  }
   b.d.reserve(cap * n);
   b.e.reserve(cap);
   b.weight.reserve(cap);

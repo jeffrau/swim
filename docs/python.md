@@ -14,7 +14,7 @@ same calculation for as many momenta, energy cuts and plots as you need.
 - [Momentum windows and powder](#momentum-windows-and-powder)
 - [Form factors and kinematics](#form-factors-and-kinematics) · [Domains](#domains)
 - [Result arrays](#result-arrays) · [Polarization](#polarization) · [Plots and images](#plots-and-images)
-- [Saving, loading and queues](#saving-loading-and-queues)
+- [Python scripts from the website](#python-scripts-from-the-website) · [Saving, loading and queues](#saving-loading-and-queues)
 - [Harmonic modes and equal-time correlations](#harmonic-modes-and-equal-time-correlations)
 - [Site averages](#site-averages) · [Perturbative averages](#perturbative-averages)
 - [Energies and linewidths](#energies-and-linewidths) · [Free energy](#free-energy)
@@ -226,11 +226,18 @@ the Hamiltonian, order, grid, temperature, statistics or broadening.
 - **Self-consistency.** The default `None` leaves the harmonic reference
   unchanged. Set `self_consistent="quartic"` to [iterate the static quartic
   correction](#quartic-self-consistency).
-- **Diagrams.** For the default nonlinear calculation, `"auto"` checks for number
-  conservation on the full grid. `"full"` evaluates all diagrams.
-  `"number_conserving"` requires the
-  check to pass. Read `calc.diagram_path` for the
-  [selected reduction](../spinwaves/README.md#number-conserving-harmonic-models).
+- **Diagrams.** The default `diagrams="auto"` checks number conservation
+  and the cubic vertex over the entire prepared grid. Read
+  `calc.diagram_path` for the [selected calculation](solver.md#nonlinear-diagrams).
+  Use `"number_conserving"` to require number conservation or `"full"`
+  to evaluate the same theory without diagram reductions.
+
+For example, a collinear antiferromagnet with diagonal exchange and
+spins along z can have pairing and no cubic coupling. In that case
+`calc.diagram_path` reports `"longitudinal"`. Only the longitudinal
+channel needs a frequency-dependent two-magnon sum. The transverse
+response still includes interaction corrections. The mixed channel
+vanishes. `"longitudinal"` is a reported result of `"auto"`.
 
 The first request prepares the calculation. `calc.prepare()` does this
 early and returns `calc`. Reuse it for successive calls, one at a time.
@@ -352,7 +359,14 @@ Set `self_consistent="quartic"` to solve for the quadratic Hamiltonian
 including the full static quartic interaction (H₄) at zero or finite
 temperature. This approximation omits the cubic interaction (H₃) even
 when the model has one. Use `linear=False` and `diagrams="auto"` or
-`"full"`. The selected `diagram_path` is `"quartic"`.
+`"full"`. Both report `calc.diagram_path == "quartic"`. The default
+evaluates the longitudinal continuum with the converged modes.
+`"full"` provides an unreduced check and still omits H₃.
+
+When translating an old job, check the [command-line iteration](solver.md#command-line-self-consistency).
+Both `-scinf` and `-sc0` include the cubic tadpole when present.
+`-sc0` also includes the zero-frequency cubic bubble. Python has no
+`self_consistent` setting for either prescription.
 
 The [website](solver.md#quartic-iteration-on-the-website) checks for
 vanishing H₃ on every active bond before enabling iteration. Python
@@ -470,8 +484,8 @@ Paths take the direction from each segment.
 
 - **Point.** One momentum gives one spectrum.
 - **Path.** Supply two or more waypoints and optionally one label per
-  waypoint. The default visits every grid node on each segment, including
-  both ends. `count` sets the number of equally spaced centres on a
+  waypoint. The default visits every common grid point on each segment,
+  including both ends. `count` sets the number of equally spaced centres on a
   two-point path. The path coordinate is cumulative Cartesian distance.
 - **Plane.** Each centre is `origin + x*u + y*v`. Give `u` and `v`
   explicitly, or use a pattern such as `"hk0"` or `"hhk"`. For `"hhk"`,
@@ -626,9 +640,11 @@ instrument.weights(q, energy)
 amplitude F(|Q|) with a `.source` record. Pass a name or an amplitude
 as `form_factor` to apply a common |F|² once. Set `angstrom` on the cell.
 
-For a custom amplitude, supply the seven coefficients
-`(A, a, B, b, C, c, D)` and a source string. With Q in Å⁻¹ and
-`x = (Q / (4π))²`, each tuple gives `R(x) = A exp(−ax) + B exp(−bx) + C exp(−cx) + D`.
+For a custom amplitude, supply three or four Gaussian pairs followed
+by a constant and give a source string. With Q in Å⁻¹ and
+`x = (Q / (4π))²`, the tuple `(A, a, B, b, C, c, D)` gives
+`R(x) = A exp(−ax) + B exp(−bx) + C exp(−cx) + D`. For a fourth
+Gaussian insert its amplitude and exponent before the final constant.
 The amplitude is `R₀(x) + (2/g − 1) x R₂(x)`. Supply `j2` when `g != 2`.
 See the [coefficient sources and ion defaults](../spinwaves/README.md#form-factors).
 
@@ -651,26 +667,69 @@ before integration. Empty bins contain NaN and plot blank.
 ## Domains
 
 ```text
-calc.symmetries()
+calc.symmetries(*, grid_compatible=False)
+calc.domain_rotations()
 calc.run(geometry, rotations=..., weights=...)
 sw.average(results, weights=None)
 ```
 
-`calc.symmetries()` uses spglib to find Cartesian 3 × 3 operations that
-preserve the grid, sites, moment frames, fields and exchanges. Choose
-the operations that connect distinct ordered states. Include the
-identity if the reference domain contributes.
+`calc.symmetries()` returns Cartesian 3 × 3 point operations of the
+Hamiltonian. Swim uses spglib to find candidates, including rotations
+hidden by an enlarged magnetic cell. It checks the translated sites,
+moment frames, fields and directed exchanges in the original basis.
+Use `grid_compatible=True` to keep only operations that map the entire
+momentum grid onto itself. Singular moment frames require separate
+domain calculations. For the web controls, see
+[Magnetic domains on the website](solver.md#magnetic-domains-on-the-website).
 
-Pass those matrices as `rotations` to evaluate inverse-rotated momenta
-in one state and rotate each response back. An operation can leave the
-order unchanged. Swim makes no automatic choice of populations.
+`calc.domain_rotations()` returns one matrix per distinct spatial
+orientation of the prepared order, with the identity first. Orders
+related by a chemical translation count once. The search excludes
+independent spin rotations, time reversal as a separate operation and
+unrelated minima.
+
+Both `calc.plan` and `calc.run` use the reference domain by default.
+To average over all spatial orientations, pass the matrices as
+`rotations`. This requires the optional `spglib` package.
+
+```python
+ops = calc.domain_rotations()
+point = calc.run(sw.point([1, .5, 0]), rotations=ops, keep="tensor")
+```
+
+The field in the first example leaves one orientation. With `calc`
+from notebook 07, the same calls average the three K₂IrCl₆ domains.
+Pass `weights` in the same order as `rotations` to change the equal
+populations. Swim evaluates inverse-rotated momenta in the reference
+state and rotates each response back. See the
+[worked example](../spinwaves/README.md#symmetry-related-domains).
+
+**Exact momenta.** Each requested point must lie on every selected
+grid. A path with no `count` takes the common grid points along each
+segment, keeping both visits to an interior waypoint. With an explicit
+`count`, all requested momenta must be available. If only a subset of
+orientations should constrain the path, pass only those matrices.
+
+**Momentum windows.** The box stays fixed in the laboratory. Swim
+enumerates or samples it on each rotated grid, applies the neutron
+projection, form factor and acceptance, then forms each domain's mean
+before applying its population. A denser grid in the box gives that
+domain more samples with the same population. A bin with no accepted
+samples in a positive-weight domain gives NaN. For a band, each domain
+integrates its own accepted bins first. For powder the radial shell
+rotates with the domain.
+
+For different grids, check `cut.available` for `domain_iq` at exact
+momenta. Window results instead store `sample_domain` for each draw,
+and `domain_eligible` and `domain_drawn` by domain and measurement row.
+`domain_accepted` records the counts used in a mixed window average.
 
 For independently calculated states use `sw.average([a, b], weights=[2, 1])`.
 It returns a new result. Use matching tensor or channel data with the same
 coordinates, energy bins, sampling, temperature, statistics, broadening
-and acceptance in a common Cartesian frame. Keep the originals to change the populations later.
-Both interfaces normalize nonnegative weights with positive sum and
-default to equal populations.
+and acceptance in a common Cartesian frame. Keep the originals to
+change the populations later. Both interfaces normalize nonnegative
+weights with positive sum and default to equal populations.
 
 ## Result arrays
 
@@ -804,7 +863,8 @@ image.plot(ax=None, **kwargs)
 sw.plot(data, ax=None, **kwargs)
 ```
 
-`cut.plot()` and `cut.image()` use `cut.intensity()`. A view contains
+`cut.plot()` and `cut.image()` use `cut.intensity()`. Maps default to
+`"turbo"`. Pass `cmap` to choose a different colour map. A view contains
 `values`, `axes`, `kind`, `edges`, `labels` and `aspect`. Use
 `view.integrate` to integrate a particular channel. The return is a
 new view with the energy dimension removed. A positive `sigma` smooths
@@ -818,7 +878,7 @@ plt.style.use("default")
 image = cut.sf((1, 0, 0)).image(sigma=0.05)
 fig, ax = plt.subplots()
 mesh = ax.pcolormesh(
-    image.x_edges, image.y_edges, image.data, cmap="magma",
+    image.x_edges, image.y_edges, image.data, cmap="turbo",
 )
 ax.set_xticks(image.ticks, image.labels)
 ax.set_ylabel("Energy (meV)")
@@ -850,6 +910,59 @@ volume = calc3.run(cube, band=(2.4, 2.6))
 layer = volume.intensity().slice(l=0)
 print(layer.values.shape)  # (5, 5)
 ```
+
+## Python scripts from the website
+
+On the [Swim website](https://jeffrau.github.io/swim/), choose **Save →
+Python script (.py)** for the current draft. To reproduce a completed
+calculation, open it in **Results** and choose **Export → Python script
+(.py)**. This uses the inputs saved with the run, even if you have since
+edited the model. During a [comparison](solver.md#compare-saved-calculations),
+choose A or B in the export menu.
+
+Save the file as `spectrum.py` beside your notebook. With the
+[Python interface](../spinwaves/README.md#installation) installed, run
+`python3 spectrum.py` to calculate and plot the spectrum. Importing the
+file calculates the arrays without opening a figure.
+
+```python
+import matplotlib.pyplot as plt
+import spectrum
+
+x, y = spectrum.x, spectrum.y
+fig, ax = plt.subplots()
+mesh = ax.pcolormesh(x, y, spectrum.intensity, shading="nearest", cmap="turbo")
+fig.colorbar(mesh, ax=ax, label="Intensity")
+plt.show()
+```
+
+`intensity` has shape `(len(y), len(x))`. It contains the total for the
+selected neutron or spin-trace projection. To read the existing numbers
+or individual contributions without a new calculation, export CSV.
+
+| Measurement | Columns (`x`) | Rows (`y`) |
+| --- | --- | --- |
+| Path | Distance along the path in Å⁻¹ | Energy in meV |
+| Plane | Coordinate along u | Coordinate along v |
+| Powder | Momentum magnitude in Å⁻¹ | Energy in meV |
+
+The script builds the expanded cell and exchange matrices with
+`import swim as sw`. It preserves the order, grid, temperature, pinning,
+linear or nonlinear treatment, quartic iteration settings and active
+domain populations. Python chooses the backend and thread count.
+
+- **Energy sampling.** The browser takes one sample at the lower edge of
+  each bin. The script matches it with `calc.nraw = bins` and
+  `omega = calc.edges[:-1]`. A plane integrates over `[lo, hi)`.
+- **Paths.** `sw.path` takes primitive coordinates. The script keeps
+  one copy of each junction and uses the laboratory x direction for
+  neutron projection at zero momentum. Domain averages on paths need
+  `spglib`.
+- **Planes and powder.** The script requests `sw.point` spectra with
+  `keep="sites"` so it can apply the browser's interpolation, phases
+  and projection at each sample. Powder averages use Fibonacci directions.
+  For a **Grid cells** plane, export again after changing the lattice
+  or grid so the cell boundaries are up to date.
 
 ## Saving, loading and queues
 
@@ -899,7 +1012,7 @@ response and working arrays, Swim uses temporary files. Pass `scratch`
 to choose a temporary directory. The final HDF5 file is staged beside
 its destination on a filesystem that supports hard links.
 
-**ZIP import.** The first Swim 0.2.0 release raises `UnboundLocalError`
+**ZIP import.** The initial 0.2.0 release raises `UnboundLocalError`
 when opening ZIP archives. HDF5 files are unaffected. In builds with the
 ZIP fix, `sw.load` imports a numbered path into temporary HDF5.
 Give the original `supersample` to recover density units. For a complete

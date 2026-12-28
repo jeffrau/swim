@@ -15,7 +15,7 @@ import h5py
 import numpy as np
 
 from ._spectra import indices
-from .domains import domains, rotations
+from .domains import domains, preserves_grid, rotations
 from .geometry import point, resolve, _exact, _centers
 from .native import backend, models, describe, grid_size, _array
 from .neutrons import factor, unit_q
@@ -446,8 +446,20 @@ class calculation:
             raise ValueError("Specify angstrom, the physical length of one Cartesian model unit")
         return self.angstrom
 
-    def symmetries(self):
-        return rotations(self.info, self.step)
+    def symmetries(self, *, grid_compatible=False):
+        """Hamiltonian point operations, optionally restricted to the full momentum grid."""
+        ops = rotations(self.info)
+        if grid_compatible:
+            return np.asarray([r for r in ops if preserves_grid(r, self.step)])
+        return ops
+
+    def domain_rotations(self):
+        """One matrix per spatial orientation of the order, reference first.
+
+        Chemical translations are equivalent. Pass the returned matrices as
+        rotations to plan or run to include all these domains.
+        """
+        return rotations(self.info, order=self.order)
 
     def plan(self, geometry, **options):
         return plan(self, geometry, **options)
@@ -463,7 +475,11 @@ class plan:
         self.calc = calc
         self.request = deepcopy(geometry)
         self.window, self.method = deepcopy(window), deepcopy(method)
-        self.g = g = resolve(calc, geometry, window, method)
+        self.rotations, self.weights = domains(calc, rotations, weights)
+        self.rotated_grid = rotations is not None and any(
+            not preserves_grid(r, calc.step) for r in self.rotations)
+        steps = tuple(calc.step @ r.T for r in self.rotations) if self.rotated_grid else ()
+        self.g = g = resolve(calc, geometry, window, method, steps=steps)
         self.average = window is not None or g.kind == "powder"
         self.keep = keep or ("channels" if g.kind == "powder" else "tensor")
         if self.keep not in ("channels", "tensor", "sites") or (g.kind == "powder" and self.keep != "channels"):
@@ -490,14 +506,22 @@ class plan:
             self.selection = slice(None)
         self.energy_edges = edges[self.selection.start or 0:
                                   self.selection.stop+1 if self.selection.stop else None]
-        self.rotations, self.weights = domains(calc, rotations, weights)
         self.exact_powder = g.kind == "powder" and method == "exact"
         if self.exact_powder:
-            # A complete isotropic shell is invariant under every validated rotation.
+            # Rotating each domain's grid with the domain leaves its complete
+            # radial shell and scalar neutron weights unchanged.
             self.groups = {(0,0,0): g.shells.active}
             self.count = len(g.shells.active)
             return
-        self.q = g.iq @ calc.step
+        if g.domain is not None:
+            self.q = np.empty_like(g.iq, dtype=float)
+            for i, step in enumerate(steps):
+                take = g.domain == i
+                self.q[take] = g.iq[take] @ step
+        elif self.rotated_grid and g.kind != "powder":
+            self.q = g.centers
+        else:
+            self.q = g.iq @ calc.step
         self.directions = g.directions[g.target]
         self.active = np.ones(len(self.q), dtype=bool)
         if instrument:
@@ -515,16 +539,19 @@ class plan:
         self.queries = []
         groups = {}
         for domain, r in enumerate(self.rotations):
-            iq = _exact(self.q @ r @ inv, calc.step)
-            self.queries.append(iq)
-            reduced = iq % calc.grid
-            if calc.dipolar:
-                limits = map(tuple, self.directions @ r)
+            if g.domain is not None or (g.kind == "powder" and self.rotated_grid):
+                # Non-coincident windows already carry lifted reference indices.
+                # For sampled powder, rotate the same random shell draw with each domain.
+                iq = g.iq
             else:
-                limits = [(0, 0, 0)] * len(iq)
-            for sample, (k, direction) in enumerate(zip(reduced, limits)):
-                if not self.active[sample]:
-                    continue
+                iq = _exact(self.q @ r @ inv, calc.step)
+            self.queries.append(iq)
+            active = self.active if g.domain is None else self.active & (g.domain == domain)
+            samples = np.flatnonzero(active)
+            reduced = iq[samples] % calc.grid
+            limits = self.directions[samples] @ r if calc.dipolar else None
+            for i, (sample, k) in enumerate(zip(samples, reduced)):
+                direction = tuple(limits[i]) if calc.dipolar else (0,0,0)
                 if calc.dipolar and not any(k) and not any(direction):
                     raise ValueError("A dipolar zone center needs an approach direction")
                 group = groups.setdefault(direction, {})
@@ -544,7 +571,7 @@ class plan:
 
     def source(self):
         c = self.calc
-        return dict(interface="0.2.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
+        return dict(interface="0.3.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
                     at=self.at, band=self.band, rotations=self.rotations, weights=self.weights,
                     form_factor=asdict(self.factor) if self.factor else None,
                     instrument=asdict(self.instrument) if self.instrument else None,

@@ -13,6 +13,11 @@ void bubbles::apply_bond_identities(spin_waves &sw, const string &mode) {
   if (mode == "full") return;
   if (mode != "auto" && mode != "number_conserving")
     throw std::invalid_argument("Use auto, full or number_conserving diagrams.");
+  auto coordinate_axis = [](const vec3 &z) {
+    for (int i = 0; i < 3; ++i)
+      if (z[i] != 0. && z[(i+1)%3] == 0. && z[(i+2)%3] == 0.) return i;
+    return -1;
+  };
   // Parallel spins have proportional circular vectors e+. For an isotropic
   // symmetric part, e+^T J e+ vanishes by nullity and antisymmetry. Form
   // that exact zero before the Fourier sum, even for tilted spin axes.
@@ -21,7 +26,7 @@ void bubbles::apply_bond_identities(spin_waves &sw, const string &mode) {
     const auto &j = bond.t;
     const auto &axis = sw.order[bond.site1];
     const auto &other = sw.order[bond.site2];
-    if (axis != other && axis != -other) continue;
+    const bool collinear = axis == other || axis == -other;
     const bool isotropic = j(0,0) == j(1,1) && j(0,0) == j(2,2) &&
         j(0,1) == -j(1,0) && j(0,2) == -j(2,0) && j(1,2) == -j(2,1);
     auto &local = sw.local_exchanges[i].t;
@@ -30,9 +35,13 @@ void bubbles::apply_bond_identities(spin_waves &sw, const string &mode) {
     // In particular sin(pi) in a reversed spin frame must not generate
     // a spurious double momentum sum. Never threshold a small coupling.
     const vec3 dm(j(1,2), j(2,0), j(0,1));
-    const bool axial = axis.x() == 0. && axis.y() == 0. &&
-        j(0,2) == 0. && j(1,2) == 0. && j(2,0) == 0. && j(2,1) == 0.;
-    if (axial || (isotropic && dm.cross(axis) == vec3::Zero())) {
+    // The two sites may use different spin axes. Check the longitudinal
+    // row and column in their input frames before any trigonometric rotation.
+    const int a = coordinate_axis(axis), b = coordinate_axis(other);
+    bool axial = a >= 0 && b >= 0;
+    for (int u = 0; axial && u < 3; ++u)
+      axial = (u == a || j(u,b) == 0.) && (u == b || j(a,u) == 0.);
+    if (axial || (collinear && isotropic && dm.cross(axis) == vec3::Zero())) {
       local(iP,iZ) = local(iM,iZ) = 0.;
       local(iZ,iP) = local(iZ,iM) = 0.;
     }
@@ -44,17 +53,17 @@ bubbles::diagram_set bubbles::select_diagrams(const spin_waves &sw, double tau,
   if (mode == "full") return diagram_set::full;
   // Check the entire internal grid, including any dipolar limit and
   // counterterms. Never silently round a small physical matrix element away.
-  bool cubic = false;
+  bool cubic = false, paired = false;
   for (int q = 0; q < sw.nk; ++q) {
-    if ((sw.tJ_PP[q].array() != complex{}).any() ||
-        (sw.tY[q].array() != complex{}).any() ||
-        (sw.tdM[q].array() != complex{}).any()) {
-      if (mode == "number_conserving")
-        throw std::invalid_argument("Number-conserving diagrams require zero harmonic pairing, hole amplitudes and counterterms.");
-      return diagram_set::full;
-    }
+    paired = paired || (sw.tJ_PP[q].array() != complex{}).any() ||
+             (sw.tY[q].array() != complex{}).any() ||
+             (sw.tdM[q].array() != complex{}).any();
+    if (paired && mode == "number_conserving")
+      throw std::invalid_argument("Number-conserving diagrams require zero harmonic pairing, hole amplitudes and counterterms.");
     cubic = cubic || (sw.tJ_PZ[q].array() != complex{}).any();
+    if (paired && cubic) return diagram_set::full;
   }
+  if (paired) return diagram_set::longitudinal;
   if (tau == 0.) return cubic ? diagram_set::decay : diagram_set::vacuum;
   return cubic ? diagram_set::thermal : diagram_set::density;
 }
@@ -65,6 +74,7 @@ const char *bubbles::diagram_name(diagram_set diagrams) {
   case diagram_set::decay: return "decay";
   case diagram_set::density: return "density";
   case diagram_set::thermal: return "decay_and_scattering";
+  case diagram_set::longitudinal: return "longitudinal";
   default: return "full";
   }
 }
@@ -85,14 +95,15 @@ bubbles::Device &bubbles::Batch::device(int k) {
   if (!backend) {
     const int n = sw.ns;
     vector<double> energy(size_t(sw.nk) * n);
-    vector<complex> x(energy.size() * n), y(x.size()), j(x.size());
+    vector<complex> x(energy.size() * n), y(diagrams == diagram_set::density ? 0 : x.size()),
+                    j(ll_only(diagrams) ? 0 : x.size());
     for (int q = 0; q < sw.nk; ++q) {
       std::copy_n(sw.tE[q].data(), n, energy.data() + size_t(q) * n);
       // Eigen stores each matrix column-major.
       const size_t off = size_t(q) * n * n;
       std::copy_n(sw.tX[q].data(), n * n, x.data() + off);
-      std::copy_n(sw.tY[q].data(), n * n, y.data() + off);
-      std::copy_n(sw.tJ_PZ[q].data(), n * n, j.data() + off);
+      if (!y.empty()) std::copy_n(sw.tY[q].data(), n * n, y.data() + off);
+      if (!j.empty()) std::copy_n(sw.tJ_PZ[q].data(), n * n, j.data() + off);
     }
     auto gpu = std::make_unique<Device>(n, sw.nk, sw.S, energy.data(), x.data(),
                                         y.data(), j.data(), temperature, occupation.data(), diagrams, sw.classical);
@@ -125,7 +136,7 @@ void bubbles::Batch::prepare_sweep(int k, size_t count, double delta) {
 #ifdef SW_CUDA
   device(k).prepare_sweep(count, delta);
 #else
-  if (!sw.no_decay)
+  if (!sw.no_decay || diagrams == diagram_set::longitudinal)
     cpu().prepare(k, count, delta);
 #endif
 }
@@ -152,7 +163,7 @@ bubbles::EqualTime::EqualTime(spin_waves &solver, double tau, diagram_set active
 #pragma omp parallel for num_threads(                                          \
         sw.num_threads) if (sw.num_threads > 1 && !omp_in_parallel())
   for (int q = 0; q < sw.nk; ++q) {
-    if (diagrams != diagram_set::full) {
+    if (diagrams == diagram_set::density || diagrams == diagram_set::thermal) {
       const int mq = sw.ineg(q);
       const Eigen::Map<const vecd> g(occupation.data() + size_t(mq)*sw.ns, sw.ns);
       yy[q].noalias() = sw.tX[mq].transpose() * g.asDiagonal() * sw.tX[mq].conjugate();
@@ -181,7 +192,7 @@ bubbles::EqualTime::EqualTime(spin_waves &solver, double tau, diagram_set active
 }
 
 vector<complex> bubbles::EqualTime::expectations() const {
-  if (block_diagonal()) return vector<complex>(sw.ns);
+  if (block_diagonal() || diagrams == diagram_set::longitudinal) return vector<complex>(sw.ns);
   solver_profile::Timer profile;
   const int n = sw.ns;
   const mat Q = sw.tG0(0, 0.);
@@ -886,7 +897,7 @@ vector<mat> evaluate(bubbles::Batch &batch, int k, const vector<complex> &ws) {
     base = batch.base(k, channel == Channel::Anomalous);
   vector<mat> out(ws.size(), base);
   if (batch.diagrams == bubbles::diagram_set::vacuum ||
-      (batch.diagrams == bubbles::diagram_set::density && channel != Channel::LL) ||
+      (bubbles::ll_only(batch.diagrams) && channel != Channel::LL) ||
       (batch.diagrams == bubbles::diagram_set::decay && channel != Channel::Normal))
     return out;
   if (sigma && sw.no_decay)
@@ -960,9 +971,11 @@ vector<mat> evaluate(bubbles::Batch &batch, int k, const vector<complex> &ws) {
   };
   // Y=0 leaves an XX creation vertex in the normal self-energy only.
   // Every other surviving residue is a difference pole.
-  if (batch.diagrams == bubbles::diagram_set::full || channel == Channel::Normal)
+  const bool paired = batch.diagrams == bubbles::diagram_set::full ||
+                      batch.diagrams == bubbles::diagram_set::longitudinal;
+  if (paired || channel == Channel::Normal)
     add(std::integral_constant<int, 0>{});
-  if (batch.diagrams == bubbles::diagram_set::full)
+  if (paired)
     add(std::integral_constant<int, 1>{});
   if (batch.temperature > 0.)
     add(std::integral_constant<int, 2>{});
@@ -1212,9 +1225,9 @@ vector<mat> bubbles::Batch::mm(int ik, const vector<complex> &ws) {
 bubbles::Response bubbles::Batch::response(int k, const vector<double> &ws,
                                            double delta, const vector<double> *widths) {
   // Library callers can request a full response without a preceding shift.
-  if (!sw.no_decay && !ws.empty()) {
+  if (!ws.empty() && (!sw.no_decay || diagrams == diagram_set::longitudinal)) {
     prepare_sweep(k, ws.size(), delta);
-    prepare_static(k);
+    if (!sw.no_decay) prepare_static(k);
   }
   vector<complex> z;
   z.reserve(2 * ws.size());

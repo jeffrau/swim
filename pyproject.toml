@@ -1,11 +1,12 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "swim"
-license = {file = "LICENSE"}
-version = "0.2.0"
+license = "MIT"
+license-files = ["LICENSE"]
+version = "0.3.0"
 description = "Python measurements and analysis with the native spin-wave solver"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.23", "h5py>=3.8", "matplotlib>=3.6", "scipy>=1.9"]

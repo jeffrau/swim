@@ -62,6 +62,25 @@ on an instance. The returned spectra own their arrays.
   density-of-states bins in `dos` and on-shell `shifts`.
 - `swim::solver::backend()` reports `cpu`, `cuda` or `wasm`.
 
+## Nonlinear diagrams
+
+Leave `swim::settings::diagrams` at `"auto"` to let Swim select
+the nonzero contributions. Inspect `solver.diagram_path()` in C++ or
+`calc.diagram_path` in Python. The [number-conserving cases](../spinwaves/README.md#number-conserving-harmonic-models)
+depend on temperature and the cubic vertex.
+
+With pairing, hole amplitudes or counterterms, the ordinary nonlinear
+calculation reports `"longitudinal"` if the cubic vertex (`tJ_PZ`)
+vanishes exactly on the entire prepared grid. A zero at Γ alone is
+insufficient. A nonzero entry anywhere selects `"full"`.
+
+On both CPU and CUDA, `"longitudinal"` means that only LL needs a
+dynamic bubble sum. It retains creation, annihilation and scattering
+processes, including thermal fluctuations at equal energies. TT
+retains the paired Green function, static normal and anomalous
+corrections and spin-operator renormalization. TL vanishes.
+Set `diagrams = "full"` to check the unreduced result.
+
 ## Spectral broadening
 
 Set `swim::settings::broadening` before constructing a native solver.
@@ -130,7 +149,9 @@ to `"quartic"` to iterate the full static H₄ correction at fixed order.
 The calculation omits H₃, including the tadpole, decay and mixed response.
 It supports zero and positive temperature. Leave `linear` false and use
 `diagrams` set to `"auto"` or `"full"`. `solver.diagram_path()` returns
-`"quartic"`.
+`"quartic"` for either setting. The default uses the same longitudinal
+reduction with the converged modes. Choosing `"full"` leaves H₃ out
+of the quartic approximation.
 
 Reuse the square lattice and `options` from the [C++ example](#c).
 
@@ -194,6 +215,28 @@ n. Every method uses the full grid and leaves the other diagrams unchanged.
 
 The CPU build uses Eigen's bundled FFT module. CUDA builds require the
 CUDA Toolkit with cuFFT. CMake links `CUDA::cufft` through `swim::solver`.
+
+### Command-line self-consistency
+
+When reproducing a calculation, check which terms entered the iteration.
+The Python and C++ solver setting and the two command-line flags specify
+different approximations whenever the cubic terms contribute.
+
+| Selection | Terms included in the iteration | Temperature |
+| --- | --- | --- |
+| Python or C++ `self_consistent="quartic"` | Static H₄ only | Zero or positive |
+| `-prep -scinf` | Static H₄ and the cubic tadpole | Zero only |
+| `-prep -sc0` | Static H₄, the cubic tadpole and the zero-frequency cubic bubble | Zero only |
+
+For a nonlinear command-line calculation, `-prep` alone prepares the
+state without iteration. Choose at most one iteration flag during
+preparation. Use the same `-common` prefix when reading the order,
+exchange and mean-field checkpoints. Their binary formats are unchanged.
+
+The driver rejects `-scinf -sc0` together and the retired options
+`-scen` and `-scpole` before writing files. The
+[on-shell diagnostics](#direct-diagnostics) remain available independently
+of the iteration.
 
 ## Native observables
 
@@ -418,8 +461,9 @@ Temperature changes the response about that order. Classical minimization
 still minimizes the classical energy. The approximation becomes unreliable
 when the thermal spin reduction is large. The native `-linear` mode
 populates the harmonic peaks directly. For [quartic self-consistency](#quartic-self-consistency)
-at finite temperature use Python or C++. The command-line flags `-scinf`,
-`-sc0`, `-scen` and `-scpole` require zero temperature.
+at finite temperature use Python or C++. Both
+[command-line iterations](#command-line-self-consistency) require zero
+temperature.
 
 ### Classical statistics
 
@@ -448,6 +492,51 @@ and the compass-model gap. For standard command-line spectra, use
 
 ## Swim website
 
+### Magnetic domains on the website
+
+Open **Model → Magnetic order → Domains** to inspect the orientations
+of the current order. If a new orientation needs a different magnetic
+cell, Swim rotates the cell, moment frames and exchanges together.
+It changes the path and plane coordinates to keep the laboratory
+momenta fixed. **Undo** restores the previous model and scan.
+
+For enlarged periodic cells, Swim looks for chemical translations
+among the site offsets. It checks the resulting point operations against
+the sites, moment frames, effective fields and directed exchanges. Orders
+related by a chemical translation count as one orientation. Open boundaries
+limit the search to the specified cell. Singular moment frames can limit
+the search too. It does not enumerate continuous degeneracies or unrelated
+minima. At zero effective field, **Include time reversal** adds distinct
+reversed orders to this viewer only.
+
+To average intensities, open **Calculation → Measurement → Domains**.
+The same controls apply to paths, planes and powder in Linear, Nonlinear
+and self-consistent quartic calculations.
+
+| Choice | What contributes |
+| --- | --- |
+| **Single domain** (default) | The current order. |
+| **Domain average** | Distinct orientations generated by spatial symmetries of the Hamiltonian. |
+| **2-, 3-, 4- or 6-fold rotation** | Successive rotations about a Cartesian axis. Swim checks that the rotation preserves the Hamiltonian. |
+
+Populations start equal. For example, weights of 2, 1 and 1 give 50%,
+25% and 25%. A zero weight excludes that domain. Weights must be
+nonnegative with at least one positive entry. **Equal** resets them.
+If an edit changes the orbit, use **Refresh** and check the populations.
+
+For each rotation R, Swim evaluates the reference domain at RᵀQ.
+The full momentum sets the basis phases and neutron projection, even
+when the solver reuses a point from another zone. At Q = 0 the approach
+is along laboratory x. An exact path contains only momenta on every
+active domain's grid. Each waypoint must lie on all those grids.
+For planes and powder, Swim rotates each sample before grid lookup.
+
+The spectrum and its CSV export contain the weighted intensity.
+Band overlays show each active domain, and continuum edges mark the
+outer bounds. Site averages describe the reference order. Projects
+and run history retain the domain settings. For Python, see
+[selecting rotations and weights](python.md#domains).
+
 ### Quartic iteration on the website
 
 In [Swim](https://jeffrau.github.io/swim/), choose **Calculation →
@@ -470,6 +559,13 @@ you select Quartic. **Run** keeps the spin directions fixed. In
 **Results**, expand the convergence summary or choose **Export →
 Convergence CSV** for the residual at each iteration.
 
+On a momentum path, select **Dressed bands** (black dashed lines),
+**Linear spin-wave bands** (solid blue lines) or both. The first shows
+the converged energies. The second shows the original harmonic energies
+with the same order and pinning, excluding the initial shift μ. Both
+mark the linked energy cut. Neither changes the intensity or the
+continuum. Linear curves break where the harmonic state is unstable.
+
 ### Compare notebook 07
 
 Open **Examples → Spin-wave models → K₂IrCl₆**. Run the initial **Linear**
@@ -481,13 +577,32 @@ quartic settings**, then **Run**. This selects Nonlinear, enables
 iteration, removes pinning and sets the initial shift to 0.1 meV with
 mixing 0.5. At zero temperature on the supplied 12³ grid, look for
 **50 iterations**, a **0.655303 meV** gap in **Dressed bands** at (001)
-and a spin reduction of **0.09224** per site. **Use linear settings**
-restores the original comparison.
+and a spin reduction of **0.09224** per site. Check **Linear spin-wave
+bands** to see the gapless branch at the same point. **Use linear
+settings** restores the original pinned calculation.
 
-Compare the band energies with the notebook’s Z domain. The website
-uses this single domain and Lorentzian broadening. The notebook’s
-neutron plots average three domains and finite momentum windows and
-include the Ir⁴⁺ form factor and Gaussian energy resolution.
+The example starts in the Z domain. Under **Calculation → Measurement →
+Domains**, select **Domain average** and run again. The 48 spatial
+operations give three orientations after grouping translated orders.
+The default 12³ path has 31 points common to all three grids. At cubic
+(001), check the lowest dressed energy in each orientation.
+
+| Domain | Lowest energy (meV) |
+| --- | ---: |
+| Z | 0.655303 |
+| X | 0.906160 |
+| Y | 0.906160 |
+
+On the same 12³ grid, the three-domain path in Python has 35 rows.
+Python keeps the incoming and outgoing approach directions at each
+of the four interior waypoints. The website counts each junction once.
+
+The intensities are averaged with the chosen populations. The energies
+remain distinct. For a comparison with the notebook, start with the band
+energies. The website uses 0.07 meV Lorentzian broadening. The notebook
+uses a 0.005 meV Lorentzian width and a Gaussian resolution with
+σ = 0.07 meV, averages over finite momentum windows and includes the
+Ir⁴⁺ form factor.
 
 ### Edit a model and restore symmetry
 
@@ -514,6 +629,10 @@ tries a limited set of origins, so it may find a subgroup.
 **Results → History** automatically keeps completed path, plane and powder
 calculations. Select a run to inspect it without recalculating or changing
 your draft. After a reload, **Results** reopens the last run you viewed.
+Each entry shows an estimate of the saved data size, including the
+spectra and inputs. Browser storage overhead and compression can change
+the actual disk usage. Runs saved before the linear comparison was
+added need a new calculation to include those bands.
 
 - **Load inputs** replaces the draft model and plan with those of the
   displayed run. **Undo** brings back the previous draft.
@@ -521,18 +640,40 @@ your draft. After a reload, **Results** reopens the last run you viewed.
   JSON. The main **Save** menu uses the current draft. Use **Open** to
   edit either JSON project in Swim.
 - To keep the numerical data as well, export **Spectrum CSV** or **Plane CSV**.
+- To repeat the calculation in Python, choose **Export → Python script
+  (.py)**. **Save → Python script (.py)** uses the current draft. See
+  [how to plot the exported arrays](python.md#python-scripts-from-the-website).
 
 History lives in IndexedDB for this site and browser profile. It does
 not sync across devices. Clearing site data or browser eviction can
 remove runs. If the storage quota is full, export the open result or
 free space and choose **Save result** to try again.
 
+### Compare saved calculations
+
+Choose **Results → Compare**. The displayed run stays in A. Choose
+another saved run of the same measurement type for B. For example,
+compare the linear and quartic paths in [notebook 07](#compare-notebook-07).
+The plots share a colour scale. Paths and powder spectra also share
+an energy range. Hatching marks energies outside a run's window.
+If either run is linear, both panels show total intensity.
+
+Matching physical paths or powder radius ranges link the cursors to
+the nearest available samples, even when the grid spacings differ.
+Other routes keep independent cursors. The cuts start on the same
+intensity scale. **Fit cut** adjusts only its own panel.
+
+**Export** offers CSV, PNG and Python scripts separately for A and B.
+**Open** shows either run alone. **Done** returns to A. The draft stays
+unchanged.
+
 ## Browser
 
 Run `make -C web worker -j4` with Emscripten, Eigen, GNU Make and Python 3.
 Set `EIGEN=/path/to/eigen3` on the command line if needed. Load
-`build/web/swim.js` as a classic script. It embeds the WebAssembly
-module and worker. The page must permit blob workers and WebAssembly.
+`build/web/swim.js` as a classic script. It embeds the worker, which
+initializes WebAssembly with `swim_module()`. The page must permit blob
+workers and WebAssembly.
 
 ```html
 <script src="swim.js"></script>
@@ -615,6 +756,9 @@ absolute residual matrix element in energy units before mixing. The
 worker stops when the residual is at most `mf_tol`. A failed solve
 rejects the request. Subsequent points on a converged worker reuse
 the same grid. The returned `energies` are the converged bands.
+For a quartic point request without map projection, `linear_energies`
+contains the original harmonic energies at the same momentum. An
+unstable harmonic matrix gives `NaN` entries for that comparison.
 
 ### Native model text
 

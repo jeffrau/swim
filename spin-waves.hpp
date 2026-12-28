@@ -21,10 +21,6 @@ constexpr double krond(int i,int j) {
   return (i == j ? 1.0 : 0.0);
 }
 
-vector<double> convolve(vector<double> ws,vector<double> fs,double sigma);
-
-typedef Eigen::ColPivHouseholderQR<mat> householder;
-
 struct spin_waves {
 
   double S;
@@ -71,10 +67,6 @@ struct spin_waves {
 
   complex A(int is1, int is2,vec3 k,vec3 approach);  
   complex B(int is1, int is2,vec3 k,vec3 approach);
-  complex A(int is1, int is2,vec3 k);  
-  complex B(int is1, int is2,vec3 k);
-
-  
   complex tA(int is1, int is2,int ik);  
   complex tB(int is1, int is2,int ik);
 
@@ -82,34 +74,20 @@ struct spin_waves {
   mat M(vec3 k);  
   mat M(int ik); // inconsistent naming
   
-  complex T(int alpha, int beta, int mu, vec3 k, vec3 kp);
   complex tT(int alpha, int beta, int mu, int ik, int ikp) {
     return -sqrt(S) * (tJ_PZ[ikp](beta, alpha) * krond(alpha, mu) +
                        tJ_PZ[ik](alpha, beta) * krond(beta, mu));
   }
   
-  complex _V(int alpha,int beta,int mu,int nu,
-	     vec3 k,vec3 kp,vec3 q);
-  complex V(int alpha,int beta,int mu,int nu,
-	    vec3 k,vec3 kp,vec3 q);  
   complex _tV(int alpha,int beta,int mu,int nu,
 	      int ik,int ikp,int iq);
   complex tV(int alpha,int beta,int mu,int nu,
 	     int ik,int ikp,int iq);
 
-  complex _D(int alpha,int beta,int mu,int nu,
-	     vec3 k,vec3 kp,vec3 q);  
-  complex D(int alpha,int beta,int mu,int nu,
-	    vec3 k,vec3 kp,vec3 q);
   complex _tD(int alpha,int beta,int mu,int nu,
 	      int ik,int ikp,int iq);
   complex tD(int alpha,int beta,int mu,int nu,
 	     int ik,int ikp,int iq);
-  
-  complex tG0mp(int alpha,int beta,int ik,complex w);
-  complex tG0mm(int alpha,int beta,int ik,complex w);
-  complex tG0pp(int alpha,int beta,int ik,complex w);
-  complex tG0pm(int alpha,int beta,int ik,complex w);
   
   mat tG0(int ik,complex w);
 
@@ -125,12 +103,7 @@ struct spin_waves {
   
   vector<mat> Sigma_mp_fm(int ik,vector<complex> ws);
   
-  mat Sigma_mm_static(int ik,vector<complex> one);
-  mat Sigma_mp_static(int ik,vector<complex> one);
-
-  vector<mat> Sigma_mm_static_batch();
-  vector<mat> Sigma_mp_static_batch();
-
+  // Legacy zero-temperature iterations for the command-line drivers.
   vector<mat> Sigma_mm_T_static_batch(vector<complex>& ws);
   vector<mat> Sigma_mp_T_static_batch(vector<complex>& ws);
 
@@ -151,24 +124,7 @@ struct spin_waves {
 				      vector<mat> dMk0,
 				      double tol_err, int max_iter,
 				      int _l1,int _l2,int _l3);
-  
-  void self_consistent_mean_field_scen(double mu,double lambda,
-				      double tol_err, int max_iter,
-				      int _l1,int _l2,int _l3);
-  void self_consistent_mean_field_scen(double mu,double lambda,
-				       vector<mat> dMk0,
-				       double tol_err, int max_iter,
-				       int _l1,int _l2,int _l3);
 
-  void self_consistent_mean_field_scpole(double mu,double lambda,
-				      double tol_err, int max_iter,
-				      int _l1,int _l2,int _l3);
-  void self_consistent_mean_field_scpole(double mu,double lambda,
-				       vector<mat> dMk0,
-				       double tol_err, int max_iter,
-				       int _l1,int _l2,int _l3);
-
-    
   void read_self_consistent_mean_field(int _l1,int _l2,int _l3,
 				       string filename_Js,
 				       string filename_mf,
@@ -179,12 +135,6 @@ struct spin_waves {
   void write_Js(string filename);
 
   vector<mat> G(int ik,vector<double> ws,double delta);
-  vector<mat> G(int ik,vector<complex> ws,double delta);
-
-  vector<mat> G_ah(int ik,vector<double> ws,double delta); //only anti-hermitian part
-  
-  vector<householder> Gi(int ik,vector<double> ws,double delta);
-
 
   bool ew_dipolar;
   int ew_cutoff; double ew_lambda;
@@ -201,14 +151,10 @@ struct spin_waves {
   void tabulate_Js();
   void tabulate_zone_center(vec3 approach);
 
-
   void tabulate_ham0(int ik,vec3 approach);
   void tabulate_ham0(vec3 approach);
 
-    
-  void tabulate_ham0(int ik);
   void tabulate_ham0();
-  void tabulate_eig0(int ik);
   void tabulate_eig0();
   
   void tabulate(int _l1,int _l2,int _l3);
@@ -216,7 +162,6 @@ struct spin_waves {
   vector<double> spectrum(vec3 k);
   vector<double> spectrum(vec3 k,vec3 approach);
   vector<complex> renormalized_spectrum(int ik,double delta);
-  vector<complex> renormalized_spectrum_alt(int ik,double delta);
 
   pair<double,double> two_magnon_edges(int ik);
   vector<double> two_magnon_dos(int ik,vector<double> ws);
@@ -234,11 +179,9 @@ struct spin_waves {
 					    vector<double> ws,double delta, double temperature = 0.);
   
   vector<mat> spin_spin0(vec3 q,vec3 approach,vector<complex> ws);
-  vector<mat> spin_spin0(vec3 q,vector<complex> ws);
   
   vector<mat> structure_factor0(vec3 q,vec3 approach,vector<double> ws,double delta,
                                  double temperature = 0.);
-  vector<mat> structure_factor0(vec3 q,vector<double> ws,double delta);
   // Energies and transverse response from one harmonic solve at q.
   pair<vector<double>,vector<mat>> linear_spectrum(
       vec3 q, vec3 approach, const vector<double>& ws, double delta, double temperature);
@@ -277,7 +220,6 @@ struct spin_waves {
 				int imk,int imq,int iqmk) {
     return conj(Theta_mm(rho,rhop,mu,nu,imk,imq,iqmk));
   }
-  
 
   inline vec3 get_q(int iq1,int iq2,int iq3) {
     const double f1 = (double)iq1/(double)l1;
@@ -328,8 +270,6 @@ struct spin_waves {
 		l1,l2,l3);
   }
 
-
-  
 };
 
 void write_sf(vector<mat> sf,string filename);
@@ -374,6 +314,3 @@ vector<vec3> find_order_seed(spin_model<mat3,vec3>& model,
 			     vector<vec3> order0,
 			     double S,			     
 			     double ftol,int niter);
-
-
-vector<vec3> find_order(spin_model<mat3,vec3>& model,double S);

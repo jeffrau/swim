@@ -308,7 +308,8 @@ def average(results, weights=None):
            or r.source["keep"] == "sites" or r.nraw != first.nraw for r in results):
         raise ValueError("Use matching tensor or channel results with the same sampling conventions")
     keys = ("omega_edges", "q", "iq", "approach", "solver_edges", "eligible", "drawn",
-            "target", "accepted", "q_edges", "counts")
+            "target", "accepted", "q_edges", "counts", "sample_domain",
+            "domain_eligible", "domain_drawn", "domain_accepted")
     for r in results[1:]:
         for k in ("at", "band", "form_factor", "instrument", "angstrom", "hkl", "window", "grid"):
             if r.source.get(k) != first.source.get(k):
@@ -320,7 +321,8 @@ def average(results, weights=None):
                 not np.array_equal(v, r.axes[k]) for k, v in first.axes.items()):
             raise ValueError("Mismatched domain axes")
         for k in keys:
-            if k in first.available and not np.array_equal(first.array(k), r.array(k)):
+            if (k in first.available) != (k in r.available) or (
+                    k in first.available and not np.array_equal(first.array(k), r.array(k))):
                 raise ValueError(f"Mismatched domain coordinates or coverage for {k}")
     tmp = TemporaryDirectory()
     dest = Path(tmp.name) / "domains.h5"

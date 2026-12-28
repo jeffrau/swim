@@ -24,7 +24,7 @@ class image:
 
     def plot(self, ax=None, **kwargs):
         ax = _axes(ax)
-        kwargs.setdefault("cmap", "magma")
+        kwargs.setdefault("cmap", "turbo")
         kwargs.setdefault("rasterized", True)
         ax.pcolormesh(self.x_edges, self.y_edges, self.data, **kwargs)
         ax.set(xlabel=self.xlabel, ylabel=self.ylabel, aspect=self.aspect)

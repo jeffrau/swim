@@ -58,10 +58,10 @@ def main(out):
     print("tt at row 11", tensor.shape)
     assert np.allclose(cut.sf(p).values + cut.nsf(p).values, cut.intensity().values)
 
-    import matplotlib as mpl
     import matplotlib.pyplot as plt
 
-    with mpl.rc_context({"text.usetex": False, "font.family": "DejaVu Sans"}):
+    with plt.style.context(Path(__file__).resolve().parents[1] / "notebooks" / "default.mplstyle"):
+        cmap = plt.get_cmap().with_extremes(under="0.65")
         fig, axes = plt.subplots(3, 1, figsize=(7.5, 8.5), sharex=True, layout="constrained")
         views = (cut.intensity(), cut.sf(p), cut.nsf(p))
         names = ("Unpolarized", "Spin flip, averaged over incident signs", "Non-spin flip")
@@ -69,14 +69,14 @@ def main(out):
         for ax, data, name in zip(axes, views, names):
             # Use image.data and image.x_edges directly, or let image.plot do it.
             image = data.image(sigma=.02)
-            image.plot(ax, vmin=0, vmax=limit)
+            image.plot(ax, cmap=cmap, vmin=-1e-10, vmax=limit)
             ax.set(title=name, xlabel="", ylabel="Energy (meV)")
             ax.title.set_fontsize(11)
             ax.tick_params(labelsize=10)
         axes[-1].set_xlabel("Momentum (cubic r.l.u.)")
         fig.suptitle("Thompson model at zero field   /   spin axis [001]", fontsize=14)
         fig.colorbar(axes[0].collections[0], ax=axes, label="Intensity (model units per meV)", pad=.02)
-        fig.savefig(out / "yb.png", dpi=170)
+        fig.savefig(out / "yb.png")
         plt.close(fig)
 
 

@@ -9,7 +9,13 @@ enum class Channel { Normal, Anomalous, LL, PM, PP };
 // With no harmonic pairing the surviving blocks depend on both H3 and T.
 // At T=0 only the decay self-energy can survive. At T>0 scattering can
 // generate anomalous and mixed responses even when the bare Y is zero.
-enum class diagram_set { full, vacuum, decay, density, thermal };
+// longitudinal keeps harmonic pairing and all signed LL poles. Unlike
+// density it needs the hole amplitudes, including at zero temperature.
+enum class diagram_set { full, vacuum, decay, density, thermal, longitudinal };
+
+inline bool ll_only(diagram_set set) {
+  return set == diagram_set::density || set == diagram_set::longitudinal;
+}
 
 // Double-complex circular convolution on the native momentum grid. Each
 // backend keeps the transformed exchange for the lifetime of the iteration.
