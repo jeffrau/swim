@@ -1,55 +1,180 @@
 "use strict";
-// Generate a standalone script from the same expanded, directed tensors used by
-// Model.native. No serialized browser state or external project file is needed.
+// Keep the editable model representation in a standalone Python script.
+// Both draft and Results exports use the supplied snapshot, never the open editor.
 function python_script(m,input) {
   const node=typeof module!=='undefined';
   const M=node?require('./model.js'):Model;
   const planes=node?require('./plane.js'):Plane;
   const domains=node?require('./domains.js'):Domains;
   const S=node?require('./scattering.js'):{validatePlan,path_layout};
-  M.validate(m);
+  m=M.validate(M.clone(m));
   M.ensure(m.sites.length,'Add a site before exporting.');
   const p=S.validatePlan(M.clone(input),m.cell.dimension);
   const path=p.kind==='path',plane=p.kind==='plane';
   const group=path?S.path_layout(m,p).group:domains.resolve(m,p);
   const grid=M.grid_lengths(m,p),vectors=M.momentum_cell(m.cell).vectors.slice(0,m.cell.dimension);
-  // JSON quotes are valid Python string literals. Keep names out of comments,
-  // variable names and format strings, including on imported models.
+  // JSON quotes are valid Python strings. User labels never become identifiers.
   const py=v=>Array.isArray(v)?'['+v.map(py).join(', ')+']':JSON.stringify(v);
   const rows=a=>'[\n'+a.map(row=>'    '+py(row)+',').join('\n')+'\n]';
   const bool=b=>b?'True':'False';
   const lines=['# Swim • '+(path?'Momentum path':plane?'Momentum plane':'Powder average'),
     'import numpy as np','import swim as sw','', 'name = '+py(m.name),
-    'site_names = '+py(m.sites.map(s=>s.name)), '',
-    '# Cartesian positions in model units. Frames map local spins to moments.',
-    'vectors = '+rows(vectors),'positions = '+rows(m.sites.map(s=>M.cartesian(m.cell,s.position))),
-    'frames = '+rows(m.sites.map(s=>s.frame)),
-    'cell = sw.unit_cell(vectors, sites=positions, frames=frames, angstrom='+m.units+')',
-    'fields = '+rows(m.sites.map(s=>s.field)),'order = '+rows(m.sites.map(s=>M.unit(s.order))),
-    'model = sw.spin_model(cell, fields=fields, order=order)','',
-    '# One exchange per bond in local spin coordinates. Swim adds the transpose.'];
-  let previous,n=0;
-  const tensors=new Map();
-  for (const {group,link:l,J} of M.exchanges(m)) {
-    if (group!==previous) {
-      lines.push('','# '+String(group.name??'Exchange').replace(/[\x00-\x1f\u2028\u2029]/g,' '));
-      tensors.clear();previous=group;
+    'site_names = '+py(m.sites.map(s=>s.name)), ''];
+  const comment=name=>lines.push('','# '+String(name??'Exchange').replace(/[\x00-\x1f\u2028\u2029]/g,' '));
+  const state=()=>lines.push('fields = '+rows(m.sites.map(s=>s.field)),
+    'order = '+rows(m.sites.map(s=>M.unit(s.order))));
+  function explicit_model() {
+    lines.push('# Cartesian positions in model units. Frames map local spins to moments.',
+      'vectors = '+rows(vectors),'positions = '+rows(m.sites.map(s=>M.cartesian(m.cell,s.position))),
+      'frames = '+rows(m.sites.map(s=>s.frame)),
+      'cell = sw.unit_cell(vectors, sites=positions, frames=frames, angstrom_per_unit='+m.units+')');
+    state();
+    lines.push('model = sw.spin_model(cell, fields=fields, order=order)','',
+      '# One exchange per bond in local spin coordinates. Swim adds the transpose.');
+    let previous,n=0;
+    const tensors=new Map();
+    for (const {group,link:l,J} of M.exchanges(m)) {
+      if (group!==previous) {
+        comment(group.name);
+        tensors.clear();previous=group;
+      }
+      const iso=J.every((row,i)=>row.every((v,j)=>v===(i===j?J[0][0]:0)));
+      const literal=py(iso?J[0][0]:J);
+      if (!tensors.has(literal)) {
+        const key='J'+(++n);
+        tensors.set(literal,key);lines.push(key+' = '+(iso?literal:rows(J)));
+      }
+      lines.push('model.add_exchange('+[l.a,l.b,py(l.shift),tensors.get(literal)].join(', ')+')');
     }
-    const iso=J.every((row,i)=>row.every((v,j)=>v===(i===j?J[0][0]:0)));
-    const literal=py(iso?J[0][0]:J);
-    if (!tensors.has(literal)) {
-      const key='J'+(++n);
-      tensors.set(literal,key);lines.push(key+' = '+(iso?literal:rows(J)));
-    }
-    lines.push('model.add_exchange('+[l.a,l.b,py(l.shift),tensors.get(literal)].join(', ')+')');
   }
+
+  // A fitted crystal can interleave Wyckoff members and put them in
+  // translated cells. Python appends each whole orbit in catalogue order.
+  function catalogue_order(sym) {
+    const indices=[],images=[];
+    const orbits=m.symmetry.orbits;
+    if (!orbits.some(o=>o.members?.length)) return {parent:m};
+    const by_orbit=orbits.map(()=>[]);
+    m.sites.forEach(({orbit},index)=>by_orbit[orbit].push({index}));
+    for (const [k,o] of orbits.entries()) {
+      const members=o.members?.length?o.members:by_orbit[k];
+      for (const member of members) {
+        indices.push(member.index);
+        images.push(member.shift||[0,0,0]);
+      }
+    }
+    if (indices.every((index,i)=>index===i&&!images[i].some(Boolean))) return {parent:m};
+
+    const parent=M.clone(m),s=parent.symmetry,inverse=[];
+    indices.forEach((index,i)=>inverse[index]=i);
+    const terms=s.terms;
+    s.terms=[];
+    for (const seed of s.orbits) delete seed.members;
+    sym.rebuild(parent);
+    for (const [k,seed] of s.orbits.entries()) {
+      const site=indices[parent.sites.findIndex(v=>v.orbit===k)];
+      if (site===m.sites.findIndex(v=>v.orbit===k)) continue;
+      // The independent moment tensor is defined at the first site.
+      const ref=m.sites[site];
+      if (seed.axes) seed.axes=ref.axes;
+      if (seed.g) seed.g=sym.project(sym.moment_basis(parent,k),
+        sym.product(ref.frame,M.transpose(m.spin_axes||M.identity)));
+    }
+    // Saved translations already refer to the unwrapped seeds. Only the
+    // endpoint indices change before the native expansion in the new order.
+    for (const {ref} of terms) {
+      ref.a=inverse[ref.a];ref.b=inverse[ref.b];
+    }
+    s.terms=terms;
+    sym.rebuild(parent);
+    return {parent,indices,images};
+  }
+
+  function crystal_model() {
+    const sym=node?require('./symmetry.js'):Symmetry;
+    const {parent,indices,images}=catalogue_order(sym);
+    const {number,params,setting={},orbits,terms}=parent.symmetry;
+    const info=sym.byModel(parent),d=m.cell.dimension;
+    const angles={α:'alpha',β:'beta',γ:'gamma'};
+    const args=[number,...sym.fields(d,info).map(k=>(angles[k]||k)+'='+py(params[k]))];
+    if (setting.acute) args.push('acute=True');
+    if (setting.origin) args.push('origin='+py(setting.origin));
+    if (setting.orientation) args.push('orientation='+rows(setting.orientation));
+    if (m.spin_axes) args.push('spin_axes='+rows(m.spin_axes));
+    args.push('angstrom_per_unit='+m.units);
+    function call(prefix,args) {
+      const line=prefix+'('+args.join(', ')+')';
+      if (line.length<=96&&!line.includes('\n')) lines.push(line);
+      else lines.push(prefix+'(',...args.map(a=>'    '+String(a).replaceAll('\n','\n    ')+','),')');
+    }
+    // Use the native basis labels, including every editable zero coefficient.
+    function coefficients(basis,values) {
+      M.ensure(values.length===basis.length&&values.every(Number.isFinite),'Check the independent coefficients.');
+      const entries=basis.map(({label},i)=>py(label)+': '+py(values[i]));
+      const inline='{'+entries.join(', ')+'}';
+      return inline.length<=72?inline:'{\n'+entries.map(x=>'    '+x+',').join('\n')+'\n}';
+    }
+    const ops=sym.context(parent);
+    call('crystal = sw.'+(d===2?'layer_group':'space_group'),args);
+    lines.push('','# Wyckoff positions in the conventional setting.');
+    for (const [i,o] of orbits.entries()) {
+      const [n,letter,expression]=sym.entry(info,o.letter);
+      const options=[py(letter)];
+      if (/[xyz]/.test(expression)) options.push('xyz='+py(o.xyz));
+      if (o.doublet) options.push('doublet='+py(o.doublet));
+      if (o.axes) options.push('local_axes='+rows(o.axes));
+      if (o.g) options.push('g='+coefficients(sym.moment_basis(parent,i),o.g));
+      lines.push('# '+n+letter+' ('+expression+')');
+      call('crystal.add_orbit',options);
+    }
+    if (terms.length) lines.push('','# Reference bonds use zero-based sites and primitive cell translations.');
+    for (const [i,t] of terms.entries()) {
+      // A saved term tracks an unwrapped orbit. Python expects the wrapped
+      // reference link, including both endpoints’ current image offsets.
+      const ref=parent.groups[i].links[0],{basis}=sym.analyse(ref,ops);
+      comment(t.name);
+      call('crystal.add_exchange',[[ref.a,ref.b,py(ref.shift)].join(', '),'coefficients='+coefficients(basis,t.values)]);
+    }
+    lines.push('');
+    state();
+    const open=(m.cell.open||[]).flatMap((cut,i)=>cut?[i]:[]);
+    if (!indices&&!open.length) {
+      lines.push('model = crystal.model(fields=fields, order=order)','cell = model.cell');
+    } else {
+      lines.push('','parent = crystal.model()', 'vectors = parent.cell.vectors.copy()',
+        'positions = parent.cell.cartesian_positions','frames = parent.cell.frames');
+      if (indices) lines.push('','# Restore the original site indices and primitive cell images.',
+        'site_index = np.array('+py(indices)+')', 'site_image = np.array('+rows(images)+')',
+        'original_order = np.argsort(site_index)',
+        'positions = (positions + site_image @ crystal.vectors)[original_order]',
+        'frames = frames[original_order]');
+      if (open.length) lines.push('','# Complete the periodic directions with perpendicular unit vectors.',
+        'open_axes = '+py(open),'basis = []',
+        'for i in '+py([...M.periodic_axes(m.cell),...open])+':',
+        '    v = vectors[i].copy()', '    for u in basis:', '        v -= (v @ u) * u',
+        '    basis.append(v / np.linalg.norm(v))','    if i in open_axes:', '        vectors[i] = basis[-1]');
+      lines.push('', 'cell = sw.unit_cell(vectors, sites=positions, frames=frames,',
+        '                    angstrom_per_unit=crystal.angstrom_per_unit)',
+        'model = sw.spin_model(cell, fields=fields, order=order)',
+        '# The parent already includes both directions of each bond.',
+        'for i, j, shift, tensor in parent.exchanges:');
+      if (indices) lines.push('    shift = shift + site_image[i] - site_image[j]',
+        '    i, j = site_index[i], site_index[j]');
+      if (open.length) lines.push('    if np.any(shift[open_axes]):', '        continue');
+      lines.push('    model.add_exchange(i, j, shift, tensor, reverse=False)');
+    }
+    if (!path) lines.push('vectors = cell.vectors','positions = cell.cartesian_positions');
+  }
+  if (m.symmetry) crystal_model();
+  else explicit_model();
   lines.push('', '# Energies and k_B T are in meV.',
     'lo, hi, bins = '+[p.lo,p.hi,p.nw].join(', '),'calc = sw.calculation(',
     '    model, grid='+py(grid)+', spin='+m.spin+',',
     '    energy=(lo, hi), bins=bins, delta='+p.delta+', supersample=1,',
-    '    temperature='+p.temperature+', pinning='+(p.pinning??0)+', linear='+bool(p.linear)+',');
+    '    kbt='+p.temperature+', pinning='+(p.pinning??0)+', linear='+bool(p.linear)+',');
   if (p.self_consistent==='quartic') lines.push('    self_consistent="quartic",',
-    '    solver=dict('+['mu','mixing','mf_tol','mf_iter'].map(k=>k+'='+p[k]).join(', ')+'),');
+    '    solver=dict(initial_shift='+p.mu+', mixing='+p.mixing+',',
+    '                quartic_tol='+p.mf_tol+', quartic_max_iter='+p.mf_iter+'),');
   lines.push(')', '# The browser takes one sample per bin at the lower edge.',
     'calc.nraw = bins','omega = calc.edges[:-1]','');
   if (p.domains) lines.push('# Active domain orientations in the laboratory frame.',
@@ -62,8 +187,8 @@ function python_script(m,input) {
       'cut = calc.run(line'+(p.domains?', domains=domain_rotations, domain_populations=domain_populations':'')+')',
       '# Keep one copy of each junction, including a return to the first Q.',
       'take = np.r_[True, np.diff(cut.axes["x"]) > 0]',
-      'x = cut.axes["x"][take] / cell.angstrom',
-      'q = cut.q[take] / cell.angstrom  # inverse angstroms');
+      'x = cut.axes["x"][take] / cell.angstrom_per_unit',
+      'q = cut.q[take] / cell.angstrom_per_unit  # inverse angstroms');
     if (p.channel==='trace') lines.push('signal = cut.tensor().trace(axis1=-2, axis2=-1).real');
     else lines.push('signal = cut.intensity().values.copy()',
       '# At Q = 0 the browser uses +x as the neutron approach direction.',
@@ -83,14 +208,14 @@ function python_script(m,input) {
       lines.push('# Plane vectors in inverse angstroms. Integrate [lo, hi).',
         'origin, u, v = np.array('+rows([origin,u,v])+')',
         'def samples():','    for j, t in enumerate(y):','        for i, s in enumerate(x):',
-        '            yield (j, i), (origin + s*u + t*v) * cell.angstrom, 1.0');
+        '            yield (j, i), (origin + s*u + t*v) * cell.angstrom_per_unit, 1.0');
     } else lines.push('# Fibonacci sphere at each radius, including the endpoints.',
       'angles = '+a.angles,'def samples():','    j = np.arange(angles)',
       '    z = 1 - 2 * (j + 0.5) / angles','    r = np.sqrt(1 - z*z)',
       '    phi = j * np.pi * (3 - np.sqrt(5))',
       '    directions = np.column_stack((r*np.cos(phi), r*np.sin(phi), z))',
       '    for i, radius in enumerate(x):','        for direction in directions:',
-      '            yield i, direction * radius * cell.angstrom, 1 / angles');
+      '            yield i, direction * radius * cell.angstrom_per_unit, 1 / angles');
     if (cells) {
       const cell=M.reduced_cell(m.cell);
       const faces=axes.length?planes.bisectors({dimension:axes.length,
@@ -119,7 +244,7 @@ function python_script(m,input) {
       '                (pixel, q, phase_q, R[0], share * weight * fraction))',
       '','intensity = np.zeros((len(y), len(x)))',
       'for index, requests in sorted(uses.items()):','    point = sw.point(index, frame="grid", approach=(1, 0, 0))',
-      '    cut = calc.run(point, keep="sites"'+(plane?', band=(lo, hi)':'')+')',
+      '    cut = calc.run(point, keep="sites"'+(plane?', energy_window=(lo, hi)':'')+')',
       '    response = cut.array("sites", row=0).sum(axis=0)',
       '    for pixel, q, phase_q, approach, weight in requests:',
       '        phase = np.exp(-1j * (positions @ phase_q))','        projector = np.eye(3)');
@@ -135,7 +260,7 @@ function python_script(m,input) {
     '    image = ax.pcolormesh(x, y, intensity, cmap="Reds", shading="nearest")',
     '    fig.colorbar(image, ax=ax, label="Intensity")',
     '    ax.set_title(name, parse_math=False)');
-  if (path) lines.push('    ax.set_xticks(cut.axes["ticks"] / cell.angstrom, labels, parse_math=False)',
+  if (path) lines.push('    ax.set_xticks(cut.axes["ticks"] / cell.angstrom_per_unit, labels, parse_math=False)',
     '    ax.set_xlim(x[0], x[-1])');
   if (plane) lines.push('    ax.set(xlabel="Plane coordinate along u", ylabel="Plane coordinate along v")');
   else lines.push('    ax.set_ylabel("Energy (meV)")');
