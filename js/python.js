@@ -53,13 +53,13 @@ function python_script(m,input) {
   lines.push(')', '# The browser takes one sample per bin at the lower edge.',
     'calc.nraw = bins','omega = calc.edges[:-1]','');
   if (p.domains) lines.push('# Active domain orientations in the laboratory frame.',
-    'rotations = np.array('+rows(group.map(d=>d.R))+')',
-    'weights = '+py(group.map(d=>d.weight)),'');
+    'domain_rotations = np.array('+rows(group.map(d=>d.R))+')',
+    'domain_populations = '+py(group.map(d=>d.weight)),'');
   if (path) {
     lines.push('waypoints = '+rows(p.path.map(w=>w.slice(1))),
       'labels = '+py(p.path.map(w=>w[0])),
       'line = sw.path(waypoints, frame="primitive", labels=labels)',
-      'cut = calc.run(line'+(p.domains?', rotations=rotations, weights=weights':'')+')',
+      'cut = calc.run(line'+(p.domains?', domains=domain_rotations, domain_populations=domain_populations':'')+')',
       '# Keep one copy of each junction, including a return to the first Q.',
       'take = np.r_[True, np.diff(cut.axes["x"]) > 0]',
       'x = cut.axes["x"][take] / cell.angstrom',
@@ -107,9 +107,9 @@ function python_script(m,input) {
       'def nodes(g):','    low = np.floor(g).astype(int)','    for corner in np.ndindex(*(2,) * len(g)):',
       '        node = low + corner','        w = np.prod(1 - np.abs(g - node))','        if w:',
       '            yield node, w');
-    if (!p.domains) lines.push('','rotations, weights = [np.eye(3)], [1.0]');
+    if (!p.domains) lines.push('','domain_rotations, domain_populations = [np.eye(3)], [1.0]');
     lines.push('','# Group by periodic grid node so that each tensor is solved once.',
-      'uses = {}','for pixel, lab, share in samples():','    for R, weight in zip(rotations, weights):',
+      'uses = {}','for pixel, lab, share in samples():','    for R, weight in zip(domain_rotations, domain_populations):',
       '        q = lab @ R','        g = (direct @ q) * lengths / (2*np.pi)',
       '        g = np.where(np.abs(g - np.rint(g)) < 1e-9, np.rint(g), g)',
       '        for node, fraction in nodes(g):','            index = np.zeros(3, dtype=int)',

@@ -362,7 +362,7 @@ function manual_reference(g) {
 function manual_view(g) {
   const link=manual_reference(g);
   const basis=g.J.flat().map((_,i)=>({tensor:Coordinates.matrix(g.J.flat().map((_,j)=>Number(i===j)))}));
-  const analysis={basis,members:[{link,R:Model.identity}]};
+  const analysis={basis,members:[{link,left:Model.identity,right:Model.identity}]};
   return Coordinates.exchange(model,analysis,g.J.flat(),manual_local&&!!link,manual_form);
 }
 function manual_matrix(g,prefix) {

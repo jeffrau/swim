@@ -917,10 +917,17 @@ th {background:var(--soft)}
 figure {margin:18px auto;text-align:center}
 figure img {max-width:100%;height:auto}
 figcaption {font-size:15px;color:var(--muted)}
+@media(min-width:851px) and (max-width:1000px) {
+  header {gap:16px}
+  nav {gap:14px}
+  .files a {padding-inline:6px}
+}
 @media(max-width:850px) {
   html {scroll-padding-top:94px}
   .files a {font-size:14px;padding:5px 7px}
   .files a.github {padding:5px 2px}
+  nav {padding-right:0;justify-content:space-between}
+  nav a {flex:0 0 auto}
   article {display:flex;flex-direction:column;align-items:stretch;gap:7px}
   article+article {margin-top:7px}
   aside {position:static;max-height:none;order:-1}
@@ -931,6 +938,7 @@ figcaption {font-size:15px;color:var(--muted)}
   th,td {padding:6px 5px}
 }
 @media(max-width:370px) {
+  nav a {font-size:14px;padding-inline:0}
   header .brand img {display:block;width:26px}
   .files {gap:4px}
   .files a {padding-inline:4px}
@@ -949,6 +957,7 @@ figcaption {font-size:15px;color:var(--muted)}
   <nav aria-label="Documentation">
     <a href="#api" aria-current="location">Python API</a>
     <a href="#guide">Guide</a>
+    <a href="#symmetry">Symmetry</a>
     <a href="#solver">Solver</a>
   </nav>
   <div class="files">
@@ -1038,6 +1047,142 @@ Shells start at 1 for the nearest neighbours and go up to 100.
 <li><code>bond.i</code> and <code>bond.j</code> are zero-based site indices.</li>
 <li><code>bond.index</code> is the three-integer translation of the cell containing j.</li>
 <li><code>cell.delta(bond)</code> is the Cartesian displacement from i to the translated j.</li>
+</ul>
+<h2 id="api-crystal-symmetry">Crystal symmetry</h2>
+<p>Use <code>sw.space_group</code> or <code>sw.layer_group</code> when you know the symmetry of
+the lattice. Supply one site per Wyckoff orbit and one exchange tensor
+per family of equivalent bonds. Call <code>c.model()</code> to pass the expanded
+model to <code>sw.calculation</code>. Start with the <a href="#guide-build-a-model-from-symmetry">pyrochlore and honeycomb examples</a>
+or follow <a href="#symmetry">the full symmetry guide</a> for doublets, tensor
+projection, recovery and magnetic domains.</p>
+<h3 id="api-choose-a-setting">Choose a setting</h3>
+<pre><code class="language-text"><span class="n">sw</span><span class="o">.</span><span class="n">symmetry</span><span class="o">.</span><span class="nf">catalogue</span><span class="p">(</span><span class="n">number</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">dimension</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+<span class="n">sw</span><span class="o">.</span><span class="nf">space_group</span><span class="p">(</span><span class="n">number</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+<span class="n">sw</span><span class="o">.</span><span class="nf">layer_group</span><span class="p">(</span><span class="n">number</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+<span class="n">sw</span><span class="o">.</span><span class="n">symmetry</span><span class="o">.</span><span class="nf">crystal</span><span class="p">(</span><span class="n">dimension</span><span class="p">,</span> <span class="n">number</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">origin</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+                    <span class="na">orientation</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">acute</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="na">spin_axes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                    <span class="na">angstrom</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">params</span><span class="p">)</span>
+</code></pre>
+<p>The two constructors select dimension 3 (space groups 1–230) or 2
+(layer groups 1–80). Swim uses the standard Moyo settings. Look up a
+group with <code>sw.symmetry.catalogue(227)</code> or read <code>c.info</code> on a crystal.
+Use <code>.hm</code> for the symbol, <code>.hall</code> for the Hall number and <code>.parameters</code>
+for the independent lattice parameters. For instance, space group 227
+accepts <code>a</code> alone. Supply lengths in model units, <code>angstrom</code> in Å per
+model unit and angles <code>alpha</code>, <code>beta</code>, <code>gamma</code> in degrees.</p>
+<ul>
+<li><code>c.conventional</code> and <code>c.vectors</code> hold the conventional and primitive
+lattice vectors as Cartesian rows. <code>orientation</code> right-multiplies the
+conventional rows by an orthogonal matrix. <code>acute=True</code> chooses a 60°
+primitive basis for a primitive hexagonal layer.</li>
+<li><code>c.from_conventional</code> acts on a column of conventional fractional
+coordinates. Swim adds <code>origin</code> in primitive fractional coordinates.
+Only periodic components wrap. The height of a layer stays unwrapped.</li>
+</ul>
+<h3 id="api-sites-and-magnetic-moments">Sites and magnetic moments</h3>
+<pre><code class="language-text"><span class="n">c</span><span class="o">.</span><span class="nf">expand</span><span class="p">(</span><span class="n">letter</span><span class="p">,</span> <span class="na">xyz</span><span class="o">=</span><span class="p">(</span><span class="mf">0.</span><span class="p">,</span> <span class="mf">0.</span><span class="p">,</span> <span class="mf">0.</span><span class="p">))</span>
+<span class="n">c</span><span class="o">.</span><span class="nf">add_orbit</span><span class="p">(</span><span class="n">letter</span><span class="p">,</span> <span class="na">xyz</span><span class="o">=</span><span class="p">(</span><span class="mf">0.</span><span class="p">,</span> <span class="mf">0.</span><span class="p">,</span> <span class="mf">0.</span><span class="p">),</span> <span class="o">*</span><span class="p">,</span> <span class="na">doublet</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">axes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">g</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+<span class="n">c</span><span class="o">.</span><span class="nf">moment_basis</span><span class="p">(</span><span class="n">site</span><span class="p">)</span>
+<span class="n">c</span><span class="o">.</span><span class="nf">unit_cell</span><span class="p">()</span>
+</code></pre>
+<p>Choose a <code>.letter</code> from <code>c.info.positions</code>. For <code>16d</code> pass <code>"d"</code>.
+<code>c.info.position("d")</code> gives the conventional multiplicity, coordinate
+expression, site symmetry and available doublets. Pass free Wyckoff
+parameters in the conventional <code>(x, y, z)</code> slots. If they reduce the
+multiplicity, choose the corresponding special position.</p>
+<p><code>expand</code> previews sites with a primitive fractional <code>.position</code> and an
+integer <code>.offset</code>. <code>add_orbit</code> appends them and returns their zero-based
+indices. The Cartesian sites of <code>c.unit_cell()</code> are <code>c.positions @ c.vectors</code>.
+The exported cell uses conventional reciprocal coordinates for <code>frame="hkl"</code>.
+<code>c.orbits</code> lists the seeds and <code>c.sites[i].orbit</code> points back to the
+seed that generated site <code>i</code>.</p>
+<p>By default a spin transforms as an axial vector. For a pseudospin,
+pass the <code>.key</code> of a doublet from the chosen position's <code>.doublets</code>.
+<code>.key</code> and <code>.label</code> use the same case-sensitive plain text. A plus sign
+joins the two parts of a pair. Use <code>.kramers</code> to distinguish Kramers
+and non-Kramers doublets.</p>
+<pre><code class="language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">swim</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sw</span>
+
+<span class="n">c</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">space_group</span><span class="p">(</span><span class="mi">227</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">d</span><span class="o">.</span><span class="n">key</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">c</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="nf">position</span><span class="p">(</span><span class="s2">"d"</span><span class="p">)</span><span class="o">.</span><span class="n">doublets</span><span class="p">])</span>  <span class="c1"># ['G4g', 'G5g+G6g', 'Eg']</span>
+<span class="n">a</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="nf">add_orbit</span><span class="p">(</span><span class="s2">"d"</span><span class="p">,</span> <span class="na">doublet</span><span class="o">=</span><span class="s2">"Eg"</span><span class="p">)</span>
+<span class="n">b</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="nf">add_orbit</span><span class="p">(</span><span class="s2">"c"</span><span class="p">,</span> <span class="na">doublet</span><span class="o">=</span><span class="s2">"G5g+G6g"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="nf">bond</span><span class="p">(</span><span class="n">a</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">b</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span><span class="o">.</span><span class="n">basis</span><span class="o">.</span><span class="n">labels</span><span class="p">)</span>  <span class="c1"># ['Jxx', 'Jxy']</span>
+</code></pre>
+<p>On these sites, <code>G4g</code> is the conventional Kramers doublet, <code>G5g+G6g</code>
+the dipolar–octupolar doublet and <code>Eg</code> the non-Kramers doublet.
+If you enter an invalid key, Swim lists the choices for that site.
+The website converts older keys when it opens a saved model.
+In Python and C++, use the plain keys shown by the catalogue.</p>
+<p><code>axes</code> gives the right-handed orthonormal local triad as rows at the
+reference site. The crystal-wide <code>spin_axes</code> gives the solver spin axes
+as columns in laboratory coordinates. Choose the doublet explicitly
+even when supplying axes.</p>
+<p><code>c.moment_basis(i).labels</code> names the independent moment coefficients.
+Supply <code>g</code> at the first site of the orbit. Swim generates the other
+frames by symmetry. With <code>g=None</code>, a bare spin has unit response in
+the specified spin basis. For a doublet, Swim projects the identity
+onto the allowed moment tensors. Each <code>c.frames[i]</code> maps solver spins
+to lab moments.</p>
+<p><code>c.operations</code> gives the declared group actions. Each acts on a
+primitive fractional column <code>p</code> as <code>op.w @ p + op.t</code>. <code>op.r</code> is the
+Cartesian rotation, <code>op.sites[i]</code> the target site and cell shift, and
+<code>op.spin[i]</code> the transformation of spin components. The expanded
+Hamiltonian can have different symmetry once you add fields or set
+some couplings to zero.</p>
+<h3 id="api-exchange-tensors">Exchange tensors</h3>
+<pre><code class="language-text"><span class="n">c</span><span class="o">.</span><span class="nf">bond</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="na">shift</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">))</span>
+<span class="n">c</span><span class="o">.</span><span class="nf">add_exchange</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="na">shift</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="o">*</span><span class="p">,</span> <span class="n">values</span><span class="p">)</span>
+<span class="n">c</span><span class="o">.</span><span class="nf">model</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="na">fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">order</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre>
+<p><code>c.bond</code> inspects the bond from site <code>a</code> to site <code>b</code> in cell <code>shift</code>,
+an integer triple in the primitive basis. Use zero for the third
+component in a layer. One distance shell can contain several bond
+orbits. Inspect the site indices and shifts with <code>c.unit_cell().neighbours(1)</code>.</p>
+<p>For <code>b = c.bond(0, 1)</code>, <code>b.basis.labels</code> names the coefficients of the
+reference tensor. <code>b.basis.tensors</code> holds one matrix per label.
+Both <code>values</code> and <code>g</code> accept a sequence in label order or a dictionary.
+Omitted keys give zero.
+Unknown keys raise an error. With an ordered sequence <code>v</code>,
+<code>b.basis.evaluate(v)</code> gives the reference matrix and <code>b.evaluate(v)</code>
+gives one matrix per entry in <code>b.members</code>. Use <code>b.basis.project(J)</code>
+to fit coefficients to a matrix.</p>
+<p><code>add_exchange</code> stores the orbit and returns it. Each member's <code>.link</code>
+gives <code>a</code>, <code>b</code> and <code>shift</code>. In the order of <code>c.operations</code>,
+<code>b.member_index</code> identifies the image bond and <code>b.reversed</code> records
+whether its direction was reversed. Swim adds the transposed tensor for
+the reverse bond on export. Adding an equivalent bond twice raises
+an error. <code>c.model()</code> returns a <a href="#api-spin-models">spin model</a>. Supply
+<code>fields</code> and <code>order</code> separately as arrays of shape <code>(ns, 3)</code> in site order.</p>
+<h3 id="api-recover-a-group-and-inspect-domains">Recover a group and inspect domains</h3>
+<pre><code class="language-text"><span class="n">sw</span><span class="o">.</span><span class="n">symmetry</span><span class="o">.</span><span class="nf">recover</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">spin_axes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">tolerance</span><span class="o">=</span><span class="mf">1.e-8</span><span class="p">)</span>
+<span class="n">c</span><span class="o">.</span><span class="nf">domain_orbit</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="na">fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">order</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">tolerance</span><span class="o">=</span><span class="mf">1.e-7</span><span class="p">)</span>
+<span class="n">sw</span><span class="o">.</span><span class="n">symmetry</span><span class="o">.</span><span class="nf">domain_orbit</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">order</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">tolerance</span><span class="o">=</span><span class="mf">1.e-7</span><span class="p">)</span>
+</code></pre>
+<p><code>recover</code> returns a new crystal with the original site indices. It tests
+standard settings in the supplied primitive basis against the sites,
+moment frames and directed exchanges. Reverse bonds must be paired.
+The search can find a lower symmetry or fail because it checks a limited
+set of origins and bases. It does not infer doublets. Supply fields and
+order again when exporting the recovered crystal.</p>
+<p>Use <a href="#api-domains">Domains</a> for a measurement. Use <code>domain_orbit</code> to inspect
+the symmetry of the Hamiltonian, including fields. The model form uses
+<code>model.order</code> when present unless overridden. The crystal form takes
+the order explicitly and keeps the declared site actions, which are
+essential for singular moment frames.</p>
+<ul>
+<li><code>orbit.operations</code> contains one mapping per distinct spatial rotation,
+identity first. <code>orbit.translations</code> lists the chemical translations
+within the supplied cell. <code>orbit.chemical_vectors</code> gives the parent basis.</li>
+<li><code>orbit.representatives</code> indexes <code>orbit.operations</code>, once per orientation
+of the supplied order modulo translations. Without an order the only
+representative is the identity.</li>
+<li>For a mapping <code>op</code>, <code>op.rotation</code> and <code>op.translation</code> act in Cartesian
+space. Site <code>i</code> maps to <code>op.sites[i].site</code> with integer cell shift
+<code>op.sites[i].shift</code>. Its spin becomes <code>op.spin[i] @ order[i]</code>.
+With an order, <code>op.fixed</code> and <code>op.opposite</code> report whether some
+allowed translation gives the original or time-reversed pattern,
+respectively. <code>orbit.zero_field</code> reports whether the effective fields vanish.</li>
 </ul>
 <h2 id="api-spin-models">Spin models</h2>
 <pre><code class="language-text"><span class="n">sw</span><span class="o">.</span><span class="nf">spin_model</span><span class="p">(</span><span class="n">cell</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">order</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
@@ -1453,8 +1598,8 @@ endpoints included and at least two centres.</p>
 </code></pre>
 <h2 id="api-plans-and-measurements">Plans and measurements</h2>
 <pre><code class="language-text"><span class="n">calc</span><span class="o">.</span><span class="nf">plan</span><span class="p">(</span><span class="n">geometry</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">window</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">method</span><span class="o">=</span><span class="s2">"exact"</span><span class="p">,</span> <span class="na">keep</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-          <span class="na">at</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">band</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">form_factor</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">instrument</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-          <span class="na">rotations</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">weights</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+          <span class="na">at</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">band</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">bands</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">sigma</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+          <span class="na">form_factor</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">instrument</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">rotations</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">weights</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 <span class="n">calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">geometry</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">save</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">scratch</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span>
 <span class="n">job</span><span class="o">.</span><span class="nf">summary</span><span class="p">()</span>
 <span class="n">job</span><span class="o">.</span><span class="nf">source</span><span class="p">()</span>
@@ -1473,17 +1618,63 @@ solver points, batches, grid, backend choice, retention level and estimated
 <code>response_bytes</code>. This estimate excludes solver tables, diagnostics and
 temporary storage. <code>job.source()</code> gives the input model, settings, geometry,
 sampling choices and build information.</p>
-<p>Choose one energy selection per measurement.</p>
-<ul>
-<li>Omit <code>at</code> and <code>band</code> to keep a spectrum at each momentum.</li>
-<li><code>at=energy</code> keeps the density in the bin containing that energy.
-The lower edge belongs to the bin and the upper edge to the next bin.</li>
-<li><code>band=(lo, hi)</code> keeps the integral over that interval. Partial bins
-contribute in proportion to their overlap.</li>
-</ul>
-<p>Both selections remove the energy axis from the returned values and
-reduce storage. The solver still evaluates the spectrum. Use
-<a href="#api-plots-and-images"><code>cut.integrate</code></a> to try several bands after a run.</p>
+<h2 id="api-energy-cuts">Energy cuts</h2>
+<p>Omit the energy selection to keep a spectrum at every momentum. To
+calculate a cut, pass one of these arguments to <code>calc.plan</code> or <code>calc.run</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Argument</th>
+<th>What you get at each momentum</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>at=2.5</code></td>
+<td>Spectral density in the bin containing 2.5</td>
+</tr>
+<tr>
+<td><code>band=(2.4, 2.6)</code></td>
+<td>Intensity integrated from 2.4 to 2.6</td>
+</tr>
+<tr>
+<td><code>bands=[(2.4, 2.6), (4.4, 4.6)]</code></td>
+<td>One integral per interval, in the supplied order</td>
+</tr>
+</tbody>
+</table>
+<p>Use the plane from <a href="#api-points-paths-planes-and-volumes">the geometry example</a>
+to plot the second of two maps.</p>
+<pre><code class="language-python"><span class="n">windows</span> <span class="o">=</span> <span class="p">[(</span><span class="mf">2.4</span><span class="p">,</span> <span class="mf">2.6</span><span class="p">),</span> <span class="p">(</span><span class="mf">4.4</span><span class="p">,</span> <span class="mf">4.6</span><span class="p">)]</span>
+<span class="n">maps</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">plane</span><span class="p">,</span> <span class="na">bands</span><span class="o">=</span><span class="n">windows</span><span class="p">,</span> <span class="na">sigma</span><span class="o">=</span><span class="mf">.05</span><span class="p">)</span>
+<span class="n">intensity</span> <span class="o">=</span> <span class="n">maps</span><span class="o">.</span><span class="nf">intensity</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">intensity</span><span class="o">.</span><span class="n">values</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>  <span class="c1"># (9, 9, 2)</span>
+<span class="n">image</span> <span class="o">=</span> <span class="n">intensity</span><span class="o">.</span><span class="nf">band</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="nf">image</span><span class="p">()</span>
+<span class="n">image</span><span class="o">.</span><span class="nf">plot</span><span class="p">()</span>
+</code></pre>
+<p><code>bands</code> accepts a nonempty list of intervals inside the calculation's
+energy range. Each lower bound must be below its upper bound. Intervals
+may overlap, repeat or appear out of order. To get the mean density in
+each window, divide <code>intensity.values</code> by <code>maps.bands[:, 1] - maps.bands[:, 0]</code>.</p>
+<p><strong>Sampling.</strong> A bin includes its lower edge and excludes its upper edge.
+<code>at</code> keeps the original bin and all its raw samples. A band multiplies
+each bin's density by its overlap width. Swim evaluates the union of
+the required samples on the original discrete grid, including any
+neighbours needed for smoothing. To request unbinned values at specific
+frequencies, see <a href="#solver-frequency-samples-and-energy-bands">C++ frequency samples</a>.</p>
+<p><strong>Energy resolution.</strong> With <code>band</code> or <code>bands</code>, <code>sigma</code> is a Gaussian
+standard deviation in energy units. The default is zero. A positive
+value uses SciPy and the same zero-padded discrete filter as
+<code>view.integrate(lo, hi, sigma=...)</code>. Smoothing precedes integration
+and leaves the solver's Lorentzian half width <code>delta</code> unchanged. To keep
+the tails of a peak, extend the calculation's energy range several
+standard deviations beyond the windows.
+Instrument masks and flux factors still apply at each original bin
+centre. With a mask, smoothing fills missing bins with zero and restores
+the mask before integration. An interval with no accepted bins gives NaN.</p>
+<p>For CPU or CUDA, rebuild the native Python extensions after updating
+the source. To try different windows later, keep a full spectrum and
+use <a href="#api-plots-and-images"><code>cut.integrate</code></a>.</p>
 <h2 id="api-what-to-keep">What to keep</h2>
 <p>Every choice retains unpolarized intensity split into three contributions.</p>
 <table>
@@ -1592,49 +1783,94 @@ neither sum nor count. <code>"kf_ki"</code> multiplies accepted intensities by k
 without changing the count. For a band, each energy gets its own average
 before integration. Empty bins contain NaN and plot blank.</p>
 <h2 id="api-domains">Domains</h2>
+<p><code>calc.run(line)</code> uses the prepared magnetic order. Pass <code>domains="average"</code>
+to average over its distinct spatial orientations with equal populations.
+The same options work on <code>calc.plan</code>. The default build uses the native
+symmetry library. Builds with <code>-Dswim_symmetry=OFF</code> use <code>spglib</code> for
+domain discovery.</p>
+<pre><code class="language-python"><span class="n">point</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">sw</span><span class="o">.</span><span class="nf">point</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mf">.5</span><span class="p">,</span> <span class="mi">0</span><span class="p">]),</span> <span class="na">domains</span><span class="o">=</span><span class="s2">"average"</span><span class="p">)</span>
+<span class="n">domains</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">domains</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">domains</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">order</span><span class="p">)</span>
+</code></pre>
+<p>The field in the first example leaves one orientation. With the K₂IrCl₆
+calculation in notebook 07, the same call averages three domains.
+For that model, use <code>domain_populations=[2, 1, 1]</code> to give the reference
+domain half the population, or select two domains explicitly.</p>
+<pre><code class="language-text"><span class="n">calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">line</span><span class="p">,</span> <span class="na">domains</span><span class="o">=</span><span class="s2">"average"</span><span class="p">,</span> <span class="na">domain_populations</span><span class="o">=</span><span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
+<span class="n">calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">line</span><span class="p">,</span> <span class="na">domains</span><span class="o">=</span><span class="p">[</span><span class="n">domains</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">domains</span><span class="p">[</span><span class="mi">2</span><span class="p">]],</span> <span class="na">domain_populations</span><span class="o">=</span><span class="p">[</span><span class="mf">.7</span><span class="p">,</span> <span class="mf">.3</span><span class="p">])</span>
+<span class="n">calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">line</span><span class="p">,</span> <span class="na">domains</span><span class="o">=</span><span class="n">domains</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+</code></pre>
+<p>Populations follow the supplied order, or the order of <code>calc.domains()</code>
+for <code>"average"</code>. Swim normalizes finite nonnegative values with a positive
+total. Zero populations drop out before grid selection and window sampling.
+Inspect <code>job.domain_rotations</code> and <code>job.domain_populations</code> for the active
+matrices and normalized fractions.</p>
 <pre><code class="language-text"><span class="n">calc</span><span class="o">.</span><span class="nf">symmetries</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="na">grid_compatible</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">calc</span><span class="o">.</span><span class="nf">domains</span><span class="p">()</span>
 <span class="n">calc</span><span class="o">.</span><span class="nf">domain_rotations</span><span class="p">()</span>
-<span class="n">calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">geometry</span><span class="p">,</span> <span class="na">rotations</span><span class="o">=...</span><span class="p">,</span> <span class="na">weights</span><span class="o">=...</span><span class="p">)</span>
 <span class="n">sw</span><span class="o">.</span><span class="nf">average</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="na">weights</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre>
 <p><code>calc.symmetries()</code> returns Cartesian 3 × 3 point operations of the
-Hamiltonian. Swim uses spglib to find candidates, including rotations
+Hamiltonian. Swim finds the chemical translations, including those
 hidden by an enlarged magnetic cell. It checks the translated sites,
 moment frames, fields and directed exchanges in the original basis.
 Use <code>grid_compatible=True</code> to keep only operations that map the entire
 momentum grid onto itself. Singular moment frames require separate
-domain calculations. For the web controls, see
+domain calculations for measurements. To inspect the underlying maps,
+see <a href="#api-recover-a-group-and-inspect-domains">Recover a group and inspect domains</a>.
+For the web controls, see
 <a href="#solver-magnetic-domains-on-the-website">Magnetic domains on the website</a>.</p>
-<p><code>calc.domain_rotations()</code> returns one matrix per distinct spatial
-orientation of the prepared order, with the identity first. Orders
-related by a chemical translation count once. The search excludes
+<p><code>calc.domains()</code> returns a tuple with the reference domain first.
+Orders related by a chemical translation count once. The search excludes
 independent spin rotations, time reversal as a separate operation and
-unrelated minima.</p>
-<p>Both <code>calc.plan</code> and <code>calc.run</code> use the reference domain by default.
-To average over all spatial orientations, pass the matrices as
-<code>rotations</code>. This requires the optional <code>spglib</code> package.</p>
-<pre><code class="language-python"><span class="n">ops</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">domain_rotations</span><span class="p">()</span>
-<span class="n">point</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">sw</span><span class="o">.</span><span class="nf">point</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mf">.5</span><span class="p">,</span> <span class="mi">0</span><span class="p">]),</span> <span class="na">rotations</span><span class="o">=</span><span class="n">ops</span><span class="p">,</span> <span class="na">keep</span><span class="o">=</span><span class="s2">"tensor"</span><span class="p">)</span>
-</code></pre>
-<p>The field in the first example leaves one orientation. With <code>calc</code>
-from notebook 07, the same calls average the three K₂IrCl₆ domains.
-Pass <code>weights</code> in the same order as <code>rotations</code> to change the equal
-populations. Swim evaluates inverse-rotated momenta in the reference
-state and rotates each response back. See the
+unrelated minima. Each member <code>d</code> exposes the following quantities.</p>
+<table>
+<thead>
+<tr>
+<th>Attribute</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>d.rotation</code>, <code>d.translation</code></td>
+<td>Cartesian spatial operation <code>r′ = R r + t</code> with <code>t</code> in model units</td>
+</tr>
+<tr>
+<td><code>d.cell</code></td>
+<td>Magnetic unit cell, reoriented when the operation changes the magnetic translation lattice</td>
+</tr>
+<tr>
+<td><code>d.order</code></td>
+<td>Local unit spin directions in the site order of <code>d.cell</code></td>
+</tr>
+<tr>
+<td><code>d.moments</code></td>
+<td>Cartesian magnetic moments per unit spin, including each site's moment frame</td>
+</tr>
+</tbody>
+</table>
+<p><code>calc.domain_rotations()</code> returns just the rotation matrices in the same
+order. You may also pass a sequence of Cartesian 3 × 3 matrices as <code>domains</code>.
+Swim checks each against the Hamiltonian, evaluates inverse-rotated
+momenta in the reference state and rotates each response back. See the
 <a href="#guide-symmetry-related-domains">worked example</a>.</p>
+<p>Existing scripts can still pass <code>rotations</code> and <code>weights</code> together. These
+names also remain in saved recipes. In that older interface every supplied
+rotation constrains the grid, even at zero weight.</p>
 <p><strong>Exact momenta.</strong> Each requested point must lie on every selected
 grid. A path with no <code>count</code> takes the common grid points along each
 segment, keeping both visits to an interior waypoint. With an explicit
-<code>count</code>, all requested momenta must be available. If only a subset of
-orientations should constrain the path, pass only those matrices.</p>
+<code>count</code>, all requested momenta must be available.</p>
 <p><strong>Momentum windows.</strong> The box stays fixed in the laboratory. Swim
 enumerates or samples it on each rotated grid, applies the neutron
 projection, form factor and acceptance, then forms each domain's mean
 before applying its population. A denser grid in the box gives that
 domain more samples with the same population. A bin with no accepted
-samples in a positive-weight domain gives NaN. For a band, each domain
-integrates its own accepted bins first. For powder the radial shell
-rotates with the domain.</p>
+samples in a populated domain gives NaN. For unsmoothed integrals,
+each domain must contribute somewhere in the interval. With Gaussian
+smoothing and a kinematic mask, Swim smooths the combined spectrum
+with its per-bin mask. For powder the radial shell rotates with the domain.</p>
 <p>For different grids, check <code>cut.available</code> for <code>domain_iq</code> at exact
 momenta. Window results instead store <code>sample_domain</code> for each draw,
 and <code>domain_eligible</code> and <code>domain_drawn</code> by domain and measurement row.
@@ -1680,19 +1916,25 @@ the energy axis. A tensor appends two more axes in Cartesian x, y, z order.</p>
 </tbody>
 </table>
 <p>With <code>at</code> or <code>band</code>, drop the final <code>bins</code> dimension. A point then gives
-a scalar value with shape <code>()</code>.</p>
+a scalar value with shape <code>()</code>. With <code>bands</code>, replace <code>bins</code> by the
+number of intervals, even for a single interval. Index a scalar channel
+with <code>cut.intensity().values[..., i]</code>. For retained tensors, use
+<code>cut.tensor()[..., i, :, :]</code> or <code>cut.magnetic()[..., i, :, :]</code>.</p>
 <ul>
 <li><code>cut.kind</code>, <code>cut.axes</code> and <code>cut.labels</code> identify the geometry.
 <code>cut.q</code> gives Cartesian centres with shape <code>cut.shape + (3,)</code>.
 For powder it gives the radial centres in Å⁻¹.</li>
 <li><code>cut.edges</code> gives the retained energy bounds. <code>cut.energy</code> gives bin
 centres, including a length-one array for <code>at</code>. A band has only bounds.</li>
+<li>For <code>bands</code>, <code>cut.bands</code> and <code>cut.edges</code> give the same <code>(n, 2)</code> array of
+bounds, including after <code>sw.load</code>. Otherwise <code>cut.bands</code> is <code>None</code>.</li>
 <li><code>cut.summary()</code> reports shape, energy range, bins, retention level,
 elapsed seconds and file size. <code>cut.source</code> holds the recipe and
 <code>cut.model</code> the solver header.</li>
 <li><code>cut.available</code> lists stored keys. <code>cut.array(key, row=None)</code> reads
 a dataset or a selection directly. Raw response arrays use flattened
-momentum rows, then part, then energy, even for a single energy.
+momentum rows, then part, then energy bin or band, even for a single
+energy.
 For site matrices each final index is <code>3 * site + component</code>.</li>
 </ul>
 <pre><code class="language-text"><span class="n">cut</span><span class="o">.</span><span class="nf">intensity</span><span class="p">(</span><span class="na">part</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">scale</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">form_factor</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">angstrom</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
@@ -1722,10 +1964,12 @@ Use <code>row</code> to read one flattened momentum row without loading the full
 (<code>"ll"</code>) or mixed (<code>"tl"</code>) terms relative to the ordered spins. Omit it
 to add all three once. These are separate from neutron polarization.</p>
 <p>Spectra default to density per unit energy. Use <code>scale="native"</code> for the
-solver's bin sums. A band already contains an integral.</p>
+solver's bin sums. Integrated results have no native spectrum scale.</p>
 <ul>
 <li><code>coverage()</code> gives the accepted fraction of draws, weighted by energy
-overlap for a band. For raw counts read <code>eligible</code>, <code>drawn</code> and <code>accepted</code>.</li>
+overlap for a band. For raw counts read <code>eligible</code>, <code>drawn</code> and <code>accepted</code>.
+For integrated cuts with an instrument, <code>accepted_bins</code> identifies the
+original energy bins in the last axis of <code>accepted</code>.</li>
 <li><code>stderr()</code> estimates the sampling error of total unpolarized intensity
 for a single sampled domain. It is unavailable for a band with an
 instrument mask. A fully enumerated nonempty sample has zero sampling
@@ -1771,6 +2015,7 @@ These channels exclude nuclear scattering and nuclear–magnetic interference.</
 <span class="n">cut</span><span class="o">.</span><span class="nf">image</span><span class="p">(</span><span class="na">sigma</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
 <span class="n">cut</span><span class="o">.</span><span class="nf">plot</span><span class="p">(</span><span class="na">ax</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 <span class="n">view</span><span class="o">.</span><span class="nf">integrate</span><span class="p">(</span><span class="n">lo</span><span class="p">,</span> <span class="n">hi</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">sigma</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<span class="n">view</span><span class="o">.</span><span class="nf">band</span><span class="p">(</span><span class="n">index</span><span class="p">)</span>
 <span class="n">view</span><span class="o">.</span><span class="nf">slice</span><span class="p">(</span><span class="o">**</span><span class="n">where</span><span class="p">)</span>
 <span class="n">view</span><span class="o">.</span><span class="nf">image</span><span class="p">(</span><span class="na">sigma</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
 <span class="n">view</span><span class="o">.</span><span class="nf">plot</span><span class="p">(</span><span class="na">ax</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">sigma</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
@@ -1779,7 +2024,9 @@ These channels exclude nuclear scattering and nuclear–magnetic interference.</
 </code></pre>
 <p><code>cut.plot()</code> and <code>cut.image()</code> use <code>cut.intensity()</code>. Maps default to
 <code>"turbo"</code>. Pass <code>cmap</code> to choose a different colour map. A view contains
-<code>values</code>, <code>axes</code>, <code>kind</code>, <code>edges</code>, <code>labels</code> and <code>aspect</code>. Use
+<code>values</code>, <code>axes</code>, <code>kind</code>, <code>edges</code>, <code>bands</code>, <code>labels</code> and <code>aspect</code>. For
+<code>bands</code> select a zero-based index before plotting, for example
+<code>maps.intensity("tt").band(0).plot()</code>. Use
 <code>view.integrate</code> to integrate a particular channel. The return is a
 new view with the energy dimension removed. A positive <code>sigma</code> smooths
 along energy with a Gaussian of that standard deviation in energy units
@@ -1877,8 +2124,8 @@ each bin. The script matches it with <code>calc.nraw = bins</code> and
 <code>omega = calc.edges[:-1]</code>. A plane integrates over <code>[lo, hi)</code>.</li>
 <li><strong>Paths.</strong> <code>sw.path</code> takes primitive coordinates. The script keeps
 one copy of each junction and uses the laboratory x direction for
-neutron projection at zero momentum. Domain averages on paths need
-<code>spglib</code>.</li>
+neutron projection at zero momentum. Domain averages use the same
+<a href="#api-domains">symmetry checks</a> as other paths.</li>
 <li><strong>Planes and powder.</strong> The script requests <code>sw.point</code> spectra with
 <code>keep="sites"</code> so it can apply the browser's interpolation, phases
 and projection at each sample. Powder averages use Fibonacci directions.
@@ -2219,10 +2466,10 @@ for a mesh-based check. Chern numbers always use plaquettes. Dipolar
 calculations require plaquettes and a nonzero Cartesian <code>approach</code>.
 Plaquette Hall sums require individually isolated bands. Check convergence
 on finer grids. See the <a href="#solver-berry-curvature-and-thermal-hall-conductivity">sign and normalization conventions</a>.</p>
-</div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#api-first-calculation">First calculation</a><a class="line-item" href="#api-unit-cells-and-bonds">Unit cells and bonds</a><a class="line-item" href="#api-spin-models">Spin models</a><a class="line-item" href="#api-minimization">Minimization</a><a class="line-item" href="#api-calculation-settings">Calculation settings</a><a class="line-item" href="#api-observation-window">Observation window</a><a class="line-item" href="#api-classical-spin-waves">Classical spin waves</a><a class="line-item" href="#api-linear-spin-waves">Linear spin waves</a><a class="line-item" href="#api-quartic-self-consistency">Quartic self-consistency</a><a class="line-item" href="#api-momentum-coordinates">Momentum coordinates</a><a class="line-item" href="#api-points-paths-planes-and-volumes">Points, paths, planes and volumes</a><a class="line-item" href="#api-plans-and-measurements">Plans and measurements</a><a class="line-item" href="#api-what-to-keep">What to keep</a><a class="line-item" href="#api-momentum-windows-and-powder">Momentum windows and powder</a><a class="line-item" href="#api-form-factors-and-kinematics">Form factors and kinematics</a><a class="line-item" href="#api-domains">Domains</a><a class="line-item" href="#api-result-arrays">Result arrays</a><a class="line-item" href="#api-polarization">Polarization</a><a class="line-item" href="#api-plots-and-images">Plots and images</a><a class="line-item" href="#api-python-scripts-from-the-website">Python scripts from the website</a><a class="line-item" href="#api-saving-loading-and-queues">Saving, loading and queues</a><a class="line-item" href="#api-harmonic-modes-and-equal-time-correlations">Harmonic modes and equal-time correlations</a><a class="line-item" href="#api-site-averages">Site averages</a><a class="line-item" href="#api-perturbative-averages">Perturbative averages</a><a class="line-item" href="#api-energies-and-linewidths">Energies and linewidths</a><a class="line-item" href="#api-free-energy">Free energy</a><a class="line-item" href="#api-berry-curvature-and-thermal-hall-conductivity">Berry curvature and thermal Hall conductivity</a></details></aside></article>
+</div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#api-first-calculation">First calculation</a><a class="line-item" href="#api-unit-cells-and-bonds">Unit cells and bonds</a><a class="line-item" href="#api-crystal-symmetry">Crystal symmetry</a><a class="line-item" href="#api-spin-models">Spin models</a><a class="line-item" href="#api-minimization">Minimization</a><a class="line-item" href="#api-calculation-settings">Calculation settings</a><a class="line-item" href="#api-observation-window">Observation window</a><a class="line-item" href="#api-classical-spin-waves">Classical spin waves</a><a class="line-item" href="#api-linear-spin-waves">Linear spin waves</a><a class="line-item" href="#api-quartic-self-consistency">Quartic self-consistency</a><a class="line-item" href="#api-momentum-coordinates">Momentum coordinates</a><a class="line-item" href="#api-points-paths-planes-and-volumes">Points, paths, planes and volumes</a><a class="line-item" href="#api-plans-and-measurements">Plans and measurements</a><a class="line-item" href="#api-energy-cuts">Energy cuts</a><a class="line-item" href="#api-what-to-keep">What to keep</a><a class="line-item" href="#api-momentum-windows-and-powder">Momentum windows and powder</a><a class="line-item" href="#api-form-factors-and-kinematics">Form factors and kinematics</a><a class="line-item" href="#api-domains">Domains</a><a class="line-item" href="#api-result-arrays">Result arrays</a><a class="line-item" href="#api-polarization">Polarization</a><a class="line-item" href="#api-plots-and-images">Plots and images</a><a class="line-item" href="#api-python-scripts-from-the-website">Python scripts from the website</a><a class="line-item" href="#api-saving-loading-and-queues">Saving, loading and queues</a><a class="line-item" href="#api-harmonic-modes-and-equal-time-correlations">Harmonic modes and equal-time correlations</a><a class="line-item" href="#api-site-averages">Site averages</a><a class="line-item" href="#api-perturbative-averages">Perturbative averages</a><a class="line-item" href="#api-energies-and-linewidths">Energies and linewidths</a><a class="line-item" href="#api-free-energy">Free energy</a><a class="line-item" href="#api-berry-curvature-and-thermal-hall-conductivity">Berry curvature and thermal Hall conductivity</a></details></aside></article>
 <article id="guide"><div class="stage"><div class="stage-head row"><h1>Swim in Python</h1></div><div class="prose">
 <p><a href="#api">Python API reference</a> · <a href="#guide-installation">Installation</a></p>
-<p>You define the lattice, sites, magnetic moments, fields, interactions and order with arrays. Python passes the model straight to the C++ solver in the same process. You can change a cut, reuse the prepared calculation and plot the result without creating any files.</p>
+<p>You can define the model with arrays or <a href="#guide-build-a-model-from-symmetry">build it from symmetry</a>. Python passes the model straight to the C++ solver in the same process. You can change a cut, reuse the prepared calculation and plot the result without creating any files.</p>
 <h2 id="guide-from-arrays-to-a-spectrum">From arrays to a spectrum</h2>
 <p>A square-lattice ferromagnet needs one site and two bonds per cell. The two primitive translations are <code>a1</code> and <code>a2</code>. The field sets the gap to 0.5.</p>
 <pre><code class="language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">swim</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sw</span>
@@ -2256,8 +2503,8 @@ on finer grids. See the <a href="#solver-berry-curvature-and-thermal-hall-conduc
 </code></pre>
 <p>The first mode along Γ → X → M → Γ runs from 0.5 to 2.5 to 4.5 and back to 0.5. Run this calculation with <code>python3 -m examples.square</code>. The script prints the dispersion and works without a display.</p>
 <h2 id="guide-installation">Installation</h2>
-<p>Use Python 3.10 or newer, Python development headers, pybind11, NumPy and h5py. Matplotlib draws figures, SciPy smooths spectra and spglib checks domain operations. The C++ build needs CMake, a C++17 compiler, Eigen and OpenMP. Install GSL for the minimization and Yb₂Ti₂O₇ examples. The commands below enable it. Omit <code>-Dswim_gsl=on</code> to work with supplied orders. From the repository root, install in editable mode for use in other directories.</p>
-<pre><code class="language-sh">python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.[native,symmetry]'</span>
+<p>Use Python 3.10 or newer, Python development headers, pybind11, NumPy and h5py. Matplotlib draws figures and SciPy smooths spectra. The C++ build needs CMake, a C++17 compiler, Eigen and OpenMP. Install GSL for the minimization and Yb₂Ti₂O₇ examples. The commands below enable it. Omit <code>-Dswim_gsl=on</code> to work with supplied orders. From the repository root, install in editable mode for use in other directories.</p>
+<pre><code class="language-sh">python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.[native]'</span>
 cmake<span class="w"> </span>-S<span class="w"> </span>.<span class="w"> </span>-B<span class="w"> </span>build/cpu<span class="w"> </span>-G<span class="w"> </span>Ninja<span class="w"> </span><span class="se">\</span>
 <span class="w">    </span>-DCMAKE_BUILD_TYPE<span class="o">=</span>Release<span class="w"> </span><span class="se">\</span>
 <span class="w">    </span>-Dswim_python<span class="o">=</span>on<span class="w"> </span>-Dswim_gsl<span class="o">=</span>on
@@ -2265,6 +2512,11 @@ cmake<span class="w"> </span>--build<span class="w"> </span>build/cpu<span class
 <span class="w">    </span>--target<span class="w"> </span>spinwaves_python
 python3<span class="w"> </span>-m<span class="w"> </span>examples.square
 </code></pre>
+<p>The <code>spinwaves_python</code> target builds the native symmetry module by default.
+Its space and layer group tables are included. If you configure with
+<code>-Dswim_symmetry=OFF</code>, install <code>spglib</code> with <code>pip install -e '.[native,symmetry]'</code>
+to keep domain discovery for explicit models. Constructing a model from
+a group and recovering a group require the native module.</p>
 <p>The CPU build uses the FFT module shipped with Eigen (<code>unsupported/Eigen/FFT</code>).
 For CUDA, install the CUDA Toolkit including cuFFT. Configure <code>build/gpu</code>
 with <code>-Dswim_backend=cuda</code> and <code>-Dswim_python=on -Dswim_gsl=on</code>,
@@ -2272,6 +2524,61 @@ then build the same <code>spinwaves_python</code> target. CMake links cuFFT auto
 To use a different build tree, set the environment variable <code>spinwaves_build</code>
 to the build directory or the parent of <code>cpu</code> and <code>gpu</code> before importing the package.</p>
 <p>By default a calculation uses CUDA when a GPU module and a usable device are present, then falls back to CPU. Specify <code>use_gpu=True</code> or <code>False</code> to require one backend. An explicit GPU request fails if CUDA is unavailable. You can open and plot saved HDF5 results with just the Python package.</p>
+<h2 id="guide-build-a-model-from-symmetry">Build a model from symmetry</h2>
+<h3 id="guide-a-pyrochlore-lattice">A pyrochlore lattice</h3>
+<p>The magnetic sites occupy Wyckoff position <code>16d</code> of space group 227.
+The conventional cubic cell contains 16 sites. The primitive cell used
+by the solver contains four.</p>
+<pre><code class="language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">swim</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sw</span>
+
+<span class="n">c</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">space_group</span><span class="p">(</span><span class="mi">227</span><span class="p">,</span> <span class="na">a</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">sites</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="nf">add_orbit</span><span class="p">(</span><span class="s2">"d"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">sites</span><span class="p">)</span>                       <span class="c1"># (0, 1, 2, 3)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="nf">moment_basis</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">labels</span><span class="p">)</span>    <span class="c1"># ['gxx', 'gxy']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="nf">bond</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">basis</span><span class="o">.</span><span class="n">labels</span><span class="p">)</span>   <span class="c1"># ['J', 'Dy', 'Γxx', 'Γyz']</span>
+</code></pre>
+<p>Choose the Heisenberg and Dzyaloshinskii–Moriya coefficients on the
+bond from site 0 to site 1. Swim generates all 12 nearest-neighbour
+bonds and includes both directions in the solver model.</p>
+<pre><code class="language-python"><span class="n">bonds</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="nf">add_exchange</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="na">values</span><span class="o">=</span><span class="p">{</span><span class="s2">"J"</span><span class="p">:</span> <span class="mf">.18</span><span class="p">,</span> <span class="s2">"Dy"</span><span class="p">:</span> <span class="o">-</span><span class="mf">.02</span><span class="p">})</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="nf">model</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">bonds</span><span class="o">.</span><span class="n">members</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">exchanges</span><span class="p">))</span>  <span class="c1"># 12 24</span>
+
+<span class="n">recovered</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="n">symmetry</span><span class="o">.</span><span class="nf">recover</span><span class="p">(</span><span class="n">model</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">recovered</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">number</span><span class="p">)</span>                     <span class="c1"># 227</span>
+</code></pre>
+<p>The numbers illustrate the tensor convention. To use an anisotropic
+moment, pass <code>g={"gxx": 2., "gxy": .1}</code> in the original <code>add_orbit</code>
+call. Inspect <code>c.frames[0]</code> to see the resulting matrix. An explicit
+doublet can change which coefficients are allowed. Check the labels
+again after choosing one from <code>c.info.position("d").doublets</code>. The choices
+here are <code>"G4g"</code>, <code>"G5g+G6g"</code> and <code>"Eg"</code>. For example, start a fresh
+crystal and call <code>c.add_orbit("d", doublet="Eg")</code> for a non-Kramers doublet.</p>
+<h3 id="guide-a-honeycomb-ferromagnet">A honeycomb ferromagnet</h3>
+<p>Layer group 80 generates two sites from position <code>b</code> and three bonds
+from a single nearest neighbour. Start with spins along z. At zero
+field a spatial symmetry takes this order to the one along −z. A
+field along z leaves a single domain.</p>
+<pre><code class="language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">swim</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sw</span>
+
+<span class="n">layer</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">layer_group</span><span class="p">(</span><span class="mi">80</span><span class="p">,</span> <span class="na">acute</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">layer</span><span class="o">.</span><span class="nf">add_orbit</span><span class="p">(</span><span class="s2">"b"</span><span class="p">)</span>
+<span class="n">layer</span><span class="o">.</span><span class="nf">add_exchange</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="na">values</span><span class="o">=</span><span class="p">{</span><span class="s2">"J"</span><span class="p">:</span> <span class="o">-</span><span class="mf">1.</span><span class="p">})</span>
+
+<span class="n">order</span> <span class="o">=</span> <span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]]</span>
+<span class="n">orbit</span> <span class="o">=</span> <span class="n">layer</span><span class="o">.</span><span class="nf">domain_orbit</span><span class="p">(</span><span class="na">order</span><span class="o">=</span><span class="n">order</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">orbit</span><span class="o">.</span><span class="n">representatives</span><span class="p">))</span>  <span class="c1"># 2</span>
+
+<span class="n">fields</span> <span class="o">=</span> <span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mf">.5</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mf">.5</span><span class="p">]]</span>
+<span class="n">honeycomb</span> <span class="o">=</span> <span class="n">layer</span><span class="o">.</span><span class="nf">model</span><span class="p">(</span><span class="na">fields</span><span class="o">=</span><span class="n">fields</span><span class="p">,</span> <span class="na">order</span><span class="o">=</span><span class="n">order</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">sw</span><span class="o">.</span><span class="n">symmetry</span><span class="o">.</span><span class="nf">domain_orbit</span><span class="p">(</span><span class="n">honeycomb</span><span class="p">)</span><span class="o">.</span><span class="n">representatives</span><span class="p">))</span>  <span class="c1"># 1</span>
+
+<span class="n">calc</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">calculation</span><span class="p">(</span><span class="n">honeycomb</span><span class="p">,</span> <span class="na">spin</span><span class="o">=</span><span class="mf">.5</span><span class="p">,</span> <span class="na">grid</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calc</span><span class="o">.</span><span class="nf">quasiparticles</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span><span class="o">.</span><span class="n">energies</span><span class="p">)</span>  <span class="c1"># [0.5 3.5]</span>
+</code></pre>
+<p>See the <a href="#symmetry">symmetry guide</a> to build a non-Kramers
+Ising model and project an exchange matrix. The <a href="#api-crystal-symmetry">Python reference</a>
+lists coordinate conventions and <a href="#api-domains">domain averaging options</a>.</p>
 <h2 id="guide-conventions-and-reuse">Conventions and reuse</h2>
 <p><strong>Geometry.</strong> Specify <code>a1</code> for a chain, add <code>a2</code> for a layer and <code>a3</code> for a 3D cell. Each primitive translation and site position has three Cartesian components. One length unit equals <code>angstrom</code> Å. Inspect <code>cell.a1</code>, <code>cell.a2</code> and <code>cell.a3</code> directly. Unused axes are <code>None</code>. The solver includes perpendicular padding in the reciprocal basis for low-dimensional cells.</p>
 <p><strong>Moments.</strong> Give one 3 × 3 frame per site. Its columns map local spin components into the Cartesian magnetic moment, including the g tensor. Frames default to the identity. Fields are Cartesian vectors in energy units before applying the frame. Convert a laboratory field in tesla to an energy first. The order consists of unit vectors in the local spin basis.</p>
@@ -2755,7 +3062,22 @@ for the 3D conversion. See the <a href="#solver-berry-curvature-and-thermal-hall
 <span class="n">band</span><span class="o">.</span><span class="nf">plot</span><span class="p">()</span>
 </code></pre>
 <p>Alternatively set <code>u=(1,1,0)</code>, <code>v=(0,0,1)</code> and an optional <code>origin</code>. Ranges include both endpoints. For orthogonal directions the plot uses the physical aspect ratio. For oblique directions the axes show coefficients.</p>
-<p>A single energy selects the containing bin, including the lower edge. The result exposes its actual edges. A band retains only the integrated map. The native solver still evaluates the energy spectrum. Omitting both options retains the full energy dependence.</p>
+<p><code>at</code> gives the density in the bin containing the requested energy,
+including the lower edge. <code>band</code> gives the integral, with partial bins
+weighted by their overlap. Omit the selection for a full spectrum.</p>
+<p>For several maps, give the energy windows together. The solver shares
+samples wherever the windows or their resolution tails overlap. Here
+the Gaussian standard deviation is 0.02 meV.</p>
+<pre><code class="language-python"><span class="n">maps</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">plane</span><span class="p">,</span> <span class="na">bands</span><span class="o">=</span><span class="p">[(</span><span class="mf">.25</span><span class="p">,</span> <span class="mf">.35</span><span class="p">),</span> <span class="p">(</span><span class="mf">.45</span><span class="p">,</span> <span class="mf">.55</span><span class="p">)],</span> <span class="na">sigma</span><span class="o">=</span><span class="mf">.02</span><span class="p">)</span>
+<span class="n">maps</span><span class="o">.</span><span class="nf">intensity</span><span class="p">()</span><span class="o">.</span><span class="nf">band</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="nf">plot</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">maps</span><span class="o">.</span><span class="n">bands</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>  <span class="c1"># [0.45 0.55]</span>
+</code></pre>
+<p>The last axis of <code>maps.intensity().values</code> indexes the requested
+intervals. In the K₂IrCl₆ example in notebook 07, four maps share one
+momentum slab and three magnetic domains. The notebook divides the
+integrals by the window width and number of Ir sites to report the
+average intensity per meV per Ir. See <a href="#api-energy-cuts">energy cuts</a>
+for array shapes and resolution conventions.</p>
 <pre><code class="language-python"><span class="n">cube</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">volume</span><span class="p">(</span>
     <span class="na">h</span><span class="o">=</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">33</span><span class="p">),</span> <span class="na">k</span><span class="o">=</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">33</span><span class="p">),</span>
     <span class="na">l</span><span class="o">=</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">33</span><span class="p">),</span> <span class="na">approach</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span>
@@ -2822,15 +3144,19 @@ for <code>j0</code> and <code>j2</code>.</p>
 <p>The table includes 80 ion and neutral-atom entries. Form factors are amplitudes evaluated at |Q| in Å⁻¹. The intensity gets the squared amplitude once. The optional orbital term uses (2/g − 1) times j2. Magnetic trivalent rare earths use the free-ion Landé factors listed in <code>neutrons.py</code>. Ce³⁺ has a combined fit. Other entries default to j0. Override with <code>sw.ion("co2+", g=2.2)</code> when appropriate. The current reduction applies a common factor to equivalent ions.</p>
 <p>The numerical table comes from the public-domain <a href="https://sources.debian.org/src/python-periodictable/2.1.0-1/periodictable/magnetic_ff.py">periodictable 2.1.0 magnetic coefficients</a>, following <a href="https://onlinelibrary.wiley.com/iucr/itc/Cb/ch4o4v0001/">Brown, International Tables C §4.4.5</a>. Pr³⁺ j2 uses the Brown row in <a href="https://github.com/SunnySuite/Sunny.jl/blob/v0.7.8/src/FormFactor.jl">Sunny 0.7.8</a>. The Yb³⁺ fit uses rounded coefficients. Saved measurements carry the selected coefficients and source.</p>
 <h2 id="guide-symmetry-related-domains">Symmetry-related domains</h2>
-<p>By default a calculation uses the order you supplied. To average over
-its distinct orientations, pass <code>calc.domain_rotations()</code> to <code>plan</code> or
-<code>run</code>. For the zero-field Yb₂Ti₂O₇ example above, the net moment can
-point along any of the six signed cubic axes.</p>
-<pre><code class="language-python"><span class="n">ops</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">domain_rotations</span><span class="p">()</span>
-<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">ops</span><span class="p">))</span>  <span class="c1"># 6</span>
-<span class="n">domains</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">plan</span><span class="p">(</span><span class="n">line</span><span class="p">,</span> <span class="na">rotations</span><span class="o">=</span><span class="n">ops</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">domains</span><span class="o">.</span><span class="nf">summary</span><span class="p">())</span>
+<p>By default a calculation uses one domain. For the zero-field Yb₂Ti₂O₇
+example above, the net moment can point along any of the six signed
+cubic axes. Inspect these orientations and plan an equal average over
+all six.</p>
+<pre><code class="language-python"><span class="k">for</span> <span class="n">domain</span> <span class="ow">in</span> <span class="n">calc</span><span class="o">.</span><span class="nf">domains</span><span class="p">():</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">domain</span><span class="o">.</span><span class="n">moments</span><span class="o">.</span><span class="nf">mean</span><span class="p">(</span><span class="na">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">))</span>
+<span class="n">job</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">plan</span><span class="p">(</span><span class="n">line</span><span class="p">,</span> <span class="na">domains</span><span class="o">=</span><span class="s2">"average"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">job</span><span class="o">.</span><span class="n">domain_populations</span><span class="p">)</span>
 </code></pre>
+<p>In this zero-field model, opposite domains give the same unpolarized
+intensity at fixed Q. Notebook 05 therefore uses one member of each
+pair. Their chiral signals have opposite signs, so a polarized calculation
+can depend on the populations within each pair.</p>
 <p>Several symmetries may produce the same order. In K₂IrCl₆, reversing
 the type-III pattern simply translates it. The 48 spatial symmetries
 give three orientations, Z, X and Y. Only 16 symmetries preserve the
@@ -2839,17 +3165,22 @@ entire 12³ grid. To see how this affects a momentum window, use
 <pre><code class="language-python"><span class="n">iridate</span> <span class="o">=</span> <span class="nf">solve</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="mf">.1</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">iridate</span><span class="o">.</span><span class="nf">symmetries</span><span class="p">()))</span>                      <span class="c1"># 48</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">iridate</span><span class="o">.</span><span class="nf">symmetries</span><span class="p">(</span><span class="na">grid_compatible</span><span class="o">=</span><span class="kc">True</span><span class="p">)))</span>  <span class="c1"># 16</span>
-<span class="n">ops</span> <span class="o">=</span> <span class="n">iridate</span><span class="o">.</span><span class="nf">domain_rotations</span><span class="p">()</span>
+<span class="n">z</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="n">iridate</span><span class="o">.</span><span class="nf">domains</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">order</span><span class="p">,</span> <span class="n">x</span><span class="o">.</span><span class="n">cell</span><span class="o">.</span><span class="n">vectors</span><span class="p">)</span>
 <span class="n">box</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">box</span><span class="p">(</span><span class="na">axes</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="nf">eye</span><span class="p">(</span><span class="mi">3</span><span class="p">),</span> <span class="na">half_width</span><span class="o">=</span><span class="p">[</span><span class="mf">.04</span><span class="p">,</span> <span class="mf">.04</span><span class="p">,</span> <span class="mf">.20</span><span class="p">])</span>
-<span class="n">cut</span> <span class="o">=</span> <span class="n">iridate</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">sw</span><span class="o">.</span><span class="nf">point</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mf">.5</span><span class="p">,</span> <span class="mi">0</span><span class="p">]),</span> <span class="na">window</span><span class="o">=</span><span class="n">box</span><span class="p">,</span> <span class="na">rotations</span><span class="o">=</span><span class="n">ops</span><span class="p">)</span>
+<span class="n">q</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">point</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mf">.5</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
+<span class="n">cut</span> <span class="o">=</span> <span class="n">iridate</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="na">window</span><span class="o">=</span><span class="n">box</span><span class="p">,</span> <span class="na">domains</span><span class="o">=</span><span class="s2">"average"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">cut</span><span class="o">.</span><span class="nf">array</span><span class="p">(</span><span class="s2">"domain_drawn"</span><span class="p">)[:,</span> <span class="mi">0</span><span class="p">])</span>  <span class="c1"># [5 3 3]</span>
 </code></pre>
 <p>Swim holds the box fixed in the laboratory and projects the neutron
 response at each sampled Q. Each domain gets one third of the weight
 even though the first has five samples and the others have three.
-Pass <code>weights=[2, 1, 1]</code> to give the reference domain half the population.
-For a path without a window, Swim uses the exact points common to
-the selected grids.</p>
+Pass <code>domain_populations=[2, 1, 1]</code> to give the reference domain half the
+population. To combine just Z and Y, use the same order for both arguments.</p>
+<pre><code class="language-python"><span class="n">cut</span> <span class="o">=</span> <span class="n">iridate</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="na">window</span><span class="o">=</span><span class="n">box</span><span class="p">,</span> <span class="na">domains</span><span class="o">=</span><span class="p">[</span><span class="n">z</span><span class="p">,</span> <span class="n">y</span><span class="p">],</span> <span class="na">domain_populations</span><span class="o">=</span><span class="p">[</span><span class="mf">.7</span><span class="p">,</span> <span class="mf">.3</span><span class="p">])</span>
+</code></pre>
+<p>For a path without a window, Swim uses the exact points common to the
+populated domains.</p>
 <p>For independently calculated states, use <code>sw.average([a, b], weights=[2, 1])</code>
 on compatible results in a common frame. See the
 <a href="#api-domains">domain reference</a> and
@@ -2883,7 +3214,481 @@ on compatible results in a common frame. See the
 <span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">finer</span><span class="o">.</span><span class="nf">plan</span><span class="p">(</span><span class="n">line</span><span class="p">)</span><span class="o">.</span><span class="nf">summary</span><span class="p">())</span>
 </code></pre>
-</div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#guide-from-arrays-to-a-spectrum">From arrays to a spectrum</a><a class="line-item" href="#guide-installation">Installation</a><a class="line-item" href="#guide-conventions-and-reuse">Conventions and reuse</a><a class="line-item" href="#guide-linear-spin-waves">Linear spin waves</a><a class="line-item" href="#guide-observation-time-and-broadening">Observation time and broadening</a><a class="line-item" href="#guide-finite-temperature-spectra">Finite-temperature spectra</a><a class="line-item" href="#guide-classical-spin-waves">Classical spin waves</a><a class="line-item" href="#guide-quartic-self-consistency">Quartic self-consistency</a><a class="line-item" href="#guide-number-conserving-harmonic-models">Number-conserving harmonic models</a><a class="line-item" href="#guide-paired-models-without-cubic-terms">Paired models without cubic terms</a><a class="line-item" href="#guide-energies-and-linewidths">Energies and linewidths</a><a class="line-item" href="#guide-harmonic-modes-between-grid-points">Harmonic modes between grid points</a><a class="line-item" href="#guide-ordered-moments">Ordered moments</a><a class="line-item" href="#guide-perturbative-averages">Perturbative averages</a><a class="line-item" href="#guide-berry-curvature-and-thermal-hall-conductivity">Berry curvature and thermal Hall conductivity</a><a class="line-item" href="#guide-minimize-the-classical-energy">Minimize the classical energy</a><a class="line-item" href="#guide-a-four-site-example">A four-site example</a><a class="line-item" href="#guide-grid-order-and-coordinates">Grid, order and coordinates</a><a class="line-item" href="#guide-reopen-and-analyze">Reopen and analyze</a><a class="line-item" href="#guide-polarization">Polarization</a><a class="line-item" href="#guide-control-every-pixel">Control every pixel</a><a class="line-item" href="#guide-planes-and-volumes">Planes and volumes</a><a class="line-item" href="#guide-average-a-finite-width-cut">Average a finite-width cut</a><a class="line-item" href="#guide-powder-and-kinematics">Powder and kinematics</a><a class="line-item" href="#guide-form-factors">Form factors</a><a class="line-item" href="#guide-symmetry-related-domains">Symmetry-related domains</a><a class="line-item" href="#guide-storage-and-jobs">Storage and jobs</a></details></aside></article>
+</div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#guide-from-arrays-to-a-spectrum">From arrays to a spectrum</a><a class="line-item" href="#guide-installation">Installation</a><a class="line-item" href="#guide-build-a-model-from-symmetry">Build a model from symmetry</a><a class="line-item" href="#guide-conventions-and-reuse">Conventions and reuse</a><a class="line-item" href="#guide-linear-spin-waves">Linear spin waves</a><a class="line-item" href="#guide-observation-time-and-broadening">Observation time and broadening</a><a class="line-item" href="#guide-finite-temperature-spectra">Finite-temperature spectra</a><a class="line-item" href="#guide-classical-spin-waves">Classical spin waves</a><a class="line-item" href="#guide-quartic-self-consistency">Quartic self-consistency</a><a class="line-item" href="#guide-number-conserving-harmonic-models">Number-conserving harmonic models</a><a class="line-item" href="#guide-paired-models-without-cubic-terms">Paired models without cubic terms</a><a class="line-item" href="#guide-energies-and-linewidths">Energies and linewidths</a><a class="line-item" href="#guide-harmonic-modes-between-grid-points">Harmonic modes between grid points</a><a class="line-item" href="#guide-ordered-moments">Ordered moments</a><a class="line-item" href="#guide-perturbative-averages">Perturbative averages</a><a class="line-item" href="#guide-berry-curvature-and-thermal-hall-conductivity">Berry curvature and thermal Hall conductivity</a><a class="line-item" href="#guide-minimize-the-classical-energy">Minimize the classical energy</a><a class="line-item" href="#guide-a-four-site-example">A four-site example</a><a class="line-item" href="#guide-grid-order-and-coordinates">Grid, order and coordinates</a><a class="line-item" href="#guide-reopen-and-analyze">Reopen and analyze</a><a class="line-item" href="#guide-polarization">Polarization</a><a class="line-item" href="#guide-control-every-pixel">Control every pixel</a><a class="line-item" href="#guide-planes-and-volumes">Planes and volumes</a><a class="line-item" href="#guide-average-a-finite-width-cut">Average a finite-width cut</a><a class="line-item" href="#guide-powder-and-kinematics">Powder and kinematics</a><a class="line-item" href="#guide-form-factors">Form factors</a><a class="line-item" href="#guide-symmetry-related-domains">Symmetry-related domains</a><a class="line-item" href="#guide-storage-and-jobs">Storage and jobs</a></details></aside></article>
+<article id="symmetry"><div class="stage"><div class="stage-head row"><h1>Crystal symmetry in Swim</h1></div><div class="prose">
+<p>A single magnetic site and one nearest-neighbour bond specify a pyrochlore
+Ising model. We will build it from space group 227, check the allowed
+exchange, then calculate its four excitation energies. The same library
+also finds the spatial symmetries of a Hamiltonian supplied as arrays.</p>
+<p>Follow the Python blocks in order after <a href="#guide-installation">installation</a>,
+or run the <a download="pyrochlore_doublets.py" href="data:text/plain;base64,IiIiTmVhcmVzdC1uZWlnaGJvdXIgSXNpbmcgZXhjaGFuZ2UgZm9yIGEgbm9uLUtyYW1lcnMgZG91YmxldCBvbiAxNmQuIiIiCmltcG9ydCBudW1weSBhcyBucAppbXBvcnQgc3dpbSBhcyBzdwoKCmRlZiBpc2luZyhqeno9LS4xMCwgZ3o9Ni4pOgogICAgYyA9IHN3LnNwYWNlX2dyb3VwKDIyNywgYT0xLikKICAgIGMuYWRkX29yYml0KCJkIiwgZG91YmxldD0iRWciLCBnPXsiZ3h4IjogZ3ogLyAzfSkKICAgIHogPSBucC5hcnJheShbc2l0ZS5heGVzWzJdIGZvciBzaXRlIGluIGMuc2l0ZXNdKQoKICAgIGJvbmQgPSBjLmJvbmQoMCwgMSkKICAgIHRhcmdldCA9IGp6eiAqIG5wLm91dGVyKHpbMF0sIHpbMV0pCiAgICB2YWx1ZXMgPSBib25kLmJhc2lzLnByb2plY3QodGFyZ2V0KQogICAgbnAudGVzdGluZy5hc3NlcnRfYWxsY2xvc2UoYm9uZC5iYXNpcy5ldmFsdWF0ZSh2YWx1ZXMpLCB0YXJnZXQsIGF0b2w9MS5lLTEyKQogICAgYy5hZGRfZXhjaGFuZ2UoMCwgMSwgdmFsdWVzPXZhbHVlcykKICAgIHJldHVybiBjLCB6CgoKZGVmIG1haW4oKToKICAgIHNpdGUgPSBzdy5zeW1tZXRyeS5jYXRhbG9ndWUoMjI3KS5wb3NpdGlvbigiZCIpCiAgICBmb3IgZCBpbiBzaXRlLmRvdWJsZXRzOgogICAgICAgIHByaW50KGQua2V5LCBkLnBhcml0eS5hc3R5cGUoaW50KSkKCiAgICBjLCBvcmRlciA9IGlzaW5nKCkKICAgIG9yYml0ID0gYy5kb21haW5fb3JiaXQob3JkZXI9b3JkZXIpCiAgICBwcmludCgiU3BhdGlhbCBvcmllbnRhdGlvbnMiLCBsZW4ob3JiaXQucmVwcmVzZW50YXRpdmVzKSkKCiAgICBtb2RlbCA9IGMubW9kZWwob3JkZXI9b3JkZXIpCiAgICBjYWxjID0gc3cuY2FsY3VsYXRpb24obW9kZWwsIHNwaW49LjUsIGdyaWQ9NCkKICAgIHByaW50KCJFbmVyZ2llcyBhdCDOkyAobWVWKSIsIGNhbGMucXVhc2lwYXJ0aWNsZXMoWzAsIDAsIDBdKS5lbmVyZ2llcykKCiAgICAjIENvdXBsZSBhIG5vbi1LcmFtZXJzIHNpdGUgdG8gYSBkaXBvbGFy4oCTb2N0dXBvbGFyIHNpdGUuCiAgICBtaXhlZCA9IHN3LnNwYWNlX2dyb3VwKDIyNykKICAgIGEgPSBtaXhlZC5hZGRfb3JiaXQoImQiLCBkb3VibGV0PSJFZyIpWzBdCiAgICBiID0gbWl4ZWQuYWRkX29yYml0KCJjIiwgZG91YmxldD0iRzVnK0c2ZyIpWzBdCiAgICBiYXNpcyA9IG1peGVkLmJvbmQoYSwgYikuYmFzaXMKICAgIGZvciBuYW1lLCB0ZW5zb3IgaW4gemlwKGJhc2lzLmxhYmVscywgYmFzaXMudGVuc29ycyk6CiAgICAgICAgbG9jYWwgPSBtaXhlZC5zaXRlc1thXS5heGVzIEAgdGVuc29yIEAgbWl4ZWQuc2l0ZXNbYl0uYXhlcy5UCiAgICAgICAgcHJpbnQobmFtZSwgIlxuIiwgbG9jYWwucm91bmQoNSkgKyAwLikKCgppZiBfX25hbWVfXyA9PSAiX19tYWluX18iOgogICAgbWFpbigpCg==">Python example</a>.
+The <a download="symmetry.cpp" href="data:text/plain;base64,Ly8gSXNpbmcgZXhjaGFuZ2Ugb24gMTZkLiBUaGlzIGV4YW1wbGUgbGlua3Mgb25seSB0byBzd2ltOjpzeW1tZXRyeS4KI2luY2x1ZGUgPHN3aW0vc3ltbWV0cnkuaHBwPgojaW5jbHVkZSA8aW9zdHJlYW0+CiNpbmNsdWRlIDxzdGRleGNlcHQ+CgpuYW1lc3BhY2Ugc3kgPSBzd2ltOjpzeW1tZXRyeTsKCmludCBtYWluKCkgewogICAgc3k6OmNyeXN0YWwgYygzLCAyMjcpOwogICAgc3k6OnNlZWQgc3siZCJ9OwogICAgcy5kb3VibGV0ID0gIkVnIjsKICAgIGMuc2V0X29yYml0cyh7c30pOwoKICAgIHN5OjpoYW1pbHRvbmlhbiBoezMsIGMudmVjdG9yc307CiAgICBoLmZyYW1lcyA9IGMubW9tZW50cyh7ezIufX0pOyAgLy8gZ3h4ID0gMiwgbG9jYWwgZ3ogPSA2CiAgICBoLmRlY2xhcmVkID0gYy5vcGVyYXRpb25zOwogICAgZm9yIChjb25zdCBhdXRvICZzaXRlIDogYy5zaXRlcykgewogICAgICAgIGgucG9zaXRpb25zLnB1c2hfYmFjayhzaXRlLnBvc2l0aW9uKTsKICAgICAgICBoLnRpbWUucHVzaF9iYWNrKHNpdGUudGltZSk7CiAgICAgICAgaC5vcmRlci5wdXNoX2JhY2soc2l0ZS5heGVzLnJvdygyKS50cmFuc3Bvc2UoKSk7CiAgICB9CgogICAgY29uc3QgYXV0byBib25kcyA9IGMuZXhjaGFuZ2UoezAsIDEsIHswLCAwLCAwfX0pOwogICAgY29uc3Qgc3k6Om1hdHJpeCBqID0gLS4xMCAqIGgub3JkZXJbMF0gKiBoLm9yZGVyWzFdLnRyYW5zcG9zZSgpOwogICAgY29uc3QgYXV0byB2YWx1ZXMgPSBib25kcy5iYXNpcy5wcm9qZWN0KGopOwogICAgaWYgKCFib25kcy5iYXNpcy5ldmFsdWF0ZSh2YWx1ZXMpLmlzQXBwcm94KGosIDEuZS0xMikpCiAgICAgICAgdGhyb3cgc3RkOjpydW50aW1lX2Vycm9yKCJUaGUgcmVmZXJlbmNlIGV4Y2hhbmdlIHZpb2xhdGVzIHN5bW1ldHJ5Iik7CiAgICBjb25zdCBhdXRvIHRlbnNvcnMgPSBib25kcy5ldmFsdWF0ZSh2YWx1ZXMpOwogICAgZm9yIChzdGQ6OnNpemVfdCBpID0gMDsgaSA8IGJvbmRzLm1lbWJlcnMuc2l6ZSgpOyArK2kpCiAgICAgICAgaC5hZGRfZXhjaGFuZ2UoYm9uZHMubWVtYmVyc1tpXS5saW5rLCB0ZW5zb3JzW2ldKTsKCiAgICBjb25zdCBhdXRvIG9yYml0ID0gc3k6OmRvbWFpbl9vcmJpdChoKTsKICAgIHN0ZDo6Y291dCA8PCBoLnBvc2l0aW9ucy5zaXplKCkgPDwgIiBzaXRlcywgIiA8PCBoLmV4Y2hhbmdlcy5zaXplKCkKICAgICAgICAgICAgICA8PCAiIGRpcmVjdGVkIGJvbmRzLCAiIDw8IG9yYml0Lm9wZXJhdGlvbnMuc2l6ZSgpIDw8ICIgb3BlcmF0aW9ucywgIgogICAgICAgICAgICAgIDw8IG9yYml0LnJlcHJlc2VudGF0aXZlcy5zaXplKCkgPDwgIiBvcmllbnRhdGlvbnNcbiI7Cn0K">C++ example</a> uses just the symmetry library
+and Eigen. See <a href="#api-crystal-symmetry">the Python reference</a> for signatures.</p>
+<h2 id="symmetry-choose-the-lattice">Choose the lattice</h2>
+<pre><code class="language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">swim</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sw</span>
+
+<span class="n">group</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="n">symmetry</span><span class="o">.</span><span class="nf">catalogue</span><span class="p">(</span><span class="mi">227</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">group</span><span class="o">.</span><span class="n">hm</span><span class="p">,</span> <span class="n">group</span><span class="o">.</span><span class="n">hall</span><span class="p">,</span> <span class="n">group</span><span class="o">.</span><span class="n">parameters</span><span class="p">)</span>  <span class="c1"># F d -3 m 526 ['a']</span>
+<span class="n">site</span> <span class="o">=</span> <span class="n">group</span><span class="o">.</span><span class="nf">position</span><span class="p">(</span><span class="s2">"d"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">site</span><span class="o">.</span><span class="n">multiplicity</span><span class="p">,</span> <span class="n">site</span><span class="o">.</span><span class="n">coordinates</span><span class="p">)</span>     <span class="c1"># 16 1/2,1/2,1/2</span>
+<span class="n">c</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">space_group</span><span class="p">(</span><span class="mi">227</span><span class="p">,</span> <span class="na">a</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="na">angstrom</span><span class="o">=</span><span class="mf">10.</span><span class="p">)</span>
+</code></pre>
+<p>Swim includes the standard Moyo settings for the 230 space groups and
+80 layer groups. Supply the group number. The Hall number identifies
+the setting used by the catalogue. Check the origin and axes before
+copying coordinates from a paper. The Wyckoff letters refer to that
+setting.</p>
+<p><code>group.parameters</code> gives the independent lengths and angles. Lengths
+use model units. Angles use degrees. Here one model unit is 10 Å.
+For a layer use <code>sw.symmetry.catalogue(80, dimension=2)</code> and
+<code>sw.layer_group(80)</code>. With a primitive hexagonal layer, <code>acute=True</code>
+selects a 60° primitive basis while the conventional basis stays at 120°.</p>
+<h2 id="symmetry-from-a-wyckoff-site-to-the-primitive-cell">From a Wyckoff site to the primitive cell</h2>
+<p>A Wyckoff position specifies sites related by the group. Pass the
+letter alone. <code>expand</code> previews the sites before adding them.</p>
+<pre><code class="language-python"><span class="n">preview</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="nf">expand</span><span class="p">(</span><span class="s2">"d"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">preview</span><span class="p">))</span>  <span class="c1"># 4</span>
+<span class="n">p</span> <span class="o">=</span> <span class="n">site</span><span class="o">.</span><span class="nf">representative</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">p</span> <span class="o">@</span> <span class="n">c</span><span class="o">.</span><span class="n">conventional</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">((</span><span class="n">c</span><span class="o">.</span><span class="n">from_conventional</span> <span class="o">@</span> <span class="n">p</span><span class="p">)</span> <span class="o">@</span> <span class="n">c</span><span class="o">.</span><span class="n">vectors</span><span class="p">)</span>
+</code></pre>
+<p>Both lines give the Cartesian point <code>[.5, .5, .5]</code>. The conventional
+face-centred cell contains four primitive cells, so <code>16d</code> contributes
+four spins per primitive cell.</p>
+<table>
+<thead>
+<tr>
+<th>Quantity</th>
+<th>Convention</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>c.conventional</code>, <code>c.vectors</code></td>
+<td>Conventional and primitive lattice vectors in Cartesian rows</td>
+</tr>
+<tr>
+<td><code>xyz</code> in <code>expand</code> or <code>add_orbit</code></td>
+<td>Free parameters in the conventional Wyckoff expression</td>
+</tr>
+<tr>
+<td><code>c.positions</code></td>
+<td>Primitive fractional coordinates, one row per site</td>
+</tr>
+<tr>
+<td><code>c.positions @ c.vectors</code></td>
+<td>Cartesian coordinates in the exported cell</td>
+</tr>
+<tr>
+<td>Bond <code>shift</code></td>
+<td>Three integers in the primitive basis, with the last zero for a layer</td>
+</tr>
+<tr>
+<td><code>frame="hkl"</code></td>
+<td>Conventional reciprocal coordinates of the exported crystal</td>
+</tr>
+</tbody>
+</table>
+<p>For a position written <code>(x, x, z)</code>, pass <code>xyz=(x, 0, z)</code>. The coordinate
+expression supplies the repeated x. If the parameters put a site on
+a special position, use its lower-multiplicity letter. Overlapping
+orbits are rejected.</p>
+<p><code>orientation</code> right-multiplies the conventional lattice rows. Swim adds
+<code>origin</code> in primitive fractional coordinates and wraps periodic components.
+A site's <code>offset</code> records the integer translation removed on wrapping.
+Layer heights stay unwrapped. For a declared operation, the fractional
+image of site <code>i</code> is <code>op.w @ c.positions[i] + op.t</code>. It equals the
+position of <code>op.sites[i].site</code> plus <code>op.sites[i].shift</code>.</p>
+<h2 id="symmetry-choose-a-spin-or-a-doublet">Choose a spin or a doublet</h2>
+<p>Omit <code>doublet</code> for an ordinary axial spin. A spatial operation with
+Cartesian matrix R acts on that spin as det(R) R in laboratory axes.
+For a doublet, the action depends on the representation of the site
+symmetry group. Read the choices from the site itself.</p>
+<pre><code class="language-python"><span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">site</span><span class="o">.</span><span class="n">doublets</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">d</span><span class="o">.</span><span class="n">key</span><span class="p">,</span> <span class="n">d</span><span class="o">.</span><span class="n">kramers</span><span class="p">,</span> <span class="n">d</span><span class="o">.</span><span class="n">parity</span><span class="o">.</span><span class="nf">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">))</span>
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Key at 16d</th>
+<th>Doublet</th>
+<th>Time reversal in the natural local basis</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>G4g</code></td>
+<td>Conventional Kramers</td>
+<td>−x, −y, −z</td>
+</tr>
+<tr>
+<td><code>G5g+G6g</code></td>
+<td>Dipolar–octupolar Kramers</td>
+<td>−x, −y, −z</td>
+</tr>
+<tr>
+<td><code>Eg</code></td>
+<td>Non-Kramers</td>
+<td>+x, +y, −z</td>
+</tr>
+</tbody>
+</table>
+<p>Keys are case-sensitive. <code>G5g+G6g</code> is one choice. The two Kramers
+doublets have the same time-reversal parities but different spatial
+actions. For <code>Eg</code> only the local z component is odd under time reversal,
+so only that component can couple linearly to a magnetic field.</p>
+<h2 id="symmetry-axes-and-moments">Axes and moments</h2>
+<p>Take <code>Eg</code> with a longitudinal g factor of 6. In the default orientation
+the first local z axis lies along [111]. The matrix mapping a spin to a
+moment is 6 z zᵀ, so its xx entry is 6/3.</p>
+<pre><code class="language-python"><span class="n">indices</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="nf">add_orbit</span><span class="p">(</span><span class="s2">"d"</span><span class="p">,</span> <span class="na">doublet</span><span class="o">=</span><span class="s2">"Eg"</span><span class="p">,</span> <span class="na">g</span><span class="o">=</span><span class="p">{</span><span class="s2">"gxx"</span><span class="p">:</span> <span class="mf">2.</span><span class="p">})</span>
+<span class="n">z</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="nf">array</span><span class="p">([</span><span class="n">s</span><span class="o">.</span><span class="n">axes</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">c</span><span class="o">.</span><span class="n">sites</span><span class="p">])</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="n">sites</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">axes</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="nf">moment_basis</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">labels</span><span class="p">)</span>  <span class="c1"># ['gxx']</span>
+<span class="nb">print</span><span class="p">((</span><span class="n">u</span> <span class="o">@</span> <span class="n">c</span><span class="o">.</span><span class="n">frames</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">@</span> <span class="n">u</span><span class="o">.</span><span class="n">T</span><span class="p">)</span><span class="o">.</span><span class="nf">round</span><span class="p">(</span><span class="mi">6</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">((</span><span class="n">u</span> <span class="o">@</span> <span class="n">c</span><span class="o">.</span><span class="n">sites</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">time</span> <span class="o">@</span> <span class="n">u</span><span class="o">.</span><span class="n">T</span><span class="p">)</span><span class="o">.</span><span class="nf">round</span><span class="p">(</span><span class="mi">6</span><span class="p">))</span>
+</code></pre>
+<p>The first local matrix is diagonal with entries (0, 0, 6). The second
+is the time-reversal action, with entries (1, 1, −1).</p>
+<ul>
+<li><code>axes</code> on an orbit supplies the reference site's right-handed local
+triad as <strong>rows</strong>. It changes the reported axes. The doublet still
+uses the catalogue's natural representation.</li>
+<li><code>spin_axes</code> on the crystal gives the solver basis as <strong>columns</strong> in
+laboratory coordinates. The default is the identity. With a different
+basis U, the rows of an order specified along the local z axes become
+<code>z @ U</code>. To express a solver exchange J in local axes use
+<code>axes_i @ U @ J @ U.T @ axes_j.T</code>.</li>
+<li><code>c.frames[i] @ order[i]</code> is the Cartesian moment per unit spin.
+<code>c.sites[i].time @ order[i]</code> is the time-reversed spin in solver
+coordinates. A spatial operation acts by <code>op.spin[i]</code> and can change
+the site index.</li>
+</ul>
+<p>To fit a known moment tensor, inspect <code>c.moment_basis(i)</code> on a trial
+orbit. Its <code>project</code> and <code>evaluate</code> methods work like the bond basis
+below. Supply the fitted coefficients as <code>g</code> when building the final
+orbit. With <code>g=None</code> a bare spin has unit response. For a doublet the
+default is the projection of the identity onto the allowed space.</p>
+<h2 id="symmetry-from-one-bond-to-all-its-images">From one bond to all its images</h2>
+<p>Use <code>c.unit_cell().neighbours(1)</code> to inspect the first shell. A shell
+can split into several families of bonds under the group. On this
+lattice the bond from site 0 to site 1 in the same cell generates
+the entire first shell.</p>
+<p>Choose a ferromagnetic coupling of −0.10 meV between the two local
+z components. Express the target matrix in solver coordinates, then
+check that it lies in the allowed space.</p>
+<pre><code class="language-python"><span class="n">jzz</span> <span class="o">=</span> <span class="o">-</span><span class="mf">.10</span>
+<span class="n">bond</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="nf">bond</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">target</span> <span class="o">=</span> <span class="n">jzz</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="nf">outer</span><span class="p">(</span><span class="n">z</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">z</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+<span class="n">values</span> <span class="o">=</span> <span class="n">bond</span><span class="o">.</span><span class="n">basis</span><span class="o">.</span><span class="nf">project</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">bond</span><span class="o">.</span><span class="n">basis</span><span class="o">.</span><span class="n">labels</span><span class="p">,</span> <span class="n">values</span><span class="p">)))</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">bond</span><span class="o">.</span><span class="n">basis</span><span class="o">.</span><span class="nf">evaluate</span><span class="p">(</span><span class="n">values</span><span class="p">),</span> <span class="n">target</span><span class="p">,</span> <span class="na">atol</span><span class="o">=</span><span class="mf">1.e-12</span><span class="p">)</span>
+
+<span class="n">c</span><span class="o">.</span><span class="nf">add_exchange</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="na">values</span><span class="o">=</span><span class="n">values</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">bond</span><span class="o">.</span><span class="n">members</span><span class="p">))</span>  <span class="c1"># 12</span>
+</code></pre>
+<p><code>project</code> gives the least-squares coefficients. A forbidden component
+drops out, so check the reconstruction before using the coefficients.
+You can also supply a dictionary keyed by <code>bond.basis.labels</code>.
+Missing keys contribute zero.</p>
+<p>For axial spins the basis separates the isotropic coefficient <code>J</code>, the
+antisymmetric exchange and the symmetric traceless part. For the directed
+bond i → j the sign convention is <code>Dz = (Jxy - Jyx) / 2</code>. For doublets
+the labels describe independent entries of the solver matrix. Changing
+the doublet, axes of the solver or reference bond can change the labels.</p>
+<pre><code class="language-python"><span class="k">for</span> <span class="n">image</span><span class="p">,</span> <span class="n">j</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">bond</span><span class="o">.</span><span class="n">members</span><span class="p">,</span> <span class="n">bond</span><span class="o">.</span><span class="nf">evaluate</span><span class="p">(</span><span class="n">values</span><span class="p">)):</span>
+    <span class="n">i</span><span class="p">,</span> <span class="n">k</span> <span class="o">=</span> <span class="n">image</span><span class="o">.</span><span class="n">link</span><span class="o">.</span><span class="n">a</span><span class="p">,</span> <span class="n">image</span><span class="o">.</span><span class="n">link</span><span class="o">.</span><span class="n">b</span>
+    <span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">j</span><span class="p">,</span> <span class="n">jzz</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="nf">outer</span><span class="p">(</span><span class="n">z</span><span class="p">[</span><span class="n">i</span><span class="p">],</span> <span class="n">z</span><span class="p">[</span><span class="n">k</span><span class="p">]),</span> <span class="na">atol</span><span class="o">=</span><span class="mf">1.e-12</span><span class="p">)</span>
+</code></pre>
+<p>Each image transports the reference matrix as <code>left @ J @ right.T</code>.
+<code>bond.member_index[n]</code> identifies the member reached by <code>c.operations[n]</code>.
+If <code>bond.reversed[n]</code> is true, transpose its matrix to read it in the
+transformed direction. Add the orbit once. The solver model includes
+the reverse bonds automatically.</p>
+<h3 id="symmetry-two-different-doublets">Two different doublets</h3>
+<pre><code class="language-python"><span class="n">mixed</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">space_group</span><span class="p">(</span><span class="mi">227</span><span class="p">)</span>
+<span class="n">i</span> <span class="o">=</span> <span class="n">mixed</span><span class="o">.</span><span class="nf">add_orbit</span><span class="p">(</span><span class="s2">"d"</span><span class="p">,</span> <span class="na">doublet</span><span class="o">=</span><span class="s2">"Eg"</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+<span class="n">j</span> <span class="o">=</span> <span class="n">mixed</span><span class="o">.</span><span class="nf">add_orbit</span><span class="p">(</span><span class="s2">"c"</span><span class="p">,</span> <span class="na">doublet</span><span class="o">=</span><span class="s2">"G5g+G6g"</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+<span class="n">basis</span> <span class="o">=</span> <span class="n">mixed</span><span class="o">.</span><span class="nf">bond</span><span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="n">j</span><span class="p">)</span><span class="o">.</span><span class="n">basis</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">basis</span><span class="o">.</span><span class="n">labels</span><span class="p">)</span>  <span class="c1"># ['Jxx', 'Jxy']</span>
+<span class="k">for</span> <span class="n">tensor</span> <span class="ow">in</span> <span class="n">basis</span><span class="o">.</span><span class="n">tensors</span><span class="p">:</span>
+    <span class="n">local</span> <span class="o">=</span> <span class="n">mixed</span><span class="o">.</span><span class="n">sites</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">axes</span> <span class="o">@</span> <span class="n">tensor</span> <span class="o">@</span> <span class="n">mixed</span><span class="o">.</span><span class="n">sites</span><span class="p">[</span><span class="n">j</span><span class="p">]</span><span class="o">.</span><span class="n">axes</span><span class="o">.</span><span class="n">T</span>
+    <span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">local</span><span class="p">[:</span><span class="mi">2</span><span class="p">],</span> <span class="mf">0.</span><span class="p">,</span> <span class="na">atol</span><span class="o">=</span><span class="mf">1.e-12</span><span class="p">)</span>
+</code></pre>
+<p>Both transverse components at site i are time-even. Every component
+at site j is time-odd. Their products would change sign under time
+reversal, so the first two local rows vanish in every allowed tensor.</p>
+<h2 id="symmetry-export-and-calculate">Export and calculate</h2>
+<pre><code class="language-python"><span class="n">model</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="nf">model</span><span class="p">(</span><span class="na">order</span><span class="o">=</span><span class="n">z</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">exchanges</span><span class="p">))</span>  <span class="c1"># 24 directed exchanges</span>
+<span class="n">calc</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">calculation</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="na">spin</span><span class="o">=</span><span class="mf">.5</span><span class="p">,</span> <span class="na">grid</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calc</span><span class="o">.</span><span class="nf">quasiparticles</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span><span class="o">.</span><span class="n">energies</span><span class="p">)</span>  <span class="c1"># [0.3 0.3 0.3 0.3]</span>
+</code></pre>
+<p>Each site has six neighbours. A single spin flip costs
+6 × ½ × 0.10 meV = 0.30 meV. There is no transverse exchange to move
+the excitation, so all four bands are flat. This calculation uses the
+default nonlinear solver.</p>
+<p><code>c.unit_cell()</code> exports just the cell. <code>c.model(fields=..., order=...)</code>
+exports a new explicit model with the cell, frames and exchanges.
+Fields are Cartesian vectors in energy units. Orders are unit vectors
+in solver coordinates. Both arrays have shape <code>(number of sites, 3)</code>.
+Re-export after editing the crystal.</p>
+<h2 id="symmetry-inspect-spatial-domains">Inspect spatial domains</h2>
+<pre><code class="language-python"><span class="n">orbit</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="nf">domain_orbit</span><span class="p">(</span><span class="na">order</span><span class="o">=</span><span class="n">z</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">orbit</span><span class="o">.</span><span class="n">operations</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">orbit</span><span class="o">.</span><span class="n">representatives</span><span class="p">))</span>  <span class="c1"># 48 2</span>
+<span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">orbit</span><span class="o">.</span><span class="n">representatives</span><span class="p">:</span>
+    <span class="n">op</span> <span class="o">=</span> <span class="n">orbit</span><span class="o">.</span><span class="n">operations</span><span class="p">[</span><span class="n">n</span><span class="p">]</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">op</span><span class="o">.</span><span class="n">fixed</span><span class="p">,</span> <span class="n">op</span><span class="o">.</span><span class="n">opposite</span><span class="p">)</span>
+</code></pre>
+<p>Here 24 operations preserve the order and 24 take it to its
+time-reversed partner. The two orientations arise from <strong>spatial</strong>
+operations. The search never adds an independent time reversal or an
+arbitrary spin rotation.</p>
+<p><code>c.operations</code> describes the declared group. <code>orbit.operations</code> contains
+the distinct spatial rotations of the Hamiltonian, with a compatible
+translation for each. The search checks fields, sites, moment frames
+and directed exchange. It can recover chemical translations hidden
+inside an enlarged magnetic cell. Supply the same <code>fields</code> and <code>order</code>
+to <code>c.domain_orbit</code> as to <code>c.model</code> when comparing them.</p>
+<ul>
+<li><code>orbit.chemical_vectors</code> gives the parent lattice rows and
+<code>orbit.translations</code> the chemical translations inside the supplied
+cell. <code>op.rotation</code> and <code>op.translation</code> act in Cartesian space.</li>
+<li><code>op.fixed</code> and <code>op.opposite</code> test whether an allowed translation
+brings the transformed order to the original or its time reverse.
+<code>orbit.representatives</code> gives operation indices, reference first.
+Without an order, use <code>orbit.operations</code> to inspect the full group.</li>
+<li>The moment map in the Ising example is singular. A moment along z
+cannot tell you how the transverse pseudospin transforms. Keep the
+crystal and call <code>c.domain_orbit</code> to retain the declared site actions.
+Exporting to an explicit model loses those actions. For spectra of
+such domains, calculate each ordered model explicitly and combine
+the results with <code>sw.average</code>.</li>
+</ul>
+<h2 id="symmetry-recover-a-group-from-an-explicit-model">Recover a group from an explicit model</h2>
+<p>For an axial-spin honeycomb ferromagnet, the moment frames are invertible.
+Give the exchange a small easy-axis anisotropy so both orientations along
+z are stable at zero field. We can recover the crystal from its explicit
+model and then change the field.</p>
+<pre><code class="language-python"><span class="n">layer</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">layer_group</span><span class="p">(</span><span class="mi">80</span><span class="p">,</span> <span class="na">acute</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">layer</span><span class="o">.</span><span class="nf">add_orbit</span><span class="p">(</span><span class="s2">"b"</span><span class="p">)</span>
+<span class="n">exchange</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="nf">diag</span><span class="p">([</span><span class="o">-</span><span class="mf">1.</span><span class="p">,</span> <span class="o">-</span><span class="mf">1.</span><span class="p">,</span> <span class="o">-</span><span class="mf">1.1</span><span class="p">])</span>
+<span class="n">v</span> <span class="o">=</span> <span class="n">layer</span><span class="o">.</span><span class="nf">bond</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">basis</span><span class="o">.</span><span class="nf">project</span><span class="p">(</span><span class="n">exchange</span><span class="p">)</span>
+<span class="n">layer</span><span class="o">.</span><span class="nf">add_exchange</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="na">values</span><span class="o">=</span><span class="n">v</span><span class="p">)</span>
+<span class="n">up</span> <span class="o">=</span> <span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]]</span>
+<span class="n">field</span> <span class="o">=</span> <span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mf">.5</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mf">.5</span><span class="p">]]</span>
+<span class="n">fm</span> <span class="o">=</span> <span class="n">layer</span><span class="o">.</span><span class="nf">model</span><span class="p">(</span><span class="na">fields</span><span class="o">=</span><span class="n">field</span><span class="p">,</span> <span class="na">order</span><span class="o">=</span><span class="n">up</span><span class="p">)</span>
+
+<span class="n">found</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="n">symmetry</span><span class="o">.</span><span class="nf">recover</span><span class="p">(</span><span class="n">fm</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">found</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">number</span><span class="p">)</span>  <span class="c1"># 80</span>
+<span class="n">restored</span> <span class="o">=</span> <span class="n">found</span><span class="o">.</span><span class="nf">model</span><span class="p">(</span><span class="na">fields</span><span class="o">=</span><span class="n">field</span><span class="p">,</span> <span class="na">order</span><span class="o">=</span><span class="n">up</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">layer</span><span class="o">.</span><span class="nf">domain_orbit</span><span class="p">(</span><span class="na">order</span><span class="o">=</span><span class="n">up</span><span class="p">)</span><span class="o">.</span><span class="n">representatives</span><span class="p">))</span>       <span class="c1"># 2</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">sw</span><span class="o">.</span><span class="n">symmetry</span><span class="o">.</span><span class="nf">domain_orbit</span><span class="p">(</span><span class="n">restored</span><span class="p">)</span><span class="o">.</span><span class="n">representatives</span><span class="p">))</span>  <span class="c1"># 1</span>
+</code></pre>
+<p>Recovery checks standard settings in the supplied primitive basis and a
+limited set of origins. It preserves site numbering and checks the moment
+frames and paired directed exchanges. It can return a subgroup or fail.
+It does not infer doublets. The fields and order are independent of this
+fit. Restoring the field removes the orientation along −z.</p>
+<h3 id="symmetry-select-domains-for-a-measurement">Select domains for a measurement</h3>
+<p>Remove the field. The two orientations give the same unpolarized
+intensity. Their imaginary xy components have opposite signs, so
+equal populations cancel that part of the signal.</p>
+<pre><code class="language-python"><span class="n">zero_field</span> <span class="o">=</span> <span class="n">found</span><span class="o">.</span><span class="nf">model</span><span class="p">(</span><span class="na">order</span><span class="o">=</span><span class="n">up</span><span class="p">)</span>
+<span class="n">fm_calc</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">calculation</span><span class="p">(</span><span class="n">zero_field</span><span class="p">,</span> <span class="na">spin</span><span class="o">=</span><span class="mf">.5</span><span class="p">,</span> <span class="na">grid</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>
+                         <span class="na">energy</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">4</span><span class="p">),</span> <span class="na">bins</span><span class="o">=</span><span class="mi">128</span><span class="p">,</span> <span class="na">delta</span><span class="o">=</span><span class="mf">.03</span><span class="p">)</span>
+<span class="n">domains</span> <span class="o">=</span> <span class="n">fm_calc</span><span class="o">.</span><span class="nf">domains</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">domains</span><span class="p">))</span>  <span class="c1"># 2</span>
+<span class="n">q</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">point</span><span class="p">([</span><span class="mf">.25</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
+<span class="n">single</span> <span class="o">=</span> <span class="n">fm_calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">q</span><span class="p">)</span>
+<span class="n">equal</span> <span class="o">=</span> <span class="n">fm_calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="na">domains</span><span class="o">=</span><span class="s2">"average"</span><span class="p">)</span>
+<span class="n">biased</span> <span class="o">=</span> <span class="n">fm_calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="na">domains</span><span class="o">=</span><span class="n">domains</span><span class="p">,</span> <span class="na">domain_populations</span><span class="o">=</span><span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
+
+<span class="n">xy</span> <span class="o">=</span> <span class="n">single</span><span class="o">.</span><span class="nf">tensor</span><span class="p">()[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">imag</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">equal</span><span class="o">.</span><span class="nf">tensor</span><span class="p">()[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">imag</span><span class="p">,</span> <span class="mf">0.</span><span class="p">,</span> <span class="na">atol</span><span class="o">=</span><span class="mf">1.e-12</span><span class="p">)</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">biased</span><span class="o">.</span><span class="nf">tensor</span><span class="p">()[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">imag</span><span class="p">,</span> <span class="mf">.5</span> <span class="o">*</span> <span class="n">xy</span><span class="p">,</span> <span class="na">atol</span><span class="o">=</span><span class="mf">1.e-12</span><span class="p">)</span>
+</code></pre>
+<p>The 3:1 mixture keeps half the single-domain signal because
+3/4 − 1/4 = 1/2.</p>
+<p><code>calc.symmetries()</code> lists Hamiltonian point operations. Pass
+<code>grid_compatible=True</code> for operations preserving the entire numerical
+grid. <code>calc.domains()</code> returns distinct spatial orientations of the
+prepared order, each with its rotation, translation, cell, order and
+moments. The magnetic cell can rotate with the order. Use the returned
+cell when examining its sites.</p>
+<p>The default measurement uses the reference order. <code>domains="average"</code>
+weights all orientations equally. To mix selected orientations, pass
+a sequence from <code>calc.domains()</code> and matching <code>domain_populations</code>.
+For the three-domain K₂IrCl₆ example and the rules for momentum windows
+see <a href="#api-domains">Domains</a>.</p>
+<h2 id="symmetry-use-the-library-from-c">Use the library from C++</h2>
+<p><code>swim::symmetry</code> is a C++17 target with Eigen as its only library
+dependency. From the repository root, build the library and run the
+<a download="symmetry.cpp" href="data:text/plain;base64,Ly8gSXNpbmcgZXhjaGFuZ2Ugb24gMTZkLiBUaGlzIGV4YW1wbGUgbGlua3Mgb25seSB0byBzd2ltOjpzeW1tZXRyeS4KI2luY2x1ZGUgPHN3aW0vc3ltbWV0cnkuaHBwPgojaW5jbHVkZSA8aW9zdHJlYW0+CiNpbmNsdWRlIDxzdGRleGNlcHQ+CgpuYW1lc3BhY2Ugc3kgPSBzd2ltOjpzeW1tZXRyeTsKCmludCBtYWluKCkgewogICAgc3k6OmNyeXN0YWwgYygzLCAyMjcpOwogICAgc3k6OnNlZWQgc3siZCJ9OwogICAgcy5kb3VibGV0ID0gIkVnIjsKICAgIGMuc2V0X29yYml0cyh7c30pOwoKICAgIHN5OjpoYW1pbHRvbmlhbiBoezMsIGMudmVjdG9yc307CiAgICBoLmZyYW1lcyA9IGMubW9tZW50cyh7ezIufX0pOyAgLy8gZ3h4ID0gMiwgbG9jYWwgZ3ogPSA2CiAgICBoLmRlY2xhcmVkID0gYy5vcGVyYXRpb25zOwogICAgZm9yIChjb25zdCBhdXRvICZzaXRlIDogYy5zaXRlcykgewogICAgICAgIGgucG9zaXRpb25zLnB1c2hfYmFjayhzaXRlLnBvc2l0aW9uKTsKICAgICAgICBoLnRpbWUucHVzaF9iYWNrKHNpdGUudGltZSk7CiAgICAgICAgaC5vcmRlci5wdXNoX2JhY2soc2l0ZS5heGVzLnJvdygyKS50cmFuc3Bvc2UoKSk7CiAgICB9CgogICAgY29uc3QgYXV0byBib25kcyA9IGMuZXhjaGFuZ2UoezAsIDEsIHswLCAwLCAwfX0pOwogICAgY29uc3Qgc3k6Om1hdHJpeCBqID0gLS4xMCAqIGgub3JkZXJbMF0gKiBoLm9yZGVyWzFdLnRyYW5zcG9zZSgpOwogICAgY29uc3QgYXV0byB2YWx1ZXMgPSBib25kcy5iYXNpcy5wcm9qZWN0KGopOwogICAgaWYgKCFib25kcy5iYXNpcy5ldmFsdWF0ZSh2YWx1ZXMpLmlzQXBwcm94KGosIDEuZS0xMikpCiAgICAgICAgdGhyb3cgc3RkOjpydW50aW1lX2Vycm9yKCJUaGUgcmVmZXJlbmNlIGV4Y2hhbmdlIHZpb2xhdGVzIHN5bW1ldHJ5Iik7CiAgICBjb25zdCBhdXRvIHRlbnNvcnMgPSBib25kcy5ldmFsdWF0ZSh2YWx1ZXMpOwogICAgZm9yIChzdGQ6OnNpemVfdCBpID0gMDsgaSA8IGJvbmRzLm1lbWJlcnMuc2l6ZSgpOyArK2kpCiAgICAgICAgaC5hZGRfZXhjaGFuZ2UoYm9uZHMubWVtYmVyc1tpXS5saW5rLCB0ZW5zb3JzW2ldKTsKCiAgICBjb25zdCBhdXRvIG9yYml0ID0gc3k6OmRvbWFpbl9vcmJpdChoKTsKICAgIHN0ZDo6Y291dCA8PCBoLnBvc2l0aW9ucy5zaXplKCkgPDwgIiBzaXRlcywgIiA8PCBoLmV4Y2hhbmdlcy5zaXplKCkKICAgICAgICAgICAgICA8PCAiIGRpcmVjdGVkIGJvbmRzLCAiIDw8IG9yYml0Lm9wZXJhdGlvbnMuc2l6ZSgpIDw8ICIgb3BlcmF0aW9ucywgIgogICAgICAgICAgICAgIDw8IG9yYml0LnJlcHJlc2VudGF0aXZlcy5zaXplKCkgPDwgIiBvcmllbnRhdGlvbnNcbiI7Cn0K">C++ Ising example</a> on a system with Eigen in
+<code>/usr/include/eigen3</code>.</p>
+<pre><code class="language-sh">cmake<span class="w"> </span>-S<span class="w"> </span>symmetry<span class="w"> </span>-B<span class="w"> </span>build/symmetry-lib<span class="w"> </span>-DCMAKE_BUILD_TYPE<span class="o">=</span>Release
+cmake<span class="w"> </span>--build<span class="w"> </span>build/symmetry-lib
+c++<span class="w"> </span>-std<span class="o">=</span>c++17<span class="w"> </span>-Iinclude<span class="w"> </span>-I/usr/include/eigen3<span class="w"> </span>examples/symmetry.cpp<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>build/symmetry-lib/libswim_symmetry.a<span class="w"> </span>-o<span class="w"> </span>build/ising
+./build/ising
+</code></pre>
+<p>The program reports 4 sites, 24 directed bonds, 48 operations and
+2 orientations. For a CMake consumer, add the <code>symmetry</code> subdirectory
+and link your target to <code>swim::symmetry</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Task in <code>swim::symmetry</code></th>
+<th>C++ interface</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Inspect the standard setting</td>
+<td><code>catalogue(3, 227)</code> or <code>c.info()</code></td>
+</tr>
+<tr>
+<td>Set the lattice</td>
+<td><code>crystal c(3, 227, params, frame, spin_axes)</code></td>
+</tr>
+<tr>
+<td>Preview or replace the sites</td>
+<td><code>c.expand(seed)</code> or <code>c.set_orbits(seeds)</code></td>
+</tr>
+<tr>
+<td>Identify the sites of a known group</td>
+<td><code>c.identify(positions)</code> with primitive fractional vectors</td>
+</tr>
+<tr>
+<td>Fit a tensor</td>
+<td><code>c.moment(i)</code> or <code>c.exchange(link).basis</code>, then <code>project</code> and <code>evaluate</code></td>
+</tr>
+<tr>
+<td>Build all moment frames</td>
+<td><code>c.moments(coefficients)</code> with one vector per orbit</td>
+</tr>
+<tr>
+<td>Check one spatial rotation</td>
+<td><code>preserves(h, rotation)</code></td>
+</tr>
+<tr>
+<td>Find Hamiltonian operations</td>
+<td><code>domain_orbit(h)</code></td>
+</tr>
+<tr>
+<td>Search standard settings</td>
+<td><code>recover(h)</code></td>
+</tr>
+</tbody>
+</table>
+<p>Include <code>&lt;swim/symmetry.hpp&gt;</code>. <code>setting</code> holds <code>orientation</code>, <code>origin</code>
+and <code>acute</code>. Each <code>seed</code> carries a letter, <code>xyz</code>, optional doublet key
+and optional local axes. Use <code>seed.doublet = "Eg"</code> for this example.
+<code>set_orbits</code> takes the complete list of seeds. It replaces earlier sites.</p>
+<p><code>hamiltonian</code> is the input to symmetry analysis. Store primitive
+fractional positions, Cartesian lattice rows and the moment frames.
+For doublets copy each site's <code>time</code> matrix and set <code>h.declared = c.operations</code>.
+Keep the declared actions whenever the moment frames are singular.
+Use <code>h.add_exchange</code> once per physical bond. If you fill <code>h.exchanges</code>
+directly, include both directions of each intersite bond.</p>
+<p><code>domain_orbit</code> and <code>preserves</code> use tolerance <code>1.e-7</code> by default.
+<code>recover</code> defaults to identity spin axes and tolerance <code>1.e-8</code>.
+A <code>swim::symmetry::error</code> carries the offending <code>field</code> and <code>item</code>
+when available. See the <a href="#solver-standalone-crystal-symmetry">C++ example with ordinary spins</a>
+for an alternative starting point.</p>
+<h2 id="symmetry-browser-requests">Browser requests</h2>
+<p>The website uses the same C++ library through a synchronous WebAssembly
+module. Build it with <code>make -C web -f symmetry.mk</code> from the repository
+root. This requires Emscripten, Eigen and the nlohmann JSON headers.
+Load <code>build/web/swim-symmetry.js</code> as a classic script. No network
+connection or spectral worker is needed to make a symmetry request.</p>
+<h3 id="symmetry-look-up-and-expand-a-site">Look up and expand a site</h3>
+<pre><code class="language-javascript"><span class="kd">function</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="nx">op</span><span class="p">,</span><span class="w"> </span><span class="nx">input</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{})</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">reply</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">swim_symmetry</span><span class="p">.</span><span class="nx">request</span><span class="p">({</span><span class="nx">version</span><span class="o">:</span><span class="w"> </span><span class="mf">1</span><span class="p">,</span><span class="w"> </span><span class="nx">op</span><span class="p">,</span><span class="w"> </span><span class="p">...</span><span class="nx">input</span><span class="p">});</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">reply</span><span class="p">.</span><span class="nx">ok</span><span class="p">)</span><span class="w"> </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="nx">reply</span><span class="p">.</span><span class="nx">error</span><span class="p">.</span><span class="nx">message</span><span class="p">);</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">reply</span><span class="p">.</span><span class="nx">result</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="kd">const</span><span class="w"> </span><span class="nx">group</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="nx">dimension</span><span class="o">:</span><span class="w"> </span><span class="mf">3</span><span class="p">,</span><span class="w"> </span><span class="nx">group_number</span><span class="o">:</span><span class="w"> </span><span class="mf">227</span><span class="p">};</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">index</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"group_index"</span><span class="p">);</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">site</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"catalogue"</span><span class="p">,</span><span class="w"> </span><span class="p">{...</span><span class="nx">group</span><span class="p">,</span><span class="w"> </span><span class="nx">letter</span><span class="o">:</span><span class="w"> </span><span class="s2">"d"</span><span class="p">});</span>
+<span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">site</span><span class="p">.</span><span class="nx">doublets</span><span class="p">.</span><span class="nx">map</span><span class="p">(</span><span class="nx">d</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">d</span><span class="p">.</span><span class="nx">key</span><span class="p">));</span><span class="w">  </span><span class="c1">// G4g, G5g+G6g, Eg</span>
+
+<span class="kd">const</span><span class="w"> </span><span class="nx">crystal</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{...</span><span class="nx">group</span><span class="p">,</span><span class="w"> </span><span class="nx">orbits</span><span class="o">:</span><span class="w"> </span><span class="p">[{</span><span class="nx">letter</span><span class="o">:</span><span class="w"> </span><span class="s2">"d"</span><span class="p">}]};</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">cell</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"expand_orbits"</span><span class="p">,</span><span class="w"> </span><span class="nx">crystal</span><span class="p">);</span>
+<span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">cell</span><span class="p">.</span><span class="nx">sites</span><span class="p">.</span><span class="nx">length</span><span class="p">);</span><span class="w">  </span><span class="c1">// 4</span>
+</code></pre>
+<p><code>group_index</code> returns the 80 layer and 230 space groups. Each record
+has a <code>number</code> and a <code>dimension</code>. Its <code>sites</code> entries give multiplicity,
+letter, coordinates and site symmetry. Supply <code>group_number</code> and
+<code>dimension</code> in a group request. Omitting <code>letter</code> from <code>catalogue</code>
+returns an array of all positions in that group.</p>
+<p><code>geometry</code> gives the lattice and operations before adding sites.
+<code>identify</code> takes primitive fractional <code>positions</code> for a known group.
+<code>expand_orbits</code> adds the sites, moment frames and site actions.
+An orbit accepts <code>xyz</code>, <code>axes</code>, <code>doublet</code> and an ordered array of <code>g</code>
+coefficients. The example omits <code>doublet</code> to use axial spins. For
+the non-Kramers example use <code>{letter: "d", doublet: "Eg", g: [2]}</code>.
+Use plain keys in requests. When the website opens an older saved
+model it converts its doublet names automatically.</p>
+<h3 id="symmetry-fit-and-transport-a-bond">Fit and transport a bond</h3>
+<pre><code class="language-javascript"><span class="kd">const</span><span class="w"> </span><span class="nx">ref</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="nx">a</span><span class="o">:</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="nx">b</span><span class="o">:</span><span class="w"> </span><span class="mf">1</span><span class="p">,</span><span class="w"> </span><span class="nx">shift</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">]};</span>
+<span class="kd">const</span><span class="w"> </span><span class="p">[</span><span class="nx">bond</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"bond_orbits"</span><span class="p">,</span><span class="w"> </span><span class="p">{...</span><span class="nx">crystal</span><span class="p">,</span><span class="w"> </span><span class="nx">bonds</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="nx">ref</span><span class="p">]});</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">basis</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">bond</span><span class="p">.</span><span class="nx">basis</span><span class="p">.</span><span class="nx">map</span><span class="p">(</span><span class="nx">row</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">row</span><span class="p">.</span><span class="nx">tensor</span><span class="p">);</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">tensor</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[[</span><span class="mf">.18</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">.18</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">.18</span><span class="p">]];</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">values</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"project"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="nx">basis</span><span class="p">,</span><span class="w"> </span><span class="nx">tensor</span><span class="p">});</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">members</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">bond</span><span class="p">.</span><span class="nx">members</span><span class="p">.</span><span class="nx">map</span><span class="p">(({</span><span class="nx">a</span><span class="p">,</span><span class="w"> </span><span class="nx">b</span><span class="p">,</span><span class="w"> </span><span class="nx">shift</span><span class="p">,</span><span class="w"> </span><span class="nx">left</span><span class="p">,</span><span class="w"> </span><span class="nx">right</span><span class="p">})</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">({</span>
+<span class="w">  </span><span class="nx">link</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nx">a</span><span class="p">,</span><span class="w"> </span><span class="nx">b</span><span class="p">,</span><span class="w"> </span><span class="nx">shift</span><span class="p">},</span><span class="w"> </span><span class="nx">left</span><span class="p">,</span><span class="w"> </span><span class="nx">right</span>
+<span class="p">}));</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">matrices</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"evaluate"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="nx">basis</span><span class="p">,</span><span class="w"> </span><span class="nx">members</span><span class="p">,</span><span class="w"> </span><span class="nx">values</span><span class="p">});</span>
+<span class="kd">const</span><span class="w"> </span><span class="p">{</span><span class="nx">left</span><span class="p">,</span><span class="w"> </span><span class="nx">right</span><span class="p">}</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">members</span><span class="p">[</span><span class="mf">0</span><span class="p">];</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">image</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"image_basis"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="nx">basis</span><span class="p">,</span><span class="w"> </span><span class="nx">left</span><span class="p">,</span><span class="w"> </span><span class="nx">right</span><span class="p">});</span>
+<span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">matrices</span><span class="p">.</span><span class="nx">length</span><span class="p">);</span><span class="w">  </span><span class="c1">// 12</span>
+</code></pre>
+<p><code>tensor_basis</code> and <code>bond_orbits</code> accept the same requests. The returned
+basis includes labels. Pass only its 3 × 3 matrices to <code>project</code>,
+<code>evaluate</code> and <code>image_basis</code>. The last operation transports each basis
+tensor as left × tensor × rightᵀ. Use it to inspect a single bond
+before choosing the coefficients. If the coefficients are already
+known, pass <code>{...ref, values}</code> in <code>bonds</code> to get each member's <code>tensor</code>
+in one call.</p>
+<h3 id="symmetry-fit-a-cell-and-check-operations">Fit a cell and check operations</h3>
+<pre><code class="language-javascript"><span class="kd">const</span><span class="w"> </span><span class="nx">h</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">dimension</span><span class="o">:</span><span class="w"> </span><span class="nx">group</span><span class="p">.</span><span class="nx">dimension</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">vectors</span><span class="o">:</span><span class="w"> </span><span class="nx">cell</span><span class="p">.</span><span class="nx">vectors</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">sites</span><span class="o">:</span><span class="w"> </span><span class="nx">cell</span><span class="p">.</span><span class="nx">sites</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">operations</span><span class="o">:</span><span class="w"> </span><span class="nx">cell</span><span class="p">.</span><span class="nx">operations</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">bonds</span><span class="o">:</span><span class="w"> </span><span class="nx">members</span><span class="p">.</span><span class="nx">map</span><span class="p">((</span><span class="nx">m</span><span class="p">,</span><span class="w"> </span><span class="nx">i</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">({...</span><span class="nx">m</span><span class="p">.</span><span class="nx">link</span><span class="p">,</span><span class="w"> </span><span class="nx">tensor</span><span class="o">:</span><span class="w"> </span><span class="nx">matrices</span><span class="p">[</span><span class="nx">i</span><span class="p">]}))</span>
+<span class="p">};</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">fit</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"fit_metric"</span><span class="p">,</span><span class="w"> </span><span class="p">{...</span><span class="nx">h</span><span class="p">,</span><span class="w"> </span><span class="nx">group_number</span><span class="o">:</span><span class="w"> </span><span class="mf">227</span><span class="p">});</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">found</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"recover"</span><span class="p">,</span><span class="w"> </span><span class="p">{...</span><span class="nx">h</span><span class="p">,</span><span class="w"> </span><span class="nx">skip</span><span class="o">:</span><span class="w"> </span><span class="mf">0</span><span class="p">});</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">valid</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"declared_operations"</span><span class="p">,</span><span class="w"> </span><span class="nx">h</span><span class="p">);</span>
+<span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">fit</span><span class="p">.</span><span class="nx">params</span><span class="p">.</span><span class="nx">a</span><span class="p">,</span><span class="w"> </span><span class="nx">found</span><span class="p">.</span><span class="nx">group_number</span><span class="p">,</span><span class="w"> </span><span class="nx">valid</span><span class="p">.</span><span class="nx">length</span><span class="p">);</span><span class="w">  </span><span class="c1">// 1 227 48</span>
+</code></pre>
+<p>Supply one copy of each physical bond. Each site carries a primitive
+fractional <code>position</code> and a moment <code>frame</code>. Optional <code>field</code> and <code>order</code>
+are three-component vectors. Keep the site <code>time</code> matrices and declared
+<code>operations</code> for doublets.</p>
+<ul>
+<li><code>fit_metric</code> checks the lattice against one <code>group_number</code> and
+returns the fitted <code>params</code>, <code>orientation</code> and <code>acute</code> setting.
+It does not test the sites or interactions.</li>
+<li><code>recover</code> checks the expanded model. <code>skip</code> defaults to zero and counts
+compatible candidates to pass over. Different origins can give the
+same group number. The search reports an error when none remain.</li>
+<li><code>declared_operations</code> returns indices into the supplied <code>operations</code>
+that preserve the periodic cell and Hamiltonian. To check a single
+Cartesian <code>rotation</code> use <code>preserves</code>.</li>
+<li><code>domain_orbit</code> searches for the Hamiltonian operations and groups
+equivalent orientations of the order. Its <code>representatives</code> index
+the <strong>returned</strong> <code>operations</code>. Include an <code>order</code> on every site to
+distinguish magnetic domains.</li>
+</ul>
+<p>The browser uses <code>tolerance=1.e-7</code> by default for these checks.
+<code>skip</code> and <code>fit_metric</code> belong to the browser interface. The Python
+and C++ <code>recover</code> calls return the first compatible fit.</p>
+</div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#symmetry-choose-the-lattice">Choose the lattice</a><a class="line-item" href="#symmetry-from-a-wyckoff-site-to-the-primitive-cell">From a Wyckoff site to the primitive cell</a><a class="line-item" href="#symmetry-choose-a-spin-or-a-doublet">Choose a spin or a doublet</a><a class="line-item" href="#symmetry-axes-and-moments">Axes and moments</a><a class="line-item" href="#symmetry-from-one-bond-to-all-its-images">From one bond to all its images</a><a class="line-item" href="#symmetry-export-and-calculate">Export and calculate</a><a class="line-item" href="#symmetry-inspect-spatial-domains">Inspect spatial domains</a><a class="line-item" href="#symmetry-recover-a-group-from-an-explicit-model">Recover a group from an explicit model</a><a class="line-item" href="#symmetry-use-the-library-from-c">Use the library from C++</a><a class="line-item" href="#symmetry-browser-requests">Browser requests</a></details></aside></article>
 <article id="solver"><div class="stage"><div class="stage-head row"><h1>Swim solver</h1></div><div class="prose">
 <p>The C++ solver and JavaScript worker return the full complex spin response
 at a single momentum. The <a href="#api">Python API</a> adds energy
@@ -2942,6 +3747,117 @@ The result includes <code>frequencies</code>, quadratic mode <code>energies</cod
 density-of-states bins in <code>dos</code> and on-shell <code>shifts</code>.</li>
 <li><code>swim::solver::backend()</code> reports <code>cpu</code>, <code>cuda</code> or <code>wasm</code>.</li>
 </ul>
+<h2 id="solver-standalone-crystal-symmetry">Standalone crystal symmetry</h2>
+<p>The C++17 library <code>swim::symmetry</code> builds crystals, constrains the
+exchange and moment tensors, and finds magnetic domains. It uses Eigen
+and the bundled crystallographic tables. You can build it independently
+of the spin-wave solver. The <a href="#symmetry-use-the-library-from-c">symmetry guide</a>
+includes a standalone C++ example with a non-Kramers doublet.</p>
+<pre><code class="language-sh">cmake<span class="w"> </span>-S<span class="w"> </span>symmetry<span class="w"> </span>-B<span class="w"> </span>build/symmetry-lib<span class="w"> </span>-DCMAKE_BUILD_TYPE<span class="o">=</span>Release
+cmake<span class="w"> </span>--build<span class="w"> </span>build/symmetry-lib
+</code></pre>
+<p>In a CMake project, add the <code>symmetry</code> subdirectory and link your target
+to <code>swim::symmetry</code>. The full Swim build includes it by default. Setting
+<code>-Dswim_symmetry=OFF</code> there also disables the Python symmetry extension.</p>
+<p>This example expands one pyrochlore bond and checks the spatial
+symmetries of the resulting Hamiltonian. In C++ the dimension comes
+first in <code>catalogue(3, 227)</code> and <code>crystal(3, 227)</code>.</p>
+<pre><code class="language-cpp"><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;swim/symmetry.hpp&gt;</span>
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;iostream&gt;</span>
+
+<span class="k">namespace</span><span class="w"> </span><span class="nn">sy</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nn">swim</span><span class="o">::</span><span class="nn">symmetry</span><span class="p">;</span>
+
+<span class="kt">int</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">sy</span><span class="o">::</span><span class="n">crystal</span><span class="w"> </span><span class="n">c</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="mi">227</span><span class="p">,</span><span class="w"> </span><span class="p">{{</span><span class="s">"a"</span><span class="p">,</span><span class="w"> </span><span class="mf">1.</span><span class="p">}});</span>
+<span class="w">    </span><span class="n">c</span><span class="p">.</span><span class="n">set_orbits</span><span class="p">({{</span><span class="s">"d"</span><span class="p">}});</span>
+<span class="w">    </span><span class="k">auto</span><span class="w"> </span><span class="n">bonds</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">c</span><span class="p">.</span><span class="n">exchange</span><span class="p">({</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">}});</span>
+<span class="w">    </span><span class="c1">// bonds.basis.labels gives J, Dy, Γxx, Γyz for this reference bond.</span>
+<span class="w">    </span><span class="k">auto</span><span class="w"> </span><span class="n">tensors</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">bonds</span><span class="p">.</span><span class="n">evaluate</span><span class="p">({</span><span class="mf">.18</span><span class="p">,</span><span class="w"> </span><span class="mf">-.02</span><span class="p">,</span><span class="w"> </span><span class="mf">0.</span><span class="p">,</span><span class="w"> </span><span class="mf">0.</span><span class="p">});</span>
+
+<span class="w">    </span><span class="n">sy</span><span class="o">::</span><span class="n">hamiltonian</span><span class="w"> </span><span class="n">h</span><span class="p">{</span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="n">c</span><span class="p">.</span><span class="n">vectors</span><span class="p">};</span>
+<span class="w">    </span><span class="n">h</span><span class="p">.</span><span class="n">frames</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">c</span><span class="p">.</span><span class="n">moments</span><span class="p">({{}});</span>
+<span class="w">    </span><span class="n">h</span><span class="p">.</span><span class="n">declared</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">c</span><span class="p">.</span><span class="n">operations</span><span class="p">;</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="k">const</span><span class="w"> </span><span class="k">auto</span><span class="w"> </span><span class="o">&amp;</span><span class="n">site</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="n">c</span><span class="p">.</span><span class="n">sites</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">h</span><span class="p">.</span><span class="n">positions</span><span class="p">.</span><span class="n">push_back</span><span class="p">(</span><span class="n">site</span><span class="p">.</span><span class="n">position</span><span class="p">);</span>
+<span class="w">        </span><span class="n">h</span><span class="p">.</span><span class="n">time</span><span class="p">.</span><span class="n">push_back</span><span class="p">(</span><span class="n">site</span><span class="p">.</span><span class="n">time</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="n">std</span><span class="o">::</span><span class="kt">size_t</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">bonds</span><span class="p">.</span><span class="n">members</span><span class="p">.</span><span class="n">size</span><span class="p">();</span><span class="w"> </span><span class="o">++</span><span class="n">i</span><span class="p">)</span>
+<span class="w">        </span><span class="n">h</span><span class="p">.</span><span class="n">add_exchange</span><span class="p">(</span><span class="n">bonds</span><span class="p">.</span><span class="n">members</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">link</span><span class="p">,</span><span class="w"> </span><span class="n">tensors</span><span class="p">[</span><span class="n">i</span><span class="p">]);</span>
+
+<span class="w">    </span><span class="k">auto</span><span class="w"> </span><span class="n">orbit</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sy</span><span class="o">::</span><span class="n">domain_orbit</span><span class="p">(</span><span class="n">h</span><span class="p">);</span>
+<span class="w">    </span><span class="n">std</span><span class="o">::</span><span class="n">cout</span><span class="w"> </span><span class="o">&lt;&lt;</span><span class="w"> </span><span class="n">h</span><span class="p">.</span><span class="n">positions</span><span class="p">.</span><span class="n">size</span><span class="p">()</span><span class="w"> </span><span class="o">&lt;&lt;</span><span class="w"> </span><span class="sc">' '</span><span class="w"> </span><span class="o">&lt;&lt;</span><span class="w"> </span><span class="n">h</span><span class="p">.</span><span class="n">exchanges</span><span class="p">.</span><span class="n">size</span><span class="p">()</span><span class="w"> </span><span class="o">&lt;&lt;</span><span class="w"> </span><span class="sc">' '</span>
+<span class="w">              </span><span class="o">&lt;&lt;</span><span class="w"> </span><span class="n">orbit</span><span class="p">.</span><span class="n">operations</span><span class="p">.</span><span class="n">size</span><span class="p">()</span><span class="w"> </span><span class="o">&lt;&lt;</span><span class="w"> </span><span class="sc">'\n'</span><span class="p">;</span><span class="w">  </span><span class="c1">// 4 24 48</span>
+<span class="p">}</span>
+</code></pre>
+<p><code>set_orbits</code> takes all the Wyckoff seeds at once. To select a doublet,
+assign a plain-text key from <code>c.info().position("d").doublets</code> to
+<code>seed.doublet</code>. For example, <code>sy::seed s{"d"}; s.doublet = "G5g+G6g";</code>
+selects the dipolar–octupolar doublet at 16d in space group 227.
+An empty key selects an ordinary axial spin. Give <code>moments</code> one
+coefficient list per seed. An empty list gives unit response for a bare
+spin and projects the identity onto the allowed moment tensors for a
+doublet. Lattice vectors are rows, positions are primitive
+fractional coordinates and bond shifts are integer cell translations.
+<code>add_exchange</code> inserts the transposed reverse bond automatically.</p>
+<p><code>sy::hamiltonian</code> holds the inputs for symmetry analysis. Set <code>h.fields</code>
+to the Cartesian fields in energy units and <code>h.order</code> to unit spins in
+the solver basis when needed. Keep <code>h.declared</code> for singular moment frames
+and <code>h.time</code> for doublets with mixed time-reversal parities.</p>
+<ul>
+<li><code>sy::domain_orbit(h, tolerance)</code> returns the Hamiltonian operations
+and the indices of the distinct orientations of <code>h.order</code> in
+<code>orbit.representatives</code>. <code>sy::preserves(h, rotation, tolerance)</code>
+checks one Cartesian operation. Both default to <code>1.e-7</code>.</li>
+<li><code>sy::recover(h, spin_axes, tolerance)</code> searches for a compatible
+crystal in the given primitive basis. The defaults are the identity
+and <code>1.e-8</code>. See <a href="#api-crystal-symmetry">Crystal symmetry</a> for
+settings, site maps and the limits of recovery.</li>
+</ul>
+<h2 id="solver-frequency-samples-and-energy-bands">Frequency samples and energy bands</h2>
+<p>Rebuild the CPU or CUDA library and any Python extensions after updating.
+Use the <code>solver</code> from the square-lattice example above to evaluate a
+list of frequencies at one momentum.</p>
+<pre><code class="language-cpp"><span class="n">swim</span><span class="o">::</span><span class="n">grid</span><span class="w"> </span><span class="n">q</span><span class="p">{</span><span class="mi">4</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">};</span>
+<span class="k">auto</span><span class="w"> </span><span class="n">values</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">solver</span><span class="p">.</span><span class="n">sample</span><span class="p">(</span><span class="n">q</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="mf">2.51</span><span class="p">,</span><span class="w"> </span><span class="mf">1.75</span><span class="p">,</span><span class="w"> </span><span class="mf">2.51</span><span class="p">},</span><span class="w"> </span><span class="mf">.025</span><span class="p">);</span>
+</code></pre>
+<p><code>sample</code> takes a nonempty <code>vector&lt;double&gt;</code> of finite frequencies and
+a positive Lorentzian half width. It returns unbinned <code>tt</code>, <code>ll</code> and
+<code>tl</code> site matrices in the requested order, including repeated values.
+The continuum <code>edges</code> are zero, and <code>dos</code> and <code>shifts</code> are empty.
+Use <code>point</code> for continuum diagnostics.</p>
+<p>For integrals on a uniform grid, construct a <code>swim::energy_selection</code>
+once and reuse it at every momentum. Here 60 bins span [0, 6), with
+240 raw samples. The two intervals [2.45, 2.60) and [2.50, 2.65)
+share bin 25. The first uses half of bin 24 and the second uses half
+of bin 26.</p>
+<pre><code class="language-cpp"><span class="n">matd</span><span class="w"> </span><span class="nf">fractions</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="p">);</span>
+<span class="n">fractions</span><span class="w"> </span><span class="o">&lt;&lt;</span><span class="w"> </span><span class="mf">.5</span><span class="p">,</span><span class="w"> </span><span class="mf">1.</span><span class="p">,</span><span class="w"> </span><span class="mf">0.</span><span class="p">,</span>
+<span class="w">             </span><span class="mf">0.</span><span class="p">,</span><span class="w"> </span><span class="mf">1.</span><span class="p">,</span><span class="w"> </span><span class="mf">.5</span><span class="p">;</span>
+<span class="n">swim</span><span class="o">::</span><span class="n">energy_selection</span><span class="w"> </span><span class="nf">cut</span><span class="p">(</span><span class="mf">0.</span><span class="p">,</span><span class="w"> </span><span class="mf">6.</span><span class="p">,</span><span class="w"> </span><span class="mi">60</span><span class="p">,</span><span class="w"> </span><span class="mi">240</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="mi">24</span><span class="p">,</span><span class="w"> </span><span class="mi">25</span><span class="p">,</span><span class="w"> </span><span class="mi">26</span><span class="p">},</span><span class="w"> </span><span class="n">fractions</span><span class="p">);</span>
+<span class="k">auto</span><span class="w"> </span><span class="n">maps</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">solver</span><span class="p">.</span><span class="n">bands</span><span class="p">(</span><span class="n">q</span><span class="p">,</span><span class="w"> </span><span class="n">cut</span><span class="p">,</span><span class="w"> </span><span class="mf">.025</span><span class="p">);</span>
+</code></pre>
+<p><code>maps.tt[i]</code>, <code>maps.ll[i]</code> and <code>maps.tl[i]</code> are integrated site matrices
+for row <code>i</code> of <code>fractions</code>. Each column corresponds to one selected bin
+in the supplied list. Use dimensionless overlap fractions. Swim includes
+the raw sample spacing in the integral. The calculation is a discrete
+sum on the original grid.</p>
+<ul>
+<li><code>energy_selection(lo, hi, bins, nraw, indices, fractions)</code> requires
+<code>lo &lt; hi</code> and <code>nraw &gt;= bins &gt;= 2</code>. Supply a nonempty, strictly increasing
+list of zero-based bin indices. The matrix has one row per output
+band and one column per selected bin.</li>
+<li>Sample <code>i</code> at <code>lo + i * (hi - lo) / nraw</code> belongs to bin
+<code>floor(i * bins / nraw)</code>. <code>cut.frequencies()</code> lists the retained
+samples. <code>cut.bin(i)</code> gives the column of the selected bin for
+retained sample <code>i</code>.</li>
+<li>To get only the sample list and bin assignment, omit <code>fractions</code>.
+With fractions, <code>cut.integrate(values)</code> reduces a vector of matrices
+evaluated at <code>cut.frequencies()</code>. <code>solver.bands</code> requires fractions.</li>
+</ul>
+<p>The <a href="#api-energy-cuts">Python energy cuts</a> build these weights from
+energy intervals and an optional Gaussian resolution. With an energy-dependent
+neutron mask, Python keeps the selected bins through the acceptance and
+population averages before integrating.</p>
 <h2 id="solver-nonlinear-diagrams">Nonlinear diagrams</h2>
 <p>Leave <code>swim::settings::diagrams</code> at <code>"auto"</code> to let Swim select
 the nonzero contributions. Inspect <code>solver.diagram_path()</code> in C++ or
@@ -3523,7 +4439,7 @@ intensity scale. <strong>Fit cut</strong> adjusts only its own panel.</p>
 <p><strong>Export</strong> offers CSV, PNG and Python scripts separately for A and B.
 <strong>Open</strong> shows either run alone. <strong>Done</strong> returns to A. The draft stays
 unchanged.</p>
-</div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#solver-c">C++</a><a class="line-item" href="#solver-nonlinear-diagrams">Nonlinear diagrams</a><a class="line-item" href="#solver-spectral-broadening">Spectral broadening</a><a class="line-item" href="#solver-linear-spin-waves">Linear spin waves</a><a class="line-item" href="#solver-quartic-self-consistency">Quartic self-consistency</a><a class="line-item" href="#solver-native-observables">Native observables</a><a class="line-item" href="#solver-finite-temperature">Finite temperature</a><a class="line-item" href="#solver-swim-website">Swim website</a></details></aside></article>
+</div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#solver-c">C++</a><a class="line-item" href="#solver-standalone-crystal-symmetry">Standalone crystal symmetry</a><a class="line-item" href="#solver-frequency-samples-and-energy-bands">Frequency samples and energy bands</a><a class="line-item" href="#solver-nonlinear-diagrams">Nonlinear diagrams</a><a class="line-item" href="#solver-spectral-broadening">Spectral broadening</a><a class="line-item" href="#solver-linear-spin-waves">Linear spin waves</a><a class="line-item" href="#solver-quartic-self-consistency">Quartic self-consistency</a><a class="line-item" href="#solver-native-observables">Native observables</a><a class="line-item" href="#solver-finite-temperature">Finite temperature</a><a class="line-item" href="#solver-swim-website">Swim website</a></details></aside></article>
 </main>
 <script>
 const phone = matchMedia("(max-width:850px)");

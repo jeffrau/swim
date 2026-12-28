@@ -4,8 +4,8 @@
 const Constraints=(()=>{
 const M=typeof module!=='undefined'?require('./model.js'):Model;
 const S=typeof module!=='undefined'?require('./symmetry.js'):Symmetry;
-const {clone,identity,add,sub,dot,norm,mul,unit,transpose,ensure}=M;
-const {product,apply,wrap,shifts}=S;
+const {clone,identity,add,sub,mul,transpose,ensure}=M;
+const {product}=S;
 const zero=[0,0,0];
 function near(a,b) {
   if (Array.isArray(a[0])) return a.every((row,i)=>near(row,b[i]));
@@ -16,86 +16,29 @@ function same_tensor(A,B) {
   const a=A.flat(),b=B.flat(),scale=Math.max(...a.map(Math.abs),...b.map(Math.abs));
   return a.every((x,i)=>Math.abs(x-b[i])<=1e-12*scale);
 }
-const frac=(a,b,d)=>near(sub(a,b),shifts(d,sub(a,b)));
-const inverse=A=>transpose(M.reciprocal({vectors:A}));
-
-function metric(cell,info,setting={}) {
-  const {dimension:d,vectors}=cell;
-  const raw=product(inverse(S.primitive(info,setting)),vectors);
-  const angle=(u,v)=>Math.acos(Math.min(1,Math.max(-1,dot(unit(u),unit(v)))))*180/Math.PI;
-  const [x,y,z]=raw,[a,b,c]=raw.map(norm);
-  const all={a,b,c,α:angle(y,z),β:angle(x,z),γ:angle(x,y)};
-  const params=Object.fromEntries(S.fields(d,info).map(k=>[k,all[k]]));
-  if (!setting.orientation) {
-    const first=unit(x),last=unit(M.cross(first,y)),second=M.cross(last,first);
-    const orientation=[first,second,d===2?identity[2]:dot(last,z)<0?mul(last,-1):last];
-    if (!near(orientation,identity)) setting.orientation=orientation;
+// Match just the edited orbit, so changing a free coordinate cannot silently
+// relabel an unchanged equivalent site or exchange.
+function identify(m,s,ids,letter) {
+  const positions=ids.map(i=>m.sites[i].position);
+  const rows=S.request('identify',{dimension:m.cell.dimension,group_number:s.number,
+    params:s.params,setting:s.setting,positions});
+  ensure(rows.length===1&&rows[0].letter===letter,'The sites no longer form the original Wyckoff orbit.');
+  for (const member of rows[0].members) {
+    member.index=ids[member.index];
+    member.name=m.sites[member.index].name;
   }
-  return near(S.lattice(d,info,params,setting),vectors)?params:null;
-}
-
-// In Moyo's tables each coordinate is constant or affine in a single
-// independent variable. Try all centring cosets and equivalent points.
-function identify(d,info,g,indices,sites,letter) {
-  const multiplicity=indices.length*S.centeringCount[info.centering];
-  const to_conventional=inverse(g.fromConventional);
-  const cosets=[],eye=identity.flat();
-  for (const op of info.ops) {
-    const t=op.slice(9);
-    if (op.slice(0,9).every((x,i)=>x===eye[i])&&!cosets.some(q=>near(t,q))) cosets.push(t);
-  }
-  for (const [n,key,text] of info.sites) {
-    if (n!==multiplicity||letter&&letter!==key) continue;
-    const constant=S.representative(text,zero),cols=identity.map(v=>sub(S.representative(text,v),constant));
-    for (const index of indices) for (const t of cosets) {
-      const v=sub(add(apply(to_conventional,sub(sites[index].position,g.origin)),t),constant);
-      const xyz=cols.map(col=>{
-        const i=col.findIndex(c=>Math.abs(c)===1);
-        return i<0?0:v[i]/col[i];
-      });
-      if (!frac(v,apply(transpose(cols),xyz),d)) continue;
-      const orbit={letter:key,xyz:wrap(xyz,d)};
-      const points=S.expand(d,info,g,orbit);
-      const members=points.map(p=>{
-        const index=indices.find(k=>frac(sites[k].position,p.position,d));
-        if (index!=null) return {index,name:sites[index].name,shift:shifts(d,sub(sites[index].position,p.position))};
-      });
-      if (members.every(Boolean)&&new Set(members.map(m=>m.index)).size===indices.length) return {...orbit,members};
-    }
-  }
-}
-
-function orbits(m,info,g) {
-  const {sites,cell:{dimension:d}}=m,result=[],seen=new Set();
-  for (const [i,site] of sites.entries()) {
-    if (seen.has(i)) continue;
-    const indices=new Set([i]);
-    for (const op of g.ops) {
-      const q=add(apply(op.W,site.position),op.t);
-      const k=sites.findIndex(s=>frac(q,s.position,d));
-      if (k<0||seen.has(k)) return;
-      indices.add(k);
-    }
-    const orbit=identify(d,info,g,[...indices],sites);
-    if (!orbit) return;
-    result.push(orbit);
-    for (const k of indices) seen.add(k);
-  }
-  return result;
+  return rows[0];
 }
 
 function fit_sites(m,next) {
-  const s=next.symmetry,d=m.cell.dimension;
+  const s=next.symmetry;
   ensure(m.sites.length===next.sites.length,'The number of sites changed.');
-  const g=S.geometry(d,S.byModel(next),s.params,s.setting);
   let changed=false;
   for (const [i,o] of s.orbits.entries()) {
     const ids=next.sites.flatMap((site,k)=>site.orbit===i?[k]:[]);
     const first=ids[0],ref=m.sites[first];
     if (ids.some(k=>!near(m.sites[k].position,next.sites[k].position))) {
-      const match=identify(d,S.byModel(next),g,ids,m.sites,o.letter);
-      ensure(match,'The sites no longer form the original Wyckoff orbit.');
-      Object.assign(o,match);changed=true;
+      Object.assign(o,identify(m,s,ids,o.letter));changed=true;
     } else if (ids.some(k=>m.sites[k].name!==next.sites[k].name)) {
       // Keep the chosen crystallographic representative when only labels changed.
       o.members??=ids.map(index=>({index}));
@@ -159,60 +102,55 @@ function fit(m,symmetry) {
   fit_bonds(m,next,prior);
   return S.rebuild(next);
 }
+const params=fit=>Object.fromEntries(Object.entries(fit.params).map(([key,x])=>[S.angle(key),x]));
+function placement(fit) {
+  const setting={};
+  if (fit.acute) setting.acute=true;
+  if (!near(fit.orientation,identity)) setting.orientation=fit.orientation;
+  if (!near(fit.origin,zero)) setting.origin=fit.origin;
+  return setting;
+}
 function restore(m) {
-  const s=clone(m.source_symmetry),info=S.tables[m.cell.dimension]?.[s.number];
+  const s=clone(m.source_symmetry),d=m.cell.dimension,info=S.tables[d]?.[s.number];
   ensure(info,'The cell dimension changed.');
-  if (!near(S.lattice(m.cell.dimension,info,s.params,s.setting),m.cell.vectors)) {
-    s.setting??={};
-    s.params=metric(m.cell,info,s.setting);
-    ensure(s.params,'The cell metric is incompatible with the original group.');
+  if (!near(S.geometry(d,info,s.params,s.setting).vectors,m.cell.vectors)) {
+    const metric=S.request('fit_metric',{dimension:d,group_number:s.number,vectors:m.cell.vectors,
+      sites:[],bonds:[],tolerance:1e-11});
+    s.params=params(metric);
+    const setting=placement(metric);
+    if (s.setting?.origin) setting.origin=s.setting.origin;
+    if (Object.keys(setting).length) s.setting=setting;
+    else delete s.setting;
   }
   return fit(m,s);
 }
 
-// Search standard settings by decreasing number of distinct operations.
-// Try the supplied origin first, then align a fixed Wyckoff representative
-// to the first site. A successful match need not be the maximal group in
-// an arbitrary change of basis.
-function* origins(m,info,g) {
-  yield zero;
-  if (!m.sites.length) return;
-  const d=m.cell.dimension,seen=[zero];
-  for (const [n,letter,text] of info.sites) {
-    if (n>m.sites.length*S.centeringCount[info.centering]||/[xyz]/.test(text)) continue;
-    for (const p of S.expand(d,info,g,{letter,xyz:zero})) {
-      const origin=wrap(sub(m.sites[0].position,p.position),d);
-      if (!seen.some(x=>near(x,origin))) {seen.push(origin);yield origin;}
-    }
-  }
-}
+// Recovery uses the full editor bond list, including any cut edges, so the
+// same model can later be closed again. A valid Hamiltonian can have display
+// axes or explicit zero bonds that require a lower-symmetry representation.
 function search(m) {
-  const d=m.cell.dimension;
-  const rank=g=>g.ops.length/S.centeringCount[g.centering];
-  const groups=S.tables[d].slice(1).sort((a,b)=>rank(b)-rank(a)||b.number-a.number);
-  for (const info of groups) {
-    const setting={};
-    if (d===2&&S.fixed_gamma(info)===120&&dot(...m.cell.vectors.slice(0,2))>0) setting.acute=true;
-    let params;
-    try {params=metric(m.cell,info,setting);}
-    catch {continue;} // A trial conventional metric may be degenerate.
-    if (!params) continue;
-    const base=S.geometry(d,info,params,setting);
-    for (const origin of origins(m,info,base)) {
-      const placement=origin===zero?setting:{...setting,origin};
-      const g=origin===zero?base:S.geometry(d,info,params,placement);
-      const seeds=orbits(m,info,g);
-      if (!seeds) continue;
-      try {
-        return fit(m,{number:info.number,params,orbits:seeds,terms:[],
-          ...(Object.keys(placement).length?{setting:placement}:{})});
-      } catch (e) {
-        // A geometric symmetry may be broken by an exchange, g tensor or axes.
-        if (info.number===1) throw e;
-      }
+  const bonds=m.groups.flatMap(g=>g.links.map(l=>({...l,tensor:M.matrix(g.J)})));
+  const args={dimension:m.cell.dimension,vectors:m.cell.vectors,sites:m.sites,
+    spin_axes:m.spin_axes,bonds,tolerance:1e-11};
+  let previous;
+  for (let skip=0;;skip++) {
+    let recovered;
+    try { recovered=S.request('recover',{...args,skip}); }
+    catch (e) {
+      if (previous&&e.field==='sites') throw previous;
+      throw e;
+    }
+    const {group_number:number,orbits}=recovered,setting=placement(recovered);
+    for (const orbit of orbits) for (const member of orbit.members)
+      member.name=m.sites[member.index].name;
+    try {
+      return fit(m,{number,params:params(recovered),orbits,terms:[],
+        ...(Object.keys(setting).length?{setting}:{})});
+    } catch (e) {
+      if (number===1) throw e;
+      previous=e;
     }
   }
-  throw Error('No compatible standard setting found.');
 }
 return {restore,search};
 })();

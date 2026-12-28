@@ -11,7 +11,30 @@ const Domains=(()=>{
   const near=(u,v,tol=1e-8)=>norm(sub(u,v))<=tol;
   const match=(A,B)=>A.every((row,i)=>near(row,B[i]));
   const same=(a,b)=>a.every((v,i)=>near(v,b[i],1e-6));
-  function cell_orbit(m,reverse=false) {
+  // Put periodic translations first for the native search. Reindex the
+  // fractional data with the same permutation, retaining Cartesian positions.
+  // Cut bonds never enter the Hamiltonian. The stored model is unchanged.
+  function decorated(m) {
+    const active=M.periodic_axes(m.cell),axes=[...active,...[0,1,2].filter(i=>!active.includes(i))];
+    const reorder=v=>axes.map(i=>v[i]);
+    const ops=m.symmetry&&m.sites.length?S.context(m):[];
+    const sites=m.sites.map(({position,frame,order,field,time},i)=>({
+      position:reorder(position),frame,order:unit(order),field,time:ops.length?S.time_map(ops[0],i):time
+    }));
+    const bonds=Array.from(M.exchanges(m),({link:{a,b,shift},J})=>({a,b,shift:reorder(shift),tensor:J}));
+    const operations=[];
+    for (const op of ops) {
+      // A slab can move by one common lattice translation along a cut
+      // direction. Its sites cannot wrap independently across that face.
+      if (m.cell.open?.some((open,k)=>open&&op.sites.some(s=>s.shift[k]!==op.sites[0].shift[k]))) continue;
+      const offset=op.t.map((_,k)=>m.cell.open?.[k]?op.sites[0].shift[k]:0);
+      operations.push({r:op.R,w:reorder(op.W).map(reorder),t:reorder(sub(op.t,offset)),spin:op.spin,
+        sites:op.sites.map(({i,shift})=>({i,shift:reorder(sub(shift,offset))}))});
+    }
+    return {dimension:active.length,vectors:reorder(m.cell.vectors),sites,bonds,operations};
+  }
+
+  function cell_orbit(m,reverse=false,h=decorated(m)) {
     const order=m.sites.map(s=>unit(s.order));
     const orders=[order],rotations=[M.identity];
     const add=(state,R)=>{
@@ -22,34 +45,14 @@ const Domains=(()=>{
     const fields=m.sites.map(s=>apply(transpose(s.frame),s.field));
     const zero=fields.every(v=>v.every(x=>x===0));
     let operations=0;
-    if (m.symmetry) {
-      const bonds=new Map();
-      for (const g of m.groups) for (const l of g.links)
-        if (!M.cut_bond(m.cell,l)) bonds.set(M.key(l),l);
-      for (const op of S.context(m)) {
-        // An operation must preserve the periodic span and carry the
-        // entire finite basis into one copy of the same strip or slab.
-        if (m.cell.open?.some((open,k)=>open && (
-          M.periodic_axes(m.cell).some(j=>op.W[k][j]!==0) ||
-          op.sites.some(s=>s.shift[k]!==op.sites[0].shift[k])))) continue;
-        const sign=Math.sign(det(op.R));
-        const lab=op.R.map(v=>mul(v,sign)),axial=j=>S.spin_map(op,j);
-        // The frame maps spin components to lab moments. No inverse g is required.
-        if (op.sites.some(({i},j)=>!match(product(lab,m.sites[j].frame),product(m.sites[i].frame,axial(j))) ||
-            !near(apply(axial(j),fields[j]),fields[i]))) continue;
-        let preserves=true;
-        for (const bond of bonds.values()) {
-          const image=S.transform(bond,op),target=bonds.get(M.key(image));
-          if (!target) {preserves=false;break;}
-          const forward=target.a===image.a && near(target.shift,image.shift);
-          const J=product(axial(bond.a),product(bond.J,transpose(axial(bond.b))));
-          if (!match(J,forward?target.J:transpose(target.J))) {preserves=false;break;}
-        }
-        if (!preserves) continue;
-        const state=[];
-        op.sites.forEach(({i},j)=>state[i]=unit(apply(axial(j),order[j])));
-        add(state,op.R);operations++;
+    if (m.symmetry&&m.sites.length) {
+      const accepted=S.request('declared_operations',h);
+      for (const k of accepted) {
+        const op=h.operations[k],state=[];
+        op.sites.forEach(({i},j)=>state[i]=unit(apply(op.spin[j],order[j])));
+        add(state,op.r);
       }
+      operations=accepted.length;
       M.ensure(operations,'No symmetry operation preserved the model.');
     }
     const spatial=orders.length;
@@ -68,135 +71,9 @@ const Domains=(()=>{
       .map(row=>row.map(x=>Math.abs(x-Math.round(x))<1e-14?Math.round(x)||0:x));
   }
 
-  // The chemical lattice can have higher symmetry than the magnetic
-  // translation lattice. Check a generator on the infinite decorated
-  // lattice, including translated copies of the magnetic basis. Each
-  // possible image of the origin is a site in the finite target basis.
   const axial=R=>det(R)<0?R.map(row=>mul(row,-1)):R;
-  function relation(m,R) {
-    const O=axial(R);
-    const {cell,sites}=m,active=M.periodic_axes(cell);
-    const parity=m.symmetry?S.context(m)[0]:null;
-    const reversed=sites.map((s,i)=>parity?apply(S.time_map(parity,i),s.order):
-      s.time?apply(s.time,s.order):mul(s.order,-1));
-    const pos=sites.map(s=>M.cartesian(cell,s.position)),dual=M.reciprocal(cell);
-    const rotate=x=>apply(R,x),images=pos.map(x=>rotate(sub(x,pos[0])));
-    const steps=active.map(k=>rotate(cell.vectors[k]));
-    function locate(r) {
-      const f=apply(dual,r);
-      return sites.findIndex(s=>sub(f,s.position).every((x,k)=>
-        Math.abs(x-(active.includes(k)?Math.round(x):0))<1e-8));
-    }
-    // Expand both endpoints, including translated self-bonds.
-    const bonds=sites.map(()=>[]);
-    for (const g of m.groups) for (const l of g.links) {
-      if (M.cut_bond(cell,l)) continue;
-      const {a,b,shift}=l,J=m.symmetry?l.J:M.matrix(g.J);
-      const dr=M.add(sub(pos[b],pos[a]),M.cartesian(cell,shift));
-      bonds[a].push({b,dr,J});bonds[b].push({b:a,dr:mul(dr,-1),J:transpose(J)});
-    }
-    const close=(a,b)=>norm(sub(a,b))<=1e-8*Math.max(norm(a),norm(b));
-    const maps=sites.map(()=>new Map());
-    function spin(i,j) {
-      if (maps[i].has(j)) return maps[i].get(j);
-      const F=sites[i].frame,G=sites[j].frame,left=product(O,F);
-      let U=O;
-      if (!close(left.flat(),product(G,O).flat())) {
-        try {U=product(transpose(M.reciprocal({vectors:G})),left);}
-        catch {return null;}
-      }
-      if (!match(product(U,transpose(U)),M.identity)||!(det(U)>0)||
-          !close(apply(U,apply(transpose(F),sites[i].field)),apply(transpose(G),sites[j].field))) U=null;
-      maps[i].set(j,U);
-      return U;
-    }
-    function compatible(i,j) {
-      const U=spin(i,j);
-      if (!U||bonds[i].length!==bonds[j].length) return false;
-      return bonds[i].every(({b,dr,J})=>{
-        const r=rotate(dr);
-        return bonds[j].some(target=>{
-          if (!near(target.dr,r)) return false;
-          const V=spin(b,target.b);
-          return V&&close(product(U,product(J,transpose(V))).flat(),target.J.flat());
-        });
-      });
-    }
-    const origins=[];
-    let order;
-    let fixed=false,opposite=false;
-    function covers(start) {
-      let same_order=true,reverse_order=true,fits=true;
-      const image=[];
-      const pending=new Set([start]);
-      for (const anchor of pending) {
-        for (const [i,r] of images.entries()) {
-          const j=locate(M.add(pos[anchor],r));
-          if (j<0||!compatible(i,j)) return false;
-          const mapped=apply(spin(i,j),sites[i].order);
-          if (image[j]&&!near(image[j],mapped,1e-6)) fits=false;
-          image[j]=mapped;
-          if (!near(mapped,sites[j].order,1e-6)) same_order=false;
-          if (!near(mapped,reversed[j],1e-6)) reverse_order=false;
-        }
-        for (const step of steps) {
-          const j=locate(M.add(pos[anchor],step));
-          if (j<0) return false;
-          pending.add(j);
-        }
-      }
-      if (fits&&image.filter(Boolean).length===sites.length) order??=image;
-      fixed||=same_order;opposite||=reverse_order;
-      return true;
-    }
-    for (let j=0;j<sites.length;j++) if (covers(j)) origins.push(j);
-    return {R,origins,fixed,opposite,order};
-  }
-  function preserves(m,R) {return relation(m,R).origins.length>0;}
-
-  // Magnetic translations together with the fractional translations
-  // preserving the entire Hamiltonian generate the chemical lattice.
-  // Its index n makes every generator integral in units of 1/n.
-  function parent_vectors(m,origins) {
-    const {cell,sites}=m,d=cell.dimension,n=origins.length;
-    const rows=M.identity.slice(0,d).map(v=>mul(v,n));
-    for (const i of origins.slice(1)) {
-      let v=sub(sites[i].position,sites[0].position).map(x=>Math.round(x*n));
-      for (let j=0;j<d;j++) {
-        let a=rows[j],b=v;
-        while (b[j]) {
-          const r=sub(a,mul(b,Math.trunc(a[j]/b[j])));
-          a=b;b=r;
-        }
-        rows[j]=a[j]<0?mul(a,-1):a;
-        v=b;
-      }
-    }
-    return rows.map(v=>M.cartesian(cell,mul(v,1/n)));
-  }
-  // Images of two shortest independent translations determine a spatial
-  // rotation up to handedness. Both are Voronoi-relevant. Selling
-  // reduction supplies all their possible images without a radius cutoff.
-  function lattice_operations(vectors) {
-    const zone=typeof module!=='undefined'?require('./zone.js'):Zone;
-    const list=zone.normals(vectors).sort((a,b)=>norm(a)-norm(b));
-    const a=list[0],b=list.find(v=>norm(cross(a,v))>1e-9*norm(a)*norm(v));
-    const frame=(x,y)=>{const u=unit(x),w=unit(cross(x,y));return [u,cross(w,u),w];};
-    const base=frame(a,b),ops=[];
-    const clean=x=>Math.abs(x-Math.round(x))<1e-12?Math.round(x)||0:x;
-    for (const x of list) for (const y of list) {
-      if (Math.abs(norm(x)-norm(a))>1e-8*norm(a)||Math.abs(norm(y)-norm(b))>1e-8*norm(b)||
-          Math.abs(dot(x,y)-dot(a,b))>1e-8*norm(a)*norm(b)) continue;
-      const [u,v,w]=frame(x,y);
-      for (const sign of [1,-1]) {
-        const R=product(transpose([u,v,mul(w,sign)]),base).map(row=>row.map(clean));
-        if (!ops.some(op=>match(op,R))) ops.push(R);
-      }
-    }
-    // Prefer proper, axis-preserving representatives of equivalent cosets.
-    const score=R=>R.flat().reduce((s,x)=>s+Math.min(x,0),0)+(det(R)>0?10:0)+
-      (vectors.length===2&&R[2][2]>0?20:0);
-    return ops.sort((a,b)=>score(b)-score(a)||b[0][2]-a[0][2]);
+  function preserves(m,R) {
+    return S.request('preserves',{...decorated(m),rotation:R});
   }
 
   // The planner asks for this orbit when drawing the controls, checking
@@ -212,25 +89,29 @@ const Domains=(()=>{
     return result;
   }
   function discover(m,reverse) {
-    const local=cell_orbit(m,reverse);
+    const h=decorated(m),local=cell_orbit(m,reverse,h);
     if (m.cell.dimension<2||m.cell.open?.some(Boolean)||m.sites.length<2) return local;
-    const identity=relation(m,M.identity);
-    if (identity.origins.length<2) return local;
-    const ops=[identity];
-    for (const R of lattice_operations(parent_vectors(m,identity.origins))) {
-      if (match(R,M.identity)) continue;
-      const op=relation(m,R);
-      if (op.origins.length) ops.push(op);
+    let d;
+    try { d=S.request('domain_orbit',h); }
+    catch (e) {
+      // An explicitly detached singular frame has no declared spin action.
+      if (!m.symmetry&&e.field==='frames') return local;
+      throw e;
     }
-    const stabilizer=ops.filter(op=>op.fixed);
+    // Without hidden translations the declared orbit is authoritative.
+    // Its order also fixes the domain populations of saved plans.
+    if (d.translations.length<2) return local;
+    const ops=d.operations.map(op=>{
+      const mapped=[];
+      for(const [i,{i:j}] of op.sites.entries()) mapped[j]=unit(apply(op.spin[i],m.sites[i].order));
+      const order=mapped.filter(Boolean).length===m.sites.length?mapped:null;
+      return {R:op.r,order,opposite:op.opposite};
+    });
+    return orientations(m,local,reverse,ops,d.representatives.map(i=>ops[i]),d.translations.length);
+  }
+  function orientations(m,local,reverse,ops,distinct,translations) {
     const rotations=[],orders=[],cells=[];
-    for (const {R,order} of ops) {
-      // Two orientations differ only by a translation if their relative
-      // operation fixes the ordered structure for some choice of origin.
-      if (rotations.some(A=>{
-        const relative=product(transpose(A),R);
-        return stabilizer.some(op=>match(relative,op.R));
-      })) continue;
+    for (const {R,order} of distinct) {
       const index=local.rotations.findIndex(A=>match(A,R));
       const transform=index<0&&!order?R:null;
       const U=m.spin_axes||M.identity,P=product(transpose(U),product(axial(R),U));
@@ -247,7 +128,7 @@ const Domains=(()=>{
         cells.push(cells[i]);
       }
     }
-    return {orders,rotations,cells,operations:ops.length,spatial,zero,translations:identity.origins.length};
+    return {orders,rotations,cells,operations:ops.length,spatial,zero,translations};
   }
   // Keep the chemical Hamiltonian in laboratory coordinates. Change the
   // primitive magnetic translations only when no periodic assignment of

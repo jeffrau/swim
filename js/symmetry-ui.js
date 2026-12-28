@@ -153,9 +153,9 @@ function item_fields(items,prefix) {
 function doublet_controls(i) {
   const states=S.site_info(model,i).doublets(),key=model.symmetry.orbits[i].doublet||'';
   if (!states.length) return '';
-  const name=t=>t.label.replaceAll('\\Gamma','Γ').replace(/[{}_\\]/g,'')+(t.kramers?' · Kramers':' · Non-Kramers');
+  const name=t=>t.label+(t.kramers?' · Kramers':' · Non-Kramers');
   const choices=[['','Generic spin'],...states.map(t=>[t.key,name(t)])];
-  return field('Doublet'+(key?' '+tex(key):''),choose('doublet',choices,key,'Doublet'))+
+  return field('Doublet',choose('doublet',choices,key,'Doublet'))+
     '<p class="hint">Changing the doublet projects '+tex('g')+' and reference exchanges onto the allowed components.</p>';
 }
 function site_response(i) {
