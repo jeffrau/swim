@@ -10,6 +10,7 @@ const RunHistory=(()=>{
 
   function transaction(mode,action) {
     return new Promise((resolve,reject)=>{
+      // Keep the original database name so existing runs stay available.
       const request=indexedDB.open('vertex.studio.results',1);
       request.onupgradeneeded=()=>{
         request.result.createObjectStore('catalogue',{keyPath:'id',autoIncrement:true});

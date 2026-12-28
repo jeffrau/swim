@@ -38,7 +38,7 @@ const Examples=(()=>{
       order:[up,down],spin:.5,plan:{path:square,L:96,hi:3.5,nw:280,delta:.035,pinning:.0001}},
     {...neel,id:'square_field',name:'Square in a field',subtitle:'Canted Néel order',
       cue:String.raw`At $90\%$ of saturation, follow the broadened branch from $M$ to $\Gamma$.`,
-      notes:'$J = 1$ meV, $h = 7.2$ meV, $h_s = 8JS$. The spins have opposite $x$ components and a common $z$ component $h/h_s$. Vertex uses its own non-self-consistent calculation.',
+      notes:'$J = 1$ meV, $h = 7.2$ meV, $h_s = 8JS$. The spins have opposite $x$ components and a common $z$ component $h/h_s$. Swim uses its own non-self-consistent calculation.',
       reference:'Mourigal, Zhitomirsky & Chernyshev',url:'https://arxiv.org/abs/1006.4838',
       field:[0,0,7.2],order:[[cant,0,.9],[-cant,0,.9]],
       spin:1,plan:{path:square,L:96,hi:9,nw:300,delta:.06,pinning:.0001}},

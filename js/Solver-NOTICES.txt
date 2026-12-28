@@ -1,4 +1,4 @@
-Vertex web solver
+Swim web solver
 
 Eigen 5.0.1 headers
 Source available at https://gitlab.com/libeigen/eigen/-/tree/5.0.1

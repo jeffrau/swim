@@ -344,7 +344,7 @@ function validate(m) {
   return m;
 }
 
-// One undirected link in the editor yields the two directed terms of spinwaves.model.
+// One undirected link in the editor yields the two directed terms of swim.model.
 function native(m) {
   validate(m);
   ensure(m.sites.length,'Add a site before exporting.');

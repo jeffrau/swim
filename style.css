@@ -610,7 +610,9 @@ dialog::backdrop {background:#1d1d1d40}
   .exchange-kind .switch button {padding-inline:4px}
 }
 @media(max-width:370px) {
-  .brand img,#foot .status,.draft-label svg,.compact-order .spin-summary,#export-plot svg:first-child {display:none}
+  .brand {gap:4px;font-size:21px}
+  .brand img {width:27px}
+  #foot .status,.draft-label svg,.compact-order .spin-summary,#export-plot svg:first-child {display:none}
   header {padding-inline:10px}
   header button {padding-inline:6px}
   nav {gap:5px}

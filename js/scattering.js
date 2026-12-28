@@ -559,7 +559,9 @@ function spectrum_cell(m,p) {
 }
 async function spectrumRun(m,p,job,progress) {
   const {ensure}=Model;
-  ensure(typeof vertex!=='undefined'&&vertex.solver,'Reload Studio with the current solver bundle.');
+  // A cached pre-rename worker can still serve the current page.
+  const swim=globalThis.swim??globalThis.vertex;
+  ensure(swim?.solver,'Reload Studio with the current solver bundle.');
   check_grid(m,p);
   const route=p.kind==='path'?path_layout(m,p):null;
   const path=route?pathSamples(m,p,route):null;
@@ -571,12 +573,12 @@ async function spectrumRun(m,p,job,progress) {
   const limit=Math.min(count,available,job.worker_limit||Math.min(auto,Math.ceil(count/4)));
   const {L,lo,hi,nw,delta,temperature}=p;
   const grid=m.cell.open?Model.grid_lengths(m,p):L;
-  ensure(!p.linear||vertex.supports_linear,'Reload Studio to load the linear solver.');
+  ensure(!p.linear||swim.supports_linear,'Reload Studio to load the linear solver.');
   check_quartic(p);
   const quartic=p.self_consistent==='quartic';
   const config={linear:!!p.linear,custom:quartic?Model.native(m):spectrum_cell(m,p),spin:m.spin,grid,lo,hi,nw,delta,temperature};
   if (quartic) {
-    ensure(vertex.supports_quartic,'Reload Studio with the current quartic solver.');
+    ensure(swim.supports_quartic,'Reload Studio with the current quartic solver.');
     ensure(!cubic_bond(m),'Quartic self-consistency requires vanishing three-boson terms.');
     Object.assign(config,quartic_options(p),{self_consistent:p.self_consistent,pinning:p.pinning??0});
     job.residuals=[];
@@ -591,7 +593,7 @@ async function spectrumRun(m,p,job,progress) {
   job.close=()=>{for (const worker of workers) worker.close();};
   try {
     for (let i=0;i<limit;i++) {
-      try {workers.push(new vertex.solver(config));delete config.on_iteration;}
+      try {workers.push(new swim.solver(config));delete config.on_iteration;}
       catch (error) {
         if (!workers.length || error.name!=='QuotaExceededError') throw error;
         break;
@@ -653,7 +655,7 @@ async function path_spectrum(m,p,path,workers,progress,group,tasks) {
     // Sort at each Q without assigning eigenvectors at crossings.
     const energies=Array.from(point.energies).sort((a,b)=>a-b);
     if (linear_modes) Model.ensure(point.linear_energies?.length===m.sites.length,
-      'Reload Vertex to load the solver with linear comparison bands.');
+      'Reload Swim to load the solver with linear comparison bands.');
     for (const [j,i] of tasks.at(k).uses) {
       // Only intensities are averaged. Keep individual branches and
       // the outer edges of the union of the contributing continua.

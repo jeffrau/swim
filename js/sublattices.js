@@ -1,5 +1,5 @@
 "use strict";
-// Vista's sublattice palette and signed-axis interpolation. Vertex stores
+// Vista's sublattice palette and signed-axis interpolation. Swim stores
 // directions and a single spin length, so group normalized directions.
 const Sublattices=(()=>{
   const M=typeof module!=='undefined'?require('./model.js'):Model;

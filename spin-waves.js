@@ -191,7 +191,7 @@ limitations under the License.
       for (const request of this.#pending.splice(0)) request.reject(reason);
     }
   }
-  globalThis.vertex = Object.freeze({solver,supports_linear:true,supports_quartic:true});
+  globalThis.swim = globalThis.vertex = Object.freeze({solver,supports_linear:true,supports_quartic:true});
 })();
 
 // Keep existing prototype pages usable while they migrate to vertex.solver.

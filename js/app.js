@@ -93,6 +93,7 @@ function download(name,data,type='text/plain') {
   a.download=name; a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
 const slug=name=>name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'model';
+// Shared by existing drafts and the last-viewed run across releases.
 const storage='spinwaves.studio.1';
 const historyBack=[],historyNext=[];
 let model=Model.template('honeycomb'), workspace='model', tab='lattice', site=0, group=0;
@@ -1147,7 +1148,7 @@ $('save').onclick=()=>{
 $('open').onclick=()=>$('file').click();
 function readProject(json) {
   const data=JSON.parse(json);
-  ensure([1,2,3].includes(data.version),'Open a Vertex model and plan (.json).');
+  ensure([1,2,3].includes(data.version),'Open a Swim model and plan (.json).');
   if (data.version===1) for (const s of data.model.sites) delete s.color;
   if (data.version===2) data.model.spin=data.plan.spin;
   const model=data.model?.symmetry?Symmetry.rebuild(data.model):Model.validate(data.model);
