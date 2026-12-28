@@ -35,13 +35,13 @@ const Comparison=(()=>{
     else other.select(nearest(b.x,result.x[i]),false);
   }
   function start(next) {
-    ensure(next.data.plan.kind===result.plan.kind,'Choose the same measurement type.');
-    linked=same_route(result,next.data);
+    ensure(next.data.plan.kind===result.plan.kind&&is_static(next.data.plan)===is_static(result.plan),'Choose the same measurement type.');
+    linked=!is_static(result.plan)&&same_route(result,next.data);
     if (!record) prior={limits,energy_limits,contribution};
     record=next;
     pending.clear();
     limits={};energy_limits=full_window();
-    if (next.data.plan.linear) contribution=0;
+    if (next.data.plan.linear||contribution>=next.data.channels.length) contribution=0;
     other.reset(next.data);
     if (linked) other.select(nearest(next.data.x,result.x[Cut.index]),false);
   }
@@ -73,9 +73,9 @@ const Comparison=(()=>{
     const {model:m,plan:p}=data;
     const field=Model.local_fields(m)?'Local fields':m.sites[0].field.some(Boolean)?math_coord(m.sites[0].field,'B')+' meV':'';
     const method=p.self_consistent?'Quartic':p.linear?'LSWT':'NLSWT';
-    const meta=[method,projections[p.channel],tex('S = '+quantity(fmt(m.spin))),grid_label(m,p.L),
+    const meta=[method,measurement_label(p),tex('S = '+quantity(fmt(m.spin))),grid_label(m,p.L),
       tex('T = '+quantity(decimal(p.temperature/kb_mev_per_k)))+' K',field,
-      tex('\\delta = '+quantity(p.delta))+' meV',p.lo+' – '+p.hi+' meV',
+      ...(is_static(p)?[]:[tex('\\delta = '+quantity(p.delta))+' meV',p.lo+' – '+p.hi+' meV']),
       p.domains?plural(p.domains.weights.filter(Boolean).length,'domain')+
         (p.domains.weights.every(v=>v===p.domains.weights[0])?'':' · '+p.domains.weights.map(decimal).join(' ∶ ')):'',
       p.pinning?'Pinning '+tex('\\eta = '+quantity(p.pinning))+' meV':''];
@@ -85,7 +85,7 @@ const Comparison=(()=>{
       '</div><div class="run-meta">'+meta.filter(Boolean).map(s=>'<span>'+s+'</span>').join('')+'</div>';
   }
   function layout() {
-    const b=record.data,plane=b.plan.kind==='plane';
+    const b=record.data,plane=b.plan.kind==='plane'||is_static(b.plan);
     const uneven=linked&&(b.x.length!==result.x.length||b.x.some((v,i)=>Math.abs(v-result.x[i])>1e-9));
     if (pair.hidden) {
       main.classList.add('comparing');
@@ -100,6 +100,7 @@ const Comparison=(()=>{
     $('plot-b').hidden=false;
     $('chart-b').setAttribute('aria-label',contribution_names[contribution]+' · '+geometries[b.plan.kind]);
     $('cut-panel-b').hidden=plane;
+    $('waypoints').hidden=!result.ticks;
     $('waypoints-b').hidden=!b.ticks;
     $('readout-b').className='floating';
     $('cut-title').hidden=$('cut-title-b').hidden=!b.ticks;

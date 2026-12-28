@@ -31,7 +31,7 @@ function show_order_tools() {
   if (spin) spin.disabled=!!active;
   const can_run=model.groups.length || model.sites.some(s=>norm(s.field));
   const status=active?'<span id="relaxing">Finding minimum…</span>':
-    result?'<span class="minimum-info" title="Local search · S = '+fmt(model.spin)+' · Residual '+result.residual.toExponential(2)+'">'+
+    result?'<span class="minimum-info" title="Local search in the current cell · '+plural(model.sites.length,'spin')+' · S = '+fmt(model.spin)+' · Residual '+result.residual.toExponential(2)+'">'+
       result.message+'<span class="minimum-energy">'+tex('E = '+quantity(Number(result.energy.toPrecision(7))))+' meV/cell</span></span>':
     '';
   pane.classList.toggle('compact-order',compact_order);
@@ -39,7 +39,7 @@ function show_order_tools() {
     btn('domains','Domains','small','aria-expanded="'+!!view+'" '+(active||!model.sites.length?'disabled':''))+
     (active?btn('stop_minimum','Stop','small search'):
       btn('find_minimum','Find minimum','small search',(can_run?'':'disabled ')+
-        'title="Relax the spins using active bonds and fields from five starting points"'))+
+        'title="Relax the spins in the current cell from five starting points. Use a supercell for longer periods."'))+
     btn('toggle_order',icon('down'),'icon order-toggle','title="Magnetic order settings" aria-label="Magnetic order settings" aria-expanded="'+!compact_order+'"')+
     '</div></div><div class="order-status muted" role="status">'+status+'</div>';
   if (view) {
@@ -105,7 +105,7 @@ function stop_minimum() {
 function find_minimum() {
   if (minimum_job || draft) return;
   const cell=classical_cell(model);
-  const source=minimize_order.toString()+'\nself.onmessage=({data})=>{'+
+  const source=swim_minimum.toString()+'\n'+minimize_order.toString()+'\nself.onmessage=({data})=>{'+
     'try {const result=minimize_order(data,(start,count)=>postMessage({start,count}));postMessage({result});}'+
     'catch(e){postMessage({error:e.message});}}';
   const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
@@ -124,6 +124,11 @@ function find_minimum() {
     compact_order=false;
     if (error) {show_order_tools();message(error);return;}
     const {order,initial_energy,energy,residual,converged}=result;
+    if (result.unstable) {
+      show_order_tools();
+      message('The search stopped at an unstable stationary point. Order unchanged.');
+      return;
+    }
     if (!converged || energy>initial_energy+Math.abs(initial_energy)*1e-12) {
       show_order_tools();
       message(converged?'The converged order had higher energy. Order unchanged.':
@@ -135,7 +140,7 @@ function find_minimum() {
       const changed=order.some((v,i)=>Math.abs(v-cell.order[i])>1e-13);
       const next=changed?clone(model):model;
       if (changed) next.sites.forEach((s,i)=>s.order=order.slice(3*i,3*i+3));
-      minima.set(next,{energy,residual,message:changed?'Order updated':'Order unchanged'});
+      minima.set(next,{energy,residual,message:changed?'Order updated':'No lower energy found'});
       const view=domain_views.get(model);
       if (changed && view) domain_views.set(next,{...Domains.orbit(next,view.reverse),base:next,reverse:view.reverse,index:0});
       if (changed) replace(next);

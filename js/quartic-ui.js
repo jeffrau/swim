@@ -15,13 +15,13 @@ const QuarticUI=(()=>{
       ' couples longitudinal and transverse components. Quartic iteration would omit these three-boson terms.';
   }
   function unavailable(p) {
-    if (p.linear||p.self_consistent||!model.sites.length) return '';
+    if (p.observable==='susceptibility'||p.linear||p.self_consistent||!model.sites.length) return '';
     const bond=conflict(model);
     return bond?'<details class="cell-info cubic-info"><summary>Self-consistency'+
       '<span>'+tex('H_3\\ne 0')+'</span>'+icon('down')+'</summary><p>'+explain(bond)+'</p></details>':'';
   }
   function choice(p) {
-    if (!model.sites.length) return '';
+    if (p.observable==='susceptibility'||!model.sites.length) return '';
     const active=!!p.self_consistent,linear=p.linear&&Examples.linear_suggestion(model);
     if (p.linear&&!linear) return '';
     const bond=conflict(model);
@@ -56,7 +56,7 @@ const QuarticUI=(()=>{
     plan=next;persist();render();
   }
   function select(value) {
-    if (running) return;
+    if (running||plan.observable==='susceptibility') return;
     if (value==='toggle'||(value==='quartic'&&plan.self_consistent)) {
       if (value==='toggle'&&Object.keys(quartic_defaults).some(k=>pending.get(k)?.error)) return;
       expanded=value==='quartic'||!expanded;
@@ -130,7 +130,7 @@ const QuarticUI=(()=>{
   function failure(job,e) {
     if (!job.plan.self_consistent||job.cancelled||!(/quartic iteration|quartic self-energy/i.test(e.message))) return false;
     const r=job.residuals?.at(-1);
-    const error=/did not converge/i.test(e.message)?
+    const error=r!==undefined&&/did not converge/i.test(e.message)?
       'No convergence after '+plural(job.residuals.length,'iteration')+'. Residual '+r.toExponential(3)+' meV.':
       e.message.replace('initial mu','initial shift');
     expanded=true;

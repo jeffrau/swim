@@ -94,7 +94,10 @@ function download(name,data,type='text/plain') {
 }
 const slug=name=>name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'model';
 // Shared by existing drafts and the last-viewed run across releases.
-const storage='spinwaves.studio.1';
+// A standalone preview may embed a normal saved project. Browsers can share
+// storage across file: URLs, so keep its draft separate from the main editor.
+const initial_project=$('initial-project');
+const storage='spinwaves.studio.1'+(initial_project?'.preview.'+location.pathname:'');
 const historyBack=[],historyNext=[];
 let model=Model.template('honeycomb'), workspace='model', tab='lattice', site=0, group=0;
 let coordinateMode='fractional', draft=null, first=null, saved=false, plan=null, result=null;
@@ -510,7 +513,7 @@ function render(reset=false) {
   $('caption').hidden=workspace!=='calculation';
   $('cut-panel').hidden=workspace!=='results'||!result?.y||result.plan.kind==='plane';
   if (workspace!=='results') Comparison.end();
-  path_layout_ui(workspace==='results' && (result?.plan.kind==='path'||Comparison.active));
+  results_layout(workspace==='results'?result:null);
   show_order_tools();
   if (editing) showModel(reset);
   else showCalculation();
@@ -1100,8 +1103,8 @@ window.addEventListener('keydown',e=>{
 });
 
 // Small previews use the same translations and exchange links as the editor.
-function thumbnail(id) {
-  const m=Model.template(id),points=[],lines=[];
+function thumbnail(id,m) {
+  const points=[],lines=[];
   const range=m.cell.dimension===1?3:1;
   const coords=new Map();
   const node=(i,t)=>{
@@ -1138,8 +1141,10 @@ $('models-tab').onclick=()=>library_tab(false);
 $('lattices-tab').onclick=()=>library_tab(true);
 $('examples').onclick=()=>{
   if (!$('example-list').childElementCount) {
-    $('templates').innerHTML=Object.entries(Model.lattices).map(([id,[name]])=>
-      '<button data-model="'+id+'">'+thumbnail(id)+name+'</button>').join('');
+    $('templates').innerHTML=Object.keys(Model.lattices).map(id=>{
+      const m=Model.template(id);
+      return '<button data-model="'+id+'">'+thumbnail(id,m)+esc(m.name)+'</button>';
+    }).join('');
     $('example-list').innerHTML=Examples.entries.map(e=>
       '<button data-example="'+e.id+'"><img src="previews/'+e.id+'.png" alt="">'+
       '<span><b>'+math_title(e.name)+'</b><span class="example-meta">'+math_title(e.subtitle)+' · '+tex('S = '+quantity(fmt(e.spin)))+'</span>'+
@@ -1234,13 +1239,16 @@ function route() {
 }
 window.addEventListener('hashchange',route);
 window.addEventListener('DOMContentLoaded',()=>{
-  let failed=false;
+  let prior,error;
   plan=defaultPlan('honeycomb');
+  try {prior=localStorage.getItem(storage);} catch {} // Files can open without storage.
   try {
-    const prior=localStorage.getItem(storage);
-    if (prior) ({model,plan}=readProject(prior));
-  } catch {failed=true;}
-  if (!failed) persist();
+    if (prior || initial_project) ({model,plan}=readProject(prior || initial_project.textContent));
+  } catch (e) {
+    error=prior?'The previous draft could not be restored. Showing an example.':
+      'Could not open the preview project. '+e.message;
+  }
+  if (!error) persist();
   route();
-  if (failed) message('The previous draft could not be restored. Showing an example.');
+  if (error) message(error);
 });

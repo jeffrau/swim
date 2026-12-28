@@ -153,7 +153,7 @@ const Examples=(()=>{
       site.field=[...(e.field||zero)];
     });
     const {path,...settings}=e.plan;
-    const plan={...plan_for('square'),...M.clone(settings),path:path.map(q=>[...q])};
+    const plan={...plan_for('square',m.units),...M.clone(settings),path:path.map(q=>[...q])};
     if (plan.self_consistent==='quartic') Object.assign(plan,iteration_settings(plan),e.quartic);
     if (e.quartic) suggestions.set(m,e);
     return {version:3,model:m,plan};

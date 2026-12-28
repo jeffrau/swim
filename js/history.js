@@ -61,9 +61,10 @@ const RunHistory=(()=>{
   function summary({model:m,plan:p,x,y,residuals}) {
     const field=Model.local_fields(m)?null:m.sites[0].field;
     return {when:Date.now(),name:m.name,kind:p.kind,channel:p.channel,linear:p.linear,field,
+      observable:p.observable,component:p.component,moments:p.moments,include_bragg:p.include_bragg,
       domains:p.domains?.weights.filter(w=>w>0).length,iterations:residuals?.length,mu:p.mu,mixing:p.mixing,
       grid:Model.grid_lengths(m,p).filter((_,i)=>!m.cell.open?.[i]),temperature:p.temperature,
-      lo:p.lo,hi:p.hi,delta:p.delta,nw:p.nw,width:x.length,height:y.length,
+      lo:p.lo,hi:p.hi,delta:p.delta,nw:p.nw,width:x.length,height:y?.length??1,
       route:p.kind==='path'?p.path.map(t=>t[0]).join(' → '):''};
   }
   function store_run(data,record=summary(data)) {
@@ -102,8 +103,10 @@ const RunHistory=(()=>{
     } catch {} // The newest stored run still works without this preference.
   }
   function validate_record({data}) {
-    if (!data?.model||!data.plan||!data.x?.length||!data.y?.length||
-        data.channels?.length!==4||!data.channels.every(c=>c.length===data.x.length*data.y.length))
+    const line=static_line(data?.plan);
+    const count=data?.plan?.observable==='equal_time'&&data.plan.include_bragg?6:4;
+    if (!data?.model||!data.plan||!data.x?.length||(!line&&!data.y?.length)||
+        data.channels?.length!==count||!data.channels.every(c=>c.length===data.x.length*(line?1:data.y.length)))
       throw Error('Incomplete result.');
   }
   function activate(record) {
@@ -123,7 +126,10 @@ const RunHistory=(()=>{
     try {id=Number(localStorage.getItem(last_key));} catch {}
     if (!Number.isSafeInteger(id)||id<=0) id=null;
     try {
-      const record=await read_run(id,true);
+      // A new project preview has no result yet. An unrelated saved run is
+      // still available in History, but should not appear as this project's.
+      if (!id && initial_project) return;
+      const record=await read_run(id,!initial_project);
       if (token===generation&&record) activate(record);
     } catch {
       if (token===generation) issue='Could not open local results. Check browser storage access.';
@@ -158,22 +164,22 @@ const RunHistory=(()=>{
     let count=0;
     list.innerHTML=entries.map(row=>{
       const {id,name,kind,channel,linear,grid,width,height,nw,lo,hi,temperature,delta,route}=row;
-      if (comparing&&(kind!==result.plan.kind||id===current)) return '';
+      if (comparing&&(kind!==result.plan.kind||is_static(row)!==is_static(result.plan)||id===current)) return '';
       const date=when.format(row.when),method=linear?'LSWT':row.iterations?'Quartic':'NLSWT';
       const count_label=kind==='plane'?width+' × '+height+' pixels':kind==='path'?plural(width,'point'):width.toLocaleString()+' radii';
       const temp=decimal(temperature/kb_mev_per_k);
       const field=row.field===null?'Local fields':row.field?.some(Boolean)?math_coord(row.field,'B')+' meV':'';
       const mixture=row.domains?' · '+plural(row.domains,'domain'):'';
-      const details=[name,mixture,row.field?.join(' '),labels[kind],projections[channel],method,row.mu,row.mixing,route,date,grid.join('×'),temp+' K',delta].join(' ');
+      const details=[name,mixture,row.field?.join(' '),labels[kind],measurement_label(row),method,row.mu,row.mixing,route,date,grid.join('×'),temp+' K',delta].join(' ');
       if (!details.toLowerCase().includes(query)) return '';
       count++;
       return '<div class="run-row"><button class="open-run" data-run="'+id+'" aria-current="'+(id===current)+'">'+
         '<span class="run-line"><strong>'+math_title(name)+'</strong><time>'+esc(date)+'</time></span>'+
-        '<span class="run-line"><span>'+labels[kind]+' · '+method+' · '+projections[channel]+mixture+'</span>'+
+        '<span class="run-line"><span>'+labels[kind]+' · '+method+' · '+measurement_label(row)+mixture+'</span>'+
           '<span class="muted">'+count_label+' · <span class="run-size" title="Estimated saved data, excluding browser overhead">'+size_label(row.bytes)+'</span></span></span>'+
         '<span class="run-settings">'+(grid.length?tex('L = '+grid.join('\\times ')):'Finite cluster')+' · '+
-          tex('T = '+quantity(temp))+' K · '+esc(lo+' – '+hi)+' meV · '+nw+' energies · '+
-          tex('\\delta = '+quantity(delta))+' meV'+(field?' · '+field:'')+'</span>'+
+          tex('T = '+quantity(temp))+' K'+(is_static(row)?'':' · '+esc(lo+' – '+hi)+' meV · '+nw+' energies · '+
+          tex('\\delta = '+quantity(delta))+' meV')+(field?' · '+field:'')+'</span>'+
         (row.iterations?'<span class="run-settings">'+plural(row.iterations,'iteration')+' · '+
           tex('\\mu = '+quantity(row.mu))+' meV · Mixing '+esc(row.mixing)+'</span>':'')+
         (route?'<span class="run-route" title="'+esc(route)+'">'+esc(route)+'</span>':'')+'</button>'+

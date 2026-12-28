@@ -11,7 +11,15 @@ function python_script(m,input) {
   M.ensure(m.sites.length,'Add a site before exporting.');
   const p=S.validatePlan(M.clone(input),m.cell.dimension);
   const path=p.kind==='path',plane=p.kind==='plane';
-  const group=path?S.path_layout(m,p).group:domains.resolve(m,p);
+  const route=path?S.path_layout(m,p):null;
+  const group=route?route.group:domains.resolve(m,p);
+  const stat=node?S.is_static(p):is_static(p);
+  const chi=p.observable==='susceptibility',component=p.component??'perpendicular';
+  const bragg=!chi&&!!p.include_bragg;
+  const response='calc.'+(chi?'static_susceptibility':'static_structure_factor');
+  const options='moments='+(p.moments===false?'False':'True')+(chi?'':', include_bragg='+(bragg?'True':'False'));
+  const part=!chi&&!bragg?'connected':'total';
+  const ylabel=(chi?'Susceptibility':'Equal time')+' ('+(p.moments===false?'spin':'moment')+'²'+(chi?'/meV':'')+')';
   const grid=M.grid_lengths(m,p),vectors=M.momentum_cell(m.cell).vectors.slice(0,m.cell.dimension);
   // JSON quotes are valid Python strings. User labels never become identifiers.
   const py=v=>Array.isArray(v)?'['+v.map(py).join(', ')+']':JSON.stringify(v);
@@ -185,19 +193,47 @@ function python_script(m,input) {
   if (m.symmetry) crystal_model();
   else explicit_model();
   lines.push('', '# Energies and k_B T are in meV.',
-    'lo, hi, bins = '+[p.lo,p.hi,p.nw].join(', '),'calc = sw.calculation(',
+    ...(stat?[]:['lo, hi, bins = '+[p.lo,p.hi,p.nw].join(', ')]),'calc = sw.calculation(',
     '    model, grid='+py(grid)+', spin='+m.spin+',',
-    '    energy=(lo, hi), bins=bins, delta='+p.delta+', supersample=1,',
+    ...(stat?[]:['    energy=(lo, hi), bins=bins, delta='+p.delta+', supersample=1,']),
     '    kbt='+p.temperature+', pinning='+(p.pinning??0)+', linear='+bool(p.linear)+',');
   if (p.self_consistent==='quartic') lines.push('    self_consistent="quartic",',
     '    solver=dict(initial_shift='+p.mu+', mixing='+p.mixing+',',
     '                quartic_tol='+p.mf_tol+', quartic_max_iter='+p.mf_iter+'),');
-  lines.push(')', '# The browser takes one sample per bin at the lower edge.',
+  lines.push(')');
+  if (!stat) lines.push('# The browser takes one sample per bin at the lower edge.',
     'calc.nraw = bins','omega = calc.edges[:-1]','');
   if (p.domains) lines.push('# Active domain orientations in the laboratory frame.',
     'domain_rotations = np.array('+rows(group.map(d=>d.R))+')',
     'domain_populations = '+py(group.map(d=>d.weight)),'');
-  if (path) {
+  if (stat) {
+    lines.push('','# Project the lab-frame tensor at physical Q, including the reciprocal lift.',
+      'def project(tensor, q):');
+    if (component==='perpendicular') lines.push(
+      '    norm = np.linalg.norm(q, axis=-1, keepdims=True)',
+      '    unit = np.divide(q, norm, out=np.zeros_like(q), where=norm >= 1e-12)',
+      '    unit = np.where(norm < 1e-12, [1., 0., 0.], unit)',
+      '    longitudinal = np.einsum("...i,...ij,...j->...", unit, tensor, unit)',
+      '    return (np.trace(tensor, axis1=-2, axis2=-1) - longitudinal).real');
+    else if (component==='trace') lines.push('    return np.trace(tensor, axis1=-2, axis2=-1).real');
+    else lines.push('    return tensor[..., '+[...component.slice(-2)].map(v=>'xyz'.indexOf(v)).join(', ')+'].'+
+        (component.startsWith('im_')?'imag':'real'));
+    if (!p.domains) lines.push('','domain_rotations, domain_populations = [np.eye(3)], [1.0]');
+  }
+  if (path && stat) {
+    lines.push('','# Waypoints in the magnetic primitive basis. Use common exact grid intervals.',
+      'waypoints = np.array('+rows(p.path.map(row=>row.slice(1)))+')',
+      'labels = '+py(p.path.map(w=>w[0])), 'intervals = '+py(route.intervals),
+      'pieces = [np.linspace(a, b, n, endpoint=False)',
+      '          for a, b, n in zip(waypoints, waypoints[1:], intervals)]',
+      'q = np.vstack([*pieces, waypoints[-1]]) @ calc.frame("primitive")',
+      'x = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))] / cell.angstrom_per_unit',
+      'ticks = x[np.r_[0, np.cumsum(intervals)]]',
+      'intensity = np.zeros(len(q))',
+      'for R, weight in zip(domain_rotations, domain_populations):',
+      '    data = '+response+'(q @ R, frame="cartesian", '+options+')',
+      '    intensity += weight * project(R @ data.'+part+' @ R.T, q)');
+  } else if (path) {
     const waypoints=p.path.map(([label,...q])=>path_basis?path_basis.map(row=>M.dot(row,q)):q);
     lines.push('waypoints = '+rows(waypoints),
       'labels = '+py(p.path.map(w=>w[0])),
@@ -218,12 +254,12 @@ function python_script(m,input) {
     const a=plane?p.plane:p.powder,axes=M.periodic_axes(m.cell);
     const cells=plane&&a.sampling==='cells';
     lines.push('x = np.linspace('+[a.min,a.max,a.n].join(', ')+')',
-      'y = '+(plane?'x':'omega'),'active = np.array('+py(axes)+', dtype=int)',
+      ...(stat&&!plane?[]:['y = '+(plane?'x':'omega')]),'active = np.array('+py(axes)+', dtype=int)',
       'step = calc.step[active]', 'lengths = np.asarray(calc.grid)[active]',
       'direct = np.asarray(vectors)[active]','');
     if (plane) {
       const {origin,u,v}=planes.convert(m,a,'cartesian');
-      lines.push('# Plane vectors in inverse angstroms. Integrate [lo, hi).',
+      lines.push('# Plane vectors in inverse angstroms.'+(stat?'':' Integrate [lo, hi).'),
         'origin, u, v = np.array('+rows([origin,u,v])+')',
         'def samples():','    for j, t in enumerate(y):','        for i, s in enumerate(x):',
         '            yield (j, i), (origin + s*u + t*v) * cell.angstrom_per_unit, 1.0');
@@ -250,7 +286,7 @@ function python_script(m,input) {
       'def nodes(g):','    low = np.floor(g).astype(int)','    for corner in np.ndindex(*(2,) * len(g)):',
       '        node = low + corner','        w = np.prod(1 - np.abs(g - node))','        if w:',
       '            yield node, w');
-    if (!p.domains) lines.push('','domain_rotations, domain_populations = [np.eye(3)], [1.0]');
+    if (!p.domains&&!stat) lines.push('','domain_rotations, domain_populations = [np.eye(3)], [1.0]');
     lines.push('','# Group by periodic grid node so that each tensor is solved once.',
       'uses = {}','for pixel, lab, share in samples():','    for R, weight in zip(domain_rotations, domain_populations):',
       '        q = lab @ R','        g = (direct @ q) * lengths / (2*np.pi)',
@@ -259,7 +295,18 @@ function python_script(m,input) {
       '            index[active] = node % lengths',
       '            phase_q = q'+(cells?' + (node - g) @ step':''),
       '            uses.setdefault(tuple(index), []).append(',
-      '                (pixel, q, phase_q, R[0], share * weight * fraction))',
+      '                (pixel, '+(stat?'lab, phase_q, R':'q, phase_q, R[0]')+', share * weight * fraction))');
+    if (stat) lines.push('',
+      'intensity = np.zeros('+(plane?'(len(y), len(x))':'len(x)')+')',
+      'for index, requests in sorted(uses.items()):',
+      '    data = '+response+'(index, frame="grid", sites=True, '+options+')',
+      '    tensor = data.'+part+'.reshape(len(positions), 3, len(positions), 3)',
+      '    for pixel, lab, phase_q, R, weight in requests:',
+      '        phase = np.exp(-1j * (positions @ phase_q))',
+      '        phased = np.einsum("i,iajb,j->ab", phase, tensor, phase.conj())',
+      '        intensity[pixel] += weight * project(R @ phased @ R.T, lab)');
+    else {
+    lines.push(
       '','intensity = np.zeros((len(y), len(x)))',
       'for index, requests in sorted(uses.items()):','    point = sw.point(index, frame="grid", approach=(1, 0, 0))',
       '    cut = calc.run(point, keep="sites"'+(plane?', energy_window=(lo, hi)':'')+')',
@@ -272,16 +319,19 @@ function python_script(m,input) {
     lines.push('        coeff = np.kron(np.outer(phase, phase.conj()), projector)',
       '        value = np.einsum("ij,wij->w", coeff, response).imag',
       plane?'        intensity[pixel] += weight * value[0]':'        intensity[:, pixel] += weight * value');
+    }
   }
+  const colour=stat&&['xy','xz','yz'].includes(component.slice(-2))?'cmap="RdBu_r"':'cmap="cubehelix_r", vmin=0';
   lines.push('','if __name__ == "__main__":','    import matplotlib.pyplot as plt','',
     '    fig, ax = plt.subplots(layout="constrained")',
-    '    image = ax.pcolormesh(x, y, intensity, cmap="cubehelix_r", vmin=0, shading="nearest")',
-    '    fig.colorbar(image, ax=ax, label="Intensity")',
+    ...(stat&&!plane?['    ax.plot(x, intensity, color="#b62321")','    ax.set_ylabel('+py(ylabel)+')']:[
+    '    image = ax.pcolormesh(x, y, intensity, '+colour+', shading="nearest")',
+    '    fig.colorbar(image, ax=ax, label='+py(stat?ylabel:'Intensity')+')']),
     '    ax.set_title(name, parse_math=False)');
-  if (path) lines.push('    ax.set_xticks(cut.axes["ticks"] / cell.angstrom_per_unit, labels, parse_math=False)',
+  if (path) lines.push('    ax.set_xticks('+(stat?'ticks':'cut.axes["ticks"] / cell.angstrom_per_unit')+', labels, parse_math=False)',
     '    ax.set_xlim(x[0], x[-1])');
   if (plane) lines.push('    ax.set(xlabel="Plane coordinate along u", ylabel="Plane coordinate along v")');
-  else lines.push('    ax.set_ylabel("Energy (meV)")');
+  else if (!stat) lines.push('    ax.set_ylabel("Energy (meV)")');
   if (p.kind==='powder') lines.push('    ax.set_xlabel("|Q| (Å⁻¹)")');
   lines.push('    plt.show()','');
   return lines.join('\n');

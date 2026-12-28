@@ -3,10 +3,34 @@ let running=null, contribution=0, palette='cubehelix_r', plane_ready=false;
 let energy_limits=null,signed_palette='diverging',zone_geometry=null;
 const palette_options=[...Object.keys(palettes).map(k=>[k,titleCase(k).replace(/_r$/, ' (rev.)')]),['ember','Ember'],
   ['sea','Ocean'],['gray','Greyscale'],['diverging','Blue–red']];
-let limits={},logarithmic=false,plane_view='primitive',show_zones=true;
+let limits={},logarithmic=false,plane_view='cartesian',show_zones=true;
 const plane_bases=[['primitive',tex('HKL')],['cartesian','Cartesian']];
-const contribution_names=['Total','TT','LL','TL'];
-const scale_key=()=>contribution+(logarithmic?'_log':'_linear');
+const contribution_names=['Total','TT','LL','TL','Connected','Bragg'];
+const observables={dynamic:'Inelastic spectrum',equal_time:'Equal-time structure factor',susceptibility:'Static susceptibility'};
+const components={perpendicular:'Transverse to Q',trace:'Trace',xx:'xx',yy:'yy',zz:'zz',
+  xy:'Re xy',xz:'Re xz',yz:'Re yz',im_xy:'Im xy',im_xz:'Im xz',im_yz:'Im yz'};
+const off_diagonal=p=>is_static(p)&&['xy','xz','yz'].includes(p.component?.slice(-2));
+const signed_scale=()=>contribution===3||[result,Comparison.data].some(d=>d&&
+  (off_diagonal(d.plan)||(is_static(d.plan)&&d.negative&&contribution===0)));
+const scale_units=p=>is_static(p)?p.observable+(p.moments===false?'_spin':'_moment'):'';
+function measurement_label(p) {
+  if (!is_static(p)) return projections[p.channel];
+  const part=p.observable==='equal_time'?(p.include_bragg?' + Bragg':' · Bragg excluded'):'';
+  return observables[p.observable]+part+' · '+components[p.component??'perpendicular']+
+    (p.moments===false?' · Spins':' · Moments');
+}
+function static_options(p) {
+  if (!is_static(p)) return field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection'));
+  const chi=p.observable==='susceptibility';
+  return field('Component',choose('component',Object.entries(components),p.component??'perpendicular','Component'))+
+    '<div class="field"><span>Operators</span>'+switches('operators',[['moments','Moments'],['spins','Spins']],p.moments===false?'spins':'moments')+'</div>'+
+    (chi?'':'<div class="field"><span>Bragg peaks</span>'+switches('bragg',[['off','Exclude'],['on','Include']],p.include_bragg?'on':'off')+'</div>')+
+    '<p class="hint">'+(chi?'Isothermal response per meV. Requires a positive bare gap. Quartic iteration is unavailable.':
+      'All energy transfers, including connected weight at zero.'+(p.include_bragg?' Bragg weight can require a double grid sum.':''))+
+      (p.moments===false?' Spins omit the site maps. With different local axes the projection need not represent a lab measurement.':'')+
+      ((p.component??'perpendicular')==='perpendicular'?' Trace perpendicular to '+tex(bold('Q'))+'. At zero use '+tex('+x')+'.':'')+'</p>';
+}
+const scale_key=(data=result)=>scale_units(data.plan)+contribution+(logarithmic?'_log':'_linear');
 const geometries={path:'Momentum path',plane:'Momentum plane',powder:'Powder average'};
 const projections={neutron:'Unpolarized neutrons',trace:'Spin trace'};
 const labels={path:'Path',plane:'Plane',powder:'Powder'};
@@ -55,9 +79,10 @@ function measurement_settings(p,domain_error) {
   choices.unshift(['0','Auto · up to '+auto]);
   const kelvin=temperature_unit==='K';
   const displayed=kelvin?Number((p.temperature/kb_mev_per_k).toPrecision(12)):p.temperature;
-  return '<div class="field"><span>Spin waves</span>'+switches('theory',[['linear','Linear'],['nonlinear','Nonlinear']],p.linear?'linear':'nonlinear')+'</div>'+
+  return field('Observable',choose('observable',Object.entries(observables),p.observable??'dynamic','Observable'))+
+    '<div class="field"><span>Spin waves</span>'+switches('theory',[['linear','Linear'],['nonlinear','Nonlinear']],p.linear?'linear':'nonlinear')+'</div>'+
     QuarticUI.choice(p)+
-    field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection'))+
+    static_options(p)+
     '<div class="field"><span>'+(kelvin?'Temperature':'Temperature '+tex('k_{\\mathrm B}T'))+
     '</span><span class="inline">'+num('temperature',displayed,'Temperature',false,String)+
     choose('temperature_unit',[['K','K'],['meV','meV']],temperature_unit,'Temperature units')+'</span></div>'+
@@ -67,7 +92,7 @@ function measurement_settings(p,domain_error) {
     field('Order pinning '+tex('\\eta')+' (meV)',num('pinning',p.pinning??0,'Order pinning',false,String))+
     field('Workers',choose('workers',choices,String(worker_limit),'Workers'))+QuarticUI.unavailable(p)+
     '<p class="hint">Pinning shifts each local field along the ordered spin for this calculation. It can move low-energy features.</p></details>'+
-    (p.temperature>0?'<p class="hint">Fixed order at '+decimal(p.temperature/kb_mev_per_k)+' K · '+tex('k_{\\mathrm B}T = '+quantity(decimal(p.temperature)))+' meV. Use a negative lower energy for neutron energy gain.</p>':'');
+    (!is_static(p)&&p.temperature>0?'<p class="hint">Fixed order at '+decimal(p.temperature/kb_mev_per_k)+' K · '+tex('k_{\\mathrm B}T = '+quantity(decimal(p.temperature)))+' meV. Use a negative lower energy for neutron energy gain.</p>':'');
 }
 function pin_status(eta) {
   if (!Number.isFinite(eta)||eta<0) return 'Check pinning';
@@ -98,13 +123,13 @@ function preview_energy() {
     const input=$('panel').querySelector('[data-set="'+key+'"]');
     try {return readNumber(input.value);} catch {return NaN;}
   };
-  $('energy-step').innerHTML=energy_step({lo:read('lo'),hi:read('hi'),nw:read('nw')});
+  if ($('energy-step')) $('energy-step').innerHTML=energy_step({lo:read('lo'),hi:read('hi'),nw:read('nw')});
   $('pin-status').innerHTML=pin_status(read('pinning'));
 }
 const rangeFields=(label,low,high,a,b,display=label)=>field(display,'<span class="inline">'+num(low,a,label+' minimum',false,String)+' to '+num(high,b,label+' maximum',false,String)+'</span>');
 function precisionNote(m,p) {
   const L=Model.grid_lengths(m,p);
-  if (p.linear || m.cell.open || Math.min(...L)>4 || m.cell.dimension!==3 || m.sites.length!==4 ||
+  if (is_static(p) || p.linear || m.cell.open || Math.min(...L)>4 || m.cell.dimension!==3 || m.sites.length!==4 ||
       p.lo>.01 || p.hi<=0) return '';
   // Custom models have no material identifier. Warn for the matching grid and
   // geometry without assuming that the current couplings are Thompson's.
@@ -185,7 +210,7 @@ function grid_note(m,p) {
     ' internal '+(count===1?'momentum':'momenta')+' · '+Number((minimum/2**20).toPrecision(3))+' MiB/worker</summary>'+
     '<p>The grid and output require at least '+decimal(minimum/2**20)+' MiB per worker.</p>'+
     '<p>Grid lengths divide the corresponding primitive reciprocal axes into equal steps. Their product is the number of internal momenta.</p>'+
-    '<p>Each worker also needs temporary arrays. Their size depends on the bands, broadening and temperature. Check the peak heap size in Results.</p>'+
+    '<p>Each worker also needs temporary arrays. Their size depends on the bands, observable and temperature. Check the peak heap size in Results.</p>'+
     '<p>Each worker can grow within the 4 GiB wasm32 address space. Available memory may be lower. Fewer workers reduce total memory use.</p>'+sampling+
     (p.kind==='path'?'<p>Each length must be divisible by the waypoint denominators on its axis.</p>':
       p.kind==='plane'&&p.plane.sampling==='cells'?
@@ -219,7 +244,7 @@ function plane_panel(p,summary) {
 }
 function measurePanel(summary,domain_error) {
   const p=plan;
-  let html=block('Measurement',measurement_settings(p,domain_error))+energy_panel(p);
+  let html=block('Measurement',measurement_settings(p,domain_error))+(is_static(p)?'':energy_panel(p));
   if (p.kind==='path') {
     const axes=model.cell.open?Model.periodic_axes(model.cell):[0,1,2];
     const layout=' style="--coords:'+axes.length+'"';
@@ -252,15 +277,15 @@ function measurePanel(summary,domain_error) {
   return html+precisionNote(model,p);
 }
 
-function current_limits() {
-  const custom=limits[scale_key()];
+function current_limits(data=result) {
+  const custom=limits[scale_key(data)];
   if (custom) return custom;
-  const a=auto_limits(result);
-  if (!Comparison.active) return a;
-  const b=auto_limits(Comparison.data);
+  const a=auto_limits(data);
+  if (!Comparison.active||scale_units(result.plan)!==scale_units(Comparison.data.plan)) return a;
+  const b=auto_limits(data===result?Comparison.data:result);
   if (!a||!b) return a||b||[0,1];
   const high=Math.max(a[1],b[1]);
-  return [contribution===3?-high:logarithmic?high*1e-4:0,high];
+  return [signed_scale()?-high:logarithmic?high*1e-4:0,high];
 }
 function auto_limits(result) {
   const {plan:p,x,channels}=result;
@@ -268,16 +293,16 @@ function auto_limits(result) {
   const first=p.kind==='plane'?0:Math.max(0,Math.floor(bin(energy_limits[0])));
   const end=p.kind==='plane'?x.length:Math.min(p.nw,Math.ceil(bin(energy_limits[1])));
   if (end<=first&&Comparison.active) return null;
-  const [lo,hi]=colour_limits(channels[contribution],x.length,contribution===3,first,end);
-  return [logarithmic&&contribution!==3?Number((hi*1e-4).toPrecision(3)):lo,hi];
+  const [lo,hi]=colour_limits(channels[contribution],x.length,signed_scale(),first,end);
+  return [logarithmic&&!signed_scale()?Number((hi*1e-4).toPrecision(3)):lo,hi];
 }
 function intensity_controls() {
-  const signed=contribution===3;
+  const signed=signed_scale();
   const hint='Rescale from the 60th percentile of column peaks';
   return '<div class="inline colour-tools">'+choose('palette',palette_options,signed?signed_palette:palette,'Colour scale')+
     '<div title="'+(signed?'Symmetric logarithmic scale for signed intensity':'Intensity scale')+'">'+
     switches('colour_scale',[['linear','Lin'],['log','Log']],logarithmic?'log':'linear')+'</div>'+
-    btn('auto_colour',icon('check')+'Auto','','title="'+hint+'" aria-pressed="'+!limits[scale_key()]+'"')+'</div>';
+    btn('auto_colour',icon('check')+'Auto','','title="'+hint+'" aria-pressed="'+(!limits[scale_key()]&&(!Comparison.active||!limits[scale_key(Comparison.data)]))+'"')+'</div>';
 }
 function axis_text(v) {
   if (v && Math.abs(v)<.001) return v.toExponential();
@@ -313,11 +338,11 @@ function uncomputed(ctx,x,y,w,h) {
 function axis_controls() {
   const range=workspace==='results'&&result?.y?current_limits():null;
   axis_fields('','',range);
-  if (Comparison.active) axis_fields('-b','b_',range);
+  if (Comparison.active) axis_fields('-b','b_',range?current_limits(Comparison.data):null);
 }
 function axis_fields(suffix,prefix,range) {
   const axis=$('axis-window'+suffix),colour=$('colour-window'+suffix);
-  axis.hidden=workspace!=='results'||!result||result.plan.kind==='plane';
+  axis.hidden=workspace!=='results'||!result||result.plan.kind==='plane'||is_static(result.plan);
   colour.hidden=workspace!=='results'||!result?.y;
   if (axis.hidden) axis.replaceChildren();
   else patch(axis,num(prefix+'y_max',energy_limits[1],'Y max',false,String)+
@@ -363,13 +388,15 @@ function edited_plan(values) {
   return validatePlan(next,model.cell.dimension);
 }
 function calculationInput(path,value,values={[path]:value}) {
+  if (workspace==='results'&&path==='part') return calculationAction('channel',value);
   if (workspace==='results') {
+    const data=path.startsWith('b_')?Comparison.data:result;
     if (/^b_[yc]_/.test(path)) {
       path=path.slice(2);
       values=Object.fromEntries(Object.entries(values).map(([k,v])=>[k.slice(2),v]));
     }
     if (path==='palette') {
-      if (contribution===3) signed_palette=value;
+      if (signed_scale()) signed_palette=value;
       else palette=value;
     }
     if (path==='y_min'||path==='y_max') {
@@ -382,10 +409,10 @@ function calculationInput(path,value,values={[path]:value}) {
       energy_limits=[lo,hi];
     }
     if (path==='c_min'||path==='c_max') {
-      const [lo,hi]=current_limits(),a=values.c_min??lo,b=values.c_max??hi;
+      const [lo,hi]=current_limits(data),a=values.c_min??lo,b=values.c_max??hi;
       ensure(b>a && Number.isFinite(b-a),'Choose increasing colour limits.');
-      ensure(!logarithmic||contribution===3||a>0,'The logarithmic scale needs a positive minimum.');
-      limits[scale_key()]=[a,b];
+      ensure(!logarithmic||signed_scale()||a>0,'The logarithmic scale needs a positive minimum.');
+      limits[scale_key(data)]=[a,b];
     }
     if (path==='cut_min'||path==='cut_max') {
       Cut.set_limit(values);
@@ -394,6 +421,10 @@ function calculationInput(path,value,values={[path]:value}) {
       Comparison.other.set_limit({cut_min:values.b_cut_min,cut_max:values.b_cut_max});
     }
     render();return;
+  }
+  if (path==='observable') {
+    plan=validatePlan(static_plan(plan,value),model.cell.dimension);
+    persist();return render();
   }
   if (path==='domain_mode') return set_domains(value);
   if (path==='workers') {
@@ -422,6 +453,8 @@ function calculationAction(act,key) {
       for (const k of pending.keys()) if (k.startsWith('domains.weights.')) pending.delete(k);
       return calculationInput('domains.weights',plan.domains.weights.map(()=>1));
     }
+    case 'bragg':return calculationInput('include_bragg',key==='on');
+    case 'operators':return calculationInput('moments',key==='moments');
     case 'sc':return QuarticUI.select(key);
     case 'sc_csv':return QuarticUI.csv();
     case 'theory':
@@ -440,7 +473,10 @@ function calculationAction(act,key) {
     case 'plane_match':return calculationInput('plane.n',Number(key));
     case 'plane_view':plane_view=key;return render();
     case 'colour_scale':logarithmic=key==='log';return render();
-    case 'auto_colour':delete limits[scale_key()];return render();
+    case 'auto_colour':
+      delete limits[scale_key()];
+      if (Comparison.active) delete limits[scale_key(Comparison.data)];
+      return render();
     case 'fit_cut':return (key==='b'?Comparison.other:Cut).fit();
     case 'reset_cut':return (key==='b'?Comparison.other:Cut).auto();
     case 'clear_path':plan={...plan,path:[]};persist();return render();
@@ -485,7 +521,7 @@ function calculationAction(act,key) {
     case 'site_csv':return save_sites();
     case 'image': {
       const data=key==='b'?Comparison.data:result;
-      $(key==='b'?'chart-b':'chart').toBlob(blob=>download(slug(data.model.name)+(data.plan.linear?'-lswt-':'-')+data.plan.kind+'.png',blob));return;
+      $(key==='b'?'chart-b':'chart').toBlob(blob=>download(slug(data.model.name)+(data.plan.linear?'-lswt-':'-')+(is_static(data.plan)?data.plan.observable+'-':'')+data.plan.kind+'.png',blob));return;
     }
   }
 }
@@ -544,7 +580,7 @@ async function run() {
     const total=data.channels[0];
     const peak=total.reduce((a,b)=>Math.max(a,Math.abs(b)),0);
     const lowest=total.reduce((a,b)=>Math.min(a,b),0);
-    if (lowest < -1e-8*peak) snapshot.negative=lowest;
+    if (!off_diagonal(job.plan)&&lowest < -1e-8*peak) snapshot.negative=lowest;
     show_result(snapshot);
     RunHistory.save(snapshot);
     running=null;
@@ -562,7 +598,7 @@ function show_result(snapshot) {
   Comparison.end();
   if (workspace==='results') pending.clear();
   result=snapshot;contribution=0;limits={};logarithmic=false;
-  plane_view=result.plan.plane.basis;
+  plane_view='cartesian';
   Cut.reset(result);
   energy_limits=full_window();
   clear_probe();
@@ -575,30 +611,58 @@ function worker_summary({worker_count,worker_heaps}) {
   return label+' · <span title="WebAssembly heap capacity including unused space. All workers combined reached '+
     total+' MiB. Excludes the page and browser.">'+peak+' MiB peak heap/worker</span>';
 }
-// Reuse the live cut, editor footer and table so keyboard, editing and
-// export handlers stay attached when switching back to another workspace.
-function path_layout_ui(path) {
+// Reuse the same controls across the editor, full-width results and comparison.
+function results_layout(data) {
   const stage=$('stage'),main=stage.parentElement,cut=$('cut-panel'),aside=$('panel').parentElement;
-  $('waypoints').hidden=$('run-header').hidden=$('cut-title').hidden=!path;
+  const path=Comparison.active||!!data&&data.plan.kind==='path'&&!is_static(data.plan);
+  const plane=!path&&data?.plan.kind==='plane';
+  const header=path||plane;
+  $('waypoints').hidden=!data?.ticks;
+  $('cut-title').hidden=!path;
+  $('run-header').hidden=!header;
   hide_waypoint();
-  if (!path) $('run-alerts').hidden=true;
-  if (main.classList.contains('path-results')===path) return;
-  main.classList.toggle('path-results',path);
-  if (path) {
-    main.insertBefore(cut,aside);
-    $('run-header').append($('foot'));
-  } else {
-    stage.insertBefore(cut,$('visibility'));
-    aside.append($('foot'));
-    $('waypoints').replaceChildren();
-    $('run-info').replaceChildren();
+  if (!data?.ticks) $('waypoints').replaceChildren();
+  if (main.classList.contains('path-results')===path && main.classList.contains('plane-results')===plane) return;
+  const body=$('plane-body');
+  if (body) {
+    stage.insertBefore($('plot'),body);
+    main.append(aside);
+    body.remove();
   }
+  if (main.classList.contains('path-results')) stage.insertBefore(cut,$('visibility'));
+  main.classList.toggle('path-results',path);
+  main.classList.toggle('plane-results',plane);
+  if (path) main.insertBefore(cut,aside);
+  if (plane) {
+    const wrapper=document.createElement('div');
+    wrapper.id='plane-body';
+    stage.insertBefore(wrapper,$('plot'));
+    wrapper.append($('plot'),aside);
+  }
+  if (header) $('run-header').append($('foot'));
+  else {
+    aside.append($('foot'));
+    $('run-info').replaceChildren();
+    $('run-alerts').hidden=true;
+    $('run-alerts').replaceChildren();
+  }
+}
+function plane_coordinates(plane) {
+  const cart=plane_view==='cartesian';
+  const axes=cart?['Qx','Qy','Qz']:['H','K','L'];
+  const rows=['origin','u','v'].map((key,i)=>'<tr><th scope="row">'+tex(bold('Ouv'[i]))+'</th>'+
+    plane[key].map(x=>'<td>'+tex(quantity(fmt(x)))+'</td>').join('')+'</tr>').join('');
+  return block('Coordinates <small>('+(cart?tex(inverse_angstrom):'r.l.u.')+')</small>',
+    '<div class="averages"><table aria-label="Plane coordinates"><thead><tr class="site-head"><th></th>'+
+    axes.map(k=>'<th scope="col">'+tex(component(k))+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>',
+    '<span class="muted">'+(plane.sampling==='cells'?'Grid cells':'Linear interpolation')+'</span>');
 }
 function showCalculation() {
   const planning=workspace==='calculation';
   const incompatible=planning&&plan.self_consistent&&QuarticUI.conflict(model);
   const tabs=$('tabs'),panel=$('panel'),foot=$('foot');
   $('plot-tools').classList.toggle('result-tools',!planning && !!result);
+  $('plot-tools').classList.toggle('plane-tools',!planning && result?.plan.kind==='plane');
   $('readout').textContent='';
   $('readout').classList.toggle('floating',!planning && !!result && result.plan.kind!=='path');
   $('readout').removeAttribute('style');
@@ -651,7 +715,7 @@ function showCalculation() {
     // Blurring an input commits it between mousedown and click. Keep the
     // original button alive until the browser delivers that click.
     patch(foot,running?progress_bar():
-      btn('back','Back to model')+btn('energy','Energy'+icon('down'),'energy-jump','title="Show energy settings"')+
+      btn('back','Back to model')+(is_static(plan)?'':btn('energy','Energy'+icon('down'),'energy-jump','title="Show energy settings"'))+
       btn('run',icon('play')+' Run','primary',problem||incompatible?'disabled':''));
     if (running) show_progress(running);
   } else if (!result) {
@@ -664,13 +728,18 @@ function showCalculation() {
       RunHistory.loading?'':'<p>Run a calculation or open a previous result from History.</p>'+RunHistory.notice());
     foot.innerHTML=RunHistory.button()+btn('plan','Plan calculation '+icon('arrow'),'primary');
   } else {
-    const p=result.plan,path=p.kind==='path';
+    const p=result.plan,stat=is_static(p),path=!stat&&p.kind==='path';
     const stale=JSON.stringify([model,plan])!==JSON.stringify([result.model,p]);
-    if (!path) $('run-alerts').replaceChildren();
+
     const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
     const second=Comparison.data;
-    const selector=p.linear||second?.plan.linear?'<b>'+(second?'Total':'LSWT')+'</b>':'<div id="contribution" role="group" aria-label="Scattering contribution">'+
-      switches('channel',contribution_names.map((name,i)=>[i,name]),contribution)+'</div>';
+    const parts=contribution_names.slice(0,Math.min(result.channels.length,second?.channels.length??Infinity));
+    const linear=p.linear||second?.plan.linear;
+    const choices=parts.flatMap((name,i)=>linear&&i>0&&i<4?[]:[[String(i),name]]);
+    const selector=choices.length===1?(plane||stat?'':'<b>'+(second?'Total':'LSWT')+'</b>'):
+      stat?choose('part',choices,String(contribution),'Contribution'):
+      '<div id="contribution" role="group" aria-label="Scattering contribution">'+
+        switches('channel',parts.map((name,i)=>[i,name]),contribution)+'</div>';
     const compare=path&&(p.self_consistent==='quartic'||second?.plan.self_consistent==='quartic');
     const overlay=path?'<div class="inline overlays"><label class="inline overlay-choice" title="Show '+(compare?'self-consistent':'linear')+' spin-wave energies on the spectrum and cut">'+
       '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'>'+(compare?'<span class="dressed-key"></span>'+(second&&!([p,second.plan].every(v=>v.self_consistent))?'Bands':'Dressed bands'):p.linear?' Bands':' LSWT')+'</label>'+
@@ -682,25 +751,30 @@ function showCalculation() {
       (result.onsets||second?.onsets?'<label class="inline overlay-choice" title="Dashed thresholds for individual band pairs" '+(Cut.continuum?'':'hidden')+'>'+
         '<input type="checkbox" id="show-onsets" '+(Cut.onsets?'checked':'')+'> Onsets</label>':'')+'</div>':'';
     patch($('plot-tools'),selector+overlay+(plane?switches('plane_view',plane_bases,plane_view):'')+
-      intensity_controls()+'<button id="export-plot" popovertarget="exports-menu">'+icon('save')+'Export'+icon('down')+'</button>');
+      (static_line(p)?'':intensity_controls())+'<button id="export-plot" aria-label="Export" popovertarget="exports-menu">'+icon('save')+'<span>Export</span>'+icon('down')+'</button>');
     chart.setAttribute('aria-label',contribution_names[contribution]+' · '+geometries[p.kind]);
     if (second) {
       Comparison.layout();
       patch($('exports-menu'),['A','B'].map((name,i)=>{
         const k=i?':b':'';
-        return btn('csv'+k,name+' · '+(plane?'Plane':'Spectrum')+' CSV')+
+        return btn('csv'+k,name+' · '+(plane?'Plane':stat?'Curve':'Spectrum')+' CSV')+
           btn('image'+k,name+' · Plot PNG')+btn('run_python'+k,name+' · Python script (.py)');
       }).join(''));
       axis_controls();Cut.setup();requestAnimationFrame(drawPlot);return;
     }
-    patch($('exports-menu'),btn('csv',icon('save')+(plane?'Plane CSV':'Spectrum CSV'))+btn('image',icon('save')+'Plot PNG')+
+    patch($('exports-menu'),btn('csv',icon('save')+(plane?'Plane CSV':stat?'Curve CSV':'Spectrum CSV'))+btn('image',icon('save')+'Plot PNG')+
       (result.residuals?btn('sc_csv',icon('save')+'Convergence CSV'):'')+
       btn('run_python',icon('save')+'Python script (.py)')+btn('run_inputs',icon('save')+'Model and plan (.json)'));
     const spin=tex('S = '+quantity(fmt(result.model.spin)));
     const temperature=tex('T = '+quantity(decimal(p.temperature/kb_mev_per_k)))+' K'+
       (p.temperature?' · '+tex('k_{\\mathrm B}T = '+quantity(decimal(p.temperature)))+' meV':'');
-    const parameters=[spin,temperature,grid_label(result.model,p.L),samples(result.model,p),p.nw+' energies',
-      tex('\\delta = '+quantity(p.delta))+' meV',worker_summary(result)];
+    const parameters=[spin,temperature,grid_label(result.model,p.L),samples(result.model,p),...(stat?[]:[p.nw+' energies',
+      tex('\\delta = '+quantity(p.delta))+' meV']),worker_summary(result)];
+    if (plane) {
+      if (!stat) parameters.splice(4,0,'Integrated over '+p.lo+' – '+p.hi+' meV');
+      if (p.observable==='susceptibility') parameters.push('Response per meV');
+      parameters.push(solver_count(result.solves));
+    }
     if (p.domains) {
       const d=p.domains,kind=d.mode==='symmetry'?'Domain average':d.mode+'-fold '+tex(tuple(d.axis));
       const axes=d.mode==='symmetry'?Domains.axis_labels(result.model,d.rotations):[];
@@ -709,27 +783,27 @@ function showCalculation() {
       parameters.push(kind+' · '+(equal?plural(d.weights.length,'domain')+' · equal weights':populations));
     }
     const title='<div class="run-name"><h2>'+math_title(result.model.name)+'</h2><span class="muted">'+
-      (p.linear?'LSWT':'NLSWT')+' · '+projections[p.channel]+'</span></div>';
+      (p.linear?'LSWT':'NLSWT')+' · '+measurement_label(p)+'</span></div>';
     const metadata='<div class="run-meta">'+parameters.map(s=>'<span>'+s+'</span>').join('')+'</div>';
     const warnings=QuarticUI.report(result)+RunHistory.notice()+(stale?'<p class="hint">This run uses different inputs from the current draft.</p>':'')+precisionNote(result.model,p)+
       (compare&&!result.linear_modes?'<p class="hint">This saved run predates linear band overlays. Run it again to include them.</p>':'')+
       (result.linear_modes?.some(row=>row.some(Number.isNaN))?'<p class="hint">Linear bands are omitted at momenta where the harmonic spectrum is unstable or unavailable.</p>':'')+
       (p.pinning?'<p class="hint">Pinning '+tex('\\eta = '+quantity(p.pinning))+' meV · Check low-energy features against smaller pinning.</p>':'')+
-      (result.negative && !contribution?'<p class="hint">The total intensity reaches '+decimal(result.negative)+
+      (result.negative&&stat&&!contribution?'<p class="error">Negative response ('+decimal(result.negative)+'). Check the bare gap, pinning and size of the corrections.</p>':
+      result.negative && !contribution?'<p class="hint">The total intensity reaches '+decimal(result.negative)+
         '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':'');
-    if (path) {
+    if (path||plane) {
       patch($('run-info'),title+metadata);
       $('run-alerts').hidden=!warnings;
       patch($('run-alerts'),warnings);
-      patch(panel,site_results(result));
+      patch(panel,site_results(result)+(plane?plane_coordinates(plane):''));
     } else {
-      const details=plane?'<p>'+(plane_view==='cartesian'?'Cartesian ('+tex(inverse_angstrom)+')':
-        'Primitive '+tex('HKL')+' (r.l.u.)')+' · '+(plane.sampling==='cells'?'Grid cells':'Linear interpolation')+'</p>'+
-        ['origin','u','v'].map((k,i)=>'<p>'+math_coord(plane[k],['O','u','v'][i])+'</p>').join(''):
+      const details=p.kind==='path'?'':
         '<p>'+tex(magnitude+' = '+quantity(p.powder.min))+' to '+tex(quantity(p.powder.max)+'\\,'+inverse_angstrom)+'</p>';
       patch(panel,block('Calculation',title+metadata+
-        '<p class="hint">'+(plane?'Integrated over ':'Energy window ')+p.lo+' – '+p.hi+' meV · '+
-        result.solves.toLocaleString()+' grid points</p>'+warnings)+site_results(result)+block('Coordinates',details));
+        '<p class="hint">'+(stat?(p.observable==='susceptibility'?'Response per meV · ':''):
+          'Energy window '+p.lo+' – '+p.hi+' meV · ')+
+        result.solves.toLocaleString()+' grid points</p>'+warnings)+site_results(result)+(details?block('Coordinates',details):''));
     }
     patch(foot,RunHistory.button()+btn('back','Model')+
       (stale?btn('load_inputs','Load inputs '+icon('arrow'),'primary','title="Replace the draft with this run’s model and plan. Undo restores your draft."'):
@@ -754,19 +828,22 @@ function saveCSV(result) {
   const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
   const columns=plane_view==='cartesian'?'Qx_A^-1,Qy_A^-1,Qz_A^-1':'h,k,l';
   const rows=[(p.kind==='path'?'h,k,l,distance_A^-1':plane?columns:'Q_A^-1')+
-    (p.kind==='plane'?',lo_meV,hi_meV':',energy_meV')+(p.temperature?',kBT_meV':'')+',total,TT,LL,TL'];
+    (is_static(p)?'':p.kind==='plane'?',lo_meV,hi_meV':',energy_meV')+(p.temperature?',kBT_meV':'')+
+    (is_static(p)?','+p.observable+'_'+(p.moments===false?'spin':'moment')+'_'+(p.component??'perpendicular')+
+      (p.observable==='susceptibility'?'_per_meV':p.include_bragg?'_total':'_connected'):',total')+
+    ',TT,LL,TL'+(channels.length===6?',connected,bragg':'')];
   function flush() {
     if (rows.length) chunks.push(new Blob([rows.join('\n')+'\n']));
     rows.length=0;
   }
-  for (let j=0;j<y.length;j++) for(let i=0;i<x.length;i++) {
+  for (let j=0;j<(y?.length??1);j++) for(let i=0;i<x.length;i++) {
     const index=j*x.length+i;
     const axis=p.kind==='path'?[...Model.grid_rlu(points[i],p.L),x[i]]:plane?Plane.point(plane,x[i],y[j]):[x[i]];
-    rows.push([...axis,...(p.kind==='plane'?[p.lo,p.hi]:[y[j]]),...(p.temperature?[p.temperature]:[]),...channels.map(c=>c[index])].join(','));
+    rows.push([...axis,...(is_static(p)?[]:p.kind==='plane'?[p.lo,p.hi]:[y[j]]),...(p.temperature?[p.temperature]:[]),...channels.map(c=>c[index])].join(','));
     if (rows.length>=4096) flush();
   }
   flush();
-  download(slug(result.model.name)+(p.domains?'-domains':'')+(p.linear?'-lswt-':'-')+p.kind+'.csv',new Blob(chunks,{type:'text/csv'}));
+  download(slug(result.model.name)+(p.domains?'-domains':'')+(p.linear?'-lswt-':'-')+(is_static(p)?p.observable+'-':'')+p.kind+'.csv',new Blob(chunks,{type:'text/csv'}));
 }
 
 
@@ -805,7 +882,7 @@ function draw_chart(chart,result,cut,suffix) {
   }
   if (!result) {label('Run a calculation to see its result here.',w/2,h/2,18,'#6d6d6d');return;}
   drawData({ctx,w,h,label,line,chart,result,cut,suffix});
-  cut.draw();
+  if (!is_static(result.plan)) cut.draw();
 }
 
 // Plane and powder previews.
@@ -856,7 +933,7 @@ function nearest(axis,value) {
   return value-axis[i]<axis[j]-value?i:j;
 }
 const map_top=27;
-function colour_bar({ctx,w,label,suffix},left,right,top,bottom,scale,signed) {
+function colour_bar({ctx,w,label,suffix,result},left,right,top,bottom,scale,signed) {
   const tick=v=>v!==0&&(Math.abs(v)<.01||Math.abs(v)>=1e4)?v.toExponential(1).replace('e+','e'):String(Number(v.toPrecision(3)));
   const bar=Math.round(right)+(w<460?7:15),width=11;
   top=Math.round(top);bottom=Math.round(bottom);
@@ -868,7 +945,7 @@ function colour_bar({ctx,w,label,suffix},left,right,top,bottom,scale,signed) {
   stops.forEach((rgb,i)=>gradient.addColorStop(i/(stops.length-1),'rgb('+rgb.join(',')+')'));
   ctx.fillStyle=gradient;
   ctx.fillRect(bar,top,width,height);
-  draw_tex(ctx,'I',bar+width/2,top-14,14);
+  draw_tex(ctx,is_static(result.plan)?result.plan.observable:'I',bar+width/2,top-14,14);
   // Keep the frame and ticks on the canvas so they also appear in PNGs.
   ctx.strokeStyle='#000';ctx.lineWidth=1;
   ctx.strokeRect(bar+.5,top+.5,width-1,height-1);
@@ -893,6 +970,11 @@ function draw_plane(view,planning) {
   const [x0,y0]=[0,1].map(k=>Math.min(...corners.map(q=>q[k])));
   const [x1,y1]=[0,1].map(k=>Math.max(...corners.map(q=>q[k])));
   const pad=w<460?56:78,room=w-pad-(planning?30:w<460?79:103);
+  // In the stacked layout reserve only the height this affine map needs.
+  if (!planning && !Comparison.active) {
+    const height=map_top+62+room*(y1-y0)/(x1-x0);
+    $('plot').style.setProperty('--map-height',Math.ceil(height)+'px');
+  }
   const available=h-map_top-62;
   const size=Math.min(room/(x1-x0),available/(y1-y0));
   if (!Number.isFinite(size)||size<=0) return;
@@ -934,7 +1016,7 @@ function draw_plane(view,planning) {
       }
     }
   } else {
-    const signed=contribution===3,scale=intensity_scale(...current_limits(),logarithmic,signed);
+    const signed=signed_scale(),scale=intensity_scale(...current_limits(result),logarithmic,signed);
     const bins=Array.from({length:1025},(_,i)=>[...colorAt(i/1024,signed),255]);
     const values=result.channels[contribution],step=(n-1)/(r-1);
     for (let j=0;j<r;j++) for (let i=0;i<r;i++) {
@@ -993,7 +1075,7 @@ function draw_plane(view,planning) {
         note='\nGrid '+math_coord(at.map(v=>Math.abs(v)<1e-12?0:v));
       } else note=' · interpolated';
     }
-    return math_coord(q,'Q')+unit+note+'\n'+tex('I = '+quantity(decimal(result.channels[contribution][index])));
+    return math_coord(q,'Q')+unit+note+'\n'+tex((p.observable==='susceptibility'?'\\chi':is_static(p)?'S':'I')+' = '+quantity(decimal(result.channels[contribution][index])));
   };
 }
 // Overlay focus and touch targets on the actual canvas ticks. Match by path
@@ -1055,13 +1137,65 @@ function hide_waypoint() {
 document.addEventListener('pointerdown',e=>{
   if (!e.target.closest('#waypoints,#waypoints-b')) hide_waypoint();
 });
+// The horizontal coordinate is accumulated physical distance along a path
+// or the scattering radius for powder. There is no energy axis or cut.
+function draw_static_curve({result:data,ctx,w,h,label,line,suffix}) {
+  const {x,ticks,channels,plan:p}=data,values=channels[contribution];
+  const small=w<480?12:14,size=w>500?16:small;
+  ctx.font=canvas_font(size);
+  const last=ticks?.at(-1)[0]||'';
+  const right=w-Math.max(23,6+ctx.measureText(last).width/2);
+  const left=w<460?72:94,top=25;
+  const X=v=>left+(right-left)*(v-x[0])/(x.at(-1)-x[0]);
+  const rows=tick_rows(ctx,ticks,X,size),bottom=h-(ticks?(rows.includes(1)?54:35):62);
+  if (right<=left||bottom<=top) return;
+  let lo=0,hi=0;
+  // Share scales only for matching units. Chi and S have different dimensions.
+  for (const run of [result,Comparison.data]) {
+    if (!run||scale_units(run.plan)!==scale_units(p)) continue;
+    for (const v of run.channels[contribution]) {lo=Math.min(lo,v);hi=Math.max(hi,v);}
+  }
+  const pad=(hi-lo)*.065||1;
+  if (lo<0) lo-=pad;
+  if (hi>0||!lo) hi+=pad;
+  const Y=v=>bottom-(v-lo)/(hi-lo)*(bottom-top);
+  for (const v of axis_ticks(lo,hi,Math.max(2,Math.min(8,Math.floor(h/55))))) {
+    line([left,Y(v)],[right,Y(v)],v===0?'#777':'#e6e6e6');
+    const text=String(v).length>7?v.toExponential(1):String(v);
+    label(text,left-8,Y(v),small,'#333','right');
+  }
+  const marks=ticks??axis_ticks(x[0],x.at(-1),w<480?3:6).map(v=>[decimal(v),v]);
+  for (const [i,[name,v]] of marks.entries()) {
+    line([X(v),top],[X(v),bottom],ticks?'#bababa':'#e6e6e6');
+    if (rows[i]<0) continue;
+    const y=bottom+16+(rows[i]===1?18:0);
+    if (!ticks||!draw_tex(ctx,'point:'+name,X(v),y,size)) label(name,X(v),y,size);
+  }
+  ctx.strokeStyle='#222';ctx.lineWidth=1;ctx.strokeRect(left,top,right-left,bottom-top);
+  ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
+  const unit=p.moments===false?'spin²':'moment²';
+  label(p.observable==='susceptibility'?'Susceptibility ('+unit+'/meV)':'Equal time ('+unit+')',0,0,small);
+  ctx.restore();
+  ctx.save();ctx.beginPath();ctx.rect(left-1,top-1,right-left+2,bottom-top+2);ctx.clip();
+  ctx.strokeStyle=ctx.fillStyle='#b62321';ctx.lineWidth=1.9;ctx.lineJoin='round';ctx.beginPath();
+  x.forEach((v,i)=>ctx.lineTo(X(v),Y(values[i])));
+  ctx.stroke();
+  if (x.length*6<right-left) x.forEach((v,i)=>{
+    ctx.beginPath();ctx.arc(X(v),Y(values[i]),2.6,0,2*Math.PI);ctx.fill();
+  });
+  ctx.restore();
+  if (ticks) waypoint_labels(X,bottom,data,suffix,rows);
+  else draw_tex(ctx,'powder',(left+right)/2,bottom+42,16);
+}
+
 function drawData(view) {
   const {result,cut,suffix}=view;
+  if (static_line(result.plan)) return draw_static_curve(view);
   if (result.plan.kind==='plane') return draw_plane(view,false);
   const {ctx,w,h,label,line}=view;
   const {x,y,ticks,plan:p}=result;
   const data=result.channels[contribution];
-  const signed=contribution===3;
+  const signed=signed_scale();
   const [low,high]=current_limits();
   const scale=intensity_scale(low,high,logarithmic,signed);
   const {position}=scale;

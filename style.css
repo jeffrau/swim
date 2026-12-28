@@ -782,3 +782,64 @@ main.comparing {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(68
   #run-header #foot:has([data-act="compare"]) button {padding-inline:6px;font-size:13px}
   #foot:has([data-act="compare"]) .ico {display:none}
 }
+.field>select[data-set="observable"] {width:auto;flex:1;max-width:70%}
+@container (width < 344px) {
+  .field:has(>select[data-set="observable"]) {display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+  .field>select[data-set="observable"] {max-width:none;width:100%}
+}
+.result-tools select[data-set="part"] {width:max-content;min-width:110px;justify-self:start;font-size:15px}
+
+/* Plane maps share the run header. Keep the scale and axes together, and
+   use the space beside a physical-aspect map for the two small tables. */
+main.plane-results {display:block;overflow:auto}
+.plane-results .stage {height:100%;min-height:min-content}
+.plane-results #resize {display:none}
+#plane-body {display:grid;grid-template-columns:minmax(0,1fr) clamp(330px,31%,500px);gap:24px;flex:1;min-height:400px}
+#plane-body aside {padding:0;border:0;box-shadow:none}
+#plane-body #panel {padding:0;margin:0}
+#plane-body .block {padding-block:18px}
+#plane-body .block>.row {margin:0}
+#plane-body .block>.row>.muted {font-size:14px}
+#plane-body .averages tbody tr {border-top:1px solid var(--line)}
+#plane-body .averages td {overflow-wrap:normal}
+.plane-results #run-info {display:block}
+.plane-results #run-info .run-name {display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;max-width:none}
+.plane-results .run-meta>span {white-space:normal}
+#plot-tools.plane-tools {display:flex;flex-wrap:wrap;gap:8px 14px}
+.plane-tools .colour-tools {margin-left:auto}
+.plane-tools #export-plot {margin-left:0}
+@container (max-width:960px) {
+  #plane-body {display:block;flex:none;min-height:0}
+  #plane-body #plot {height:clamp(228px,var(--map-height,58dvh),77dvh)}
+  #plane-body #panel {display:grid;gap:24px;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--line)}
+  #plane-body .block {border:0;padding-block:12px}
+}
+@container (max-width:875px) {
+  #plot-tools.plane-tools {gap:6px 8px}
+  .plane-tools .switch button {padding-inline:6px}
+}
+@container (max-width:734px) {
+  .plane-tools #export-plot {margin-left:auto;order:1}
+  .plane-tools .colour-tools {order:2;margin-left:0;flex-basis:100%}
+  .plane-tools .colour-tools select {flex:1}
+}
+@container (max-width:705px) {
+  #plane-body #panel {display:block}
+  #plane-body .block+.block {border-top:1px solid var(--line)}
+}
+@container (max-width:445px) {
+  .plane-tools #export-plot {width:var(--target);padding:4px}
+  .plane-tools #export-plot :is(span,svg:last-child) {display:none}
+  .plane-tools #export-plot svg:first-child {display:block}
+  .plane-tools select[data-set="part"] {min-width:0;padding-inline:6px}
+}
+@container (max-width:343px) {
+  #plot-tools.plane-tools {column-gap:4px}
+  .plane-tools .switch button {font-size:13px;padding-inline:3px}
+  .plane-tools #export-plot {width:32px}
+  .plane-tools .switch {gap:1px}
+}
+@media(max-width:850px) {
+  main.plane-results {overflow:visible}
+  .plane-results .stage {height:auto}
+}

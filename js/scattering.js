@@ -32,6 +32,7 @@ function check_quartic(p) {
   const {ensure}=Model;
   ensure(p.self_consistent===undefined||p.self_consistent===''||p.self_consistent==='quartic',
     'Choose Off or Quartic for self-consistency.');
+  ensure(p.observable!=='susceptibility'||!p.self_consistent,'Static susceptibility excludes quartic self-consistency.');
   ensure(!p.linear||!p.self_consistent,'Quartic self-consistency requires nonlinear spin waves.');
   const {mu,mixing,mf_iter,mf_tol}=quartic_options(p);
   ensure(Number.isInteger(mf_iter)&&mf_iter>0&&mf_iter<=0x7fffffff,'Use a positive 32-bit iteration count.');
@@ -39,7 +40,9 @@ function check_quartic(p) {
   ensure(Number.isFinite(mixing)&&mixing>0&&mixing<=1,'Mixing must be greater than 0 and at most 1.');
   ensure(Number.isFinite(mf_tol)&&mf_tol>0,'Use a positive convergence tolerance.');
 }
-function defaultPlan(id) {
+function defaultPlan(id,units=1) {
+  // One reciprocal period either side of zero for a unit square cell.
+  const extent=2*Math.PI/units;
   const path=['fcc','diamond','pyrochlore'].includes(id)?
     [['Γ',0,0,0],['X',.5,0,.5],['L',.5,.5,.5],['Γ',0,0,0]]:
     id==='bcc'?[['Γ',0,0,0],['H',-.5,.5,.5],['N',.5,0,0],['Γ',0,0,0]]:
@@ -52,7 +55,7 @@ function defaultPlan(id) {
   // keeps the user's requested range when they change an exchange.
   const hi=({chain:2.5,ladder:4,honeycomb:2.5,kagome:4,diamond:3,cubic:7,bcc:10,fcc:10,hexagonal:8})[id]??5;
   return {kind:'path',mode:'inelastic',linear:false,channel:'neutron',temperature:0,path,
-    plane:{basis:'primitive',sampling:'cells',origin:[0,0,0],u:[1,0,0],v:[0,1,0],min:-1,max:1,n:257},
+    plane:{basis:'cartesian',sampling:'cells',origin:[0,0,0],u:[1,0,0],v:[0,1,0],min:-extent,max:extent,n:257},
     powder:{min:.1,max:7,n:49,angles:48},lo:0,hi,nw:200,delta:.035,L:id==='honeycomb'?36:['fcc','diamond','pyrochlore','bcc'].includes(id)?8:6};
 }
 
@@ -140,6 +143,10 @@ function validatePlan(p,dimension) {
   if (p.linear===undefined) p.linear=false;
   if (p.domains!=null) domain_tools().validate(p.domains);
   ensure(typeof p.linear==='boolean','Choose linear or nonlinear spin waves.');
+  ensure(p.observable===undefined||['dynamic','equal_time','susceptibility'].includes(p.observable),'Choose a measurement observable.');
+  ensure(p.component===undefined||static_components.includes(p.component),'Choose a static component.');
+  for (const flag of ['include_bragg','moments','resume_quartic'])
+    ensure(p[flag]===undefined||typeof p[flag]==='boolean','Invalid static response option.');
   check_quartic(p);
   if (p.self_consistent) Object.assign(p,quartic_options(p));
   if (p.temperature===undefined) p.temperature=0;
@@ -177,6 +184,7 @@ function validatePlan(p,dimension) {
   }
   const lengths=Array.isArray(p.L)?p.L:[p.L];
   ensure(lengths.every(n=>bounded(n,1,0x7fffffff)),'Use a positive integer grid length.');
+  if (is_static(p)) return p;
   ensure(bounded(p.nw,2,0x7fffffff),'Choose at least two energy points using a signed 32-bit count.');
   ensure(Number.isFinite(p.lo)&&Number.isFinite(p.hi)&&Number.isFinite(p.hi-p.lo)&&p.hi>p.lo&&Number.isFinite(p.delta)&&p.delta>0,
     'Use increasing energy limits and positive broadening.');
@@ -213,6 +221,11 @@ function grid_fields(p) {
   return Array.isArray(p.L)?p.L.map((_,i)=>'L.'+i):['L'];
 }
 function grid_bytes(m,p) {
+  if (is_static(p)) {
+    const n=m.sites.length,per_k=16*n*n*16+(2*n+3)*8;
+    const response=2*(p.observable==='equal_time'&&p.include_bragg?4:3)*(3*n)**2*16;
+    return {per_k,response,minimum:per_k*grid_count(m,p)+response};
+  }
   return worker_arrays(m.sites.length,grid_count(m,p),p.nw||0,p.temperature>0,p.linear);
 }
 // Even the smallest calculation needs a single momentum and two energies.
@@ -238,7 +251,7 @@ function worker_settings(m,p,device=globalThis.navigator) {
   return {available,auto};
 }
 function max_grid(m,p={},axis) {
-  const {per_k,response,retained}=worker_arrays(m.sites.length,1,p.nw||0,p.temperature>0,p.linear);
+  const {per_k,response,retained}=grid_bytes(m,{L:1,...p});
   const cells=Math.min((heap_bytes-1)/per_k,Math.max(0,heap_bytes-response-1)/(retained??per_k));
   const dims=Model.periodic_axes(m.cell).length;
   if (!dims || m.cell.open?.[axis]) return 1;
@@ -253,7 +266,8 @@ function check_grid(m,p) {
   Model.ensure(m.sites.length,'Add a site to the model first.');
   const {minimum}=grid_bytes(m,p);
   require_inputs(minimum<heap_bytes,'The grid and output alone need '+Math.ceil(minimum/2**20).toLocaleString()+
-    ' MiB, beyond the 4 GiB wasm32 address space. Reduce the grid or energy count.',['nw',...grid_fields(p)]);
+    ' MiB, beyond the 4 GiB wasm32 address space. Reduce the grid'+(is_static(p)?'.':' or energy count.'),
+    is_static(p)?grid_fields(p):['nw',...grid_fields(p)]);
 }
 function gcd(a,b) { return b===0?Math.abs(a):gcd(b,a%b); }
 // Rotate lifted Cartesian wavevectors before converting back into the
@@ -301,7 +315,7 @@ function path_layout(m,p) {
     return images.reduce((n,path)=>sub(path[i+1],path[i]).reduce(gcd,n),sub(way[i+1],way[i]).reduce(gcd));
   });
   const count=intervals.reduce((a,b)=>a+b,1);
-  require_inputs(count<=0xffffffff && Number.isSafeInteger(count*p.nw*8),
+  require_inputs(count<=0xffffffff && Number.isSafeInteger(count*(is_static(p)?1:p.nw)*8),
     'This path exceeds JavaScript array indexing. Reduce the path length or grid.',grid_fields(p));
   return {way,length,intervals,count,images,group};
 }
@@ -350,7 +364,7 @@ function multiplicity(p) {
 function check_map(m,p) {
   const plane=p.kind==='plane',d=Model.periodic_axes(m.cell).length;
   const samples=plane?p.plane.n**2:p.powder.n*p.powder.angles;
-  const pixels=plane?samples:p.powder.n*p.nw;
+  const pixels=plane?samples:p.powder.n*(is_static(p)?1:p.nw);
   // Each interpolation entry holds two Int32 indices and one Float64 weight.
   // A cell lookup uses one entry and d lifted indices for the basis phase.
   const entries=multiplicity(p)*(plane&&p.plane.sampling==='cells'?samples:samples*2**d);
@@ -365,13 +379,14 @@ function sampling_bytes(m,p) {
   if (p.kind==='path') {
     const {count,group}=path_layout(m,p);
     const n=m.sites.length;
+    if (is_static(p)) return 8*count*(10+group.length*9);
     const bands=p.self_consistent==='quartic'?2*n:n;
     return 8*(count*(6+4*p.nw+group.length*(bands+n*(n+1)/2+(p.domains?3:0)))+p.nw);
   }
   const samples=check_map(m,p),plane=p.kind==='plane',d=Model.periodic_axes(m.cell).length;
-  const pixels=plane?samples:p.powder.n*p.nw;
+  const pixels=plane?samples:p.powder.n*(is_static(p)?1:p.nw);
   const per_sample=plane&&p.plane.sampling==='cells'?2+d:2*2**d;
-  return 8*(4*pixels+samples*multiplicity(p)*per_sample+(plane?p.plane.n:p.powder.n+p.nw))+4*grid_count(m,p);
+  return 8*((p.observable==='equal_time'&&p.include_bragg?6:4)*pixels+samples*multiplicity(p)*per_sample+(plane?p.plane.n:p.powder.n+(is_static(p)?0:p.nw)))+4*grid_count(m,p);
 }
 // Enumerate distinct tensor contributions, wrapping only the solver index.
 function grid_uses(grid,L,weight,emit) {
@@ -501,33 +516,13 @@ async function solve_points(workers,count,request,consume,progress) {
   }
 }
 async function map_spectrum(p,layout,workers,progress) {
-  const {x,vector_at,head,next,sample,weight,solves,L}=layout,plane=p.kind==='plane';
+  const {x,head,solves}=layout,plane=p.kind==='plane';
   const length=x.length*(plane?x.length:p.nw);
   const channels=Array.from({length:4},()=>new Float64Array(length));
   let y,expectations,node=-1;
   function request(worker) {
     while (head[++node]===-1) {}
-    const grid=[0,0,0];
-    for (let k=L.length-1,v=node;k>=0;k--) {
-      grid[layout.axes[k]]=v%L[k];
-      v=Math.floor(v/L[k]);
-    }
-    // Transfer just the uses of this momentum. Both projections and
-    // integration happen in the worker next to the unphased tensor.
-    const cells=!!layout.phase_at||!!p.domains,size=cells?8:5;
-    let count=0;
-    for (let link=head[node];link!==-1;link=next[link]) count++;
-    const uses=new Float64Array(size*count);
-    let j=0;
-    for (let link=head[node];link!==-1;link=next[link]) {
-      const i=sample[link],t=layout.sample_at(i),q=vector_at(i);
-      uses[j]=plane?t:Math.floor(t/p.powder.angles);
-      uses[j+1]=weight[link];
-      const origin=p.domains&&Model.norm(q)<1e-12;
-      uses.set(origin?layout.group[i%layout.group.length].R[0]:q,j+2);
-      if (cells) uses.set(layout.phase_at?layout.phase_at(i):q,j+5);
-      j+=size;
-    }
+    const {grid,uses,cells}=map_request(layout,p,node);
     return worker.point(grid,{projection:{uses,plane,cells,neutron:p.channel==='neutron'}});
   }
   await solve_points(workers,solves,request,point=>{
@@ -557,28 +552,121 @@ function spectrum_cell(m,p) {
   }
   return Model.native(cell);
 }
+// Static jobs share the exact path and map sampling rules with spectra.
+// Group lifted path points by periodic grid node too. In particular the
+// expensive Bragg sum is then requested from just one prepared worker.
+const static_components=['perpendicular','trace','xx','yy','zz','xy','xz','yz','im_xy','im_xz','im_yz'];
+function is_static(p) {return p?.observable==='equal_time'||p?.observable==='susceptibility';}
+function static_line(p) {return is_static(p)&&p.kind!=='plane';}
+function static_plan(p,observable) {
+  const next={...p,observable};
+  if (observable==='susceptibility') {
+    if (p.self_consistent) next.resume_quartic=true;
+    delete next.self_consistent;
+  } else if (p.resume_quartic) {
+    if (!p.linear) next.self_consistent='quartic';
+    delete next.resume_quartic;
+  }
+  return next;
+}
+function static_path_nodes(m,p,route,path) {
+  const L=Model.grid_lengths(m,p),nodes=new Map();
+  const tasks=path_tasks(m,p,route,path);
+  for (let i=0;i<tasks.length;i++) {
+    const {q,uses}=tasks.at(i);
+    const grid=q.map((v,i)=>((v%(L[i]??1))+(L[i]??1))%(L[i]??1));
+    const key=grid.join(',');
+    if (!nodes.has(key)) nodes.set(key,{grid,uses:[]});
+    const physical=Model.mul(reciprocalPoint(m,Model.grid_rlu(q,L)),2*Math.PI);
+    for (const [arm,pixel] of uses)
+      nodes.get(key).uses.push(pixel,route.group[arm].weight,arm,...physical,...physical);
+  }
+  return Array.from(nodes.values());
+}
+function map_request(layout,p,node) {
+  const {L,axes,head,next,weight,sample,group,vector_at,phase_at,sample_at}=layout;
+  const grid=[0,0,0];
+  for (let k=L.length-1,v=node;k>=0;k--) {
+    grid[axes[k]]=v%L[k];v=Math.floor(v/L[k]);
+  }
+  let count=0;
+  for (let link=head[node];link!==-1;link=next[link]) count++;
+  const cells=!!phase_at||!!p.domains,stat=is_static(p),size=stat?9:cells?8:5;
+  const uses=new Float64Array(size*count);
+  let j=0;
+  for (let link=head[node];link!==-1;link=next[link]) {
+    const i=sample[link],t=sample_at(i),q=vector_at(i),arm=i%group.length;
+    uses[j]=p.kind==='plane'?t:Math.floor(t/p.powder.angles);
+    uses[j+1]=weight[link];
+    if (stat) uses[j+2]=arm;
+    const origin=!stat&&p.domains&&Model.norm(q)<1e-12;
+    uses.set(origin?group[arm].R[0]:q,j+(stat?3:2));
+    if (cells||stat) uses.set(phase_at?phase_at(i):q,j+(stat?6:5));
+    j+=size;
+  }
+  return {grid,uses,cells};
+}
+async function static_response(p,path,layout,nodes,workers,progress) {
+  const plane=p.kind==='plane',x=(path||layout).x;
+  const bragg=p.observable==='equal_time'&&p.include_bragg;
+  const channels=Array.from({length:bragg?6:4},()=>new Float64Array(plane?x.length*x.length:x.length));
+  const solves=nodes?nodes.length:layout.solves;
+  let expectations,residuals,node=-1;
+  function request(worker,i) {
+    if (nodes) return worker.point(nodes[i].grid,Float64Array.from(nodes[i].uses));
+    while (layout.head[++node]===-1) {}
+    const {grid,uses}=map_request(layout,p,node);
+    return worker.point(grid,uses);
+  }
+  await solve_points(workers,solves,request,point=>{
+    expectations??=point.expectations;
+    residuals??=point.residuals;
+    const v=point.projected;
+    for (let i=0;i<v.length;) {
+      const pixel=v[i++];
+      for (let h=1;h<=3;h++) channels[h][pixel]+=v[i++];
+      if (bragg) channels[5][pixel]+=v[i++];
+    }
+  },progress);
+  for (let i=0;i<channels[0].length;i++) {
+    const connected=channels[1][i]+channels[2][i]+channels[3][i];
+    if (bragg) channels[4][i]=connected;
+    channels[0][i]=connected+(bragg?channels[5][i]:0);
+    Model.ensure(Number.isFinite(channels[0][i]),'Non-finite static response. Check the model and grid.');
+  }
+  return {...path,x,y:plane?x:null,channels,expectations,residuals,solves};
+}
+
 async function spectrumRun(m,p,job,progress) {
   const {ensure}=Model;
   // A cached pre-rename worker can still serve the current page.
   const swim=globalThis.swim??globalThis.vertex;
-  ensure(swim?.solver,'Reload Studio with the current solver bundle.');
+  const stat=is_static(p),Solver=stat?globalThis.swim_static:swim?.solver;
+  ensure(Solver,'Reload Studio with the current solver bundle.');
   check_grid(m,p);
   const route=p.kind==='path'?path_layout(m,p):null;
   const path=route?pathSamples(m,p,route):null;
   const layout=path?null:await map_layout(m,p,progress);
-  const tasks=path?path_tasks(m,p,route,path):null;
+  const tasks=path?(stat?static_path_nodes:path_tasks)(m,p,route,path):null;
   const count=path?tasks.length:layout.solves;
   const {available,auto}=worker_settings(m,p);
   // On small jobs avoid spending most of the run starting workers.
   const limit=Math.min(count,available,job.worker_limit||Math.min(auto,Math.ceil(count/4)));
   const {L,lo,hi,nw,delta,temperature}=p;
-  const grid=m.cell.open?Model.grid_lengths(m,p):L;
-  ensure(!p.linear||swim.supports_linear,'Reload Studio to load the linear solver.');
+  const grid=stat||m.cell.open?Model.grid_lengths(m,p):L;
+  ensure(stat||!p.linear||swim.supports_linear,'Reload Studio to load the linear solver.');
   check_quartic(p);
   const quartic=p.self_consistent==='quartic';
-  const config={linear:!!p.linear,custom:quartic?Model.native(m):spectrum_cell(m,p),spin:m.spin,grid,lo,hi,nw,delta,temperature};
+  const config={linear:!!p.linear,custom:quartic||stat?Model.native(m):spectrum_cell(m,p),spin:m.spin,grid,temperature};
+  if (!stat) Object.assign(config,{lo,hi,nw,delta});
+  if (stat) Object.assign(config,{
+    observable:p.observable,grid:[1,1,1].map((v,i)=>grid[i]??v),
+    rotations:(route||layout).group.map(d=>d.R),pinning:p.pinning??0,
+    component:p.component??'perpendicular',moments:p.moments!==false,
+    include_bragg:p.observable==='equal_time'&&!!p.include_bragg
+  });
   if (quartic) {
-    ensure(swim.supports_quartic,'Reload Studio with the current quartic solver.');
+    ensure(stat||swim.supports_quartic,'Reload Studio with the current quartic solver.');
     ensure(!cubic_bond(m),'Quartic self-consistency requires vanishing three-boson terms.');
     Object.assign(config,quartic_options(p),{self_consistent:p.self_consistent,pinning:p.pinning??0});
     job.residuals=[];
@@ -593,7 +681,7 @@ async function spectrumRun(m,p,job,progress) {
   job.close=()=>{for (const worker of workers) worker.close();};
   try {
     for (let i=0;i<limit;i++) {
-      try {workers.push(new swim.solver(config));delete config.on_iteration;}
+      try {workers.push(new Solver(config));delete config.on_iteration;}
       catch (error) {
         if (!workers.length || error.name!=='QuotaExceededError') throw error;
         break;
@@ -601,11 +689,12 @@ async function spectrumRun(m,p,job,progress) {
     }
     job.worker_count=workers.length;
     await progress(0,count);
-    const data=layout?await map_spectrum(p,layout,workers,progress):
+    const data=stat?await static_response(p,path,layout,tasks,workers,progress):layout?await map_spectrum(p,layout,workers,progress):
       await path_spectrum(m,p,path,workers,progress,route.group,tasks);
     // Wasm memory grows but cannot shrink. Each worker's last reply
     // therefore records its peak heap capacity, including allocator slack.
     if (quartic) {
+      if (stat) job.residuals=data.residuals;
       ensure(job.residuals.at(-1)<=config.mf_tol,'Missing quartic convergence data. Reload Studio and retry.');
       data.residuals=Float64Array.from(job.residuals);
     }
@@ -740,4 +829,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};
+if (typeof module!=='undefined') module.exports={static_plan,is_static,static_line,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};
