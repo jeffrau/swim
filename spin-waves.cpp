@@ -4,6 +4,7 @@
 #include "thermal.hpp"
 #include "solver_profile.hpp"
 #include "two_magnon.hpp"
+#include <cstdint>
 #include <limits>
 
 spin_waves::spin_waves() {}
@@ -448,9 +449,26 @@ void spin_waves::tabulate_zone_center(vec3 approach)
   }
 }
 
-vector<mat> bubbles::Batch::green(int ik, const vector<double> &ws, double delta,
-                                  vector<mat> *advanced, const vector<double> *widths)
-{
+namespace {
+// For a Hermitian static part the advanced propagator is exactly the
+// adjoint. For a small skew term expand (A* + skew)^-1 about A* to avoid
+// subtracting two independently rounded inverses on a sharp resonance.
+// Keep the exact second solve for a genuinely asymmetric counterterm.
+mat advanced_green(const mat &inverse, const mat &retarded, const mat &skew) {
+  if (!skew.size() || skew.isZero(0.))
+    return retarded.adjoint();
+  if (skew.squaredNorm() * retarded.squaredNorm() <
+      std::numeric_limits<double>::epsilon()) {
+    mat g = retarded.adjoint();
+    return g + (g * skew) * g;
+  }
+  return -(inverse.adjoint() + skew).inverse();
+}
+} // namespace
+
+vector<mat> bubbles::Batch::green(int ik, const vector<double> &ws,
+                                  double delta, vector<mat> *advanced,
+                                  const vector<double> *widths) {
   const int ns = sw.ns;
   const int imk = sw.ineg(ik);
   const mat Mk = sw.tM[ik] + sw.tdM[ik];
@@ -480,14 +498,8 @@ vector<mat> bubbles::Batch::green(int ik, const vector<double> &ws, double delta
       inverse.diagonal().head(ns).array() -= z;
       inverse.diagonal().tail(ns).array() += z;
       output[i] = -inverse.inverse();
-      if (advanced) {
-        if (!skew.size()) {
-          (*advanced)[i] = output[i].adjoint();
-        } else {
-          // Match the advanced prescription even for an asymmetric input.
-          (*advanced)[i] = -(inverse.adjoint() + skew).inverse();
-        }
-      }
+      if (advanced)
+        (*advanced)[i] = advanced_green(inverse, output[i], skew);
     }
     return output;
   }
@@ -544,6 +556,8 @@ vector<mat> bubbles::Batch::green(int ik, const vector<double> &ws, double delta
     skew = h - h.adjoint();
   }
   vector<mat> output(nw);
+  const bool check = sw.refine_green && mixed();
+  vector<char> sensitive(check ? nw : 0);
   const int threads = std::max(1, sw.num_threads);
 #pragma omp parallel for num_threads(threads) if (threads > 1 && !omp_in_parallel())
   for (int iw = 0; iw < nw; iw++)
@@ -558,10 +572,22 @@ vector<mat> bubbles::Batch::green(int ik, const vector<double> &ws, double delta
 
     const mat Gi = -I * zR[iw] * sw.eta + Mk + Sigma;
     output[iw] = -Gi.inverse();
+    // ||G|| ||Sigma|| bounds relative amplification of self-energy
+    // roundoff. Revisit frequencies at risk of losing 11 bits or more.
+    constexpr double amplification = 1 << 11;
+    if (check)
+      sensitive[iw] = Sigma.norm() * output[iw].norm() > amplification;
     if (advanced)
-      (*advanced)[iw] = -(Gi.adjoint() + skew).inverse();
+      (*advanced)[iw] = advanced_green(Gi, output[iw], skew);
   }
 
+  if (!check) return output;
+  vector<int> indices;
+  for (int j = 0; j < nw; ++j)
+    if (sensitive[j])
+      indices.push_back(j);
+  if (!indices.empty())
+    refine(ik, zR, indices, output, advanced);
   return output;
 }
 
@@ -591,8 +617,51 @@ void spin_waves::tabulate_ks(int _l1, int _l2, int _l3)
   }
 }
 
-void spin_waves::tabulate_Js()
-{
+namespace {
+// Evaluate cell translations modulo the exact periods. Integer arithmetic
+// gives opposite grid points conjugate phases even on a skew lattice.
+complex grid_phase(int k, int n, int l1, int l2, int l3,
+                   const std::array<int, 3> &shift) {
+  using wide = std::int64_t;
+  const int j = k / l3;
+  auto term = [n](int q, int l, int x) -> wide {
+    return ((wide(q) * x) % l) * (n / l);
+  };
+  wide m = (term(j / l2, l1, shift[0]) + term(j % l2, l2, shift[1]) +
+            term(k % l3, l3, shift[2])) %
+           n;
+  if (2 * m > n)
+    m -= n;
+  if (2 * m < -wide(n))
+    m += n;
+  if (!m)
+    return 1.;
+  if (2 * std::abs(m) == n)
+    return -1.;
+  if (4 * std::abs(m) == n)
+    return m > 0 ? I : -I;
+  const double theta = 2 * pi * double(m) / n;
+  return complex(cos(theta), sin(theta));
+}
+} // namespace
+
+void spin_waves::tabulate_Js() {
+  // Legacy models may contain fractional shifts. Keep the Cartesian
+  // Fourier sum for those, and the direction-dependent Ewald path.
+  vector<std::array<int, 3>> shifts;
+  if (!ew_dipolar) {
+    shifts.reserve(nt);
+    for (const auto &bond : model.exchanges) {
+      if (!bond.index.allFinite() ||
+          !(bond.index.array() == bond.index.array().round()).all()) {
+        shifts.clear();
+        break;
+      }
+      shifts.push_back({int(std::fmod(bond.index.x(), l1)),
+                        int(std::fmod(bond.index.y(), l2)),
+                        int(std::fmod(bond.index.z(), l3))});
+    }
+  }
   tJ_ZZ.resize(nk);
   tJ_PZ.resize(nk);
   tJ_PM.resize(nk);
@@ -608,8 +677,19 @@ void spin_waves::tabulate_Js()
     tJ_PM[ik] = mat::Zero(ns, ns);
     tJ_PP[ik] = mat::Zero(ns, ns);
 
-    for (int alpha = 0; alpha < ns; alpha++)
-    {
+    if (!shifts.empty()) {
+      for (int i = 0; i < nt; ++i) {
+        const auto &e = local_exchanges[i];
+        const int a = e.site1, b = e.site2;
+        const complex s = grid_phase(ik, nk, l1, l2, l3, shifts[i]);
+        tJ_ZZ[ik](a, b) += s * e.t(iZ, iZ);
+        tJ_PZ[ik](a, b) += s * e.t(iP, iZ);
+        tJ_PM[ik](a, b) += s * e.t(iP, iM);
+        tJ_PP[ik](a, b) += s * e.t(iP, iP);
+      }
+      continue;
+    }
+    for (int alpha = 0; alpha < ns; alpha++) {
       for (int beta = 0; beta < ns; beta++)
       {
         tJ_ZZ[ik](alpha, beta) = J(iZ, iZ, alpha, beta, k);
@@ -673,14 +753,11 @@ void spin_waves::tabulate_ham0()
 namespace {
 // A single solve supplies k and -k. The lower grid index is always the
 // representative, preserving the original eigenvector gauge at both points.
-void solve_pair(spin_waves &sw, int k,
-                Eigen::GeneralizedSelfAdjointEigenSolver<mat> &solver)
+template <class values_type, class vectors_type>
+void store_pair(spin_waves &sw, int k, const mat &M, const values_type &values,
+                const vectors_type &vectors)
 {
   const int mk = sw.ineg(k), n = sw.ns;
-  const mat M = sw.tM[k] + sw.tdM[k];
-  solver.compute(sw.eta, M, Eigen::ABx_lx | Eigen::ComputeEigenvectors);
-  const auto &values = solver.eigenvalues();
-  const auto &vectors = solver.eigenvectors();
   sw.tE[k].resize(n);
   sw.tX[k].resize(n, n);
   sw.tY[k].resize(n, n);
@@ -694,21 +771,21 @@ void solve_pair(spin_waves &sw, int k,
   {
     const int pos = n + i, neg = n - 1 - i;
     sw.tE[k][i] = values[pos];
-    const double scale = sqrt(fabs(values[pos]));
-    sw.tX[k].row(i) = scale * vectors.col(pos).head(n).transpose();
-    sw.tY[k].row(i) = scale * vectors.col(pos).tail(n).transpose();
+    const auto scale = std::sqrt(std::abs(values[pos]));
+    sw.tX[k].row(i) = (scale * vectors.col(pos).head(n).transpose()).template cast<complex>();
+    sw.tY[k].row(i) = (scale * vectors.col(pos).tail(n).transpose()).template cast<complex>();
     if (mk != k)
     {
       sw.tE[mk][i] = -values[neg];
-      const double other = sqrt(fabs(values[neg]));
-      sw.tX[mk].row(i) = other * vectors.col(neg).tail(n).adjoint();
-      sw.tY[mk].row(i) = other * vectors.col(neg).head(n).adjoint();
+      const auto other = std::sqrt(std::abs(values[neg]));
+      sw.tX[mk].row(i) = (other * vectors.col(neg).tail(n).adjoint()).template cast<complex>();
+      sw.tY[mk].row(i) = (other * vectors.col(neg).head(n).adjoint()).template cast<complex>();
     }
     // At a time-reversal invariant momentum the positive branch fixes
     // the gauge. Never overwrite it with the negative branch.
 #ifndef NDEBUG
-    const vec v = scale * vectors.col(pos);
-    const vec u = sqrt(fabs(values[neg])) * vectors.col(neg);
+    const vec v = (scale * vectors.col(pos)).template cast<complex>();
+    const vec u = (std::sqrt(std::abs(values[neg])) * vectors.col(neg)).template cast<complex>();
     assert(sw.tE[k][i] >= 0.0 && sw.tE[mk][i] >= 0.0);
     assert(fabs(sw.tE[mk][i] + values[neg]) < tol);
     assert((sw.eta * M * v - sw.tE[k][i] * v).norm() < tol * v.norm());
@@ -718,6 +795,96 @@ void solve_pair(spin_waves &sw, int k,
     assert(abs(v.dot(sw.eta * v) - 1.0) < tol * pow(v.norm(), 2));
 #endif
   }
+  // Exact conjugate partners admit the same gauge. Use it to eliminate
+  // spurious odd contributions when summing over a reciprocal pair.
+  if (mk != k && (sw.tM[mk] + sw.tdM[mk]) == M.conjugate()) {
+    sw.tE[mk] = sw.tE[k];
+    sw.tX[mk] = sw.tX[k].conjugate();
+    sw.tY[mk] = sw.tY[k].conjugate();
+  }
+}
+
+using scalar = std::complex<long double>;
+using wide = Eigen::Matrix<scalar, Eigen::Dynamic, Eigen::Dynamic>;
+
+// The uniform mode sets the susceptibility of the one-point source.
+// A wide factorization alone cannot recover a stiffness already lost
+// when summing rotated bonds. Rebuild the bare uniform matrix from the
+// microscopic exchanges in the same spherical frame as the solver.
+// Respect custom gauges, dipolar terms and externally modified matrices.
+wide uniform_matrix(spin_waves &sw) {
+  const int n = sw.ns;
+  auto original = [&]() -> wide { return sw.tM[0].cast<scalar>(); };
+  if (sw.ew_dipolar || sw.tM[0] != sw.M(0))
+    return original();
+  using axis = Eigen::Matrix<long double, 3, 1>;
+  using frame = Eigen::Matrix<scalar, 3, 3>;
+  vector<frame> axes(n);
+  wide h = wide::Zero(2 * n, 2 * n);
+  for (int i = 0; i < n; ++i) {
+    const mat3 r = rot_to_z_axis(sw.order[i].normalized());
+    const vec3c plus =
+        (r.row(0).transpose() + I * r.row(1).transpose()) / sqrt(2.);
+    if (sw.ep[i] != plus || sw.ez[i] != r.row(2).transpose())
+      return original();
+    const axis z = sw.order[i].cast<long double>().normalized();
+    const auto radius = std::hypot(z.x(), z.y());
+    const axis y =
+        radius == 0 ? axis(0, 1, 0) : axis(-z.y() / radius, z.x() / radius, 0);
+    axes[i].col(iZ) = z.cast<scalar>();
+    axes[i].col(iP) =
+        (y.cross(z).cast<scalar>() + scalar(0, 1) * y.cast<scalar>()) /
+        std::sqrt(2.L);
+    axes[i].col(iM) = axes[i].col(iP).conjugate();
+    h(i, i) = sw.local_fields[i][iZ];
+  }
+  for (int l = 0; l < sw.nt; ++l) {
+    const auto &b = sw.model.exchanges[l];
+    const int i = b.site1, j = b.site2;
+    const frame t = axes[i].transpose() * b.t.cast<scalar>() * axes[j];
+    h(i, i) -= t(iZ, iZ);
+    h(i, j) += t(iP, iM);
+    if (sw.local_exchanges[l].t(iP, iP) != complex{})
+      h(i, n + j) += t(iP, iP);
+  }
+  h.bottomRightCorner(n, n) = h.topLeftCorner(n, n).transpose();
+  h.bottomLeftCorner(n, n) = h.topRightCorner(n, n).adjoint();
+  h *= static_cast<long double>(sw.S);
+  // Legacy callers can also supply their own Fourier tables.
+  if (!h.cast<complex>().isApprox(sw.tM[0],
+                                  64 * std::numeric_limits<double>::epsilon()))
+    return original();
+  return h;
+}
+
+void solve_pair(spin_waves &sw, int k,
+                Eigen::GeneralizedSelfAdjointEigenSolver<mat> &solver) {
+  const mat M = sw.tM[k] + sw.tdM[k];
+  solver.compute(sw.eta, M, Eigen::ABx_lx | Eigen::ComputeEigenvectors);
+  // A small energy on the scale of a matrix element signals possible
+  // cancellation between the normal and anomalous blocks. At a decade of
+  // separation a squared mode energy can already lose two decimal digits.
+  // Recompute only these pairs, normalizing before rounding to FP64.
+  if constexpr (std::numeric_limits<long double>::digits >
+                std::numeric_limits<double>::digits) {
+    if (solver.eigenvalues().cwiseAbs().minCoeff() <
+        .1 * M.cwiseAbs().maxCoeff()) {
+      Eigen::GeneralizedSelfAdjointEigenSolver<wide> precise;
+      wide input = k == 0 ? uniform_matrix(sw) : sw.tM[k].cast<scalar>();
+      input += sw.tdM[k].cast<scalar>();
+      // A barely positive FP64 input can be singular on reassembly.
+      // Never pass a non-positive metric to the generalized solver.
+      if (k == 0 && Eigen::LLT<wide>(input).info() != Eigen::Success)
+        input = M.cast<scalar>();
+      precise.compute(sw.eta.cast<scalar>(), input,
+                      Eigen::ABx_lx | Eigen::ComputeEigenvectors);
+      if (precise.info() == Eigen::Success) {
+        store_pair(sw, k, M, precise.eigenvalues(), precise.eigenvectors());
+        return;
+      }
+    }
+  }
+  store_pair(sw, k, M, solver.eigenvalues(), solver.eigenvectors());
 }
 } // namespace
 

@@ -45,10 +45,11 @@ longitudinal two-magnon continuum over the grid points in each
 experimental window, then weights the three domains equally.
 The mixed channel vanishes for this state.
 
-On the website, run the linear example first. Choose **Calculation →
-Measurement → Solver settings → Use quartic settings** and run again.
-For the same 12³ grid in notebook 07, use `solve(12, .1)`. The Z domain
-has a gap of 0.655303 meV at cubic (001). On the website, select
+On the website, open **K₂IrCl₆** and run the default path. The example
+starts with **Quartic** enabled, pinning off and an initial shift of
+0.1 meV. For the same 12³ grid in notebook 07,
+use `solve(12, .1)`. The Z domain has a gap of 0.655303 meV at cubic
+(001). On the website, select
 **Calculation → Measurement → Domains → Domain average**
 and run again. The X and Y domains each have a lowest energy of
 0.906160 meV there. The three grids share 31 points along the website

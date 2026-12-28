@@ -32,6 +32,7 @@ struct spin_waves {
   bool no_decay;
   bool classical = false;
   bool observation_window = false;
+  bool refine_green = false;
 
   rng_t rng;
   

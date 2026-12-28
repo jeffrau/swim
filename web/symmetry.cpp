@@ -2,6 +2,7 @@
 #include <nlohmann/json.hpp>
 #include "../symmetry/detail.hpp"
 #include <Eigen/LU>
+#include <climits>
 
 namespace sy = swim::symmetry;
 using namespace sy;
@@ -18,17 +19,18 @@ template<class V,class F> json list(const V &values,F f) {
   for(const auto &v:values) out.push_back(f(v));
   return out;
 }
-int integer(const json &v) {
-  if(!v.is_number_integer()||std::abs(v.get<double>())>1.e8) throw error("index","Expected an integer index");
+constexpr int image_limit=100000000;
+int integer(const json &v,int limit=image_limit) {
+  if(!v.is_number_integer()||std::abs(v.get<double>())>limit) throw error("index","Expected an integer index");
   return v.get<int>();
 }
 vector coords(const json &v) {
   if(!v.is_array()||v.size()!=3) throw error("coordinates","Expected three coordinates");
   return {v[0].get<double>(),v[1].get<double>(),v[2].get<double>()};
 }
-sy::index shift(const json &v) {
+sy::index shift(const json &v,int limit=image_limit) {
   if(!v.is_array()||v.size()!=3) throw error("shift","Expected three lattice indices");
-  return {integer(v[0]),integer(v[1]),integer(v[2])};
+  return {integer(v[0],limit),integer(v[1],limit),integer(v[2],limit)};
 }
 matrix read(const json &v) {
   if(!v.is_array()||v.size()!=3) throw error("matrix","Expected three matrix rows");
@@ -38,7 +40,31 @@ matrix read(const json &v) {
 }
 json mapped(const member &m) { return {{"i",m.site},{"shift",idx(m.shift)}}; }
 json link(const bond &b) { return {{"a",b.a},{"b",b.b},{"shift",idx(b.shift)}}; }
-bond parse_link(const json &j) { return {integer(j.at("a")),integer(j.at("b")),shift(j.at("shift"))}; }
+bond parse_link(const json &j,int limit=image_limit) {
+  return {integer(j.at("a"),limit),integer(j.at("b"),limit),shift(j.at("shift"),limit)};
+}
+json supercell_request(const json &q) {
+  std::vector<vector> positions,waves;
+  std::vector<bond> links;
+  for(auto key:{"positions","links","q"})
+    if(q.contains(key)&&!q.at(key).is_array()) throw error(key,"Expected an array");
+  if(q.contains("positions")) for(auto &p:q.at("positions")) positions.push_back(coords(p));
+  if(q.contains("links")) for(auto &b:q.at("links")) links.push_back(parse_link(b,INT_MAX));
+  if(q.contains("q")) for(auto &k:q.at("q")) waves.push_back(coords(k));
+  if(q.contains("transform")!=waves.empty()) throw error("q","Supply a transform or ordering vectors");
+  if(!q.contains("max_cells")) throw error("max_cells","Specify the available number of cells");
+  Eigen::Matrix3i transform=Eigen::Matrix3i::Identity();
+  if(q.contains("transform")) {
+    const auto &t=q.at("transform");
+    if(!t.is_array()||t.size()!=3) throw error("transform","Expected three integer rows");
+    for(int i=0;i<3;++i) transform.row(i)=shift(t[i],INT_MAX);
+  }
+  const auto s=sy::supercell(integer(q.at("dimension")),read(q.at("vectors")),positions,links,
+                             waves,transform,integer(q.at("max_cells"),INT_MAX));
+  return {{"transform",mat(s.transform.cast<double>())},{"vectors",mat(s.vectors)},
+          {"translations",list(s.translations,idx)},{"positions",list(s.positions,vec)},
+          {"offsets",list(s.offsets,idx)},{"links",list(s.links,link)},{"phases",s.phases}};
+}
 json basis(const tensor_basis &b) {
   auto out=json::array();
   for(size_t i=0;i<b.labels.size();++i)
@@ -103,15 +129,18 @@ json orbits(const std::vector<seed> &ss) {
     })}};
   });
 }
+json operations(const std::vector<operation> &ops) {
+  return list(ops,[](const operation &op)->json{
+    return {{"r",mat(op.r)},{"w",mat(op.w)},{"t",vec(op.t)},
+            {"sites",list(op.sites,mapped)},{"spin",list(op.spin,mat)}};
+  });
+}
 json description(const crystal &c) {
   const auto &info=c.info();
   return {{"group_number",info.number},{"dimension",info.dimension},{"hall",info.hall},{"hm",info.hm},
           {"vectors",mat(c.vectors)},{"conventional",mat(c.conventional)},
           {"from_conventional",mat(c.from_conventional)},{"origin",vec(c.frame.origin)},
-          {"operations",list(c.operations,[](const operation &op)->json{
-            return {{"r",mat(op.r)},{"w",mat(op.w)},{"t",vec(op.t)},
-                    {"sites",list(op.sites,mapped)},{"spin",list(op.spin,mat)}};
-          })}};
+          {"operations",operations(c.operations)}};
 }
 json bonds(const crystal &c,const json &requests,bool stored) {
   json result=json::array();
@@ -186,16 +215,28 @@ json domains(const json &q,const std::string &kind) {
     return result;
   }
   auto d=domain_orbit(h,tol);
+  const matrix a=h.vectors.transpose(),inv=a.inverse();
+  auto image=[](const site_mapping &m)->json{
+    return {{"r",mat(m.rotation)},{"translation",vec(m.translation)},{"fixed",m.fixed},
+            {"opposite",m.opposite},{"sites",list(m.sites,mapped)},{"spin",list(m.spin,mat)}};
+  };
   return {{"representatives",d.representatives},{"zero_field",d.zero_field},
           {"chemical_vectors",mat(d.chemical_vectors)},{"translations",list(d.translations,vec)},
-          {"operations",list(d.operations,[](const mapping &m)->json{
-            return {{"r",mat(m.rotation)},{"translation",vec(m.translation)},{"fixed",m.fixed},
-                    {"opposite",m.opposite},{"sites",list(m.sites,mapped)},{"spin",list(m.spin,mat)}};
+          {"operations",list(d.operations,[&](const mapping &m){
+            auto result=image(m);
+            result["preserves_cell"]=detail::preserves_translations(inv*m.rotation*a,h.dimension,tol);
+            result["opposite_mapping"]=m.opposite_mapping?image(*m.opposite_mapping):json(nullptr);
+            return result;
           })}};
 }
 json request(const json &q) {
   if(integer(q.at("version"))!=1) throw error("version","Unsupported symmetry protocol");
   auto kind=q.at("op").get<std::string>();
+  if(kind=="supercell") return supercell_request(q);
+  if(kind=="spiral_rotations") {
+    auto phases=q.at("phases").get<std::vector<std::vector<double>>>();
+    return list(spiral_rotations(phases,coords(q.at("axis"))),mat);
+  }
   if(kind=="group_index") return group_index();
   if(kind=="project"||kind=="evaluate"||kind=="image_basis") {
     bond_orbit orbit;
@@ -226,6 +267,11 @@ json request(const json &q) {
     return orbits(c.identify(positions));
   }
   c.set_orbits(seeds(q));
+  if(kind=="supercell_operations") {
+    std::vector<vector> positions;
+    for(auto &p:q.at("positions")) positions.push_back(coords(p));
+    return operations(detail::supercell_operations(c,read(q.at("vectors")),positions));
+  }
   if(kind=="bond_orbits"||kind=="tensor_basis") return bonds(c,q.at("bonds"),false);
   if(kind!="expand_orbits") throw error("op","Unknown symmetry request");
   auto result=description(c);

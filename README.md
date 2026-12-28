@@ -4,7 +4,7 @@ Swim calculates magnon energies, linewidths and neutron scattering
 intensities in ordered magnets at zero and finite temperature. It uses
 linear and nonlinear spin-wave theory and runs on CPUs and NVIDIA GPUs.
 
-[What's new in Swim 0.4.0](docs/releases.md)
+[What's new in Swim 0.5.0](docs/releases.md)
 
 [Open Swim](https://jeffrau.github.io/swim/) to build a model
 and plot a spectrum in your browser. No installation is needed.
@@ -82,6 +82,8 @@ non_spin_flip = saved.nsf(axis).values
 
 ## More examples
 
+- [Find the triangular 120° order and construct its magnetic supercell](spinwaves/README.md#find-the-triangular-order)
+- [Identify a soft mode and its symmetry](spinwaves/README.md#which-mode-softens)
 - [Find harmonic modes between grid points and calculate ordered moments](spinwaves/README.md#harmonic-modes-between-grid-points)
 - [Compare linear and nonlinear spin waves in an antiferromagnetic chain](examples/linear.py)
 - [Plot momentum planes and powder spectra](spinwaves/README.md)

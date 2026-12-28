@@ -28,12 +28,12 @@ struct state {
         string diagrams = "auto", bool linear = false, string self_consistent = "",
         double mu = 0., double mixing = .5, double mf_tol = 1.e-8, int mf_iter = 1000,
         string quartic_sum = "auto", string statistics = "quantum",
-        string broadening = "legacy") {
+        string broadening = "legacy", bool refine_green = false) {
     py::gil_scoped_release release;
     validate_exchanges(model.h);
     swim::settings options{l, spin, threads, pinning, dipolar, ew_lambda, ew_cutoff,
                              temperature, diagrams, linear, self_consistent, mu, mixing, mf_tol,
-                             mf_iter, quartic_sum, statistics, broadening};
+                             mf_iter, quartic_sum, statistics, broadening, refine_green};
     solver = std::make_unique<swim::solver>(model.h, model.order, options);
   }
 
@@ -86,6 +86,16 @@ struct state {
 
   mat3c harmonic_structure_factor(vec3 q, vec3 approach) {
     return locked([&](auto &s) { return s.harmonic_structure_factor(q, approach); });
+  }
+
+  auto stability(grid q, vec3 approach, const string &name) {
+    swim::stability_level level;
+    if(name=="harmonic") level=swim::stability_level::harmonic;
+    else if(name=="quartic") level=swim::stability_level::quartic;
+    else if(name=="dressed") level=swim::stability_level::dressed;
+    else throw std::invalid_argument("Choose harmonic, quartic or dressed stiffness");
+    auto r=locked([&](auto &s){return s.stability(q,level,approach);});
+    return py::make_tuple(std::move(r.eigenvalues),std::move(r.eigenvectors),std::move(r.nambu));
   }
 
   auto quasiparticles(grid q, vec3 approach, double delta) {
@@ -197,13 +207,13 @@ PYBIND11_MODULE(SW_MODULE, m) {
     .def_property_readonly("frequencies", &energy_selection::frequencies);
   py::class_<state>(m,"state",py::module_local())
     .def(py::init<model_input,double,grid,int,double,bool,double,int,double,string,bool,
-                  string,double,double,double,int,string,string,string>(),
+                  string,double,double,double,int,string,string,string,bool>(),
          py::arg("model"), py::arg("spin"), py::arg("grid"), py::arg("threads"),
          py::arg("pinning"), py::arg("dipolar"), py::arg("ew_lambda"), py::arg("ew_cutoff"),
          py::arg("temperature") = 0., py::arg("diagrams") = "auto", py::arg("linear") = false,
          py::arg("self_consistent") = "", py::arg("mu") = 0., py::arg("mixing") = .5,
          py::arg("mf_tol") = 1.e-8, py::arg("mf_iter") = 1000, py::arg("quartic_sum") = "auto",
-         py::arg("statistics") = "quantum", py::arg("broadening") = "legacy")
+         py::arg("statistics") = "quantum", py::arg("broadening") = "legacy", py::arg("refine_green") = false)
     .def_property_readonly("diagram_path", [](state &s) {
       return s.locked([](auto &solver) { return solver.diagram_path(); });
     })
@@ -214,8 +224,15 @@ PYBIND11_MODULE(SW_MODULE, m) {
     .def("site_averages", &state::site_averages)
     .def("perturbative_averages", &state::perturbative_averages)
     .def("convergence", &state::convergence)
+    .def("preserves_quartic", [](state &s,const Eigen::Matrix3i &action,const vector<int> &sites,
+                                 const vector<Eigen::Vector3i> &offsets,const vector<mat3> &spin,double tolerance) {
+      return s.locked([&](auto &solver) {
+        return solver.preserves_quartic(action,sites,offsets,spin,tolerance);
+      });
+    })
     .def("modes", &state::modes)
     .def("harmonic_structure_factor", &state::harmonic_structure_factor)
+    .def("stability", &state::stability)
     .def("quasiparticles", &state::quasiparticles)
     .def("self_energy", &state::self_energy)
     .def("berry_curvature", &state::berry_curvature)

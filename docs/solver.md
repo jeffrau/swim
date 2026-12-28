@@ -62,6 +62,139 @@ on an instance. The returned spectra own their arrays.
   density-of-states bins in `dos` and on-shell `shifts`.
 - `swim::solver::backend()` reports `cpu`, `cuda` or `wasm`.
 
+### Soft modes and numerical precision
+
+Near a soft mode, small changes in the input or the self-energy can
+produce a much larger change in the response. Both CPU and CUDA builds
+use double precision for ordinary frequency sweeps and saved spectra.
+CUDA kernels also use double precision.
+
+During preparation the host can repeat a sensitive harmonic eigensolve
+in `long double` where this gives extra precision. Swim normalizes the
+spin directions and the refined eigenvectors before rounding to double
+precision. This preparation and the compensated sum for the
+[one-point correction](#site-averages) run automatically. For finite-range
+exchange with integer cell shifts, Swim reduces the shifts modulo the
+grid periods before evaluating Fourier phases. Fractional shifts and
+Ewald sums use Cartesian phases.
+
+**Green function refinement is off by default.** To check a sharp
+resonance, set `options.refine_green = true` on `swim::settings` before
+constructing the solver. In Python use `sw.calculation(model, refine_green=True)`.
+The command-line flag is `-refine_green`. See the [comparison at Γ](../spinwaves/README.md#check-a-soft-mode).
+
+For cubic diagrams with coupled particle and hole blocks, this option
+checks how strongly the Green function amplifies roundoff in the
+self-energy. At sensitive frequencies the host sums the signed
+two-particle poles again with compensated addition and inverts the
+matrix in `long double`. This can cost extra CPU time even with CUDA.
+With `refine_green = false` the solver skips this check entirely.
+Linear and self-consistent quartic calculations omit cubic diagrams
+and need no Green function refinement.
+
+Neither setting changes the grid, pinning, linewidth or numerical
+tolerances. A singular harmonic mode can still require explicit pinning.
+
+Swim imposes no rotational symmetry on directly calculated spectra.
+To check a rotation, evaluate each physical Q directly, rotate the
+tensor and compare real and imaginary parts separately. Small differences
+can persist even with refinement because the input exchanges and spin
+directions have finite precision.
+
+For example, on a 12 × 12 triangular grid the zero-frequency TT tensor
+at reduced Γ was checked at six rotations of the same physical Q.
+The largest component difference under rotation was about 1.29 × 10⁻¹¹
+with `refine_green=True` and 1.28 × 10⁻¹¹ in a separate 56-digit
+calculation of the same stored model. At each Q the two calculations
+agreed to within 7.38 × 10⁻¹² in absolute value. These figures apply
+to this particular model and grid.
+
+## Ordering wavevectors and stability
+
+Two free functions in `<swim/solver.hpp>` let you inspect a model before
+constructing a solver. Both return `swim::order_spectrum` and accept
+zero and negative eigenvalues.
+
+```cpp
+#include <swim/solver.hpp>
+#include <cmath>
+#include <iostream>
+
+int main() {
+  heisenberg_model model;
+  model.cell = unit_cell(vec3(1,0,0), vec3(0,1,0));
+  model.cell.add_site(vec3::Zero());
+  model.fields = {vec3::Zero()};
+  for (auto bond : neighbours(model.cell, 1)) {
+    auto term = bond_to_term<mat3>(bond, mat3::Identity());
+    model.exchanges.push_back(term);
+    model.exchanges.push_back(conjugate(term));
+  }
+
+  swim::settings options;
+  options.size = {6, 8, 1};
+  options.spin = .5;
+  const auto lt = swim::luttinger_tisza(model, options);
+  const auto trial = swim::classical_stability(model, {vec3(0,0,1)}, options);
+  const int k = 3*8 + 4;  // (1/2, 1/2, 0) in reciprocal lattice units
+  std::cout << lt.eigenvalues(k,0) << ' ' << trial.eigenvalues(k,0) << '\n';
+
+  const double half_pi = std::acos(0.);
+  matd momenta(2, 3);
+  momenta <<  half_pi, 2*half_pi, 0,
+             -half_pi, 2*half_pi, 0;
+  const auto exchange = swim::luttinger_tisza(model, options, momenta);
+  const auto tilt = swim::classical_stability(model, {vec3(0,0,1)}, options, momenta);
+  std::cout << exchange.eigenvalues(0,0) << ' ' << tilt.eigenvalues(0,0) << '\n';
+}
+```
+
+The first line prints `-4 -2`. The square antiferromagnet favours the
+Néel wavevector. The aligned trial spins have zero torque, yet a
+staggered tilt lowers their energy. The second line prints `-2 -1.5`
+at (π/2, π, 0), between points of the 6 × 8 grid.
+
+- `swim::luttinger_tisza(model, options, vectors, approach)` diagonalizes
+  the exchange kernel without S². Each effective field
+  `model.cell.frames[i].transpose() * model.fields[i]` must vanish.
+  For n sites there are B = 3n components in site order (x₁, y₁, z₁, x₂, …).
+  Check the spin length at each site when using a mode to construct an order.
+- `swim::classical_stability(model, order, options, vectors, approach)`
+  takes one unit direction per site in solver spin coordinates. It returns
+  the classical angular Hessian, including exchange with S² and fields with S.
+  Check the rows of `torque` first. Each is the unit direction crossed with
+  the energy gradient. At a stationary order, the Hessian equals S times
+  the unpinned harmonic stiffness. Its eigenvalues measure energy curvature.
+  The B = 2n rows of `axes` give the transverse unit vectors in component
+  order (x₁, …, xₙ, y₁, …, yₙ). Both `axes` and `torque` are empty for
+  Luttinger–Tisza.
+
+Both calls accept an overload with `const matd &momenta` immediately
+after `options`. Supply one or more finite Cartesian wavevectors as rows
+of three components, in radians per model length. The output keeps
+the input row order and ignores `options.size`. See the Python
+[continuous minimum search](python.md#refine-an-ordering-wavevector)
+for refinement with SciPy.
+
+Without `momenta`, set `options.size` for the unshifted grid. It defaults
+to `{1, 1, 1}` and unused directions must have length one. For a grid
+of size (L₁, L₂, L₃), row `k = (i*L2 + j)*L3 + l` corresponds to the
+grid point (i, j, l).
+
+All overloads use `options.threads` on the CPU and require positive
+`spin` and zero `pinning`. The trailing arguments default to `vectors=true`
+and `approach=vec3::Zero()`. With `options.dipolar=true`, supply a nonzero
+Cartesian approach whenever a requested momentum is a reciprocal image
+of Γ, including Γ itself. The order's energy gradient uses the uniform
+interaction.
+
+Row k holds the Cartesian wavevector in `q` and B ascending values in
+`eigenvalues`. Row `k*B + b` of `eigenvectors` holds the normalized
+complex amplitudes of mode b. Multiply by exp(+i q·R) for cell translation
+R, without a basis-site phase. Set `vectors=false` to leave this matrix
+empty. See the [Python examples](python.md#ordering-wavevectors-and-stability)
+for finding minima and projecting onto spin patterns.
+
 ## Standalone crystal symmetry
 
 The C++17 library `swim::symmetry` builds crystals, constrains the
@@ -106,6 +239,8 @@ int main() {
     for (std::size_t i = 0; i < bonds.members.size(); ++i)
         h.add_exchange(bonds.members[i].link, tensors[i]);
 
+    auto group = sy::little_group(h, sy::vector::Zero());
+    std::cout << group.size() << '\n';  // 48 operations at Γ
     auto orbit = sy::domain_orbit(h);
     std::cout << h.positions.size() << ' ' << h.exchanges.size() << ' '
               << orbit.operations.size() << '\n';  // 4 24 48
@@ -132,6 +267,12 @@ and `h.time` for doublets with mixed time-reversal parities.
   and the indices of the distinct orientations of `h.order` in
   `orbit.representatives`. `sy::preserves(h, rotation, tolerance)`
   checks one Cartesian operation. Both default to `1.e-7`.
+- `sy::little_group(h, q, tolerance)` returns a `std::vector<sy::mapping>`
+  of unitary Hamiltonian operations preserving the supplied cell and q
+  modulo reciprocal periods. Supply q in **primitive reciprocal coordinates**.
+  The tolerance defaults to `1.e-7`. The order does not restrict this group.
+  Distinct translations can share the same rotation. Use `sites[i].site`,
+  `sites[i].shift` and `spin[i]` to [transform a Fourier amplitude](symmetry.md#little-groups-and-spin-patterns).
 - `sy::recover(h, spin_axes, tolerance)` searches for a compatible
   crystal in the given primitive basis. The defaults are the identity
   and `1.e-8`. See [Crystal symmetry](python.md#crystal-symmetry) for
@@ -194,6 +335,84 @@ and columns (−, +, z). `sy::cartesian(s)` requires a real Cartesian
 result. See [signed coefficients](symmetry.md#signed-spherical-coefficients)
 for the signs and factors of two and the [standalone example](../examples/symmetry.cpp)
 for constructing the full Hamiltonian.
+
+### Magnetic supercells
+
+`swim::symmetry::supercell` returns a `supercell_data` layout. Link to
+`swim::symmetry` and include `<swim/symmetry.hpp>`. C++ takes wavevectors
+in **primitive reciprocal coordinates**. [Python](python.md#magnetic-supercells)
+takes the model's `hkl` coordinates and converts them before calling C++.
+
+```text
+sy::supercell(dimension, vectors, fractional_positions, links, q,
+              transform = Eigen::Matrix3i::Identity(), max_cells = 2147483647)
+```
+
+- `dimension` is 1, 2 or 3. `vectors` is a nonsingular 3 × 3 matrix of
+  Cartesian lattice rows. Supply a complete basis even for a layer or
+  chain. Positions are fractional in this basis.
+- `links` lists the parent bonds. Each `sy::bond` gives two zero-based
+  site indices and a three-integer shift in the parent cell.
+- For commensurate waves, pass a vector of primitive reciprocal triples
+  as `q` and leave `transform` at identity. A parent translation `t`
+  belongs to the new lattice if its dot product with each wavevector
+  is an integer.
+  For Cartesian Q in radians per length, multiply the column Q by
+  `vectors` and divide by 2π to get primitive coefficients.
+- For a chosen cell, pass an empty `q` and a nonsingular integer
+  `transform`. Each row specifies a new translation in the parent basis.
+  Leave inactive axes unchanged and all inactive wavevector and bond
+  shift components zero.
+- `max_cells` limits the number of copies. A singular transform, a
+  period that cannot be resolved, or a size beyond the limit or index
+  range raises `sy::error`.
+
+This example builds the two-site square Néel cell and a six-site rectangle.
+
+```cpp
+#include <swim/symmetry.hpp>
+#include <iostream>
+
+namespace sy = swim::symmetry;
+
+int main() {
+    const sy::matrix vectors = sy::matrix::Identity();
+    const std::vector<sy::vector> sites = {{0, 0, 0}};
+    const std::vector<sy::bond> links = {{0, 0, {1, 0, 0}}, {0, 0, {0, 1, 0}}};
+    const auto neel = sy::supercell(2, vectors, sites, links, {{.5, .5, 0}});
+    std::cout << neel.positions.size() << ' ' << neel.phases[1][0] << '\n';  // 2 0.5
+
+    const sy::vector spin(.6, 0, .8);
+    const auto rotations = sy::spiral_rotations(neel.phases, {0, 0, 1});
+    const sy::vector second = rotations[1] * spin;
+    std::cout << second.x() << ' ' << second.z() << '\n';  // -0.6 0.8
+
+    Eigen::Matrix3i rows = Eigen::Matrix3i::Identity();
+    rows.diagonal() << 2, 3, 1;
+    const auto box = sy::supercell(2, vectors, sites, links, {}, rows);
+    std::cout << box.positions.size() << ' ' << box.links.size() << '\n';  // 6 12
+}
+```
+
+The new direct rows are `out.transform.cast<double>() * vectors`.
+`out.translations[c]` identifies copy c in parent lattice steps.
+`out.phases[c][k]` is its phase for wave k in cycles modulo one.
+For n parent sites, entry `c*n + i` in `out.positions` is the wrapped
+fractional position of site i in copy c. `out.offsets` gives the
+new-cell translations removed during wrapping. Inactive coordinates
+stay unwrapped.
+
+`out.links` follows the same copy order, with the original link order
+inside each copy. Reuse the corresponding exchange tensor for every
+image. Each supplied direction appears once per copy. When assembling
+a Hamiltonian, copy the frames and fields and supply the magnetic order.
+
+For a single ordering wave, `sy::spiral_rotations(out.phases, axis)`
+returns one 3 × 3 rotation per copy. Each phase row must contain one
+value in [0, 1) in cycles. The library normalizes the finite, nonzero
+axis in solver spin coordinates. Multiply every parent spin column by
+`rotations[c]` to seed copy c. This rotates through 2π times the phase
+and preserves the component along the axis, including at period two.
 
 ## Frequency samples and energy bands
 
@@ -377,6 +596,43 @@ original quadratic Hamiltonian. Continuous `modes`, `harmonic_structure_factor`,
 thermodynamics and transport use the original harmonic Hamiltonian.
 See the [Python example](python.md#quartic-self-consistency).
 
+### Checking a quartic symmetry
+
+[Python symmetry reuse](python.md#symmetry-reuse) can avoid equivalent
+momentum solves in selected energy cuts. A self-consistent calculation
+also checks the converged quartic correction on the entire internal grid.
+
+For the square ferromagnet above, a quarter turn about z maps the only
+site to itself with zero cell shift. The grid indices are rows and the
+spins are columns.
+
+```cpp
+Eigen::Matrix3i action;
+action <<  0, 1, 0,
+          -1, 0, 0,
+           0, 0, 1;
+const mat3 rotate = action.transpose().cast<double>();
+const bool valid = sc.preserves_quartic(
+    action, {0}, {Eigen::Vector3i::Zero()}, {rotate}, 2.e-12);  // true
+```
+
+`solver.preserves_quartic(action, sites, offsets, spin, tolerance)`
+requires a non-dipolar quartic solver. It prepares the
+converged state as needed. The caller first verifies the Hamiltonian,
+ordered state and integer action on the grid.
+
+- `action` is an `Eigen::Matrix3i`. A row of grid indices k maps to
+  `k * action` modulo the three grid lengths.
+- `sites[i]` is the target site of parent site i. The `vector<int>` must
+  be a permutation. `offsets[i]` is its `Eigen::Vector3i` cell shift
+  and `spin[i]` its `mat3` transformation in solver spin coordinates.
+- The last argument is a tolerance strictly between zero and one.
+  Python passes `2.e-12`. The check includes translation phases and
+  the change of transverse spin axes at each site.
+
+A false result rules out that operation for reuse. The Python measurement
+layer handles the cache, transformed responses and solve counts.
+
 ### Quartic contraction
 
 `swim::settings::quartic_sum` selects how to evaluate H₄. Leave it at
@@ -431,6 +687,52 @@ These C++ and Python calls use the order and temperature of the calculation.
 The harmonic operations run on the host with either backend. The direct
 self-energies and mode shifts use the selected nonlinear backend.
 
+### Static stiffness
+
+With the [square-lattice solver](#c) above, compare the bare and
+interacting stiffness at Γ. Both minima are 0.5 in this example.
+
+```cpp
+using level = swim::stability_level;
+const swim::grid k{0, 0, 0};
+const auto bare = solver.stability(k, level::harmonic);
+const auto response = solver.stability(k);  // level::automatic
+std::cout << bare.eigenvalues[0] << ' ' << response.eigenvalues[0] << '\n';
+```
+
+`solver.stability(indices, level, approach)` accepts one integer grid
+index per axis, wrapped periodically. The third argument defaults to
+`vec3::Zero()`. For dipolar Γ supply a nonzero Cartesian approach.
+Check convergence in `ew_cutoff` when comparing the reciprocal images
+of q and −q.
+
+`swim::stability_level::automatic` selects `harmonic` for linear runs,
+`quartic` for quartic self-consistency and `dressed` otherwise.
+
+- `harmonic` works even at a saddle or a zero mode and is the only choice
+  for linear runs. At zero pinning, multiplying its transverse matrix by
+  S gives the [classical angular Hessian](#ordering-wavevectors-and-stability).
+- In ordinary nonlinear runs `quartic` adds H₄ once and `dressed` includes
+  the active cubic bubble and tadpole as well. Both need a valid harmonic
+  reference. With quartic iteration both give the converged H₂ + H₄
+  stiffness and omit H₃.
+
+The solver assembles the static inverse response at zero Matsubara
+frequency, including the thermal derivative at degeneracy. No spectral
+width enters. For n sites, `swim::stiffness_data` contains
+
+- `nambu`, the 2n × 2n matrix −G(0)⁻¹ in the (a_q, a†_−q) basis,
+  and `matrix`, its unitary transform to transverse x then y coordinates.
+- `eigenvalues` in ascending order and normalized rows of `eigenvectors`
+  from the ordinary Hermitian problem for `matrix`, without the bosonic
+  metric. A negative value signals a static instability in this approximation.
+- `axes`, the 2n transverse unit vectors in solver coordinates, and
+  `distortions` and `moments`, each with 2n mode rows and 3n site-major
+  xyz columns. The latter includes the site moment frames.
+
+See the [Python reference](python.md#static-stiffness) for scans,
+projections and symmetry sectors.
+
 ### Harmonic modes
 
 ```cpp
@@ -476,9 +778,15 @@ This call averages over the internal momentum grid. For dipoles call
 `longitudinal` = S − ⟨a†a⟩, `fraction` = `longitudinal` / S,
 `one` = ⟨a⟩ and `pair` = ⟨aa⟩. The last two are complex. The cubic
 correction `one` contributes to the transverse spin and vanishes in
-linear and quartic modes. Rows of `spin` give the ordered spin in the model's local
-coordinates. Rows of `moment` give the Cartesian moment after applying
-the site's frame. See [`calc.site_averages`](python.md#site-averages).
+linear and quartic modes. Swim forms the particle and hole source
+products in complex `long double` and sums them over the grid with
+compensated addition. It then solves the static response once at Γ.
+This lets nearly cancelling terms combine before a large susceptibility
+amplifies their rounding errors.
+
+Rows of `spin` give the ordered spin in the model's local coordinates.
+Rows of `moment` give the Cartesian moment after applying the site's frame.
+See [`calc.site_averages`](python.md#site-averages).
 
 ### Perturbative averages
 
@@ -679,6 +987,42 @@ and the compass-model gap. For standard command-line spectra, use
 
 ## Swim website
 
+### Magnetic supercells on the website
+
+Open **Lattice → Supercell** to preview the cell and initial spins.
+
+- **Repeats** is the default. It repeats the current cell and spin
+  directions along the primitive axes.
+- **Matrix** in two or three dimensions takes integer rows in the
+  current direct basis. The square-lattice rows (1, 1) and (−1, 1)
+  give two copies with the original spin directions.
+- **Ordering vector** takes k in primitive reciprocal units. With one
+  vector of period two the editor reverses the entire translated spin.
+  For longer periods it converts the laboratory axis (initially +y)
+  to solver spin coordinates and rotates each copy by 2π k·T.
+  These directions are starting values for editing or minimization.
+- Use **+** to enter several vectors. They determine the smallest common
+  cell. For example, (½, 0) and (0, ⅓) give six copies. The editor copies
+  the original order. Set the desired directions in **Sites**.
+
+**Apply supercell** remaps bonds and copies the frames and fields.
+In **Symmetry** mode the **Parent cell** retains the space or layer
+group, Wyckoff positions and independent exchanges. Edit a coefficient
+once to update all its images. **Magnetic cell** shows the enlarged
+translations. In **Sites** you can change each copy's spin direction
+and local field independently. To break the parent constraints on the
+bonds, switch to **Unconstrained**.
+
+Paths and HKL planes keep their physical momenta. The solver grid length
+stays the same. Review the domain populations if the orbit changes.
+**Undo** restores the original model and plan.
+
+See the version 1 browser requests for the
+[geometry](symmetry.md#request-a-magnetic-supercell) and
+[parent operations](symmetry.md#parent-operations-in-a-magnetic-cell).
+The [Python export](python.md#python-scripts-from-the-website) uses
+[`model.supercell`](python.md#magnetic-supercells) to repeat the parent.
+
 ### Magnetic domains on the website
 
 Open **Model → Magnetic order → Domains** to inspect the orientations
@@ -726,17 +1070,32 @@ and run history retain the domain settings. For Python, see
 
 ### Quartic iteration on the website
 
-In [Swim](https://jeffrau.github.io/swim/), choose **Calculation →
-Measurement → Nonlinear**. Under **Solver settings**, set **Self-consistency**
-to **Quartic**. Every example opens with iteration off. Switching to
-**Linear** turns it off again. Paths, planes and powder averages all
-support iteration at zero and positive temperature.
+In [Swim](https://jeffrau.github.io/swim/), open **Calculation → Measurement**
+and choose **Nonlinear** under **Spin waves**. For eligible models, the
+**Self-consistency** switch appears directly below. It starts at **Off**
+except in the [K₂IrCl₆ example](#compare-notebook-07).
+Select **Quartic** to reveal the four controls. Switching to **Linear**
+turns iteration off again. Paths, planes and powder averages all support
+iteration at zero and positive temperature.
+
+| Website control | Default | [Python `solver` key](python.md#quartic-self-consistency) |
+| --- | --- | --- |
+| Max iterations | 1000 | `quartic_max_iter` |
+| Initial shift μ | 0 meV | `initial_shift` |
+| Mixing | 0.5 | `mixing` |
+| Tolerance | 10⁻⁸ meV | `quartic_tol` |
+
+The shift initializes the iteration and drops out of the converged
+equations. K₂IrCl₆ starts with **Quartic** enabled and a 0.1 meV initial shift.
 
 The website checks each active bond for three-boson terms in both
 directions. For spins nᵢ and nⱼ it requires Jᵢⱼ nⱼ parallel to nᵢ and
 Jᵢⱼᵀ nᵢ parallel to nⱼ, allowing a zero vector. A stationary order can
 still fail this check because torques from different bonds can cancel.
-Open **H₃ ≠ 0** to find the first conflicting bond. The [Python and C++
+Open **Solver settings → Self-consistency (H₃ ≠ 0)** to find the first
+conflicting bond. If an edit invalidates an active quartic calculation,
+the switch shows the conflict. Choose **Off** to resume ordinary nonlinear
+calculations. The [Python and C++
 iteration](#quartic-self-consistency) allows cubic terms in the model
 and omits them from the calculation.
 
@@ -755,18 +1114,24 @@ continuum. Linear curves break where the harmonic state is unstable.
 
 ### Compare notebook 07
 
-Open **Examples → Spin-wave models → K₂IrCl₆**. Run the initial **Linear**
-calculation with 10⁻⁹ meV pinning. The lowest band at the first waypoint,
-cubic (001), is nearly gapless.
+Open **Examples → Spin-wave models → K₂IrCl₆** and run the supplied path.
+The [cubic parent](symmetry.md#type-iii-order-on-the-fcc-lattice) has
+space group 225, one Ir orbit (4a) and one nearest-neighbour exchange.
+The ordering vector (¼, ¾, ½) in the primitive basis is (1, 0, ½) in
+cubic coordinates. It gives four magnetic sites and 24 nearest-neighbour
+bonds. Saved models built in the tetragonal setting keep their original
+sites and exchange parameters. Open a fresh example to edit the cubic
+parent.
 
-Under **Calculation → Measurement → Solver settings**, choose **Use
-quartic settings**, then **Run**. This selects Nonlinear, enables
-iteration, removes pinning and sets the initial shift to 0.1 meV with
-mixing 0.5. At zero temperature on the supplied 12³ grid, look for
+The example starts in **Nonlinear** with **Quartic** enabled, pinning off,
+an initial shift of 0.1 meV and mixing of 0.5.
+At zero temperature on the supplied 12³ grid, look for
 **50 iterations**, a **0.655303 meV** gap in **Dressed bands** at (001)
 and a spin reduction of **0.09224** per site. Check **Linear spin-wave
-bands** to see the gapless branch at the same point. **Use linear
-settings** restores the original pinned calculation.
+bands** to see the gapless branch at the same point. For a separate
+harmonic calculation, choose **Use linear settings** under **Calculation →
+Measurement**. This applies 10⁻⁹ meV pinning. Select **Quartic** to
+return to the example settings.
 
 The example starts in the Z domain. Under **Calculation → Measurement →
 Domains**, select **Domain average** and run again. The 48 spatial
@@ -970,7 +1335,7 @@ you can expand a crystal before starting the spectral worker.
 ```
 
 See [Browser requests](symmetry.md#browser-requests) for group lookup,
-tensor projection, metric fitting, recovery and domain operations.
+supercells, tensor projection, metric fitting, recovery and domain operations.
 The development tests in `tests/symmetry_wasm.cjs` check the results
 against saved models and both Wyckoff catalogues.
 
@@ -1023,6 +1388,11 @@ The second computes a spectrum at grid indices (4, 2, 0).
 main-model.out -model cell.txt -l1 16 -l2 16 -prep -ansatz
 main-model.out -model cell.txt -l1 16 -l2 16 -q1 4 -q2 2 -nw 256 -del .025
 ```
+
+Add `-refine_green` to the spectrum command to enable
+[Green function refinement](#soft-modes-and-numerical-precision).
+Omit it for the default calculation. You can compare the two using
+the same prepared tables and different `-prefix` values.
 
 The reader writes the prepared order, exchange tables and spectra in the
 working directory. Change `-q1` and `-q2` to reuse the tables at another

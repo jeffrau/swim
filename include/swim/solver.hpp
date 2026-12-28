@@ -29,7 +29,31 @@ struct settings {
   string quartic_sum = "auto";    // auto selects FFT for dipoles, direct keeps the reference
   string statistics = "quantum"; // classical uses equipartition at positive k_B T
   string broadening = "legacy";  // window projects onto positive energies before broadening at T=0
+  bool refine_green = false;     // repeat sensitive cubic sums in host extended precision
 };
+
+// Unshifted grid, last axis fastest. The rows k*bands+b of eigenvectors
+// are normalized Fourier amplitudes in the cell-translation phase convention.
+struct order_spectrum {
+  matd q, eigenvalues, torque, axes;
+  mat eigenvectors;
+};
+
+// Exchange kernel in site-major xyz order, without S^2. No Zeeman term.
+order_spectrum luttinger_tisza(const heisenberg_model &model, const settings &options,
+                               bool vectors=true, vec3 approach=vec3::Zero());
+// Constrained energy Hessian for unit direction changes (x_1..x_n,y_1..y_n).
+// The rows of axes give the transverse directions in the same order.
+order_spectrum classical_stability(const heisenberg_model &model, const vector<vec3> &order,
+                                   const settings &options, bool vectors=true,
+                                   vec3 approach=vec3::Zero());
+
+// Continuous Cartesian wavevectors in rows, independent of options.size.
+order_spectrum luttinger_tisza(const heisenberg_model &model, const settings &options,
+                               const matd &momenta, bool vectors=true, vec3 approach=vec3::Zero());
+order_spectrum classical_stability(const heisenberg_model &model, const vector<vec3> &order,
+                                   const settings &options, const matd &momenta, bool vectors=true,
+                                   vec3 approach=vec3::Zero());
 
 struct spectrum {
   vec3 q;                         // Cartesian, including the reciprocal lift
@@ -73,6 +97,15 @@ struct energy_terms {
 struct mode_shifts {
   vector<double> bare, energies, linewidths; // linewidths are half widths
   vector<complex> shifts;
+};
+
+enum class stability_level { automatic, harmonic, quartic, dressed };
+struct stiffness_data {
+  mat nambu, matrix; // -G(0)^-1, and its equivalent in real transverse axes
+  vecd eigenvalues;
+  mat eigenvectors; // rows in x_1..x_n, y_1..y_n coordinates
+  matd axes;        // transverse unit vectors in the same order
+  mat distortions, moments; // mode rows, site-major xyz columns
 };
 
 struct self_energies {
@@ -135,6 +168,11 @@ public:
   void prepare(vec3 approach = vec3::Zero());
   const char *diagram_path();
   convergence_data convergence();
+  // Check the converged quartic correction on the complete internal grid.
+  // The caller verifies the bare symmetry and integer reciprocal action.
+  bool preserves_quartic(const Eigen::Matrix3i &action, const vector<int> &sites,
+                         const vector<Eigen::Vector3i> &offsets, const vector<mat3> &spin,
+                         double tolerance);
   site_data site_averages();
   perturbative_data perturbative_averages(bool matrices = false);
   // Bare harmonic poles at continuous Cartesian Q, with the full basis phase.
@@ -146,6 +184,10 @@ public:
   double zero_point_energy();
   double thermal_free_energy();
   double free_energy() { return thermodynamics().total(); }
+  // A zero Matsubara frequency, independent of spectral broadening. Harmonic
+  // stiffness can be negative even when the corresponding poles are undefined.
+  stiffness_data stability(grid indices, stability_level level=stability_level::automatic,
+                           vec3 approach=vec3::Zero());
   mode_shifts quasiparticles(grid indices, double delta);
   self_energies self_energy(grid indices, const vector<double> &frequencies, double delta);
   // Rows run over grid points (last index fastest), then bands. A nonempty

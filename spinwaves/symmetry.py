@@ -1,5 +1,6 @@
 """Crystallographic model construction. The native extension loads on first use."""
 from functools import wraps
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -10,6 +11,72 @@ from ._spectra import indices
 
 def _lib():
     return _extension("_swim_symmetry")
+
+
+def _supercell(model, transform, q, axis, full_output):
+    """Called by spin_model.supercell. q follows the model's hkl convention."""
+    if (transform is None) == (q is None):
+        raise ValueError("Supply either integer repeats, a transform matrix or q")
+    cell = model.cell
+    d = cell.dim
+    vectors = 2*np.pi*np.linalg.inv(cell.reciprocal).T
+    vectors[:d] = cell.vectors
+    if not len(cell.sites):
+        raise ValueError("A supercell requires at least one site")
+    t = np.eye(3, dtype=np.int32)
+    waves = []
+    if q is not None:
+        if np.iscomplexobj(q):
+            raise ValueError("Expected real q")
+        k = np.atleast_2d(np.asarray(q, dtype=float))
+        if k.ndim != 2 or k.shape[1] not in (d, 3) or not len(k) or not np.isfinite(k).all():
+            raise ValueError("Supply one hkl wavevector or an array of wavevectors")
+        k = np.pad(k, ((0, 0), (0, 3-k.shape[1])))
+        cartesian = k if cell.hkl_basis is None else k @ cell.hkl_basis / (2*np.pi)
+        waves = cartesian @ vectors.T
+    else:
+        a = np.asarray(transform)
+        if a.dtype.kind not in "iuf" or not np.isfinite(a).all() or np.any(a != np.rint(a)) or (
+                np.any(a < -2147483647) or np.any(a > 2147483647)):
+            raise ValueError("Use an integer supercell transform")
+        if a.ndim == 1:
+            if np.any(a < 1):
+                raise ValueError("Use positive repeats")
+            a = np.diag(a)
+        if a.shape not in ((d, d), (3, 3)):
+            raise ValueError("Use one repeat or one matrix row per lattice axis")
+        t[:len(a), :len(a)] = a
+
+    order = model.order
+    if axis is not None:
+        if len(waves) != 1 or not len(order):
+            raise ValueError("A spiral axis requires one q and an existing order")
+        if np.iscomplexobj(axis):
+            raise ValueError("Use a real rotation axis")
+        axis = _array(axis, (3,))
+    lib = _lib()
+    exchanges = model.exchanges
+    links = [lib.bond(i, j, shift) for i, j, shift, _ in exchanges]
+    layout = lib.supercell(d, vectors, cell.sites @ np.linalg.inv(vectors), links,
+                           waves, t, 2147483647)
+    copies = len(layout.translations)
+    parent = np.tile(np.arange(len(cell.sites)), copies)
+    new_cell = models().unit_cell(layout.vectors[:d], sites=layout.positions @ layout.vectors,
+                                  frames=cell.frames[parent], angstrom_per_unit=cell.angstrom_per_unit,
+                                  hkl_basis=cell.hkl_basis)
+    if axis is not None:
+        rotations = np.asarray(lib.spiral_rotations(layout.phases, axis))
+        order = (order @ rotations.transpose(0,2,1)).reshape(-1,3)
+    else:
+        order = order[parent] if len(order) else None
+    result = models().spin_model(new_cell, fields=model.fields[parent], order=order)
+    for i, link in enumerate(layout.links):
+        result.add_exchange(link.i, link.j, link.shift, exchanges[i % len(exchanges)][3], reverse=False)
+    if not full_output:
+        return result
+    return SimpleNamespace(model=result, transform=layout.transform, parent=parent,
+                           translations=np.asarray(layout.translations), offsets=np.asarray(layout.offsets),
+                           phases=np.asarray(layout.phases))
 
 
 def catalogue(number, *, dimension=3):
@@ -182,7 +249,7 @@ class crystal:
                 tensor = _array(tensor, (3, 3))
             if spin_basis == "local":
                 axes = self._export_axes("local")
-                tensor = axes[i].T @ tensor @ axes[j]
+                tensor = _lib()._transform(axes[i].T, tensor, axes[j].T)
             # Check in the original basis, even for nearly aligned local frames.
             basis = orbit.basis if form is None and spin_basis == "solver" else self.bond(i, j, shift).basis
             allowed = basis.evaluate(basis.project(tensor))
@@ -220,9 +287,10 @@ class crystal:
         """Export in solver or local spin axes. Supply order in the chosen axes."""
         axes = self._export_axes(spin_basis)
         m = models().spin_model(self._cell(hkl_basis, axes), fields=fields, order=order)
+        transform = _lib()._transform if axes is not None else None
         for link, j in self._exchange.values():
-            if axes is not None:
-                j = axes[link.a] @ j @ axes[link.b].T
+            if transform is not None:
+                j = transform(axes[link.a], j, axes[link.b])
             m.add_exchange(link.a, link.b, link.shift, j)
         return m
 
@@ -241,13 +309,13 @@ class crystal:
         return h.domain_orbit(tolerance)
 
 
-def _explicit(info, order=None):
+def _explicit(info, order=None, operations=()):
     a = np.array(indices(info, "a"), dtype=float)
     # The solver pads unused directions for Ewald. Layer heights are Cartesian.
     a[info["dim"]:] = np.eye(3)[info["dim"]:]
     return _lib().hamiltonian(info["dim"], a, np.asarray(info["sites"]) @ np.linalg.inv(a),
                                info["frames"], info["fields"], [] if order is None else order,
-                               info["exchanges"], [], [])
+                               info["exchanges"], [], operations)
 
 
 def domain_orbit(model, *, order=None, tolerance=1.e-7):

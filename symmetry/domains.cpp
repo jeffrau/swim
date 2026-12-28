@@ -73,7 +73,7 @@ struct search {
   }
   std::optional<mapping> match(const matrix &r,const vector &t,const operation *declared=nullptr) const {
     matrix w=inv*r*a,o=axial(r);
-    mapping map{r,a*t,{}, {},true,true};
+    mapping map{{r,a*t,{}, {},true,true},{}};
     auto action=[&](int i,int j,matrix &u) {
       if(declared) {
         if(declared->sites[i].site!=j) return false;
@@ -124,26 +124,31 @@ struct search {
     if(!rotation(r)) return {};
     matrix w=inv*r*a;
     if(w.bottomLeftCorner(3-d,d).norm()>tol) return {};
-    bool fixed=true,opposite=true;
+    bool periodic=true;
     for(int i=0;i<d;++i) {
       auto t=std::find_if(translations.begin(),translations.end(),[&](auto &m){
         return near(w.col(i)-inv*m.translation);
       });
       if(t==translations.end()) return {};
-      fixed &= t->fixed;
-      opposite &= t->fixed;
+      periodic &= t->fixed;
     }
     std::optional<mapping> out;
+    std::optional<site_mapping> reverse;
     auto append=[&](std::optional<mapping> m) {
       if(!m) return;
-      m->fixed &= fixed;
-      m->opposite &= opposite;
-      if(!out) out=std::move(m);
-      else { out->fixed |= m->fixed; out->opposite |= m->opposite; }
+      // Both signs must hold on every translated copy of the cell.
+      m->fixed &= periodic;
+      m->opposite &= periodic;
+      // Keep translation, site images and spin actions together. The first
+      // Hamiltonian match need not realize either sign of the ordered state.
+      if(m->opposite && !h.order.empty() && !reverse) reverse=*m;
+      if(!out || (!out->fixed && (m->fixed || (!out->opposite && m->opposite))))
+        out=std::move(m);
     };
     if(singular) {
       for(auto &op:h.declared) if((op.r-r).norm()<tol) append(match(r,op.t,&op));
     } else for(const auto &p:h.positions) append(match(r,p-w*h.positions.front()));
+    if(out) out->opposite_mapping=std::move(reverse);
     return out;
   }
 };
@@ -229,6 +234,50 @@ std::vector<matrix> candidates(const matrix &cell,int d) {
 }
 }
 
+// Lift each compatible parent operation by the chemical translations.
+// A copy-major supercell keeps the parent index modulo the basis size.
+// Retain the declared spin actions, even for rank-deficient moment tensors.
+std::vector<operation> detail::supercell_operations(const crystal &c,const matrix &vectors,
+                                                    const std::vector<vector> &positions) {
+  const int d=c.dimension,ns=int(c.sites.size()),n=int(positions.size());
+  if(!ns||!n||n%ns) throw error("positions","Expected whole copies of the parent sites");
+  if(!vectors.allFinite()||!vectors.fullPivLu().isInvertible())
+    throw error("vectors","Invalid magnetic translations");
+  const matrix basis=vectors.transpose(),inv=basis.inverse(),parent=c.vectors.transpose();
+  const matrix change=parent.inverse()*basis;
+  if((change-change.array().round().matrix()).norm()>1.e-7||
+      (d==2&&((change.col(2)-vector::UnitZ()).norm()>1.e-7||
+              (change.row(2).transpose()-vector::UnitZ()).norm()>1.e-7))||
+      std::abs(std::abs(change.determinant())-n/ns)>1.e-7)
+    throw error("vectors","Magnetic cell does not match parent translations");
+  for(int i=0;i<n;++i) {
+    const vector x=change*positions[i];
+    if(!equivalent(x,c.sites[i%ns].position,d)) throw error("positions","Invalid parent site image",i);
+    for(int j=i-ns;j>=0;j-=ns)
+      if(equivalent(positions[i],positions[j],d)) throw error("positions","Duplicate parent site image",i);
+  }
+  std::vector<operation> out;
+  for(const auto &op:c.operations) {
+    const matrix w=(inv*op.r*basis).unaryExpr(&clean);
+    if(!preserves_translations(w,d,1.e-7)) continue;
+    // Each possible image of site zero fixes the translation modulo
+    // magnetic periods. Locate the rest among copies of the mapped site.
+    for(int first=op.sites.front().site;first<n;first+=ns) {
+      operation lifted{w,op.r,wrap(positions[first]-w*positions[0],d),{},{}};
+      for(int i=0;i<n;++i) {
+        const vector x=w*positions[i]+lifted.t;
+        int j=op.sites[i%ns].site;
+        while(j<n&&!equivalent(x,positions[j],d)) j+=ns;
+        if(j>=n) throw error("positions","Missing translated site",i);
+        lifted.sites.push_back({j,shifts(x-positions[j],d)});
+        lifted.spin.push_back(op.spin[i%ns]);
+      }
+      out.push_back(std::move(lifted));
+    }
+  }
+  return out;
+}
+
 // A declared group can be smaller than the accidental metric symmetry.
 // Preserve declaration order, including operations with a common rotation.
 std::vector<int> detail::declared_operations(const hamiltonian &h,double tol) {
@@ -239,10 +288,7 @@ std::vector<int> detail::declared_operations(const hamiltonian &h,double tol) {
     // A declared operation must map every primitive translation back to
     // this periodic lattice, even if no bond crosses the corresponding face.
     const matrix w=s.inv*op.r*s.a;
-    bool preserves_cell=true;
-    for(int j=0;j<s.d;++j)
-      if((w.col(j)-shifts(w.col(j),s.d).cast<double>()).norm()>tol) preserves_cell=false;
-    if(preserves_cell && s.match(op.r,op.t,&op)) indices.push_back(i);
+    if(preserves_translations(w,s.d,tol) && s.match(op.r,op.t,&op)) indices.push_back(i);
   }
   return indices;
 }
@@ -255,6 +301,30 @@ bool detail::preserves_cluster(const hamiltonian &h,const matrix &r,double tol) 
 bool preserves(const hamiltonian &h,const matrix &r,double tol) {
   search s(h,tol);
   return bool(s.find(r,s.translations()));
+}
+
+std::vector<mapping> little_group(const hamiltonian &h,const vector &q,double tol) {
+  search s(h,tol);
+  if(!q.allFinite()) throw error("q","Nonfinite wavevector");
+  std::vector<mapping> out;
+  auto add=[&](const matrix &r,const operation *op) {
+    const matrix w=s.inv*r*s.a;
+    if(!preserves_translations(w,s.d,tol)) return;
+    // R^T q = q + G. Ignore the nonperiodic components of G.
+    const vector change=w.transpose()*q-q;
+    if((change-change.array().round().matrix()).head(s.d).norm()>tol) return;
+    if(op) {
+      if(auto m=s.match(r,op->t,op)) out.push_back(*m);
+    } else for(const auto &p:h.positions)
+      if(auto m=s.match(r,p-w*h.positions.front())) out.push_back(*m);
+  };
+  if(!h.declared.empty()) {
+    for(const auto &op:h.declared) add(op.r,&op);
+  } else {
+    for(const auto &r:candidates(h.vectors,s.d)) add(r,nullptr);
+  }
+  if(out.empty()) throw error("operations","No compatible little group");
+  return out;
 }
 
 orbit domain_orbit(const hamiltonian &h,double tol) {

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.18)
 project(swim_symmetry LANGUAGES CXX)
 find_package(Eigen3 REQUIRED NO_MODULE)
-add_library(swim_symmetry STATIC catalogue.cpp orbits.cpp tensors.cpp components.cpp domains.cpp recover.cpp)
+add_library(swim_symmetry STATIC catalogue.cpp orbits.cpp tensors.cpp components.cpp supercell.cpp domains.cpp recover.cpp)
 add_library(swim::symmetry ALIAS swim_symmetry)
 target_include_directories(swim_symmetry PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../include")
 target_link_libraries(swim_symmetry PUBLIC Eigen3::Eigen)

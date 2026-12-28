@@ -214,70 +214,70 @@ vector<complex> bubbles::EqualTime::expectations() const {
   if (block_diagonal() || diagrams == diagram_set::longitudinal) return vector<complex>(sw.ns);
   solver_profile::Timer profile;
   const int n = sw.ns;
-  const mat Q = sw.tG0(0, 0.);
-  vector<complex> result(n);
-  auto terms = [&](int k, auto consume) {
-    const int mk = sw.ineg(k);
-    for (int b = 0; b < n; ++b)
-      for (int m = 0; m < n; ++m)
-        for (int v = 0; v < n; ++v) {
-          if (b != m && b != v && m != v)
-            continue; // All four cubic vertices vanish.
-          const complex p = sw.tT(b, v, m, 0, k) * yy[mk](m, v) +
-                            0.5 * conj(sw.tT(m, v, b, k, mk)) * yx[mk](m, v);
-          const complex h = conj(sw.tT(b, m, v, 0, k)) * yy[mk](m, v) +
-                            0.5 * sw.tT(m, v, b, mk, k) * conj(yx[mk](v, m));
-          consume(b, p, h);
-        }
+  // Sum the source before applying the static susceptibility. Near a soft
+  // mode G0 can be very large, even for a nearly cancelling source.
+  // Independent, fixed-size momentum blocks keep the reduction independent
+  // of thread count and require only two complex numbers per site per block.
+  // Form the products in the accumulator type too. Compensating the
+  // sum alone cannot recover cancellation lost inside a single vertex.
+  using source_scalar = std::complex<long double>;
+  struct accumulator {
+    source_scalar value{}, error{};
+    void add(source_scalar z) {
+      const source_scalar y = z - error;
+      const source_scalar next = value + y;
+      error = (next - value) - y;
+      value = next;
+    }
   };
-  // Compute products in parallel, then subtract them in their original
-  // order for each site. A parallel reduction here changes sharp peaks.
-  // There are 3*n-2 allowed (m,v) pairs for each b.
-  const size_t per_k = 2 * size_t(n) * (3 * n - 2);
+  constexpr int block_size = 64;
+  const int blocks = 1 + (sw.nk - 1) / block_size;
+  vector<accumulator> source(2*n);
   const int threads = std::max(1, sw.num_threads);
-  const int tile = std::min(size_t(sw.nk), (size_t(8) << 20) /
-                                           sizeof(complex) / n / per_k);
-  if (threads == 1 || omp_in_parallel() || tile < 4 * threads) {
-    for (int k = 0; k < sw.nk; ++k)
-      terms(k, [&](int b, complex p, complex h) {
-        for (int a = 0; a < n; ++a) {
-          result[a] -= Q(a, b) * p;
-          result[a] -= Q(a, n + b) * h;
-        }
-      });
-  } else {
-    const size_t stride = tile * per_k;
-    vector<complex> products(n * stride);
-#pragma omp parallel num_threads(threads)
-    {
-      for (int start = 0; start < sw.nk; start += tile) {
-        const int count = std::min(sw.nk - start, tile);
-#pragma omp for schedule(static)
-        for (int i = 0; i < count; ++i) {
-          size_t pos = i * per_k;
-          terms(start + i, [&](int b, complex p, complex h) {
-            for (int a = 0; a < n; ++a) {
-              products[a * stride + pos] = Q(a, b) * p;
-              products[a * stride + pos + 1] = Q(a, n + b) * h;
+  const int tile = std::min(blocks, 4*threads);
+  vector<source_scalar> partial(size_t(tile)*2*n);
+  for (int start = 0; start < blocks; start += tile) {
+    const int count = std::min(tile, blocks-start);
+#pragma omp parallel for num_threads(threads) if (threads > 1 && count > 1 && !omp_in_parallel())
+    for (int i = 0; i < count; ++i) {
+      const int first = (start+i)*block_size;
+      const int last = first + std::min(block_size, sw.nk-first);
+      for (int b = 0; b < n; ++b) {
+        accumulator particle, hole;
+        for (int k = first; k < last; ++k) {
+          const int mk = sw.ineg(k);
+          for (int m = 0; m < n; ++m) {
+            auto term = [&](int v) {
+              const source_scalar density = yy[mk](m, v);
+              const source_scalar pair = yx[mk](m, v), reverse = yx[mk](v, m);
+              particle.add(source_scalar(sw.tT(b, v, m, 0, k)) * density +
+                           .5L * conj(source_scalar(sw.tT(m, v, b, k, mk))) * pair);
+              hole.add(conj(source_scalar(sw.tT(b, m, v, 0, k))) * density +
+                       .5L * source_scalar(sw.tT(m, v, b, mk, k)) * conj(reverse));
+            };
+            // A cubic vertex requires at least two equal site indices.
+            if (m == b) {
+              for (int v = 0; v < n; ++v) term(v);
+            } else {
+              term(std::min(b,m));
+              term(std::max(b,m));
             }
-            pos += 2;
-          });
+          }
         }
-#pragma omp for schedule(static)
-        for (int a = 0; a < n; ++a) {
-          complex total = result[a];
-          const auto *row = products.data() + a * stride;
-          for (size_t j = 0; j < count * per_k; ++j)
-            total -= row[j];
-          result[a] = total;
-        }
+        partial[2*n*i+b] = particle.value;
+        partial[2*n*i+n+b] = hole.value;
       }
     }
+    for (int i = 0; i < count; ++i)
+      for (int j = 0; j < 2*n; ++j)
+        source[j].add(partial[2*n*i+j]);
   }
-  for (auto &x : result)
-    x /= sw.nk;
+  vec rhs(2*n);
+  for (int j = 0; j < 2*n; ++j)
+    rhs[j] = -source[j].value / static_cast<long double>(sw.nk);
+  const vec solution = (sw.tM[0] + sw.tdM[0]).partialPivLu().solve(rhs);
   profile.split("setup.expectations");
-  return result;
+  return vector<complex>(solution.data(), solution.data()+n);
 }
 
 namespace {
@@ -861,26 +861,26 @@ void accumulate_cpu(const Poles &p, const vector<complex> &ws, vector<mat> &out,
 // with conj(T), B and C the two XY contractions with T. The deltas in
 // tT collapse each double site sum to a single sum. For the hole branch
 // use (conj(Y),conj(X)) at the opposite momentum.
-template <bool hq, bool hp>
+template <bool hq, bool hp, class value>
 void amplitude(spin_waves &sw, int k, int q, int p, int r, int s,
-               vector<complex> &result) {
+               vector<value> &result) {
   const int mq = sw.ineg(q), mp = sw.ineg(p);
   const auto &Xq = sw.tX[q], &Yq = sw.tY[q], &Xp = sw.tX[p], &Yp = sw.tY[p];
   const auto &K = sw.tJ_PZ[k];
   const auto &Q = sw.tJ_PZ[hq ? mq : q], &mQ = sw.tJ_PZ[hq ? q : mq];
   const auto &P = sw.tJ_PZ[hp ? mp : p], &mP = sw.tJ_PZ[hp ? p : mp];
   for (int a = 0; a < sw.ns; ++a) {
-    const complex xa = hq ? conj(Yq(r, a)) : Xq(r, a);
-    const complex ua = hp ? conj(Yp(s, a)) : Xp(s, a);
-    complex sum = 0;
+    const value xa = hq ? conj(Yq(r, a)) : Xq(r, a);
+    const value ua = hp ? conj(Yp(s, a)) : Xp(s, a);
+    value sum = 0;
     for (int m = 0; m < sw.ns; ++m) {
-      const complex x = hq ? conj(Yq(r, m)) : Xq(r, m);
-      const complex y = hq ? conj(Xq(r, m)) : Yq(r, m);
-      const complex u = hp ? conj(Yp(s, m)) : Xp(s, m);
-      const complex v = hp ? conj(Xp(s, m)) : Yp(s, m);
-      sum += xa * (conj(P(m, a)) * u + mP(m, a) * v) +
-             ua * (conj(Q(m, a)) * x + mQ(m, a) * y) +
-             K(a, m) * (x * v + y * u);
+      const value x = hq ? conj(Yq(r, m)) : Xq(r, m);
+      const value y = hq ? conj(Xq(r, m)) : Yq(r, m);
+      const value u = hp ? conj(Yp(s, m)) : Xp(s, m);
+      const value v = hp ? conj(Xp(s, m)) : Yp(s, m);
+      sum += xa * (value(conj(P(m, a))) * u + value(mP(m, a)) * v) +
+             ua * (value(conj(Q(m, a))) * x + value(mQ(m, a)) * y) +
+             value(K(a, m)) * (x * v + y * u);
     }
     result[a] = sum;
   }
@@ -889,9 +889,9 @@ void amplitude(spin_waves &sw, int k, int q, int p, int r, int s,
 // Equal signs have two interchangeable legs. For a difference pole
 // enumerate the incoming/outgoing pair once, with full weight.
 template <int code, class F>
-void each_pair(spin_waves &sw, int k, F consume) {
+void each_pair(spin_waves &sw, int k, F consume, int begin, int end) {
   const int mk = sw.ineg(k);
-  for (int q = 0; q < sw.nk; ++q) {
+  for (int q = begin; q < end; ++q) {
     const int p = code == 2 ? sw.iadd(q, mk) : sw.iadd(code == 1 ? mk : k, sw.ineg(q));
     if (code != 2 && p < q) continue;
     const bool same = code != 2 && p == q;
@@ -986,7 +986,7 @@ vector<mat> evaluate(bubbles::Batch &batch, int k, const vector<complex> &ws) {
               scale * left[a] * right[b];
       if (poles.count == poles.capacity)
         flush();
-    });
+    }, 0, sw.nk);
   };
   // Y=0 leaves an XX creation vertex in the normal self-energy only.
   // Every other surviving residue is a difference pole.
@@ -1003,6 +1003,110 @@ vector<mat> evaluate(bubbles::Batch &batch, int k, const vector<complex> &ws) {
   return out;
 }
 } // namespace
+
+// The pole residues of the complete Nambu self-energy are rank-one
+// Hermitian matrices. Re-sum both blocks together before inversion when
+// the inverse Green matrix has lost too many significant digits.
+void bubbles::Batch::refine(int k, const vector<complex> &z,
+                            const vector<int> &indices, vector<mat> &ret,
+                            vector<mat> *advanced) {
+  using scalar = std::complex<long double>;
+  using matrix = Eigen::Matrix<scalar, Eigen::Dynamic, Eigen::Dynamic>;
+  const int n = sw.ns, mk = sw.ineg(k), count = indices.size();
+  matrix h = sw.tM[k].cast<scalar>() + sw.tdM[k].cast<scalar>();
+  h.topLeftCorner(n, n) += base(k, false).cast<scalar>();
+  h.bottomRightCorner(n, n) += base(mk, false).transpose().cast<scalar>();
+  h.topRightCorner(n, n) += base(k, true).cast<scalar>();
+  h.bottomLeftCorner(n, n) += base(k, true).adjoint().cast<scalar>();
+  // Both backends use these same host-side precision corrections. Bound the
+  // extra frequency workspace and integrate in fixed momentum order even
+  // if the number of OpenMP workers changes.
+  // Several independent chunks even on small two-dimensional grids.
+  constexpr int block = 64;
+  const int blocks = 1 + (sw.nk - 1) / block;
+  const int threads = std::min(blocks, std::max(1, sw.num_threads));
+  const size_t bytes = size_t(2 * n) * (2 * n) * sizeof(scalar);
+  const int tile = int(std::max<size_t>(1, (8u << 20) / bytes / 2));
+  for (int start = 0; start < count;) {
+    const int length = std::min(count - start, tile);
+    vector<matrix> total(length, matrix::Zero(2 * n, 2 * n)), carry(total);
+#pragma omp parallel for ordered schedule(static, 1)                           \
+    num_threads(threads) if (threads > 1 && !omp_in_parallel())
+    for (int part = 0; part < blocks; ++part) {
+      const int first_q = part * block,
+                last_q = first_q + std::min(block, sw.nk - first_q);
+      vector<matrix> partial(length, matrix::Zero(2 * n, 2 * n)), loss(partial);
+      vector<scalar> l(n), r(n);
+      vector<scalar> factors(length);
+      auto branch = [&](auto tag) {
+        constexpr int code = decltype(tag)::value;
+        constexpr bool first = code == 1, second = code != 0;
+        const signed_pair signs(code);
+        each_pair<code>(
+            sw, k,
+            [&](int q, int p, int a, int b, double symmetry) {
+              const double energy = signs.energy(sw.tE[q][a], sw.tE[p][b]);
+              const bool stat = temperature > 0. && energy == 0.;
+              const double w =
+                  temperature == 0.
+                      ? (first ? 1. : -1.)
+                      : signs.weight(energy, occupation[size_t(q) * n + a],
+                                     occupation[size_t(p) * n + b], temperature,
+                                     stat, sw.classical);
+              if (w == 0.)
+                return;
+              const long double scale =
+                  (long double)w * sw.S * symmetry / sw.nk;
+              for (int j = 0; j < length; ++j) {
+                const complex point = I * z[indices[start + j]];
+                factors[j] = stat ? (point == complex{} ? scale : 0.L)
+                                  : scale / (scalar(energy) - scalar(point));
+              }
+              amplitude<first, second>(sw, k, q, p, a, b, l);
+              amplitude<!first, !second>(sw, mk, q, p, a, b, r);
+              for (int i = 0; i < 2 * n; ++i) {
+                const scalar x = i < n ? l[i] : conj(r[i - n]);
+                for (int j = 0; j < 2 * n; ++j) {
+                  const scalar residue = x * (j < n ? conj(l[j]) : r[j - n]);
+                  for (int t = 0; t < length; ++t) {
+                    scalar &s = partial[t](i, j), &c = loss[t](i, j);
+                    const scalar y = residue * factors[t] - c;
+                    const scalar next = s + y;
+                    c = (next - s) - y;
+                    s = next;
+                  }
+                }
+              }
+            },
+            first_q, last_q);
+      };
+      branch(std::integral_constant<int, 0>{});
+      branch(std::integral_constant<int, 1>{});
+      if (temperature > 0.)
+        branch(std::integral_constant<int, 2>{});
+#pragma omp ordered
+      {
+        for (int t = 0; t < length; ++t) {
+          partial[t] -= carry[t];
+          carry[t] = total[t];
+          total[t] += partial[t];
+          carry[t] = (total[t] - carry[t]) - partial[t];
+        }
+      }
+    }
+    for (int t = 0; t < length; ++t) {
+      int j = indices[start + t];
+      matrix a = h + total[t];
+      a.diagonal().head(n).array() -= scalar(I * z[j]);
+      a.diagonal().tail(n).array() += scalar(I * z[j]);
+      ret[j] = (-a.inverse()).cast<complex>();
+      if (advanced)
+        (*advanced)[j] =
+            (-(a.adjoint() + (h - h.adjoint())).inverse()).cast<complex>();
+    }
+    start += length;
+  }
+}
 
 namespace {
 // For G0 = V diag(sign(e)/(z-e)) V^dagger, the equal-time sum
@@ -1118,7 +1222,7 @@ void add_cubic(const bubbles::Batch &b, int k, const mat &v,
           if (i != j) modes(j,i) += conj(z);
         }
       }
-    });
+    }, 0, sw.nk);
   };
   add(std::integral_constant<int,0>{});
   add(std::integral_constant<int,1>{});

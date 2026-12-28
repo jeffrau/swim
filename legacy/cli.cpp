@@ -229,6 +229,7 @@ void standard_run(spin_model<mat3, vec3> &model,
   sw.num_threads = num_threads;
   sw.classical = classical;
   sw.observation_window = read_window(args);
+  sw.refine_green = parse_arg<bool>(args, "refine_green");
   const auto mode = parse_arg<string>(args, "diagrams", "auto");
   bubbles::apply_bond_identities(sw, mode);
   sw.ew_dipolar = ew_dipolar;
@@ -443,6 +444,7 @@ void standard_run(spin_model<mat3, vec3> &model,
       output["temperature"] = format_value<double>(temperature);
     if (classical) output["statistics"] = format_value<string>("classical");
     if (sw.observation_window) output["broadening"] = format_value<string>("window");
+    if (sw.refine_green) output["refine_green"] = format_value<bool>(true);
     output["order"] = format_vector<vec3>(order);
 
     output["pinning"] = format_value<double>(pinning_field);
@@ -640,6 +642,7 @@ void standard_linear_run(spin_model<mat3, vec3> &model,
   sw.num_threads = num_threads;
   sw.classical = classical;
   sw.observation_window = read_window(args);
+  sw.refine_green = parse_arg<bool>(args, "refine_green");
   sw.ew_dipolar = ew_dipolar;
   if (ew_dipolar)
   {
@@ -755,6 +758,7 @@ void standard_linear_run(spin_model<mat3, vec3> &model,
     output["temperature"] = format_value<double>(temperature);
   if (classical) output["statistics"] = format_value<string>("classical");
   if (sw.observation_window) output["broadening"] = format_value<string>("window");
+  if (sw.refine_green) output["refine_green"] = format_value<bool>(true);
   output["order"] = format_vector<vec3>(order);
 
   output["pinning"] = format_value<double>(pinning_field);

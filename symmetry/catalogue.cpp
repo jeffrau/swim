@@ -11,7 +11,7 @@ struct group_record {
   row primitive;
   int count, first, length, start, size;
 };
-struct operation_record { row w; double t[3]; };
+struct operation_record { int w[9], t[3]; };
 struct site_record {
   int multiplicity;
   const char *letter,*coordinates,*symmetry;
@@ -25,6 +25,9 @@ struct action_record { row operation,rotation; };
 #include "catalogue.inc"
 
 matrix read(const row &r) { return Eigen::Map<const matrix>(r).transpose(); }
+Eigen::Matrix3i rotation_of(const operation_record &op) {
+  return Eigen::Map<const Eigen::Matrix3i>(op.w).transpose();
+}
 int entry(int d,int n) {
   if ((d!=2 && d!=3) || n<1 || n>(d==2?80:230))
     throw error("number","Use a layer group (1–80) or space group (1–230)");
@@ -61,7 +64,7 @@ group make_group(const group_record &r) {
   }
   return g;
 }
-matrix metric(const group &g,const parameters &p) {
+wide_matrix metric(const group &g,const parameters &p) {
   for (const auto &[name,x]:p) {
     if (std::find(g.parameters.begin(),g.parameters.end(),name)==g.parameters.end())
       throw error(name,"Not an independent parameter of this lattice");
@@ -71,13 +74,18 @@ matrix metric(const group &g,const parameters &p) {
   auto get=[&](const std::string &name,double fallback) {
     return p.count(name)?p.at(name):fallback;
   };
-  const double a=get("a",1),b=get("b",a),c=get("c",g.system=="Cubic"?a:1.);
-  auto cosd=[](double x){ return clean(std::cos(x*std::acos(-1.)/180.)); };
-  const double ca=cosd(get("alpha",90)), cb=cosd(get("beta",90));
-  const double cg=cosd(get("gamma",g.system=="Hexagonal"||g.system=="Trigonal"?120:90));
-  const double sg=std::sqrt(1-cg*cg), cy=(ca-cb*cg)/sg, cz=std::sqrt(1-cb*cb-cy*cy);
+  const real a=get("a",1),b=get("b",a),c=get("c",g.system=="Cubic"?a:1.);
+  auto cosd=[](real x){
+    if(x==90) return 0.L;
+    if(x==60) return .5L;
+    if(x==120) return -.5L;
+    return std::cos(x*std::acos(-1.L)/180);
+  };
+  const real ca=cosd(get("alpha",90)), cb=cosd(get("beta",90));
+  const real cg=cosd(get("gamma",g.system=="Hexagonal"||g.system=="Trigonal"?120:90));
+  const real sg=std::sqrt(1-cg*cg), cy=(ca-cb*cg)/sg, cz=std::sqrt(1-cb*cb-cy*cy);
   if (!(sg>1.e-8 && cz>1.e-8)) throw error("angles","Degenerate lattice angles");
-  matrix v;
+  wide_matrix v;
   v << a,0,0,b*cg,b*sg,0,c*cb,c*cy,c*cz;
   return v;
 }
@@ -109,17 +117,33 @@ crystal::crystal(int d,int n,const parameters &p,const setting &f,const matrix &
       throw error("acute","The acute setting requires a primitive hexagonal layer");
     primitive(1,0)=1;
   }
-  conventional=metric(g,p)*f.orientation;
-  vectors=primitive*conventional;
-  from_conventional=primitive.transpose().inverse();
-  const matrix a=vectors.transpose(),inv=a.inverse();
+  // Primitive basis rows are exact multiples of 1/6 in every setting.
+  // The inverse maps whole conventional translations to integer images.
+  const Eigen::Matrix3i p6=(6*primitive).array().round().cast<int>();
+  const wide_matrix basis=p6.cast<real>()/6;
+  Eigen::Matrix3i from;
+  for(int j=0;j<3;++j)
+    from.row(j)=6*p6.row((j+1)%3).cross(p6.row((j+2)%3))/p6.determinant();
+  const Eigen::Matrix3i six=6*Eigen::Matrix3i::Identity();
+  if(from*p6.transpose()!=six) throw error("setting","Invalid catalogue basis");
+  from_conventional=from.cast<double>();
+  const wide_matrix cell=metric(g,p)*f.orientation.cast<real>();
+  const wide_matrix a=(basis*cell).transpose(),inv=a.inverse();
+  conventional=cell.cast<double>();
+  vectors=a.transpose().cast<double>();
+  const wide_vector origin=f.origin.cast<real>();
   for(int i=r.first;i<r.first+r.length;++i) {
     const auto &op=raw(i);
-    matrix w=(from_conventional*read(op.w)*primitive.transpose()).unaryExpr(&clean);
-    vector t=wrap(from_conventional*(Eigen::Map<const vector>(op.t)/12.)+f.origin-w*f.origin,d);
+    const Eigen::Matrix3i w6=from*rotation_of(op)*p6.transpose();
+    const Eigen::Matrix3i wi=w6/6;
+    if(6*wi!=w6) throw error("setting","Nonintegral primitive operation");
+    const matrix w=wi.cast<double>();
+    const index t12=from*Eigen::Map<const index>(op.t);
+    const wide_vector shift=t12.cast<real>()/12+(Eigen::Matrix3i::Identity()-wi).cast<real>()*origin;
+    vector t=wrap(shift.cast<double>(),d);
     if(std::any_of(operations.begin(),operations.end(),[&](const operation &o){
           return (w-o.w).norm()<1.e-8 && equivalent(t,o.t,d); })) continue;
-    matrix rot=(a*w*inv).unaryExpr(&clean);
+    matrix rot=(a*wi.cast<real>()*inv).cast<double>().unaryExpr(&clean);
     if(!rotation(rot)) throw error("vectors","Metric incompatible with group");
     operations.push_back({w,rot,t,{},{}});
   }
@@ -131,7 +155,8 @@ std::vector<seed> crystal::identify(const std::vector<vector> &positions) const 
   const auto &r=groups[entry(dimension,number)];
   std::vector<vector> cosets;
   for(int i=r.first;i<r.first+r.length;++i)
-    if(read(raw(i).w)==matrix::Identity()) cosets.push_back(Eigen::Map<const vector>(raw(i).t)/12.);
+    if(rotation_of(raw(i))==Eigen::Matrix3i::Identity())
+      cosets.push_back(Eigen::Map<const index>(raw(i).t).cast<double>()/12.);
   std::vector<bool> used(positions.size());
   std::vector<seed> result;
   for(int i=0;i<int(positions.size());++i) {

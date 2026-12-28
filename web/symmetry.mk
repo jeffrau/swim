@@ -4,7 +4,7 @@ JSON ?= /usr/include/nlohmann
 export EM_CACHE ?= $(abspath ../build/wasm-cache)
 OBJ := ../build/symmetry-obj
 OUT := ../build/web/swim-symmetry.js
-SOURCES := catalogue orbits tensors components domains recover
+SOURCES := catalogue orbits tensors components supercell domains recover
 OBJECTS := $(addprefix $(OBJ)/,$(addsuffix .o,$(SOURCES))) $(OBJ)/bridge.o
 FLAGS := -std=c++17 -O2 -fexceptions -DNDEBUG -I../include -isystem $(EIGEN) -isystem $(OBJ) -MMD -MP
 .PHONY: all

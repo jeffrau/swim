@@ -96,6 +96,8 @@ class reduction:
 
     def add(self, m, read, direction=None, point_ms=None):
         model = {key: m[key] for key in MODEL_KEYS}
+        if m.get("refine_green", False):
+            model["refine_green"] = True
         if m.get("broadening", "legacy") != "legacy":
             model["broadening"] = m["broadening"]
         if m.get("statistics", "quantum") != "quantum":

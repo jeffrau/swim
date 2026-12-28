@@ -65,6 +65,10 @@ class result:
             self.kind = f.attrs["kind"]
             self.edges = f["omega_edges"][:]
             self.available = tuple(f.keys())
+            self.reuse = None
+            if "direct_solves" in f.attrs:
+                self.reuse = dict(solver_points=len(f["solver_iq"]), direct_solves=int(f.attrs["direct_solves"]),
+                                  reuse_reason=f.attrs["reuse_reason"])
             self.model = json.loads(f["model"][()]) if "model" in f else None
             self.source = json.loads(f["source"][()] if "source" in f else f.attrs["source"])
             # Files predating the observation window always used legacy broadening.
@@ -124,7 +128,7 @@ class result:
         return dict(kind=self.kind, shape=self.shape, energy=(float(self.edges.min()), float(self.edges.max())),
                     bins=len(self.bands) if self.bands is not None else len(self.edges)-1,
                     keep=self.source["keep"], elapsed_s=self.elapsed,
-                    size_mib=size / 2**20)
+                    size_mib=size / 2**20, **(self.reuse or {}))
 
     def save(self, path):
         if Path(path).exists():
@@ -339,7 +343,8 @@ def average(results, weights=None):
         for k in ("at", "band", "bands", "sigma", "form_factor", "instrument", "angstrom", "hkl", "window", "grid"):
             if r.source.get(k) != first.source.get(k):
                 raise ValueError(f"Mismatched domain setting {k}")
-        for k in ("l1", "l2", "l3", "b1", "b2", "b3", "del", "temperature", "statistics", "broadening"):
+        for k in ("l1", "l2", "l3", "b1", "b2", "b3", "del", "temperature", "statistics",
+                  "broadening", "refine_green"):
             if r.model.get(k) != first.model.get(k):
                 raise ValueError(f"Mismatched domain setting {k}")
         if r.axes.keys() != first.axes.keys() or any(
@@ -356,7 +361,7 @@ def average(results, weights=None):
         files = [stack.enter_context(h5py.File(r.path, "r")) for r in results]
         original = files[0]
         for k, v in original.attrs.items():
-            if k not in ("source", "elapsed_s"):
+            if k not in ("source", "elapsed_s", "direct_solves", "reuse_reason"):
                 out.attrs[k] = v
         if first.legacy:
             out.attrs["source"] = encode(source)

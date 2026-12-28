@@ -80,6 +80,27 @@ struct bond {
   index shift;
   bond reversed() const { return {b,a,-shift}; }
 };
+// Copy-major layout. Positions are fractional in the new cell. Each parent
+// site plus translations[c] is wrapped by subtracting offsets[c*n + site]
+// new lattice translations. phases[c][k] is q[k].translations[c] in cycles.
+struct supercell_data {
+  Eigen::Matrix3i transform;
+  matrix vectors;
+  std::vector<index> translations, offsets;
+  std::vector<vector> positions;
+  std::vector<bond> links;
+  std::vector<std::vector<double>> phases;
+};
+// Supply primitive reciprocal q rows or, for empty q, integer direct rows.
+supercell_data supercell(int dimension, const matrix &vectors,
+  const std::vector<vector> &fractional_positions, const std::vector<bond> &links,
+  const std::vector<vector> &q, const Eigen::Matrix3i &transform=Eigen::Matrix3i::Identity(),
+  int max_cells=2147483647);
+
+// Copy-major rotations of solver spins for a single ordering wave.
+std::vector<matrix> spiral_rotations(const std::vector<std::vector<double>> &phases,
+                                     const vector &axis);
+
 enum class spin_basis { solver, local };
 enum class tensor_form { standard, cartesian, spherical };
 // Rows (+,-,z), columns (-,+,z), with S+ = Sx + i Sy.
@@ -102,7 +123,9 @@ tensor_basis exchange_basis(tensor_form form=tensor_form::cartesian,
 struct image {
   bond link;
   matrix left, right;
-  matrix transform(const matrix &j) const { return left*j*right.transpose(); }
+  // Apply the two orthogonal spin actions. A common action preserves
+  // isotropic exchange exactly, including for non-Cartesian rotations.
+  matrix transform(const matrix &j) const;
 };
 struct bond_orbit {
   tensor_basis basis;
@@ -147,12 +170,18 @@ struct hamiltonian {
   std::vector<operation> declared;
   void add_exchange(const bond &link,const matrix &j);
 };
-struct mapping {
+// One actual space-group operation. The flags describe this translation.
+struct site_mapping {
   matrix rotation;
   vector translation;
   std::vector<member> sites;
   std::vector<matrix> spin;
   bool fixed, opposite;
+};
+struct mapping : site_mapping {
+  // domain_orbit prefers a fixed mapping. A different translation of
+  // the same rotation may reverse the order instead.
+  std::optional<site_mapping> opposite_mapping;
 };
 struct orbit {
   std::vector<mapping> operations;
@@ -161,6 +190,9 @@ struct orbit {
   matrix chemical_vectors;
   bool zero_field;
 };
+// All unitary operations of the supplied translation lattice leaving
+// primitive q invariant modulo reciprocal periods. Includes translations.
+std::vector<mapping> little_group(const hamiltonian &model,const vector &q,double tolerance=1.e-7);
 orbit domain_orbit(const hamiltonian &model,double tolerance=1.e-7);
 bool preserves(const hamiltonian &model,const matrix &rotation,double tolerance=1.e-7);
 crystal recover(const hamiltonian &model,const matrix &spin_axes=matrix::Identity(),

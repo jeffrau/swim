@@ -130,6 +130,8 @@ class calculation:
     At zero temperature broadening="window" applies the Lorentzian to
     positive transitions. The default "legacy" clips after broadening.
     Both use the same thermal response at positive temperature.
+    Set refine_green=True to re-sum sensitive cubic Green functions in
+    extended precision on the host. This can slow down soft modes.
     """
 
     @aliases(temperature="kbt", build="build_dir")
@@ -137,11 +139,13 @@ class calculation:
                  bins=1024, delta=0.001, supersample=2, threads=8, use_gpu=None,
                  build_dir=None, dipolar=False, pinning=0., solver=None, kbt=0.,
                  diagrams="auto", linear=False, self_consistent=None, statistics="quantum",
-                 broadening="legacy"):
+                 broadening="legacy", refine_green=False):
         if not isinstance(model, models().spin_model):
             raise TypeError("Expected a spin_model")
         if diagrams not in ("auto", "full", "number_conserving"):
             raise ValueError("Use auto, full or number_conserving diagrams")
+        if type(refine_green) is not bool:
+            raise ValueError("refine_green must be boolean")
         if type(linear) is not bool:
             raise ValueError("linear must be boolean")
         if self_consistent is not None and (self_consistent != "quartic" or linear
@@ -211,6 +215,8 @@ class calculation:
                            ew_lambda=opts["ew_lambda"], ew_cutoff=opts["ew_cutoff"])
         self.header["del"] = delta
         self.settings["broadening"] = self.header["broadening"] = broadening
+        if refine_green:
+            self.settings["refine_green"] = self.header["refine_green"] = True
         if statistics != "quantum":
             self.settings["statistics"] = self.header["statistics"] = statistics
         if kbt:
@@ -250,7 +256,7 @@ class calculation:
                 if "self_consistent" in s:
                     iteration = (s["self_consistent"], opts["mu"], opts["mixing"],
                                  opts["mf_tol"], opts["mf_iter"], opts["quartic_sum"])
-                options = {key: s[key] for key in ("statistics", "broadening") if key in s}
+                options = {key: s[key] for key in ("statistics", "broadening", "refine_green") if key in s}
                 if options.get("broadening") == "legacy":
                     del options["broadening"]  # Older native modules only support this convention.
                 self._state = self._backend.state(
@@ -391,6 +397,30 @@ class calculation:
             rows.append(evaluate(k, direction, *args, self.settings["delta"]))
         return tuple(np.asarray(v).reshape(g.shape + np.shape(v[0])) for v in zip(*rows))
 
+    def stability(self, q, *, level=None, frame="hkl", approach=None):
+        """Hermitian static stiffness on exact grid momenta, independent of delta.
+
+        Harmonic needs no positive modes. Quartic uses just H4, converged
+        for a self-consistent calculation. Dressed includes the active
+        zero-frequency self-energy. The default follows this calculation.
+        """
+        from .ordering import order_spectrum
+        if level is None:
+            level = ("harmonic" if self.settings.get("linear") else
+                     "quartic" if self.settings.get("self_consistent") else "dressed")
+        if level not in ("harmonic", "quartic", "dressed"):
+            raise ValueError("Choose harmonic, quartic or dressed stiffness")
+        p, v, shape = self._continuous(q, frame, approach)
+        iq = _exact(p @ np.linalg.inv(self.step), self.step) % self.grid
+        state = self._get_state()
+        rows = [state.stability(k, direction, level) for k, direction in zip(iq, v)]
+        e, modes, h = [np.asarray(x).reshape(shape+np.shape(x[0])) for x in zip(*rows)]
+        ep = state.ep
+        axes = np.concatenate([ep.real,ep.imag])*np.sqrt(2.)
+        cartesian = p.reshape(shape+(3,))
+        return order_spectrum(level, cartesian, cartesian @ np.linalg.inv(self.hkl), e,
+                              modes, axes, None, self._model, h)
+
     def quasiparticles(self, q, *, frame="hkl", approach=None):
         """Reference and on-shell energies, half widths and complex shifts, band last.
 
@@ -510,22 +540,25 @@ class calculation:
     @_measurement_keywords
     def plan(self, geometry, *, momentum_window=None, momentum_sampling="exact", keep=None,
              energy_bin_at=None, energy_window=None, energy_windows=None, energy_sigma=0.,
-             form_factor=None, instrument=None, domains=None, domain_populations=None, **legacy):
+             form_factor=None, instrument=None, domains=None, domain_populations=None,
+             symmetry_reuse=False, **legacy):
         """Plan a measurement. Choose one energy bin or integrate one or more windows.
 
         Use momentum_sampling="exact" or sw.sample(n, seed=...) for a momentum
         window or powder shell. Set domains="average" to average the prepared order.
+        symmetry_reuse=True shares selected energy responses where the prepared
+        order, Hamiltonian and grid permit it. Dipolar requests stay direct.
         """
         return plan(self, geometry, window=momentum_window, method=momentum_sampling, keep=keep,
                     at=energy_bin_at, band=energy_window, bands=energy_windows, sigma=energy_sigma,
                     form_factor=form_factor, instrument=instrument, domains=domains,
-                    domain_populations=domain_populations, **legacy)
+                    domain_populations=domain_populations, symmetry_reuse=symmetry_reuse, **legacy)
 
     @_measurement_keywords
     def run(self, geometry, *, momentum_window=None, momentum_sampling="exact", keep=None,
             energy_bin_at=None, energy_window=None, energy_windows=None, energy_sigma=0.,
             form_factor=None, instrument=None, domains=None, domain_populations=None,
-            save=None, scratch=None, **legacy):
+            symmetry_reuse=False, save=None, scratch=None, **legacy):
         """Calculate a measurement with the same selections as plan().
 
         energy_bin_at returns a bin density. energy_window integrates an interval.
@@ -536,14 +569,17 @@ class calculation:
                         keep=keep, energy_bin_at=energy_bin_at, energy_window=energy_window,
                         energy_windows=energy_windows, energy_sigma=energy_sigma, form_factor=form_factor,
                         instrument=instrument, domains=domains, domain_populations=domain_populations,
-                        **legacy)
+                        symmetry_reuse=symmetry_reuse, **legacy)
         return job.run(save=save, scratch=scratch)
 
 
 class plan:
     def __init__(self, calc, geometry, *, window=None, method="exact", keep=None,
                  at=None, band=None, bands=None, sigma=0., form_factor=None, instrument=None,
-                 domains=None, domain_populations=None, rotations=None, weights=None):
+                 domains=None, domain_populations=None, rotations=None, weights=None, symmetry_reuse=False):
+        if type(symmetry_reuse) is not bool:
+            raise ValueError("symmetry_reuse must be boolean")
+        self.symmetry_reuse = symmetry_reuse
         self.calc = calc
         self.request = deepcopy(geometry)
         self.window, self.method = deepcopy(window), deepcopy(method)
@@ -711,12 +747,13 @@ class plan:
         size = len(self.g.drawn) * 3 * nw * (8 + 16*dim**2 + 8*q_chiral)
         return dict(eligible=int(self.g.eligible.sum()), samples=int(self.g.drawn.sum()), solver_points=self.count,
                     batches=len(self.groups), grid=self.calc.grid, use_gpu=self.calc.use_gpu,
-                    keep=self.keep, response_bytes=size)
+                    keep=self.keep, response_bytes=size, symmetry_reuse=self.symmetry_reuse)
 
     def source(self):
         c = self.calc
-        return dict(interface="0.4.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
+        return dict(interface="0.5.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
                     at=self.at, band=self.band, rotations=self.rotations, weights=self.weights,
+                    **({"symmetry_reuse":True} if self.symmetry_reuse else {}),
                     **({"bands":self.bands} if self.bands is not None else {}),
                     **({"sigma":self.sigma} if self.sigma else {}),
                     form_factor=asdict(self.factor) if self.factor else None,
@@ -764,13 +801,22 @@ class plan:
                     f["order_bytes"] = np.frombuffer(record, dtype="u1")
                 reducer = reduction(self, f, Path(work) if work else None)
                 diagnostics = "dos" in f
+                sharing = None
+                if self.symmetry_reuse:
+                    from ._reuse import reuse
+                    sharing = reuse(self, state if self.count else None)
+                    f.attrs.update(direct_solves=sharing.count, reuse_reason=sharing.reason)
+                    if sharing.reason:
+                        sharing = None
                 for direction, group in self.groups.items():
                     reducer.group = group
-                    for k in group:
+                    def solve(k):
+                        return state.solve(k, direction, c.edges[0], c.edges[-1],
+                                           len(c.edges)-1, c.nraw, c.settings["delta"],
+                                           diagnostics, self.native_selection)
+                    for i,k in enumerate(group):
                         t0 = time.perf_counter()
-                        raw, dos, modes = state.solve(k, direction, c.edges[0], c.edges[-1],
-                                                      len(c.edges)-1, c.nraw, c.settings["delta"],
-                                                      diagnostics, self.native_selection)
+                        raw, dos, modes = sharing.row(i, k, solve) if sharing else solve(k)
                         reducer.add(tuple(k), raw, dos, modes, 1000*(time.perf_counter()-t0))
                         del raw
                 reducer.finish()

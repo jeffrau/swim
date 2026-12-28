@@ -64,6 +64,8 @@ struct Batch : EqualTime {
 
 private:
   void prepare_static(int k);
+  void refine(int k, const vector<complex> &z, const vector<int> &indices,
+              vector<mat> &ret, vector<mat> *advanced);
   Parts assemble(int k, const vector<double> &ws, double delta, bool spectral,
                  const vector<double> *widths = nullptr,
                  const swim::energy_selection *cut = nullptr);

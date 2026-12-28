@@ -5,7 +5,9 @@
 namespace swim::symmetry {
 namespace {
 using complex = std::complex<double>;
-using entries = Eigen::Matrix<double,9,1>;
+using detail::real;
+using detail::wide_matrix;
+using entries = Eigen::Matrix<real,9,1>;
 
 // Spherical operators in terms of Cartesian ones. The right spin's order
 // is conjugated, so the first entry of the coupling matrix multiplies S+ S-.
@@ -18,12 +20,12 @@ const Eigen::Matrix3cd &operators() {
   return b;
 }
 
-entries components_of(const matrix &j,bool ladder) {
+entries components_of(const wide_matrix &j,bool ladder) {
   entries x;
   if(ladder) {
-    const auto s=spherical(j);
-    x << j(2,2),s(0,0).real(),s(0,0).imag(),s(0,1).real(),s(0,1).imag(),
-         s(2,1).real(),s(2,1).imag(),s(0,2).real(),s(0,2).imag();
+    x << j(2,2),(j(0,0)+j(1,1))/4,(j(0,1)-j(1,0))/4,
+         (j(0,0)-j(1,1))/4,-(j(0,1)+j(1,0))/4,
+         j(2,0)/2,-j(2,1)/2,j(0,2)/2,-j(1,2)/2;
   } else {
     x << j(0,0),j(1,1),j(2,2),j(0,1),j(0,2),j(1,2),j(1,0),j(2,0),j(2,1);
   }
@@ -69,11 +71,15 @@ tensor_basis tensor_basis::components(tensor_form form,const matrix &left,const 
   // This retains the stabilizer, endpoint reversals and time-reversal
   // constraints, independently of the choice of site frames.
   auto reduce=[&](bool strongest) {
-    tensor_basis result{{},tensors};
+    tensor_basis result;
+    std::vector<wide_matrix> basis;
     std::vector<entries> rows;
-    for(const auto &t:tensors) rows.push_back(components_of(left*t*right.transpose(),ladder));
+    for(const auto &t:tensors) {
+      basis.push_back(t.cast<real>());
+      rows.push_back(components_of(detail::transport(left,basis.back(),right),ladder));
+    }
     for(int i=0;i<n;++i) {
-      double best=1.e-9;
+      real best=1.e-9;
       int pivot=-1,col=-1;
       for(int k=0;k<9;++k) {
         for(int j=i;j<n;++j) if(std::abs(rows[j][k])>best) {
@@ -84,17 +90,18 @@ tensor_basis tensor_basis::components(tensor_form form,const matrix &left,const 
       if(col<0) throw error("basis","Dependent tensor components");
       result.labels.push_back(ladder?pairs[col]:cart[col]);
       std::swap(rows[i],rows[pivot]);
-      std::swap(result.tensors[i],result.tensors[pivot]);
-      const double value=rows[i][col];
+      std::swap(basis[i],basis[pivot]);
+      const real value=rows[i][col];
       rows[i]/=value;
-      result.tensors[i]/=value;
+      basis[i]/=value;
       for(int j=0;j<n;++j) if(j!=i) {
-        const double f=rows[j][col];
+        const real f=rows[j][col];
         rows[j]-=f*rows[i];
-        result.tensors[j]-=f*result.tensors[i];
+        basis[j]-=f*basis[i];
         rows[j][col]=0.;
       }
     }
+    for(const auto &t:basis) result.tensors.push_back(t.cast<double>());
     return result;
   };
   // A slightly tilted triad can give a nearly forbidden entry first.

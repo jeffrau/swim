@@ -5,10 +5,15 @@ std::vector<site> crystal::expand(const seed &s) const {
   const auto &g=info();
   const auto &w=g.position(s.letter);
   if(!s.xyz.allFinite()) throw error("xyz","Use finite Wyckoff coordinates");
-  const vector p=frame.origin+from_conventional*w.representative(s.xyz);
+  // Catalogue offsets are multiples of 1/24. Keep these separate from
+  // the free coordinates until the primitive image has been formed.
+  const wide_vector offset=(24*w.constant).array().round().cast<real>()/24;
+  const wide_vector p=frame.origin.cast<real>()+from_conventional.cast<real>()*
+      (w.linear.cast<real>()*s.xyz.cast<real>()+offset);
   std::vector<site> points;
   for(const auto &op:operations) {
-    const vector image=op.w*p+op.t,q=wrap(image,dimension);
+    const vector image=(op.w.cast<real>()*p+op.t.cast<real>()).cast<double>();
+    const vector q=wrap(image,dimension);
     if(std::none_of(points.begin(),points.end(),[&](const site &v){
           return equivalent(q,v.position,dimension); }))
       points.push_back({0,q,shifts(image-q,dimension)});
@@ -21,7 +26,7 @@ std::vector<site> crystal::expand(const seed &s) const {
 static void map_sites(crystal &c) {
   for(auto &op:c.operations) {
     op.sites.clear();
-    op.spin.assign(c.sites.size(),(c.spin_axes.transpose()*axial(op.r)*c.spin_axes).unaryExpr(&clean));
+    op.spin.assign(c.sites.size(),outer(c.spin_axes.transpose(),axial(op.r)).unaryExpr(&clean));
     for(const auto &s:c.sites) {
       vector image=op.w*s.position+op.t;
       int j=0;
@@ -34,16 +39,16 @@ static void map_sites(crystal &c) {
 }
 
 void detail::assign_actions(crystal &c) {
-  const matrix &u=c.spin_axes;
+  const wide_matrix u=c.spin_axes.cast<real>();
   for(int i=0;i<int(c.orbits.size());++i) {
     const auto &s=c.orbits[i];
     const auto &w=c.info().position(s.letter);
     int ref=0;
     while(c.sites.at(ref).orbit!=i) ++ref;
-    auto natural=w.axes*c.frame.orientation;
-    matrix axes=s.axes.value_or(natural);
+    const wide_matrix natural=w.axes.cast<real>()*c.frame.orientation.cast<real>();
+    wide_matrix axes=s.axes?s.axes->cast<real>().eval():natural;
     if(axes.determinant()<0 && !s.axes) axes.row(1)*=-1;
-    if(!rotation(axes)||axes.determinant()<0) throw error("axes","Expected right-handed orthonormal local axes",i);
+    if(!rotation(axes.cast<double>())||axes.determinant()<0) throw error("axes","Expected right-handed orthonormal local axes",i);
     std::vector<matrix> carrier(c.sites.size(),matrix::Identity());
     std::vector<double> score(c.sites.size(),-1.);
     for(const auto &op:c.operations) {
@@ -60,22 +65,24 @@ void detail::assign_actions(crystal &c) {
         throw error("doublet","Unknown doublet for this site. Choose from "+choices,i);
       }
     }
-    auto local=[&](int j)->matrix { return natural*carrier[j].transpose()*u; };
+    auto local=[&](int j)->wide_matrix {
+      return natural*carrier[j].transpose().cast<real>()*u;
+    };
     for(int j=0;j<int(c.sites.size());++j) {
       auto &v=c.sites[j];
       if(v.orbit!=i) continue;
-      v.axes=(axes*carrier[j].transpose()).unaryExpr(&clean);
+      v.axes=(axes*carrier[j].transpose().cast<real>()).cast<double>().unaryExpr(&clean);
       if(!state) continue;
       v.pseudo=true;
-      matrix a=local(j);
-      v.time=(a.transpose()*state->parity.asDiagonal()*a).unaryExpr(&clean);
+      const wide_matrix a=local(j);
+      v.time=(a.transpose()*state->parity.cast<real>().asDiagonal()*a).cast<double>().unaryExpr(&clean);
       for(auto &op:c.operations) {
-        matrix b=local(op.sites[j].site);
-        matrix action=b*op.spin[j]*a.transpose();
+        const wide_matrix b=local(op.sites[j].site);
+        const matrix action=(b*op.spin[j].cast<real>()*a.transpose()).cast<double>();
         int k=0;
         while(k<int(state->operations.size()) && (axial(state->operations[k])-action).norm()>1.e-7) ++k;
         if(k==int(state->operations.size())) throw error("doublet","Incompatible site action",i);
-        op.spin[j]=(b.transpose()*state->rotations[k]*a).unaryExpr(&clean);
+        op.spin[j]=(b.transpose()*state->rotations[k].cast<real>()*a).cast<double>().unaryExpr(&clean);
       }
     }
   }

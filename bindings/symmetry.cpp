@@ -31,6 +31,9 @@ sy::index shift(vector v) {
 }
 }
 PYBIND11_MODULE(_swim_symmetry,m) {
+  m.def("_transform",[](const matrix &left,const matrix &j,const matrix &right) {
+    return image{{},left,right}.transform(j);
+  });
   py::class_<doublet>(m,"doublet")
     .def_readonly("key",&doublet::key).def_readonly("label",&doublet::label)
     .def_readonly("kramers",&doublet::kramers).def_readonly("parity",&doublet::parity)
@@ -68,6 +71,16 @@ PYBIND11_MODULE(_swim_symmetry,m) {
     .def_readonly("i",&bond::a).def_readonly("j",&bond::b)
     .def_readonly("a",&bond::a).def_readonly("b",&bond::b).def_readonly("shift",&bond::shift)
     .def("reversed",&bond::reversed);
+  py::class_<supercell_data>(m,"supercell_data")
+    .def_readonly("transform",&supercell_data::transform)
+    .def_readonly("vectors",&supercell_data::vectors)
+    .def_readonly("translations",&supercell_data::translations)
+    .def_readonly("positions",&supercell_data::positions)
+    .def_readonly("offsets",&supercell_data::offsets)
+    .def_readonly("links",&supercell_data::links)
+    .def_readonly("phases",&supercell_data::phases);
+  m.def("supercell",&supercell,py::call_guard<py::gil_scoped_release>());
+  m.def("spiral_rotations",&spiral_rotations,py::call_guard<py::gil_scoped_release>());
   py::class_<tensor_basis>(m,"tensor_basis")
     .def_readonly("labels",&tensor_basis::labels).def_readonly("tensors",&tensor_basis::tensors)
     .def("project",&tensor_basis::project)
@@ -102,10 +115,12 @@ PYBIND11_MODULE(_swim_symmetry,m) {
       return c.moment(i,axes(s),form(f));
     },"site"_a,"spin_basis"_a="solver","form"_a=py::none())
     .def("moments",[](const crystal &c,const std::vector<std::vector<double>> &v){return c.moments(v);});
-  py::class_<mapping>(m,"mapping")
-    .def_readonly("rotation",&mapping::rotation).def_readonly("translation",&mapping::translation)
-    .def_readonly("sites",&mapping::sites).def_readonly("spin",&mapping::spin)
-    .def_readonly("fixed",&mapping::fixed).def_readonly("opposite",&mapping::opposite);
+  py::class_<site_mapping>(m,"site_mapping")
+    .def_readonly("rotation",&site_mapping::rotation).def_readonly("translation",&site_mapping::translation)
+    .def_readonly("sites",&site_mapping::sites).def_readonly("spin",&site_mapping::spin)
+    .def_readonly("fixed",&site_mapping::fixed).def_readonly("opposite",&site_mapping::opposite);
+  py::class_<mapping,site_mapping>(m,"mapping")
+    .def_readonly("opposite_mapping",&mapping::opposite_mapping);
   py::class_<orbit>(m,"orbit")
     .def_readonly("operations",&orbit::operations).def_readonly("translations",&orbit::translations)
     .def_readonly("representatives",&orbit::representatives).def_readonly("zero_field",&orbit::zero_field)
@@ -119,6 +134,7 @@ PYBIND11_MODULE(_swim_symmetry,m) {
       for(auto &[i,j,t,v]:links) h.exchanges.push_back({{i,j,shift(t)},v});
       return h;
     }))
+    .def("little_group",&little_group,py::call_guard<py::gil_scoped_release>())
     .def("domain_orbit",&domain_orbit,py::call_guard<py::gil_scoped_release>())
     .def("preserves",&preserves,py::call_guard<py::gil_scoped_release>())
     .def("recover",&recover,py::call_guard<py::gil_scoped_release>());

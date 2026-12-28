@@ -14,13 +14,14 @@ std::string chop_end(std::string s) {
 }
 
 mat3 rot_to_z_axis (vec3 v) {
-  vec3 nv = v.normalized();
-  double theta = acos(nv.z());
-  double phi  = atan2(nv.y(),nv.x());
+  // Spherical frame (e_theta, e_phi, e_r) without an angle round trip.
+  const vec3 z = v.normalized();
+  const double r = std::hypot(z.x(),z.y());
+  const vec3 y = r == 0. ? vec3(0,1,0) : vec3(-z.y()/r,z.x()/r,0);
   mat3 rot;
-  rot = 
-    Eigen::AngleAxisd(-theta,vec3(0,1,0))*
-    Eigen::AngleAxisd(-phi,vec3(0,0,1));
+  rot.row(0) = y.cross(z);
+  rot.row(1) = y;
+  rot.row(2) = z;
   return rot;
 }
 

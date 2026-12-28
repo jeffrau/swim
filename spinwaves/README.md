@@ -43,7 +43,7 @@ The first mode along Γ → X → M → Γ runs from 0.5 to 2.5 to 4.5 and back 
 
 ## Installation
 
-Use Python 3.10 or newer, Python development headers, pybind11, NumPy and h5py. Matplotlib draws figures and SciPy smooths spectra. The C++ build needs CMake, a C++17 compiler, Eigen and OpenMP. Install GSL for the minimization and Yb₂Ti₂O₇ examples. The commands below enable it. Omit `-Dswim_gsl=on` to work with supplied orders. From the repository root, install in editable mode for use in other directories.
+Use Python 3.10 or newer, Python development headers, pybind11, NumPy and h5py. Matplotlib draws figures. SciPy smooths spectra and refines ordering wavevectors. The C++ build needs CMake, a C++17 compiler, Eigen and OpenMP. Install GSL for classical spin minimization and the Yb₂Ti₂O₇ examples. The commands below enable it. Omit `-Dswim_gsl=on` to work with supplied orders. From the repository root, install in editable mode for use in other directories.
 
 ```sh
 python3 -m pip install -e '.[native]'
@@ -69,6 +69,9 @@ To use a different build tree, set the environment variable `spinwaves_build`
 to the build directory or the parent of `cpu` and `gpu` before importing the package.
 
 By default a calculation uses CUDA when a GPU module and a usable device are present, then falls back to CPU. Specify `use_gpu=True` or `False` to require one backend. An explicit GPU request fails if CUDA is unavailable. You can open and plot saved HDF5 results with just the Python package.
+
+Both backends prepare soft harmonic modes on the CPU. The additional
+[Green function check](#check-a-soft-mode) is off by default.
 
 ## Build a model from symmetry
 
@@ -160,6 +163,159 @@ print(calc.quasiparticles([0, 0, 0]).energies)  # [0.5 3.5]
 See the [symmetry guide](../docs/symmetry.md) to build a non-Kramers
 Ising model and project an exchange matrix. The [Python reference](../docs/python.md#crystal-symmetry)
 lists coordinate conventions and [domain averaging options](../docs/python.md#domains).
+
+### Magnetic supercells
+
+Use `model.supercell` when the magnetic period is larger than the
+chemical cell. For example, this one-site square antiferromagnet needs
+two sites for Néel order.
+
+```python
+import swim as sw
+
+lattice = sw.layer_group(61, a=1.)
+lattice.add_orbit("a")
+lattice.add_exchange(0, 0, [1, 0, 0], coefficients={"J": 1.})
+chemical = lattice.model()
+lt = chemical.luttinger_tisza(grid=8, vectors=False)
+print(lt.minima)  # [[0.5 0.5 0. ]]
+
+magnetic = chemical.supercell(q=lt.minima[0])
+magnetic.order = [[0, 0, 1], [0, 0, -1]]
+check = magnetic.stability(grid=8, spin=.5)
+print(check.max_torque, check.minimum)  # 0.0 0.0
+```
+
+`q` selects the smallest compatible cell in the parent's `hkl` convention.
+By default an existing order repeats unchanged. For one wavevector,
+`axis` lets you rotate the spins in successive copies.
+For a prescribed size use `chemical.supercell([2, 3])`. The native
+symmetry extension is required. See [the full mapping](../docs/python.md#magnetic-supercells)
+and [type-III order on the FCC lattice](../docs/symmetry.md#type-iii-order-on-the-fcc-lattice).
+
+The two zero modes at Γ of the magnetic cell rotate the Néel vector.
+To check their character, project onto the two staggered transverse
+patterns. Sum over the zero modes because the eigensolver can mix them.
+
+```python
+patterns = [
+    [[1, 0, 0], [-1, 0, 0]],
+    [[0, 1, 0], [0, -1, 0]],
+]
+weights = check.project(patterns)
+print(check.eigenvalues[0, 0])            # [0. 0. 2. 2.]
+print(round(float(weights[0, 0, :2].sum()), 6))  # 2.0
+```
+
+### Build a spiral from a mode
+
+Take a chain with antisymmetric exchange along +z. The bond energy
+is proportional to (Sᵢ × Sᵢ₊₁)·ẑ. Starting along +x, the next spin
+should point along −y. For a positive quarter turn, choose −z as
+the rotation axis.
+
+```python
+import numpy as np
+import swim as sw
+
+chain_cell = sw.unit_cell(a1=[1, 0, 0], sites=[[0, 0, 0]])
+chain = sw.spin_model(chain_cell, order=[[1, 0, 0]])
+chain.add_exchange(0, 0, [1, 0, 0], [[0, 1, 0], [-1, 0, 0], [0, 0, 0]])
+lt = chain.luttinger_tisza(grid=8)
+print(lt.minima[:, 0])  # [0.25 0.75]
+
+spiral = chain.supercell(q=lt.minima[0], axis=[0, 0, -1])
+np.testing.assert_allclose(spiral.order[1], [0, -1, 0], atol=1.e-12)
+test = spiral.stability(grid=8)
+np.testing.assert_allclose([test.max_torque, test.minimum], 0., atol=1.e-12)
+```
+
+The four spins point along +x, −y, −x and +y in sequence. Check the
+handedness against the lowest mode at h = ¼ (index 2). With the
+exp(+i q·R) convention, the real part of (1, i, 0) times this phase
+gives exactly those directions.
+
+```python
+weight = lt.project([[1, 1j, 0]])
+np.testing.assert_allclose(weight[2, 0], 1.)
+```
+
+The [rotation axis](../docs/python.md#magnetic-supercells) is in solver
+spin coordinates. This constructs a trial order. Use [stability](../docs/python.md#check-an-order)
+to check the torques and curvatures.
+
+### Find the triangular order
+
+A 16 × 16 grid misses the corners of the triangular Brillouin zone.
+Start there, refine the wavevector and use it to construct the
+three-sublattice 120° state of a nearest-neighbour antiferromagnet.
+
+```python
+import numpy as np
+import swim as sw
+
+triangle = sw.layer_group(80, a=1., acute=True)
+triangle.add_orbit("a")
+triangle.add_exchange(0, 0, [1, 0, 0], coefficients={"J": 1.})
+af = triangle.model(order=[[1, 0, 0]])
+
+candidate = af.luttinger_tisza_minimum(grid=16)
+print(candidate.hkl)
+print(round(float(candidate.minimum), 12))  # -3.0
+```
+
+The acute primitive vectors enclose 60°. In that basis the two
+corners have coordinates (⅓, ⅔) and (⅔, ⅓). The crystal keeps its
+conventional `hkl` basis. For instance, primitive (⅓, ⅔) gives
+conventional (⅓, ⅓, 0) here.
+Check the period in primitive coordinates, then pass the model's own
+`hkl` row to `supercell`.
+
+```python
+primitive = af.cell.vectors @ candidate.q / (2*np.pi)
+np.testing.assert_allclose(np.sort(primitive % 1), [1/3, 2/3], atol=1.e-12, rtol=0.)
+
+ordered = af.supercell(q=candidate.hkl, axis=[0, 0, 1])
+check = ordered.stability(q=[0, 0], spin=1.)
+per_site = ordered.energy(spin=1.) / len(ordered.order)
+print(len(ordered.order), per_site)  # 3 -1.5
+np.testing.assert_allclose(per_site, candidate.minimum / 2)
+np.testing.assert_allclose(check.max_torque, 0., atol=1.e-12)
+```
+
+For unit spins the energy per site reaches half the lowest exchange
+eigenvalue. Checking Γ here tests stationarity in the magnetic cell.
+Use `ordered.stability(grid=24, spin=1.)` to inspect curvatures across
+the zone. For an incommensurate minimum, see the
+[J₁–J₂ chain](../docs/python.md#refine-an-ordering-wavevector).
+
+### Check a soft mode
+
+Use the triangular model `ordered` above to check whether roundoff
+affects the spectrum at Γ. Keep the same grid, pinning and linewidth
+for both runs. The approach specifies the neutron projection at Q = 0.
+
+```python
+gamma = sw.point([0, 0, 0], approach=[1, 0, 0])
+settings = dict(grid=12, spin=2.5, pinning=.0003,
+                energy=(0, 11), bins=220, delta=.1)
+normal = sw.calculation(ordered, **settings)
+refined = sw.calculation(ordered, refine_green=True, **settings)
+
+a = normal.run(gamma, keep="sites")
+b = refined.run(gamma, keep="sites")
+print(np.max(np.abs(b.array("sites") - a.array("sites"))))
+```
+
+The default run skips the Green function sensitivity check. The second
+run checks for amplified rounding errors and recomputes the Green function
+at affected frequencies in higher precision on the CPU. The two spectra
+can agree exactly. Both runs use the same automatic
+[soft-mode preparation](../docs/solver.md#soft-modes-and-numerical-precision).
+On the 36 × 36 triangular grid, the full path requires `refine_green=True`
+to match symmetry-related components at `rtol=2e-10` and `atol=2e-11`
+when testing real and imaginary parts separately. Full spectra always
+evaluate each distinct momentum directly.
 
 ## Conventions and reuse
 
@@ -658,6 +814,87 @@ ax = cut.plot(energy_sigma=.02)
 
 The full 32³ path has 99 measurement rows and 94 distinct solver momenta. On the RTX 5060 Ti the native Python run took about seven seconds and kept 45.73 MiB. With the numerically minimized order, each complex response tensor agreed with the earlier saved calculation to better than 10⁻⁹ in relative norm. Changing a neutron polarization axis uses the same result.
 
+### Which mode softens?
+
+For the same zero-field Yb₂Ti₂O₇ model, compare the lowest static
+stiffness at Γ on a small 4³ grid. This uses the minimized order from
+[the example script](../examples/yb_cut.py), which requires GSL.
+
+```python
+import numpy as np
+import swim as sw
+from examples.yb_cut import model, order
+
+yb = sw.calculation(model, order=order, grid=4, spin=.5)
+gamma = [0, 0, 0]
+bare = yb.stability(gamma, level="harmonic")
+quartic = yb.stability(gamma, level="quartic")
+dressed = yb.stability(gamma)
+
+for result in (bare, quartic, dressed):
+    print(f"{result.level:>8} {result.minimum:+.8f} meV")
+```
+
+| Static approximation | Lowest stiffness at Γ |
+| --- | ---: |
+| Harmonic | +0.06080435 meV |
+| One H₄ correction | +0.03214291 meV |
+| Full correction including H₃ | −0.00067752 meV |
+
+The sign changes when the cubic terms enter. This is a static
+instability of the dressed approximation on this grid. Check grid
+convergence before drawing a phase boundary. Varying the spectral
+width `delta` leaves these numbers unchanged.
+
+The four spins in this model use local axes. Uniform local x and y
+patterns span the Γ₅ subspace. Project onto both at once to find how
+much of the softest mode lies in that subspace.
+
+```python
+xy = np.array([[[1, 0, 0]] * 4, [[0, 1, 0]] * 4])
+overlap = dressed.project(xy)
+print(round(float(overlap[0]), 8))  # 1.0
+```
+
+With the native symmetry extension you can check the identification
+independently. The 48 operations at Γ give exactly one two-dimensional
+sector here. Its weights agree with the explicit projection for every mode.
+
+```python
+sectors = dressed.sectors()
+doublet, = [s for s in sectors if s.dimension == 2]
+print(len(doublet.operations), doublet.multiplicity)  # 48 1
+np.testing.assert_allclose(doublet.weights, overlap, atol=1.e-12)
+```
+
+The Γ₅ name comes from the spin patterns in this model. Swim returns
+[characters and weights](../docs/python.md#symmetry-sectors), so
+you can check the convention for a different cell or choice of axes.
+
+### Check symmetry reuse on a plane
+
+Use the same Yb₂Ti₂O₇ model to compare the complex site matrices
+before projecting onto neutron intensity. A small plane over several
+zones includes both reciprocal copies and symmetry-related points.
+
+```python
+yb_plane = sw.plane("hk0", frame="grid", u_range=(-4, 4, 9),
+                    v_range=(-4, 4, 9), approach=[0, 1, 0])
+yb_scan = sw.calculation(model, order=order, grid=4, bins=32,
+                         supersample=1, delta=.025)
+windows = [(0.1, 0.6), (0.4, 1.2)]
+direct = yb_scan.run(yb_plane, energy_windows=windows, keep="sites")
+shared = yb_scan.run(yb_plane, energy_windows=windows, keep="sites",
+                     symmetry_reuse=True)
+print(shared.reuse)
+np.testing.assert_allclose(shared.array("sites"), direct.array("sites"),
+                           rtol=2.e-10, atol=2.e-11)
+```
+
+With the native symmetry module, this cut needs 7 direct solves for
+16 distinct grid momenta. [Symmetry reuse](../docs/python.md#symmetry-reuse)
+is optional. Full spectra always use direct evaluation.
+
 ## Grid, order and coordinates
 
 A scalar grid repeats along active dimensions. A 2D cell gets (32, 32, 1) from `grid=32`. Use `grid=(32, 24)` in 2D or `grid=(32, 24, 8)` in 3D. The C++ cell constructors use x for 1D and xy for 2D.
@@ -956,7 +1193,7 @@ results = sw.queue(jobs, out="fields")
 
 The local queue runs one job at a time. It shares the native state between adjacent cuts on the same calculation and releases tables it created when moving to another calculation. It skips completed matching inputs and native builds, and rejects conflicting outputs. An interrupted measurement starts over.
 
-**In memory.** Small measurements use an in-memory HDF5 buffer. When the estimated response and averaging buffers exceed 128 MiB the calculation stages them on disk. This threshold excludes solver tables, geometry, metadata and individual spectra. Set `scratch` to choose a temporary directory. Pass `save="cut.h5"` to stage a result next to its destination and publish it once complete. Existing files are preserved. The destination filesystem must support hard links.
+**In memory.** Small measurements use an in-memory HDF5 buffer. When the estimated response and averaging buffers exceed 128 MiB the calculation stages them on disk. This threshold excludes solver tables, geometry, metadata, individual spectra and the separate 128 MiB cache available for symmetry reuse. Set `scratch` to choose a temporary directory. Pass `save="cut.h5"` to stage a result next to its destination and publish it once complete. Existing files are preserved. The destination filesystem must support hard links.
 
 **What gets saved.** Choose `keep="tensor"` for polarization, `"channels"` for scalar files or `"sites"` for individual-Q diagnostics. A file records the resolved Hamiltonian, initial directions, solver settings, module hashes, energy normalization, geometry and sampling settings. If any rows were solved, `cut.array("prepared_order")` gives the actual spin directions. A fully inaccessible request skips the solve.
 

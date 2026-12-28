@@ -4,6 +4,7 @@
 #include <pybind11/numpy.h>
 #include "input.hpp"
 #include "simulation.hpp"
+#include <swim/solver.hpp>
 
 namespace py = pybind11;
 namespace {
@@ -49,7 +50,9 @@ vector<vec3> vectors(const matd &x, int n, bool normalize = false) {
     result[i] = x.row(i).transpose();
     if (normalize) {
       require(std::abs(result[i].norm()-1) < 1e-9, "Order must contain unit vectors");
-      result[i].normalize();
+      // Avoid moving an already rounded unit direction by another ulp
+      // when the norm itself rounds just above or below one.
+      result[i] = result[i].cast<long double>().normalized().cast<double>();
     }
   }
   return result;
@@ -280,7 +283,36 @@ PYBIND11_MODULE(_spinwaves_model, m) {
                 "Relax order (default model.order or a random start) without changing the model. "
                 "Return the lowest-energy order, or its diagnostics with full_output=True.");
     }
+  m.def("order_spectrum", [](model_input m,bool lt,swim::grid size,double spin,int threads,
+                             bool dipolar,double lambda,int cutoff,bool vectors,vec3 approach,
+                             const std::optional<matd> &q) {
+    swim::order_spectrum result;
+    {
+      py::gil_scoped_release release;
+      validate_exchanges(m.h);
+      swim::settings opts{size,spin,threads,0.,dipolar,lambda,cutoff};
+      if(q) result=lt ? swim::luttinger_tisza(m.h,opts,*q,vectors,approach)
+                      : swim::classical_stability(m.h,m.order,opts,*q,vectors,approach);
+      else result=lt ? swim::luttinger_tisza(m.h,opts,vectors,approach)
+                     : swim::classical_stability(m.h,m.order,opts,vectors,approach);
+    }
+    return py::make_tuple(std::move(result.q),std::move(result.eigenvalues),
+                          std::move(result.eigenvectors),std::move(result.axes),std::move(result.torque));
+  });
   model
+    .def("luttinger_tisza", [](const py::object &self,py::object q,py::kwargs options) {
+      return py::module_::import("spinwaves.ordering").attr("luttinger_tisza")(self,q,**options);
+    }, "q"_a=py::none(), "Diagonalize the zero-field exchange kernel at q or on a periodic grid.")
+    .def("luttinger_tisza_minimum", [](const py::object &self,py::kwargs options) {
+      return py::module_::import("spinwaves.ordering").attr("luttinger_tisza_minimum")(self,**options);
+    }, "Refine sampled minima of the finite-range exchange over continuous momentum.")
+    .def("stability", [](const py::object &self,py::object order,py::kwargs options) {
+      return py::module_::import("spinwaves.ordering").attr("stability")(self,order,**options);
+    }, "order"_a=py::none(), "Constrained classical angular Hessian and site torques.")
+    .def("supercell", [](const py::object &self, py::object t, py::object q, py::object axis, bool full) {
+      return py::module_::import("spinwaves.symmetry").attr("_supercell")(self,t,q,axis,full);
+    }, "transform"_a=py::none(),py::kw_only(),"q"_a=py::none(),"axis"_a=py::none(),"full_output"_a=false,
+       "Repeat a cell. With one q and axis, rotate the existing order in solver spin coordinates.")
     .def("copy", [](const model_input &m){ return m; })
     .def_property_readonly("cell", [](const model_input &m) {
       return cell_input{m.h.cell, m.angstrom, m.hkl};

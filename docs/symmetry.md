@@ -73,6 +73,12 @@ Layer heights stay unwrapped. For a declared operation, the fractional
 image of site `i` is `op.w @ c.fractional_positions[i] + op.t`. It equals the
 position of `op.sites[i].site` plus `op.sites[i].shift`.
 
+Swim uses integer arithmetic to transform catalogue operations into
+the primitive basis. The fractional rotation `op.w` has integer entries,
+even on a skew lattice. For Cartesian geometry, site and doublet actions
+and tensor construction, the library uses extended precision internally
+where available. Model arrays and results still use double precision.
+
 ## Choose a spin or a doublet
 
 Omit `doublet` for an ordinary axial spin. A spatial operation with
@@ -188,6 +194,15 @@ Each image transports the reference matrix as `left @ J @ right.T`.
 If `bond.reversed[n]` is true, transpose its matrix to read it in the
 transformed direction. Add the orbit once. The solver model includes
 the reverse bonds automatically.
+
+For isotropic exchange `J * np.eye(3)`, the two endpoint actions matter.
+If `left` and `right` are the same orthogonal matrix, Swim preserves the
+scalar exchange exactly. It transforms the remaining terms separately,
+so a small Dzyaloshinskii–Moriya coupling survives even alongside a much
+larger isotropic exchange. There is no size cutoff in this operation.
+With different actions the same scalar term becomes `J * left @ right.T`.
+This explains why a Heisenberg coupling can have off-diagonal entries
+in different local spin frames.
 
 ### Signed spherical coefficients
 
@@ -312,10 +327,52 @@ Re-export after editing the crystal.
 
 In the titanate notebooks, `c.model(spin_basis="local")` rotates the generated
 exchanges and moment frames into the local triads. The order can then
-be written directly in local coordinates. For an enlarged magnetic cell
-use `c.model(hkl_basis=...)` to keep the chemical reciprocal basis. For example,
-K₂IrCl₆ has a tetragonal magnetic cell but uses cubic scattering labels,
-so its reciprocal rows are `2*np.pi*np.eye(3)` in cubic lattice units.
+be written directly in local coordinates. `c.model()` uses the conventional
+reciprocal basis of the crystal. [Enlarging the cell](python.md#magnetic-supercells)
+with `model.supercell` keeps that basis. For a model built directly in a
+different setting, pass `hkl_basis` to `c.model` to specify the reciprocal
+rows used for scattering labels.
+
+## Little groups and spin patterns
+
+Which symmetries can act on a fluctuation at a given wavevector?
+The unitary little group keeps that wavevector fixed up to a reciprocal
+lattice vector. Swim checks the Hamiltonian, including effective fields
+and directed bonds, in the **supplied cell**. The order can break these
+symmetries. Antiunitary operations are excluded.
+
+In the Ising example the moment frames are singular. Pass the crystal's
+declared operations to retain the action on both transverse components.
+Here `model` uses the original solver axes and site order from `c`.
+
+```python
+gamma = calc.stability([0, 0, 0])
+sectors = gamma.sectors(operations=c.operations)
+print(len(sectors[0].operations))  # 48
+print(sum(s.dimension * s.multiplicity for s in sectors))  # 12
+np.testing.assert_allclose(sum(s.weights for s in sectors), 1., atol=1.e-12)
+```
+
+The basis spans all twelve spin components. The eight transverse
+eigenvectors each have total weight one across the sectors. Degenerate
+eigenvectors can mix, so sum their weights when comparing calculations.
+See [the Yb₂Ti₂O₇ example](../spinwaves/README.md#which-mode-softens)
+for a comparison with explicit spin patterns.
+
+When the frames are invertible, `sectors()` can infer the spin actions
+directly. Supplying `operations` restricts the search to that list.
+If you rotated the solver axes, reordered sites or enlarged the cell,
+the declared operations must also be expressed in the new basis and
+cell. The original `c.operations` only applies when these agree.
+
+The little group keeps distinct translations inside the cell. For
+example, in a doubled cell the translation exchanging two equivalent
+sites distinguishes uniform and staggered patterns at the folded Γ.
+If an operation sends site i to site j in a cell shifted by t, the
+amplitude transforms by `exp(−2πi k·t)` times `op.spin[i]`. Here k is in
+primitive reciprocal coordinates and t is `op.sites[i].shift` in direct
+lattice steps. The phase follows from the
+[Fourier convention](python.md#read-the-modes) for a translated spin.
 
 ## Inspect spatial domains
 
@@ -342,10 +399,16 @@ to `c.domain_orbit` as to `c.model` when comparing them.
 - `orbit.chemical_vectors` gives the parent lattice rows and
   `orbit.translations` the chemical translations inside the supplied
   cell. `op.rotation` and `op.translation` act in Cartesian space.
-- `op.fixed` and `op.opposite` test whether an allowed translation
-  brings the transformed order to the original or its time reverse.
-  `orbit.representatives` gives operation indices, reference first.
-  Without an order, use `orbit.operations` to inspect the full group.
+- With an order, `op.fixed` means this rotation **with this translation**
+  preserves it. `op.opposite` means the same mapping takes it to its
+  time reverse. Swim prefers a preserving mapping, then a reversing one,
+  then the first valid Hamiltonian mapping. Test
+  `op.opposite_mapping is not None` to find out whether an allowed
+  translation of this rotation reverses the order. For doublets,
+  time reversal uses the site's declared action.
+- `orbit.representatives` gives operation indices, reference first.
+  Without an order, inspect `orbit.operations` for the Hamiltonian
+  symmetries. No reversing mapping is returned in that case.
 - The moment map in the Ising example is singular. A moment along z
   cannot tell you how the transverse pseudospin transforms. Keep the
   crystal and call `c.domain_orbit` to retain the declared site actions.
@@ -421,6 +484,130 @@ a sequence from `calc.domains()` and matching `domain_populations`.
 For the three-domain K₂IrCl₆ example and the rules for momentum windows
 see [Domains](python.md#domains).
 
+## Type-III order on the FCC lattice
+
+For K₂IrCl₆ we can start with a single Ir site in the primitive FCC cell.
+Its first translation lies in the yz plane. The exchange on that bond
+has diagonal entries (J + K, J, J) in cubic axes. Space group 225
+generates the other nearest neighbours.
+
+```python
+fcc = sw.space_group(225, a=1., angstrom_per_unit=9.663)
+fcc.add_orbit("a")
+j, k = .74, .15  # meV
+fcc.add_exchange(0, 0, [1, 0, 0], form="cartesian",
+                 coefficients={"xx": j+k, "yy": j})
+chemical = fcc.model()
+```
+
+The [website export](python.md#python-scripts-from-the-website) writes this
+same bond as `coefficients={"J": 0.79, "Γxx": 0.1, "Γyz": 0}`. Here `"J"`
+is the trace divided by three, J + K/3. The traceless part adds
+(0.10, −0.05, −0.05) meV to the diagonal. Both forms give
+(0.89, 0.74, 0.74) meV on the reference bond.
+
+The type-III wavevector (1, 0, ½) is in conventional cubic coordinates.
+The phase on a parent translation is its dot product with the Cartesian
+wavevector divided by 2π, in cycles. The four distinct phases give a
+four-site cell.
+
+```python
+layout = chemical.supercell(q=[1, 0, .5], full_output=True)
+print(layout.phases[:, 0])  # [0.   0.25 0.5  0.75]
+type_iii = layout.model
+print(len(type_iii.exchanges))  # 48 directed exchanges
+```
+
+The wavevector fixes the translations. We choose the collinear Z domain
+by assigning +z, +z, −z, −z in the printed phase order. The chemical
+cell had no order, so this step supplies all four spin directions.
+
+```python
+type_iii.order = [[0, 0, 1], [0, 0, 1], [0, 0, -1], [0, 0, -1]]
+ir = sw.calculation(
+    type_iii, grid=12, spin=.5,
+    self_consistent="quartic", solver=dict(initial_shift=.1),
+)
+print(len(ir.symmetries()), len(ir.domains()))  # 48 3
+gap = ir.quasiparticles([0, 0, 1]).energies.min()
+print(round(float(gap), 6))  # 0.655303 meV
+```
+
+This reproduces the [website preset](solver.md#compare-notebook-07)
+at (001) with a 0.1 meV initial shift, the default mixing of 0.5 and
+zero pinning. **Use linear settings** on the website switches to a
+separate harmonic reference with 10⁻⁹ meV pinning.
+
+The enlarged model keeps the cubic `hkl_basis`, so (0, 0, 1) still
+labels the same physical momentum. The three spatial domains come
+from the prepared order. They are distinct from the four translations
+of its magnetic cell. See [magnetic supercells](python.md#magnetic-supercells)
+for explicit transforms and multiple wavevectors.
+
+### Two translations for one rotation
+
+The identity rotation makes the distinction clear in K₂IrCl₆. Leaving
+the spins in place preserves the order. A translation by half a cycle
+of the type-III pattern exchanges up and down spins.
+
+```python
+ir_orbit = sw.symmetry.domain_orbit(type_iii)
+ops = ir_orbit.operations
+print(len(ops), len(ir_orbit.representatives))              # 48 3
+print(sum(op.fixed for op in ops))                         # 16
+print(sum(op.opposite_mapping is not None for op in ops))  # 16
+
+identity = ops[0]
+reverse = identity.opposite_mapping
+print(identity.fixed, identity.opposite)  # True False
+print(reverse.fixed, reverse.opposite)    # False True
+print(identity.translation)  # [0. 0. 0.]
+print(reverse.translation)   # [-0.5 -0.5  0. ]
+```
+
+All 16 rotations that preserve the order also admit a different
+translation that reverses it. Each rotation still appears once and
+the domain count stays at three. Use the site images and spin actions
+from the mapping you chose. For these ordinary spins, time reversal
+negates every component.
+
+```python
+for mapping, sign in [(identity, 1), (reverse, -1)]:
+    for i, target in enumerate(mapping.sites):
+        spin = mapping.spin[i] @ type_iii.order[i]
+        np.testing.assert_allclose(spin, sign * type_iii.order[target.site],
+                                   atol=1.e-12)
+```
+
+### Reuse with a domain average
+
+One measured point can require many solves. Use the same K₂IrCl₆ order
+on a smaller 8³ grid, average over a momentum box around (1, 1, 0) and
+integrate two energy windows. The populations here illustrate unequal
+domain weights in the order returned by `small.domains()`.
+
+```python
+small = sw.calculation(type_iii, grid=8, bins=32, supersample=1, delta=.025,
+                       self_consistent="quartic", solver=dict(initial_shift=.1))
+box = sw.box(axes=np.eye(3), half_width=[.72, .72, .72])
+scan = small.plan(
+    sw.point([1, 1, 0]), momentum_window=box,
+    domains="average", domain_populations=[1, 2, 3],
+    energy_windows=[(.1, .6), (.4, 1.2)], energy_sigma=.04,
+    symmetry_reuse=True,
+)
+print(scan.summary()["samples"])  # 4173
+averaged = scan.run()
+print(averaged.reuse)
+```
+
+The 4,173 samples use 512 distinct solver momenta. In this example,
+59 direct solves suffice after validating the order, grid and converged
+quartic correction. All three populations still contribute. The
+domain search finds orientations of the ordered state, while
+[symmetry reuse](python.md#symmetry-reuse) uses only operations that
+preserve the prepared order.
+
 ## Use the library from C++
 
 `swim::symmetry` is a C++17 target with Eigen as its only library
@@ -452,8 +639,11 @@ and link your target to `swim::symmetry`.
 | Build all moment frames | `c.moments(coefficients, axes, form)` with one vector per orbit |
 | Convert a full matrix | `spherical(matrix)` and `cartesian(ladder)` |
 | Use unrestricted exchange | `exchange_basis(form, left, right)` |
+| Build a magnetic cell | [`supercell`](solver.md#magnetic-supercells) with primitive reciprocal rows or an integer transform |
+| Rotate spins for a single wave | [`spiral_rotations(layout.phases, axis)`](solver.md#magnetic-supercells) |
 | Check one spatial rotation | `preserves(h, rotation)` |
 | Find Hamiltonian operations | `domain_orbit(h)` |
+| Find the [unitary little group](#little-groups-and-spin-patterns) | `little_group(h, q)` with q in primitive reciprocal coordinates |
 | Search standard settings | `recover(h)` |
 
 Include `<swim/symmetry.hpp>`. `setting` holds `orientation`, `origin`
@@ -471,7 +661,14 @@ Keep the declared actions whenever the moment frames are singular.
 Use `h.add_exchange` once per physical bond. If you fill `h.exchanges`
 directly, include both directions of each intersite bond.
 
-`domain_orbit` and `preserves` use tolerance `1.e-7` by default.
+Each `domain_orbit(h).operations` entry is a `swim::symmetry::mapping`.
+With `h.order` supplied, `fixed` and `opposite` describe that mapping.
+Its `opposite_mapping` member has type `std::optional<site_mapping>`.
+Use `if (op.opposite_mapping)` to check for a
+[reversing operation](#two-translations-for-one-rotation), then read
+`translation`, `sites` and `spin` from `*op.opposite_mapping`.
+
+`domain_orbit`, `little_group` and `preserves` use tolerance `1.e-7` by default.
 `recover` defaults to identity spin axes and tolerance `1.e-8`.
 A `swim::symmetry::error` carries the offending `field` and `item`
 when available. See the [C++ example with ordinary spins](solver.md#standalone-crystal-symmetry)
@@ -518,6 +715,114 @@ coefficients. The example omits `doublet` to use axial spins. For
 the non-Kramers example use `{letter: "d", doublet: "Eg", g: [2]}`.
 Use plain keys in requests. When the website opens an older saved
 model it converts its doublet names automatically.
+
+### Request a magnetic supercell
+
+Use the version 1 `request` helper above. For a square lattice, the two
+ordering vectors below require a translation by an even number of steps
+along the first axis and a multiple of three along the second.
+
+```javascript
+const parentCell = {
+  dimension: 2,
+  vectors: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+  positions: [[0, 0, 0]],
+  links: [{a: 0, b: 0, shift: [1, 0, 0]}],
+  max_cells: 12
+};
+const common = request("supercell", {
+  ...parentCell, q: [[0.5, 0, 0], [0, 1/3, 0]]
+});
+console.log(common.translations.length, common.links.length);  // 6 6
+
+const checkerboard = request("supercell", {
+  ...parentCell, transform: [[1, 1, 0], [-1, 1, 0], [0, 0, 1]]
+});
+console.log(checkerboard.translations.length);  // 2
+```
+
+Supply `dimension` (1–3), three Cartesian lattice rows in `vectors` and
+a positive integer `max_cells` limiting the number of parent copies.
+Exceeding this budget returns an error. Choose one way to set the cell.
+
+- `q` is a list of three-component rows in **primitive reciprocal units**,
+  even for a single wave. Set inactive components to zero. The result
+  is a smallest common cell for all waves.
+- `transform` gives three independent integer rows in the parent's
+  direct basis. Keep inactive axes at identity.
+
+Optional `positions` are fractional in the parent basis. Optional `links`
+use zero-based site indices `a` and `b` and a parent-cell integer `shift`.
+The result gives the integer `transform`, new `vectors` and parent
+`translations`, starting at the origin. Each copy retains the parent
+site and link order. The new fractional `positions` are wrapped into
+the cell, `offsets` record the lattice steps removed in the new basis,
+and `links` have the remapped endpoints and shifts. `phases[copy][wave]`
+gives the translation phase in cycles. An explicit transform has no waves.
+
+### Parent operations in a magnetic cell
+
+Use `supercell_operations` to find the operations of a declared space or
+layer group that preserve the enlarged translations. For the
+[K₂IrCl₆ cell](#type-iii-order-on-the-fcc-lattice), the browser request
+takes (¼, ¾, ½) in primitive coordinates. The equivalent Python call is
+`chemical.supercell(q=[1, 0, .5])` in cubic coordinates.
+
+```javascript
+const fcc = {dimension: 3, group_number: 225, params: {a: 1},
+             orbits: [{letter: "a"}]};
+const ir = request("expand_orbits", fcc);
+const magnetic = request("supercell", {
+  dimension: 3, vectors: ir.vectors,
+  positions: ir.sites.map(site => site.position),
+  q: [[.25, .75, .5]], max_cells: 4
+});
+const lifted = request("supercell_operations", {
+  ...fcc, vectors: magnetic.vectors, positions: magnetic.positions
+});
+console.log(magnetic.translations.length, lifted.length);  // 4 64
+```
+
+Pass the parent parameters and orbits unchanged. Keep the enlarged
+fractional positions in copy order, with the parent sites in their
+original order inside each copy. Each result gives a Cartesian rotation
+`r`, its fractional matrix `w` and translation `t` in the magnetic cell,
+the images `sites[i]` with their lattice shifts, and the spin actions
+`spin[i]`. Pass the list as `operations` to
+[`declared_operations`](#fit-a-cell-and-check-operations) to test the
+final fields and bonds.
+
+Here 16 point operations preserve the magnetic lattice. Each admits
+four translations, giving 64 mappings. For the full zero-field model,
+`domain_orbit` returns one primary mapping per Hamiltonian rotation.
+Of its 48 rotations, 16 have `preserves_cell` set. The remaining 32
+take the magnetic lattice to another orientation. Grouping translated
+orders gives three domains.
+
+### Rotate spins for a single wave
+
+Use the version 1 `spiral_rotations` request with the `phases` from
+a single-wave supercell. The result is an array of 3 × 3 matrices,
+one per copy in the same order as `translations`.
+
+```javascript
+const three = request("supercell", {...parentCell, q: [[1/3, 0, 0]]});
+const rotations = request("spiral_rotations", {
+  phases: three.phases, axis: [0, 0, 1]
+});
+console.log(rotations.length);  // 3
+```
+
+Each phase row must contain one value in [0, 1) in cycles. The module
+normalizes the finite, nonzero `axis` in solver spin coordinates.
+Multiply each parent spin column by `rotations[copy]`. This preserves
+its component along the axis for any period, as does
+[`model.supercell(q=..., axis=...)`](python.md#magnetic-supercells).
+With `axis=None` Python repeats the order unchanged.
+
+The [website editor](solver.md#magnetic-supercells-on-the-website)
+converts a laboratory axis to solver coordinates for periods longer
+than two. At period two it uses a separate full spin reversal.
 
 ### Fit and transport a bond
 
@@ -577,7 +882,14 @@ are three-component vectors. Keep the site `time` matrices and declared
 - `domain_orbit` searches for the Hamiltonian operations and groups
   equivalent orientations of the order. Its `representatives` index
   the **returned** `operations`. Include an `order` on every site to
-  distinguish magnetic domains.
+  distinguish magnetic domains. Each rotation has one primary mapping
+  with `r`, `translation`, `sites`, `spin`, `fixed` and `opposite`. The
+  primary mapping also reports `preserves_cell`. When false, rotating
+  the basis sites alone cannot represent the rotated translations. With an
+  order the flags refer to that specific mapping. Check
+  `op.opposite_mapping !== null` for a reversing operation with the same
+  rotation. It has all six fields, including its own translation and
+  site images. Without an order the value is `null`.
 
 The browser uses `tolerance=1.e-7` by default for these checks.
 `skip` and `fit_metric` belong to the browser interface. The Python

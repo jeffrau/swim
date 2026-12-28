@@ -117,6 +117,7 @@ struct solver::state {
     sw.num_threads = options.threads;
     sw.classical = options.statistics == "classical";
     sw.observation_window = options.broadening == "window";
+    sw.refine_green = options.refine_green;
     bubbles::apply_bond_identities(sw, diagrams);
 #ifndef __EMSCRIPTEN__
     if (options.dipolar) {
@@ -242,6 +243,59 @@ mat solver::ep() const {
   for (int i = 0; i < data->sw.ns; ++i)
     result.row(i) = data->sw.ep[i].transpose();
   return result;
+}
+
+bool solver::preserves_quartic(const Eigen::Matrix3i &action, const vector<int> &sites,
+                                const vector<Eigen::Vector3i> &offsets, const vector<mat3> &spin,
+                                double tolerance) {
+  auto &sw=data->sw;
+  const int n=sw.ns;
+  if(!data->quartic() || sw.ew_dipolar || sites.size()!=size_t(n) ||
+     offsets.size()!=size_t(n) || spin.size()!=size_t(n) || !(tolerance>0 && tolerance<1))
+    throw std::invalid_argument("Invalid quartic symmetry check");
+  vector<int> p(2*n);
+  vector<complex> gauge(n),phase(2*n);
+  vector<bool> seen(n);
+  for(int i=0;i<n;++i) {
+    const int j=sites[i];
+    if(j<0 || j>=n || seen[j] || !spin[i].allFinite())
+      throw std::invalid_argument("Invalid site action");
+    seen[j]=true;
+    p[i]=j; p[i+n]=j+n;
+    // In spin coordinates the annihilation amplitude multiplies e_minus.
+    // Both Nambu components carry the same cell phase and opposite gauges.
+    gauge[i]=sw.em[j].dot(spin[i]*sw.em[i]);
+    if(std::abs(std::abs(gauge[i])-1.)>tolerance) return false;
+  }
+  prepare();
+  const auto &l=data->size;
+  for(int x=0;x<l[0];++x) for(int y=0;y<l[1];++y) for(int z=0;z<l[2];++z) {
+    const grid k{x,y,z};
+    grid target{};
+    for(int j=0;j<3;++j) {
+      std::int64_t sum=0;
+      for(int i=0;i<3;++i) sum+=std::int64_t(k[i])*action(i,j);
+      target[j]=int(sum%l[j]);
+      if(target[j]<0) target[j]+=l[j];
+    }
+    for(int i=0;i<n;++i) {
+      double turns=0;
+      for(int j=0;j<3;++j)
+        turns+=double(std::int64_t(offsets[i][j])*target[j]%l[j])/l[j];
+      const complex translation=std::polar(1.,-2*pi*turns);
+      phase[i]=translation*gauge[i];
+      phase[i+n]=translation*std::conj(gauge[i]);
+    }
+    const int source=data->index(k);
+    const auto &a=sw.tdM[source], &b=sw.tdM[data->index(target)];
+    // A vanishing matrix element can be a cancellation. Measure its
+    // absolute error against the energy scale at k, independent of units.
+    const double bound=tolerance*std::max(sw.tM[source].cwiseAbs().maxCoeff(),
+                                          a.cwiseAbs().maxCoeff());
+    for(int j=0;j<2*n;++j) for(int i=0;i<2*n;++i)
+      if(!(std::abs(b(p[i],p[j])-phase[i]*a(i,j)*std::conj(phase[j]))<=bound)) return false;
+  }
+  return true;
 }
 
 void solver::prepare_harmonic(vec3 approach) {
@@ -444,6 +498,91 @@ energy_terms solver::thermodynamics() {
       onsite += ex.t(iM, iP).real();
   return {sw.S * sw.S * classical, .5 * (sw.S * onsite - trace / sw.nk),
           zero_point_energy(), thermal_free_energy()};
+}
+
+stiffness_data solver::stability(grid indices, stability_level level, vec3 approach) {
+  auto &sw=data->sw;
+  thread_scope scope(sw.num_threads);
+  if(!approach.allFinite()) throw std::invalid_argument("Invalid approach direction");
+  for(int i=0;i<3;++i) indices[i]=sh(indices[i],data->size[i]);
+  if(sw.ew_dipolar && indices==grid{} && approach.isZero())
+    throw std::invalid_argument("A dipolar zone center needs an approach direction");
+  if(!approach.isZero()) approach.normalize();
+  if(level==stability_level::automatic)
+    level=data->linear ? stability_level::harmonic :
+          data->quartic() ? stability_level::quartic : stability_level::dressed;
+  const int n=sw.ns;
+  stiffness_data out;
+  mat &h=out.nambu;
+  if(level==stability_level::harmonic) {
+    // This must work for a saddle, an unpinned Goldstone mode and before
+    // the first iteration of a stabilized quartic calculation.
+    const vec3 q=data->momentum(indices,false);
+    h=sw.M(q,approach);
+    if(sw.ew_dipolar && indices!=grid{}) {
+      grid minus=indices;
+      for(int &x:minus) x=-x;
+      // Use the same reciprocal lift for -k as the finite Ewald table.
+      const vec3 mq=data->momentum(minus,true);
+      for(int i=0;i<n;++i) for(int j=0;j<n;++j)
+        h(n+i,n+j)=sw.A(j,i,mq,mq.normalized());
+    }
+  } else {
+    if(data->linear) throw std::invalid_argument("Linear calculations only have harmonic stiffness");
+    prepare(approach);
+    auto &batch=*data->batch;
+    const int k=data->index(indices), mk=sw.ineg(k);
+    h=sw.tM[k]+sw.tdM[k];
+    if(!batch.dressed) {
+      // Assemble the inverse directly, including when the static Green
+      // function itself is singular. The thermal difference pole at zero
+      // transfer uses the exact static derivative in the CPU/CUDA sums.
+      const vector<complex> zero{complex{}}, no_mean(n);
+      auto block=[&](int p,bool pair)->mat {
+        if(level==stability_level::quartic) return batch.correction(p,no_mean,pair);
+        return (pair ? batch.mm(p,zero) : batch.mp(p,zero)).front();
+      };
+      const mat normal=block(k,false);
+      h.topLeftCorner(n,n)+=normal;
+      h.bottomRightCorner(n,n)+=(mk==k ? normal : block(mk,false)).transpose();
+      if(!batch.block_diagonal()) {
+        const mat pair=block(k,true);
+        h.topRightCorner(n,n)+=pair;
+        h.bottomLeftCorner(n,n)+=pair.adjoint();
+      }
+    }
+  }
+  if(!h.allFinite() || !h.isApprox(h.adjoint(),1.e-9))
+    throw std::domain_error("Nonfinite or non-Hermitian static stiffness");
+  h=((h+h.adjoint())*.5).eval();
+  // (a_k, a^dagger_-k) = U (x_k,y_k). Unlike a bosonic mode problem
+  // this is an ordinary Hermitian eigenproblem, without the Nambu metric.
+  mat u=mat::Zero(2*n,2*n);
+  out.axes.resize(2*n,3);
+  for(int i=0;i<n;++i) {
+    u(i,i)=u(i+n,i)=1.;
+    u(i,n+i)=I;
+    u(n+i,n+i)=-I;
+    out.axes.row(i)=std::sqrt(2.)*sw.ep[i].real().transpose();
+    out.axes.row(n+i)=std::sqrt(2.)*sw.ep[i].imag().transpose();
+  }
+  out.matrix=.5*u.adjoint()*h*u;
+  // Remove roundoff imaginary parts only at self-inverse wavevectors,
+  // where real transverse eigenvectors fix the physical phase convention.
+  if(indices==grid{} && out.matrix.imag().norm()<=1.e-11*h.norm())
+    out.matrix.imag().setZero();
+  Eigen::SelfAdjointEigenSolver<mat> eig(out.matrix);
+  if(eig.info()!=Eigen::Success) throw std::runtime_error("Stiffness diagonalization failed");
+  out.eigenvalues=eig.eigenvalues();
+  out.eigenvectors=eig.eigenvectors().transpose();
+  out.distortions.resize(2*n,3*n);
+  out.moments.resize(2*n,3*n);
+  for(int i=0;i<n;++i) {
+    auto spin=out.distortions.middleCols(3*i,3);
+    spin=out.eigenvectors.col(i)*out.axes.row(i)+out.eigenvectors.col(i+n)*out.axes.row(i+n);
+    out.moments.middleCols(3*i,3)=spin*sw.model.cell.frames[i].transpose();
+  }
+  return out;
 }
 
 mode_shifts solver::quasiparticles(grid indices, double delta) {

@@ -2,25 +2,54 @@
 #include <Eigen/QR>
 namespace swim::symmetry {
 using namespace detail;
+
+wide_matrix detail::transport(const matrix &left,const wide_matrix &j,const matrix &right) {
+  const wide_matrix a=left.cast<real>();
+  if(left!=right || !rotation(left)) return a*j*right.transpose().cast<real>();
+
+  // For a common orthogonal action R, evaluate R J R^T using the
+  // identities R I R^T = I and (R J R^T)^T = R J^T R^T. In particular
+  // rounding R must not introduce anisotropy, even if J also has a tiny
+  // DM term. Use exact equality, never a scale-dependent cutoff.
+  // Remove the common diagonal part before rotating the residual. Use
+  // the entry closest to zero so small physical components stay visible.
+  const real common=std::max(0.L,j.diagonal().minCoeff())+
+                    std::min(0.L,j.diagonal().maxCoeff());
+  wide_matrix out=common*wide_matrix::Identity();
+  for(int k=0;k<3;++k) {
+    if(j(k,k)!=common) out+=(j(k,k)-common)*(a.col(k)*a.col(k).transpose());
+    for(int l=k+1;l<3;++l) {
+      if(j(k,l)==0 && j(l,k)==0) continue;
+      const wide_matrix pair=a.col(k)*a.col(l).transpose();
+      out+=j(k,l)*pair+j(l,k)*pair.transpose();
+    }
+  }
+  return out;
+}
+
+matrix image::transform(const matrix &j) const {
+  return transport(left,j.cast<real>(),right).cast<double>();
+}
+
 namespace {
 struct action { matrix left,right; bool swapped; };
 enum class coordinates { cartesian, symmetric, exchange };
-using row=Eigen::Matrix<double,9,1>;
-matrix decode(const row &v,coordinates type) {
-  matrix j;
+using row=Eigen::Matrix<real,9,1>;
+wide_matrix decode(const row &v,coordinates type) {
+  wide_matrix j;
   if(type==coordinates::exchange)
     j << v[0]+v[4],v[6]+v[3],v[7]-v[2],
          v[6]-v[3],v[0]+v[5],v[8]+v[1],
          v[7]+v[2],v[8]-v[1],v[0]-v[4]-v[5];
   else if(type==coordinates::symmetric)
     j << v[0],v[3],v[4],v[3],v[1],v[5],v[4],v[5],v[2];
-  else j=Eigen::Map<const matrix>(v.data()).transpose();
+  else j=Eigen::Map<const wide_matrix>(v.data()).transpose();
   return j;
 }
-row encode(const matrix &j,coordinates type) {
+row encode(const wide_matrix &j,coordinates type) {
   row v=row::Zero();
   if(type==coordinates::exchange) {
-    const double iso=j.trace()/3;
+    const real iso=j.trace()/3;
     v << iso,(j(1,2)-j(2,1))/2,(j(2,0)-j(0,2))/2,(j(0,1)-j(1,0))/2,
          j(0,0)-iso,j(1,1)-iso,(j(0,1)+j(1,0))/2,(j(0,2)+j(2,0))/2,(j(1,2)+j(2,1))/2;
   } else if(type==coordinates::symmetric)
@@ -36,14 +65,14 @@ tensor_basis project_basis(const std::vector<action> &ops,const matrix &ta,const
   const int n=type==coordinates::symmetric?6:9;
   std::vector<row> rows(n,row::Zero());
   for(int i=0;i<n;++i) {
-    matrix trial=decode(row::Unit(i),type);
-    matrix even=.5*(trial+ta*trial*tb.transpose());
+    const wide_matrix trial=decode(row::Unit(i),type);
+    const wide_matrix even=(trial+transport(ta,trial,tb))/2;
     for(auto &op:ops) {
-      matrix j=op.left*even*op.right.transpose();
+      wide_matrix j=transport(op.left,even,op.right);
       if(op.swapped) j.transposeInPlace();
       rows[i]+=encode(j,type);
     }
-    rows[i]/=double(ops.size());
+    rows[i]/=real(ops.size());
   }
   const char *exchange[]={"J","Dx","Dy","Dz","Γxx","Γyy","Γxy","Γxz","Γyz"};
   const char *symmetric[]={"gxx","gyy","gzz","gxy","gxz","gyz"};
@@ -62,7 +91,12 @@ tensor_basis project_basis(const std::vector<action> &ops,const matrix &ta,const
                            prefix+"xyz"[col/3]+"xyz"[col%3]);
     ++rank;
   }
-  for(int i=0;i<rank;++i) basis.tensors.push_back(decode(rows[i].unaryExpr(&clean),type));
+  for(int i=0;i<rank;++i) {
+    const row canonical=rows[i].unaryExpr([](real x) {
+      return std::abs(x-std::round(x))<1.e-10L ? std::round(x) : x;
+    });
+    basis.tensors.push_back(decode(canonical,type).cast<double>());
+  }
   return basis;
 }
 bool same(const bond &a,const bond &b) {
@@ -74,21 +108,25 @@ void check_site(int i,size_t n) {
 }
 matrix tensor_basis::evaluate(const std::vector<double> &values) const {
   if(values.size()!=tensors.size()) throw error("values","Wrong number of independent coefficients");
-  matrix j=matrix::Zero();
-  for(size_t i=0;i<values.size();++i) j+=values[i]*tensors[i];
+  wide_matrix sum=wide_matrix::Zero();
+  for(size_t i=0;i<values.size();++i) sum+=real(values[i])*tensors[i].cast<real>();
+  const matrix j=sum.cast<double>();
   if(!j.allFinite()) throw error("values","Nonfinite tensor");
   return j;
 }
 std::vector<double> tensor_basis::project(const matrix &j) const {
   if(!j.allFinite()) throw error("tensor","Nonfinite tensor");
   if(tensors.empty()) return {};
-  Eigen::MatrixXd a(9,tensors.size());
-  for(size_t i=0;i<tensors.size();++i) a.col(i)=Eigen::Map<const row>(tensors[i].data());
-  Eigen::VectorXd v=a.colPivHouseholderQr().solve(Eigen::Map<const row>(j.data()));
+  using flat=Eigen::Matrix<double,9,1>;
+  Eigen::Matrix<real,Eigen::Dynamic,Eigen::Dynamic> a(9,tensors.size());
+  for(size_t i=0;i<tensors.size();++i)
+    a.col(i)=Eigen::Map<const flat>(tensors[i].data()).cast<real>();
+  const row rhs=Eigen::Map<const flat>(j.data()).cast<real>();
+  Eigen::VectorXd v=a.colPivHouseholderQr().solve(rhs).cast<double>();
   return {v.data(),v.data()+v.size()};
 }
 std::vector<matrix> bond_orbit::evaluate(const std::vector<double> &values) const {
-  matrix j=basis.evaluate(values);
+  const matrix j=basis.evaluate(values);
   std::vector<matrix> result;
   for(auto &m:members) result.push_back(m.transform(j));
   return result;
@@ -148,10 +186,13 @@ std::vector<matrix> crystal::moments(const std::vector<std::vector<double>> &val
     // transported sites. No least-squares fit of the identity is needed.
     const bool bare=g.empty()&&!sites[ref].pseudo;
     matrix j=spin_axes;
-    if(!bare) j=basis.evaluate(g.empty()?basis.project(matrix::Identity()):g)*spin_axes;
+    if(!bare) {
+      const matrix lab=basis.evaluate(g.empty()?basis.project(matrix::Identity()):g);
+      j=(lab.cast<real>()*spin_axes.cast<real>()).cast<double>();
+    }
     for(const auto &op:operations) {
       int k=op.sites[ref].site;
-      if(!done[k]) out[k]=bare?spin_axes:matrix(axial(op.r)*j*op.spin[ref].transpose());
+      if(!done[k]) out[k]=bare?spin_axes:transport(axial(op.r),j.cast<real>(),op.spin[ref]).cast<double>();
       done[k]=true;
     }
   }
