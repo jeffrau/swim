@@ -1,5 +1,6 @@
 #include "bubbles_cuda.hpp"
 #include "thermal.hpp"
+#include "free_energy.hpp"
 #include "solver_profile.hpp"
 #include <algorithm>
 #include <cmath>
@@ -731,7 +732,48 @@ __global__ void evaluate_moments(const double2 *centers, const double2 *moments,
       partial[((first + h) * gridDim.z + blockIdx.z) * size_t(nw) + iw] =
           sums[h];
 }
+// Fixed-size blocks stream the triangle of mode pairs. Adjacent threads
+// cover consecutive j, with no workspace proportional to the pair count.
+__global__ void sum_cubic(free_sum::tables data, size_t count, double *out) {
+  __shared__ double partial[threads];
+  const unsigned lane = threadIdx.x;
+  double sum = 0., error = 0.;
+  for (size_t i=blockIdx.x; i<count; i+=gridDim.x)
+    for (size_t j=lane; j<=i; j+=threads) {
+      const double term = data.pair(i,j)-error;
+      const double next = sum+term;
+      error = (next-sum)-term;
+      sum = next;
+    }
+  partial[lane] = sum;
+  __syncthreads();
+  for (int stride=threads/2; stride; stride/=2) {
+    if (lane < stride) partial[lane] += partial[lane+stride];
+    __syncthreads();
+  }
+  if (!lane) out[blockIdx.x] = partial[0];
+}
 } // namespace
+
+double free_sum::cuda_sum(tables data, size_t count) {
+  Buffer<mode> modes;
+  Buffer<leg> legs;
+  Buffer<double> sums;
+  modes.upload(data.modes,count);
+  legs.upload(data.legs,count*data.n);
+  data.modes = modes.data;
+  data.legs = legs.data;
+  const int blocks = int(std::min<size_t>(count,65535));
+  sums.reserve(blocks);
+  sum_cubic<<<blocks,threads>>>(data,count,sums.data);
+  check(cudaGetLastError(),"three-magnon free energy");
+  std::vector<double> rows(blocks);
+  check(cudaMemcpy(rows.data(),sums.data,blocks*sizeof(double),cudaMemcpyDeviceToHost),
+        "download three-magnon free energy");
+  long double total = 0.;
+  for (double row : rows) total += row;
+  return double(total);
+}
 
 struct quartic_fft::implementation {
   const int nk;

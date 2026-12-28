@@ -9,10 +9,10 @@ if(NOT DEFINED swim_backend)
   set(swim_backend cpu CACHE STRING "Native solver backend (cpu or cuda)")
   set_property(CACHE swim_backend PROPERTY STRINGS cpu cuda)
 endif()
-option(swim_gsl "Include the GSL classical minimizers" OFF)
 
-add_library(spin_waves STATIC common.cpp model.cpp args.cpp simulation.cpp ewald.cpp
-            spin-waves.cpp bubbles.cpp thermal.cpp solver.cpp transport.cpp ordering.cpp)
+add_library(spin_waves STATIC common.cpp model.cpp args.cpp minimize.cpp simulation.cpp ewald.cpp
+            spin-waves.cpp bubbles.cpp thermal.cpp equal_time.cpp free_energy.cpp
+            solver.cpp transport.cpp ordering.cpp)
 # Keep the historical entry points in separate archive members. A client of
 # swim::solver only pulls them in if it calls one of those entry points.
 target_sources(spin_waves PRIVATE legacy/cli.cpp legacy/io.cpp legacy/order.cpp
@@ -22,13 +22,6 @@ target_include_directories(spin_waves PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/includ
                                            "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(spin_waves PUBLIC cxx_std_17)
 target_link_libraries(spin_waves PUBLIC Eigen3::Eigen OpenMP::OpenMP_CXX)
-
-if(swim_gsl)
-  find_package(GSL REQUIRED)
-  target_link_libraries(spin_waves PRIVATE GSL::gsl GSL::gslcblas)
-else()
-  target_compile_definitions(spin_waves PRIVATE swim_without_gsl)
-endif()
 
 if(swim_backend STREQUAL "cuda")
   enable_language(CUDA)

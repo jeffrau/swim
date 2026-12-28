@@ -73,6 +73,9 @@ complex spin_waves::one_boson(int alpha)
 
 vector<mat> spin_waves::Sigma_mp_fm(int ik, vector<complex> ws)
 {
+  // The decay-only formula below assumes normal-ordered intersite bonds.
+  if (std::any_of(model.exchanges.begin(), model.exchanges.end(), swim::is_single_ion))
+    return bubbles::Batch(*this).mp(ik, ws);
 
   const int nw = ws.size();
   vector<mat> ret(nw);

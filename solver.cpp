@@ -398,6 +398,37 @@ perturbative_data solver::perturbative_averages(bool matrices) {
   return bubbles::perturbative_averages(*data->batch, matrices);
 }
 
+static_data solver::static_structure_factor(grid indices, bool include_bragg,
+                                             bool sites, bool moments) {
+  auto &sw = data->sw;
+  thread_scope scope(sw.num_threads);
+  if (data->linear) {
+    prepare_harmonic(data->direction);
+    if (!data->batch)
+      data->batch = std::make_unique<bubbles::Batch>(sw, data->temperature,
+                                                     bubbles::diagram_set::full, false);
+  } else prepare(data->direction);
+  const int k = data->index(indices);
+  if (sw.ew_dipolar && k == 0 && data->direction.isZero())
+    throw std::invalid_argument("A dipolar zone center needs an approach direction.");
+  return bubbles::static_response(*data->batch,k,data->momentum(indices,false),
+                                  data->linear,include_bragg,sites,moments);
+}
+
+susceptibility_data solver::static_susceptibility(grid indices, bool sites, bool moments) {
+  if (data->quartic())
+    throw std::invalid_argument("Static susceptibility requires a calculation without self-consistency.");
+  auto &sw = data->sw;
+  thread_scope scope(sw.num_threads);
+  if (data->linear) prepare_harmonic(data->direction);
+  else prepare(data->direction);
+  const int k = data->index(indices);
+  if (sw.ew_dipolar && k == 0 && data->direction.isZero())
+    throw std::invalid_argument("A dipolar zone center needs an approach direction.");
+  return bubbles::susceptibility(sw, data->linear ? nullptr : data->batch.get(), k,
+                                 data->momentum(indices,false), sites, moments);
+}
+
 mode_data solver::modes(vec3 q, vec3 approach) {
   if (!q.allFinite() || !approach.allFinite())
     throw std::invalid_argument("Momentum and approach must be finite.");
@@ -493,11 +524,21 @@ energy_terms solver::thermodynamics() {
   // Normal ordering a single-ion term also contracts a_i a_i^dagger.
   // Only a genuine on-site term contributes, even on a one-cell grid.
   double onsite = 0.;
-  for (const auto &ex : sw.local_exchanges)
-    if (ex.site1 == ex.site2 && ex.index.isZero(0.))
-      onsite += ex.t(iM, iP).real();
+  for (int t = 0; t < sw.nt; ++t)
+    if (is_single_ion(sw.model.exchanges[t]))
+      onsite += sw.local_exchanges[t].t(iM, iP).real();
   return {sw.S * sw.S * classical, .5 * (sw.S * onsite - trace / sw.nk),
           zero_point_energy(), thermal_free_energy()};
+}
+
+interacting_energy_terms solver::interacting_thermodynamics() {
+  if (data->linear || data->quartic())
+    throw std::invalid_argument("Interacting free energy requires a nonlinear calculation without self-consistency.");
+  prepare(data->direction);
+  thread_scope scope(data->sw.num_threads);
+  interacting_energy_terms out{thermodynamics(), 0., 0., 0.};
+  bubbles::free_energy_correction(*data->batch, out);
+  return out;
 }
 
 stiffness_data solver::stability(grid indices, stability_level level, vec3 approach) {
@@ -531,25 +572,13 @@ stiffness_data solver::stability(grid indices, stability_level level, vec3 appro
     if(data->linear) throw std::invalid_argument("Linear calculations only have harmonic stiffness");
     prepare(approach);
     auto &batch=*data->batch;
-    const int k=data->index(indices), mk=sw.ineg(k);
+    const int k=data->index(indices);
     h=sw.tM[k]+sw.tdM[k];
     if(!batch.dressed) {
       // Assemble the inverse directly, including when the static Green
       // function itself is singular. The thermal difference pole at zero
       // transfer uses the exact static derivative in the CPU/CUDA sums.
-      const vector<complex> zero{complex{}}, no_mean(n);
-      auto block=[&](int p,bool pair)->mat {
-        if(level==stability_level::quartic) return batch.correction(p,no_mean,pair);
-        return (pair ? batch.mm(p,zero) : batch.mp(p,zero)).front();
-      };
-      const mat normal=block(k,false);
-      h.topLeftCorner(n,n)+=normal;
-      h.bottomRightCorner(n,n)+=(mk==k ? normal : block(mk,false)).transpose();
-      if(!batch.block_diagonal()) {
-        const mat pair=block(k,true);
-        h.topRightCorner(n,n)+=pair;
-        h.bottomLeftCorner(n,n)+=pair.adjoint();
-      }
+      h+=batch.static_self_energy(k,level==stability_level::quartic);
     }
   }
   if(!h.allFinite() || !h.isApprox(h.adjoint(),1.e-9))

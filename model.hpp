@@ -296,6 +296,16 @@ spin_model<ex_type,field_type> build_cluster_spin_model(spin_model<ex_type,field
 typedef spin_model<mat3,vec3> heisenberg_model;
 typedef spin_model<double,vec3> ising_model;
 
+namespace swim {
+inline bool is_single_ion(const term<mat3> &bond) {
+  return bond.site1 == bond.site2 && bond.index.isZero(0.);
+}
+
+// Check the sum at each site, allowing multiple directed contributions.
+// Returns true if the model has any explicit single-ion terms.
+bool validate_single_ions(const heisenberg_model &model);
+}
+
 template<typename T>
 string format_term(term<T> t) {
   std::stringstream ss;

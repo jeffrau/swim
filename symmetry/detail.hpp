@@ -46,6 +46,9 @@ void assign_actions(crystal &c);
 // checks as the public entry points. No editor state is stored in the library.
 std::optional<crystal> fit_metric(const hamiltonian &,const group &,const matrix &,double,parameters &);
 crystal recover_candidate(const hamiltonian &,const matrix &,double,int skip,parameters &);
+std::vector<vector> lattice_vectors(const matrix &,int);
+matrix chemical_lattice(const hamiltonian &,const matrix &,double);
+orbit detect_axial(const hamiltonian &,const matrix &,double);
 bool preserves_cluster(const hamiltonian &,const matrix &,double);
 std::vector<int> declared_operations(const hamiltonian &,double);
 std::vector<operation> supercell_operations(const crystal &,const matrix &,const std::vector<vector> &);

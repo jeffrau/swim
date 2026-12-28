@@ -11,8 +11,7 @@ retains its original notices and terms.
 
 The build uses externally supplied Eigen headers, including Eigen's FFT
 module for the CPU solver. CUDA builds link cuFFT from the CUDA Toolkit.
-Native builds use OpenMP and can use pybind11 and the GNU Scientific
-Library. GSL is a GPL dependency of the optional classical minimizer.
+Native builds use OpenMP and can use pybind11.
 Check the terms of each dependency before redistributing linked binaries.
 
 ## Symmetry catalogue

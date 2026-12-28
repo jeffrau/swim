@@ -5,14 +5,12 @@ import swim as sw
 
 
 def kagome(dm=.15):
-    cell = sw.unit_cell(a1=[2., 0., 0.], a2=[1., np.sqrt(3), 0.],
-                        sites=[[0.,0.,0.], [1.,0.,0.], [.5,np.sqrt(3)/2,0.]])
-    model = sw.spin_model(cell, fields=[[0.,0.,.3]]*3, order=[[0.,0.,1.]]*3)
-    for bond in cell.neighbours(1):
-        # The arrows 0 -> 1 -> 2 -> 0 circulate around both triangles.
-        d = dm if (bond.j - bond.i) % 3 == 1 else -dm
-        model.add_exchange(bond, [[-1., d, 0.], [-d, -1., 0.], [0., 0., -1.]])
-    return model
+    layer = sw.layer_group(80, a=2., acute=True, origin=(.5, .5, 0))
+    layer.add_orbit("d")
+    # The 2 → 1 bond points along +x. Positive Dz circulates 2 → 1 → 0 → 2.
+    layer.add_exchange(2, 1, coefficients={"J": -1., "Dz": dm})
+    return layer.model(fields=[[0, 0, .3]]*3, order=[[0, 0, 1]]*3,
+                       hkl_basis=2*np.pi*np.linalg.inv(layer.vectors).T)
 
 
 if __name__ == "__main__":

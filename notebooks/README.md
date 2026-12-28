@@ -20,6 +20,29 @@ select the name in the last column. The notebooks request four CPU threads and u
 CUDA automatically when available. Keep [default.mplstyle](default.mplstyle)
 in the same directory as the notebooks. All eight use it for plotting.
 
+### Check the model
+
+Notebooks 01–03 and 07 start with one site and one exchange in the
+chemical cell. `model.supercell(q=...)` generates the magnetic cell
+and all its bonds. In 01–03 the rotation axis fixes how the spins
+turn from site to site. In 07 the four spins are collinear, so we
+assign the type-III pattern explicitly.
+
+In 04, read the allowed matrix on the vertical honeycomb bond. In 05
+and 06, both the g tensor and the exchange use local axes. In 08 the
+square lattice relates the two compass bonds by a quarter turn.
+See [checking an exchange matrix](../docs/symmetry.md#check-an-exchange-matrix-from-a-paper)
+for a worked example of an invalid input and its correction.
+
+### Reading the intensity scales
+
+Swim gives [weight per magnetic cell](../docs/normalization.md).
+The spectra are densities per unit energy. Integrating an energy window
+gives the weight in it. The magnetic cell contains two spins in 01, 02
+and 04, three in 03, four in 05–07 and one in 08. In 05 and 06 divide
+by four for the weight per rare-earth ion or by two for the weight per
+formula unit. Notebook 07 already makes the per-Ir conversion.
+
 The neutron spectra use the nonlinear solver. Notebook 01 also runs
 `linear=True` for a direct comparison. The dashed harmonic curves in
 02, 04 and 06 and the mode weights in 03 provide a reference for the
@@ -37,8 +60,10 @@ The perturbative response gives negative intensity in some bins in 02,
 signs in the data. See the [stability notes](../docs/observation_window.md)
 for the triangular antiferromagnet and zero-field Yb₂Ti₂O₇.
 
-In **K₂IrCl₆**, the four entries of `order` give the type-III pattern
-in cubic axes (+z, +z, −z, −z). `calc.domains()` finds the three
+In **K₂IrCl₆**, space group 225 generates the twelve neighbours of
+an Ir ion from one exchange matrix. The cubic wavevector (1, 0, ½)
+gives four sites with the type-III order (+z, +z, −z, −z).
+`calc.domains()` finds the three
 orientations. The neutron plots use `domains="average"` with quartic
 self-consistency. Swim averages the transverse response and
 longitudinal two-magnon continuum over the grid points in each
@@ -67,8 +92,8 @@ spin-dynamics simulations to determine the intrinsic linewidth.
 ## Run the notebooks
 
 Follow the [Python installation instructions](../spinwaves/README.md#installation)
-in a virtual environment. For Yb₂Ti₂O₇, build with `-Dswim_gsl=on`
-for minimization. All eight notebooks use the native symmetry module,
+in a virtual environment. The standard build includes the minimizer used
+in the Yb₂Ti₂O₇ notebook. All eight notebooks use the native symmetry module,
 which `spinwaves_python` builds by default. If you previously disabled
 it, configure with `-Dswim_symmetry=ON` and rebuild that target.
 From the repository root in the same environment, run

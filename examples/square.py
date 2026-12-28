@@ -21,6 +21,12 @@ def main():
     print(cut.summary())
     print(cut.reference_energies().values[:, 0])
 
+    # At Γ the Bragg peak adds 128 S² to the connected neutron weight.
+    static = calc.static_structure_factor(line)
+    print("Equal-time weight including Bragg (spin² per cell)", static.intensity())
+    np.testing.assert_allclose(static.intensity("connected"), .25)
+    np.testing.assert_allclose(static.bragg[0, 2, 2], 32.)
+
 
 if __name__ == "__main__":
     main()

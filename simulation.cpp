@@ -17,7 +17,8 @@ float64 simulation::linear_schedule (float64 x,float64 T0,float64 T1) {
 }
 
 simulation::simulation() {
-  index_ir = nullptr; 
+  index_ir = nullptr;
+  index_field = nullptr;
   index_nn = nullptr;
   index_ex = nullptr;
   
@@ -39,7 +40,8 @@ void simulation::allocate(spin_model<mat3,vec3> _model,double _S,
   S = _S;
   l1 = _l1; l2 = _l2; l3 = _l3;
 
-  base_model = _model;  
+  base_model = _model;
+  const bool anisotropy = swim::validate_single_ions(base_model);
   model = build_cluster_spin_model(base_model,l1,l2,l3);
 
   ////////////////////////////////////////////////////////////////////////////////
@@ -63,7 +65,8 @@ void simulation::allocate(spin_model<mat3,vec3> _model,double _S,
   vector<vector<int> > index_table(nr);
   vector<vector<mat3> > exch_table(nr);
 
-  const auto t_tol = 1e-10;
+  local_quadratic.clear();
+  if (anisotropy) local_quadratic.resize(nr, mat3::Zero());
   for (int ib = 0; ib < nb; ib++) {
     const auto b = model.exchanges[ib];
     const site_t ir1 = b.site1;
@@ -72,7 +75,9 @@ void simulation::allocate(spin_model<mat3,vec3> _model,double _S,
 
     const double t_norm = t.lpNorm<Eigen::Infinity>();
 
-    if (t_norm > t_tol) {
+    if (t_norm != 0.) {
+      if (anisotropy && ir1 == ir2)
+        local_quadratic[ir1] += t + t.transpose();
       index_table[ir1].push_back(ir2);
       index_table[ir2].push_back(ir1);
       
@@ -173,7 +178,7 @@ void simulation::reinitialize() {
 
   
 double simulation::naive_energy() {
-  double en = 0.0;
+  long double en = 0.0;
   for (site_t ir = 0; ir < nr; ir++) {    
     const site_t nn = index_nn[ir];  
     const site_t *ind_ir = &index_ir[ir*nn_max];
@@ -226,6 +231,19 @@ vec3 simulation::field(const site_t ir) {
 }
 
 
+namespace {
+// field() is the derivative at the old spin. A finite update also
+// changes the field created by that spin and its periodic images.
+double move_energy(simulation &sim, site_t i, const vec3 &ds) {
+  double change = sim.field(i).dot(ds);
+  if (!sim.local_quadratic.empty()) {
+    change += .5 * ds.dot(sim.local_quadratic[i] * ds);
+    if (sim.ew_dipolar) change += .5 * ds.dot(sim.ew_D[i][i] * ds);
+  }
+  return change;
+}
+}
+
 void simulation::flip_move(const site_t ir,const double T) {
 
   const double d0 = min(T,2.0);
@@ -233,9 +251,7 @@ void simulation::flip_move(const site_t ir,const double T) {
   const vec3 s0 = s[ir];
   const vec3 ds = (s0+d0*random_vec3()).normalized() - s0;
   
-  const vec3 h = field(ir);
-
-  const double den = h.dot(ds);
+  const double den = move_energy(*this, ir, ds);
 
   if (den <= 0.0 or den < -T*log(rng.uniform(0.0,1.0)) ) {
     s[ir]  += ds;
@@ -247,7 +263,18 @@ void simulation::flip_move(const site_t ir,const double T) {
 }
 
 void simulation::heat_bath_move(const site_t ir,const double T) {
-  
+  if (!local_quadratic.empty()) {
+    // A linear heat bath would violate detailed balance. Use a uniform
+    // spherical Metropolis proposal, including for a field-free ion.
+    const vec3 trial = random_vec3();
+    const double change = move_energy(*this, ir, trial - s[ir]);
+    if (change <= 0. || change < -T * log(rng.uniform(0.,1.))) {
+      s[ir] = trial;
+      energy += change;
+    }
+    return;
+  }
+
   const vec3 x  = s[ir];
   
   const vec3 h  = field(ir);  
@@ -292,7 +319,9 @@ void simulation::heat_bath_move(const site_t ir,const double T) {
 
 
 void simulation::relax_move(const site_t ir) {
-  
+  // Reflection in the instantaneous field only preserves linear energies.
+  if (!local_quadratic.empty()) return;
+
   const vec3 x  = s[ir];
   const vec3 nh = field(ir).normalized();
   
@@ -348,373 +377,41 @@ void simulation::anneal(const double T0,const double T1,const int nsw) {
 }
 
 void simulation::iterative_minimization(const double Tmax,const int nsw) {
-  const int n = nr;
-  const double Tmin = 1e-16;
-  anneal(Tmin,Tmax,nsw);  
-  for (int isw = 0; isw < nsw; isw++) {
-    site_buffer.resize(n);  
-    rng.generate(site_buffer,(site_t)0,nr-1);
-    for (int i = 0; i < n; i++) {
-      const site_t ir = site_buffer[i];
-      heat_bath_move(ir,Tmin);
-    }  
-  }
+  anneal(1.e-16, Tmax, nsw);
+  minimize_order(1.e-14, std::max(1, nsw));
 }
 
-
 vector<double> simulation::naive_energy_gradient() {
-  vector<double> den(2*nr);  
-  vector<vec3> dsdt(nr),dsdp(nr);
-  for (int ir = 0; ir < nr; ir++) {
-    const double t = acos(s[ir].z());
-    const double p = atan2(s[ir].y(),s[ir].x());
-    dsdt[ir] = vec3(cos(t)*cos(p),cos(t)*sin(p),-sin(t));
-    dsdp[ir] = vec3(-sin(p),cos(p),0)*sin(t);
+  vector<double> den(2*nr);
+  for (int i = 0; i < nr; ++i) {
+    const double t = acos(s[i].z()), p = atan2(s[i].y(),s[i].x());
+    // Both copies of an on-site spin contribute to field(i). Project
+    // the complete gradient onto the two tangents at that same site.
+    const vec3 g = field(i);
+    den[2*i] = g.dot(vec3(cos(t)*cos(p),cos(t)*sin(p),-sin(t)));
+    den[2*i+1] = g.dot(vec3(-sin(p),cos(p),0)*sin(t));
   }
-
-  for (site_t ir = 0; ir < nr; ir++) {
-    
-    const site_t nn = index_nn[ir];  
-    const site_t *ind_ir = &index_ir[ir*nn_max];
-    const mat3   *ind_ex = &index_ex[ir*nn_max];
-
-    double Dt = 0.0,Dp = 0.0;    
-    for (site_t in = 0; in < nn; in++) {
-      const site_t irp = ind_ir[in];
-      const mat3   ex  = ind_ex[in];
-      Dt += s[ir].dot(ex*dsdt[irp]);
-      Dp += s[ir].dot(ex*dsdp[irp]);
-    }
-    
-    den[2*ir+0] = Dt + index_field[ir].dot(dsdt[ir]);    
-    den[2*ir+1] = Dp + index_field[ir].dot(dsdp[ir]);    
-  }
-
-
-  if (ew_dipolar) {    
-    for (int ir1 = 0; ir1 < nr; ir1++) {
-      double Dt = 0.0,Dp = 0.0;    
-      for (int ir2 = 0; ir2 < nr; ir2++) {
-	const mat3 d = ew_D[ir1][ir2];
-	Dt += s[ir1].dot(d*dsdt[ir2]);
-	Dp += s[ir1].dot(d*dsdp[ir2]);
-      }    
-      den[2*ir1+0] += Dt;
-      den[2*ir1+1] += Dp;
-    }
-  }  
-
   return den;
 }
 
-#ifdef swim_without_gsl
-pair<double,int> simulation::direct_minimization(double, double, size_t) {
-  throw std::runtime_error("Classical minimization requires a build with -Dswim_gsl=on.");
-}
-
-pair<double,int> simulation::gradient_minimization(double, double) {
-  throw std::runtime_error("Classical minimization requires a build with -Dswim_gsl=on.");
-}
-#else
-#include <gsl/gsl_multimin.h>
-
-double gsl_energy(const gsl_vector *x,void *params) {
-  simulation *sim = (simulation*)params;
-  for (int ir = 0; ir < sim->nr; ir++) {
-    const double t = gsl_vector_get(x,2*ir+0);
-    const double p = gsl_vector_get(x,2*ir+1);
-    const double vx = sin(t)*cos(p);
-    const double vy = sin(t)*sin(p);
-    const double vz = cos(t);
-    sim->s[ir].x() = vx;
-    sim->s[ir].y() = vy;
-    sim->s[ir].z() = vz;    
-  }
-  const double en = sim->naive_energy();
-  /*
-  cout<<"# en"<<endl;
-  cout<<"en = "<<en<<endl;
-  cout<<"#"<<endl;*/
-  return en;
-}
-
-void gsl_enden(const gsl_vector* x, void* params, double* f, gsl_vector * g) {
-  simulation *sim = (simulation*)params;  
-  for (int ir = 0; ir < sim->nr; ir++) {
-    const double t = gsl_vector_get(x,2*ir+0);
-    const double p = gsl_vector_get(x,2*ir+1);
-    
-    const double vx = sin(t)*cos(p);
-    const double vy = sin(t)*sin(p);
-    const double vz = cos(t);
-    sim->s[ir].x() = vx;
-    sim->s[ir].y() = vy;
-    sim->s[ir].z() = vz;    
-  }
-  const double en = sim->naive_energy();
-  const vector<double> den = sim->naive_energy_gradient();
-  *f = en;
-  for (int ir = 0; ir < sim->nr; ir++) {
-    gsl_vector_set(g,2*ir+0,den[2*ir+0]);
-    gsl_vector_set(g,2*ir+1,den[2*ir+1]);
-  }
-  /*
-  cout<<"# en_den"<<endl;
-  cout<<"en = "<<en<<endl;
-  for (int ir = 0; ir < sim->nr; ir++) {
-    cout<<"t[ir] = "<<den[2*ir+0]<<endl;
-    cout<<"p[ir] = "<<den[2*ir+1]<<endl;
-  }
-  cout<<"#"<<endl;*/
-}
-
-void gsl_den(const gsl_vector* x, void* params, gsl_vector * g) {
-  simulation *sim = (simulation*)params;  
-  for (int ir = 0; ir < sim->nr; ir++) {
-    const double t = gsl_vector_get(x,2*ir+0);
-    const double p = gsl_vector_get(x,2*ir+1);
-    
-    const double vx = sin(t)*cos(p);
-    const double vy = sin(t)*sin(p);
-    const double vz = cos(t);
-    sim->s[ir].x() = vx;
-    sim->s[ir].y() = vy;
-    sim->s[ir].z() = vz;    
-  }
-  const vector<double> den = sim->naive_energy_gradient();
-  for (int ir = 0; ir < sim->nr; ir++) {
-    gsl_vector_set(g,2*ir+0,den[2*ir+0]);
-    gsl_vector_set(g,2*ir+1,den[2*ir+1]);
-  }
-  /*cout<<"# den"<<endl;
-  for (int ir = 0; ir < sim->nr; ir++) {
-    cout<<"t[ir] = "<<den[2*ir+0]<<endl;
-    cout<<"p[ir] = "<<den[2*ir+1]<<endl;
-  }
-  cout<<"#"<<endl;*/
-}
-
- 
-
-pair<double,int> simulation::direct_minimization(double ftol, double niter, size_t stall_limit) {
-
-  const int n = 2*nr;
-
-  const gsl_multimin_fminimizer_type *T = 
-    gsl_multimin_fminimizer_nmsimplex2;
-  
-  gsl_multimin_fminimizer *sol = NULL;
-  gsl_vector *ss, *x;
-  gsl_multimin_function minex_func;
-
-  size_t iter = 0;
-  int status;
-  double size = std::numeric_limits<double>::infinity();
-  double best = size;
-  size_t last_improvement = 0;
-
-  /* Starting point */
-  x = gsl_vector_alloc (n);
-  for (int ir = 0; ir < nr; ir++) {
-    const double t = acos(std::clamp(s[ir].z(), -1., 1.));
-    const double p = atan2(s[ir].y(),s[ir].x());
-    gsl_vector_set(x,2*ir+0,t);
-    gsl_vector_set(x,2*ir+1,p);
-  }
-
-  /* Set initial step sizes to 1 */
-  ss = gsl_vector_alloc (n);
-  gsl_vector_set_all (ss, 1.0);
-
-  /* Initialize method and iterate */
-  minex_func.n = n;
-  minex_func.f = gsl_energy;
-  minex_func.params = this;
-
-  sol = gsl_multimin_fminimizer_alloc (T, n);
-  gsl_multimin_fminimizer_set (sol, &minex_func, x, ss);
-
-  do {
-      iter++;
-      status = gsl_multimin_fminimizer_iterate(sol);
-      if (status) 
-        break;
-      size = gsl_multimin_fminimizer_size (sol);
-      status = gsl_multimin_test_size (size, ftol);
-      if (stall_limit) {
-        if (sol->fval < best) {
-          best = sol->fval;
-          last_improvement = iter;
-        }
-        if (iter - last_improvement >= stall_limit) break;
-      }
-  }
-  while (status == GSL_CONTINUE && iter < niter);
-
-  const int iter_final = iter;
-  const double size_final = size;
-
-  for (int ir = 0; ir < nr; ir++) {
-    const double t = gsl_vector_get(sol->x,2*ir+0);
-    const double p = gsl_vector_get(sol->x,2*ir+1);
-    const double vx = sin(t)*cos(p);
-    const double vy = sin(t)*sin(p);
-    const double vz = cos(t);
-    s[ir].x() = vx;
-    s[ir].y() = vy;
-    s[ir].z() = vz;    
-  }
-    
-  gsl_vector_free(x);
-  gsl_vector_free(ss);
-  gsl_multimin_fminimizer_free (sol);
-
-  return pair<double,int>(size_final,iter_final);
-}
-
-
-
-#endif
-
-namespace {
-// Sum of incident coupling norms bounds the change in the local field for
-// a unit displacement. Include self-images as well as the Ewald interactions.
-vector<double> field_scales(const simulation &sim) {
-  vector<double> scale(sim.nr);
-  for (int i = 0; i < sim.nr; ++i) {
-    scale[i] = sim.index_field[i].norm();
-    for (int j = 0; j < sim.index_nn[i]; ++j)
-      scale[i] += sim.index_ex[i*sim.nn_max+j].norm();
-    if (sim.ew_dipolar)
-      for (const auto &d : sim.ew_D[i]) scale[i] += d.norm();
-  }
-  return scale;
-}
-
-// Near a minimum the energy can round to the same value for distinct spin
-// directions. Finish with the tangent component of the native energy gradient.
-// This also gives a convergence test independent of the azimuth at a pole.
-classical_minimum relax(simulation &sim, const vector<double> &scale, double tolerance, int max_iter) {
-  const double initial = sim.energy;
-  if (!std::isfinite(initial)) throw std::runtime_error("Nonfinite initial energy");
-  // Hand off to the torque test if the simplex stalls on a flat angle.
-  const auto simplex = sim.direct_minimization(std::max(tolerance, 1e-7), max_iter,
-                                                std::max(64, 16*sim.nr));
-  int iterations = simplex.second;
-  vector<vec3> step(sim.nr);
-  double residual, torque;
-  while (true) {
-    residual = torque = 0.;
-    for (int i = 0; i < sim.nr; ++i) {
-      const vec3 t = sim.s[i].cross(sim.field(i));
-      if (!t.allFinite()) throw std::runtime_error("Nonfinite spin torque");
-      torque = std::max(torque, t.norm());
-      step[i].setZero();
-      if (scale[i] > 0) step[i] = t.cross(sim.s[i]) / scale[i];
-      residual = std::max(residual, step[i].norm());
-    }
-    if (residual <= tolerance || iterations == max_iter) break;
-    for (int i = 0; i < sim.nr; ++i) sim.s[i] = (sim.s[i] - step[i]).normalized();
-    ++iterations;
-  }
-  const double final = sim.naive_energy();
-  if (!std::isfinite(final)) throw std::runtime_error("Nonfinite minimized energy");
-  matd directions(sim.nr, 3);
-  for (int i = 0; i < sim.nr; ++i) directions.row(i) = sim.s[i].transpose();
-  return {std::move(directions), final, initial, residual, torque, iterations, 0, residual <= tolerance};
-}
-
-} // namespace
-
-// Start from s, then compare against independently initialized configurations.
 classical_minimum simulation::minimize_order(double tolerance, int max_iter, int starts) {
-  if (nr < 1 || starts < 1 || max_iter < 1 || !(tolerance > 0 && std::isfinite(tolerance)))
-    throw std::invalid_argument("Invalid classical minimization settings");
-  const auto scale = field_scales(*this);
-  classical_minimum best{};
-  reinitialize();
-  for (int start = 0; start < starts; ++start) {
-    if (start) initialize();
-    auto trial = relax(*this, scale, tolerance, max_iter);
-    if (start == 0 || trial.energy < best.energy) {
-      best = std::move(trial);
-      best.start = start;
-    }
-  }
+  swim::classical_problem p;
+  p.field.assign(index_field, index_field + nr);
+  p.bonds.reserve(model.exchanges.size());
+  // The native list is directed. The standalone energy counts each entry
+  // once and differentiates both endpoints, even for a folded self-image.
+  for (const auto &b : model.exchanges)
+    p.bonds.push_back({b.site1, b.site2, .5*S*S*b.t});
+  if (ew_dipolar)
+    for (int i = 0; i < nr; ++i) for (int j = 0; j < nr; ++j)
+      p.bonds.push_back({i, j, .5*ew_D[i][j]});
+  matd initial(nr, 3);
+  for (int i = 0; i < nr; ++i) initial.row(i) = s[i].transpose();
+  auto best = swim::minimize_order(p, initial, tolerance, max_iter, starts, seed);
   for (int i = 0; i < nr; ++i) s[i] = best.order.row(i).transpose();
   energy = best.energy;
   return best;
 }
-
-#ifndef swim_without_gsl
-pair<double,int> simulation::gradient_minimization(const double ftol,const double niter) {
-
-  const int n = 2*nr;
-
-  const gsl_multimin_fdfminimizer_type *T = 
-    gsl_multimin_fdfminimizer_steepest_descent;
-  
-  gsl_multimin_fdfminimizer *sol = NULL;
-  gsl_vector *x;
-  gsl_multimin_function_fdf minex_func;
-
-  size_t iter = 0;
-  int status;
-
-  x = gsl_vector_alloc (n);
-  for (int ir = 0; ir < nr; ir++) {
-    const double t = acos(s[ir].z());
-    const double p = atan2(s[ir].y(),s[ir].x());
-    gsl_vector_set(x,2*ir+0,t);
-    gsl_vector_set(x,2*ir+1,p);
-  }
-
-  /* Initialize method and iterate */
-  minex_func.n = n;
-  minex_func.f = gsl_energy;
-  minex_func.df = gsl_den;
-  minex_func.fdf = gsl_enden;
-  minex_func.params = this;
-
-  sol = gsl_multimin_fdfminimizer_alloc (T, n);
-  gsl_multimin_fdfminimizer_set (sol, &minex_func,x,0.01,1e-4);
-
-  
-  do {
-      iter++;
-      status = gsl_multimin_fdfminimizer_iterate(sol);
-
-      if (status) 
-        break;
-
-      status = gsl_multimin_test_gradient (sol->gradient, ftol);
-
-      if (status == GSL_SUCCESS) {};
-      
-  }
-  while (status == GSL_CONTINUE && iter < niter);
-
-  const int iter_final = iter;
-  const double size_final = (status == GSL_SUCCESS ? ftol : status);
-
-  for (int ir = 0; ir < nr; ir++) {
-    const double t = gsl_vector_get(sol->x,2*ir+0);
-    const double p = gsl_vector_get(sol->x,2*ir+1);
-    const double vx = sin(t)*cos(p);
-    const double vy = sin(t)*sin(p);
-    const double vz = cos(t);
-    s[ir].x() = vx;
-    s[ir].y() = vy;
-    s[ir].z() = vz;    
-  }
-  
-  gsl_vector_free(x);
-  gsl_multimin_fdfminimizer_free (sol);
-
-  return pair<double,int>(size_final,iter_final);
-}
-
-#endif
 
 void simulation::cond_anneal(const double T0,const double T1,const int nsw,
 					const double energy0) {

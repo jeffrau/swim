@@ -21,14 +21,18 @@ class domain:
         return np.einsum("nij,nj->ni", self.cell.frames, self.order)
 
 
-def rotations(info, *, order=None, cell=None, tolerance=1e-7):
+def rotations(info, *, order=None, cell=None, model=None, tolerance=1e-7):
     """Find point operations, or the distinct ordered domains if a cell is requested."""
-    from .symmetry import _explicit
+    from .symmetry import _explicit, detect
     try:
-        model = _explicit(info, order)
+        if hasattr(model, "_symmetry"):
+            # The ordered state may have changed during preparation. Use the
+            # declared spin actions with that order, in the input basis.
+            result = detect(model, order=[] if order is None else order, tolerance=tolerance)
+        else:
+            result = _explicit(info, order).detect(tolerance)
     except ImportError:
         return _reference_rotations(info, order=order, cell=cell, tolerance=tolerance)
-    result = model.domain_orbit(tolerance)
     operations = result.operations
     if order is None:
         return np.asarray([m.rotation for m in operations])

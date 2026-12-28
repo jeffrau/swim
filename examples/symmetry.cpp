@@ -27,7 +27,14 @@ int main() {
     for (std::size_t i = 0; i < bonds.members.size(); ++i)
         h.add_exchange(bonds.members[i].link, tensors[i]);
 
-    const auto orbit = sy::domain_orbit(h);
+    const auto orbit = sy::detect(h);
+    // Only local z is visible. Specify the doublet on one input site.
+    sy::doublet_search options;
+    options.sites[0] = "Eg";
+    auto fit = sy::recover_doublets(h, options);
+    auto domains = fit.detect(h);
+    std::cout << "Recovered " << fit.parent.orbits[0].doublet << ", "
+              << domains.representatives.size() << " orientations\n";
     std::cout << h.positions.size() << " sites, " << h.exchanges.size()
               << " directed bonds, " << orbit.operations.size() << " operations, "
               << orbit.representatives.size() << " orientations\n";

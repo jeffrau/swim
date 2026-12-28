@@ -26,7 +26,7 @@ def compare(preview, exact, destination):
             ax.set_title(name, fontsize=12)
             ax.set_ylabel("Energy (meV)")
             ax.tick_params(labelsize=10)
-            fig.colorbar(mesh, ax=ax, pad=.02)
+            fig.colorbar(mesh, ax=ax, pad=.02, label=r"$\mu_{\mathrm{B}}^2$/meV per cell")
         axes[-1].set_xlabel("s along (s − 1, s + 1, 0) in cubic r.l.u.")
         fig.savefig(destination)
         plt.close(fig)

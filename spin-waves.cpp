@@ -11,6 +11,7 @@ spin_waves::spin_waves() {}
 spin_waves::spin_waves(double S, spin_model<mat3, vec3> model, vector<vec3> order)
     : S(S), model(model), order(order)
 {
+  swim::validate_single_ions(model);
 
   num_threads = 1;
   no_decay = false;
@@ -137,6 +138,7 @@ void spin_waves::enable_dipolar()
 spin_waves::spin_waves(double S, spin_model<mat3, vec3> model,
                        vector<mat3> frames) : S(S), model(model)
 {
+  swim::validate_single_ions(model);
 
   num_threads = 1;
   no_decay = false;
@@ -930,7 +932,7 @@ vector<double> spin_waves::two_magnon_dos(int ik, vector<double> ws)
 vector<complex> bubbles::Batch::shifts(int ik, double delta)
 {
   const int ns = sw.ns, imk = sw.ineg(ik);
-  if (diagrams == diagram_set::vacuum) return vector<complex>(ns);
+  if (diagrams == diagram_set::vacuum && !ion.normal.size()) return vector<complex>(ns);
   vector<double> ws(ns);
   vector<vec> Vs(ns);
 

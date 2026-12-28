@@ -124,9 +124,11 @@ std::vector<seed> seeds(const json &q) {
 }
 json orbits(const std::vector<seed> &ss) {
   return list(ss,[](const seed &s)->json{
-    return {{"letter",s.letter},{"xyz",vec(s.xyz)},{"members",list(s.members,[](const member &m)->json{
+    json result={{"letter",s.letter},{"xyz",vec(s.xyz)},{"members",list(s.members,[](const member &m)->json{
       return {{"index",m.site},{"shift",idx(m.shift)}};
     })}};
+    if(!s.doublet.empty()) result["doublet"]=s.doublet;
+    return result;
   });
 }
 json operations(const std::vector<operation> &ops) {
@@ -192,10 +194,39 @@ json domains(const json &q,const std::string &kind) {
     const matrix r=read(q.at("rotation"));
     return h.dimension==0?detail::preserves_cluster(h,r,tol):preserves(h,r,tol);
   }
-  if(kind=="recover"||kind=="fit_metric") {
-    const matrix u=q.contains("spin_axes")?read(q.at("spin_axes")):matrix(matrix::Identity());
+  std::optional<recovered_cell> parent;
+  auto axes=[&]()->matrix {return q.contains("spin_axes")?read(q.at("spin_axes")):matrix::Identity();};
+  if(q.contains("doublets")||q.contains("kramers")) {
+    if(kind!="recover_parent"&&kind!="detect"&&kind!="domain_orbit")
+      throw error("doublets","Use recover_parent or detect for a doublet search");
+    doublet_search options;
+    if(q.contains("kramers")) {
+      if(!q["kramers"].is_boolean()) throw error("kramers","Expected a boolean");
+      options.kramers=q["kramers"].get<bool>();
+    }
+    if(q.contains("doublets")&&q["doublets"]!="auto") {
+      const auto &sites=q["doublets"];
+      if(!sites.is_object()) throw error("doublets","Expected auto or a map of input sites");
+      for(auto &[key,label]:sites.items()) {
+        if(key.empty()||key.size()>9||key.find_first_not_of("0123456789")!=std::string::npos||
+           (key.size()>1&&key[0]=='0')) throw error("doublets","Invalid input site");
+        if(!label.is_null()&&(!label.is_string()||label==""))
+          throw error("doublets","Expected a doublet name or null",std::stoi(key));
+        options.sites[std::stoi(key)]=label.is_null()?"":label.get<std::string>();
+      }
+    }
+    parent=recover_doublets(h,options,axes(),tol);
+  }
+  if(kind=="recover"||kind=="recover_parent"||kind=="fit_metric") {
+    const matrix u=axes();
     parameters params;
     auto fit=[&]() {
+      if(kind=="recover_parent") {
+        if(!parent) parent=recover_parent(h,u,tol);
+        const auto &c=parent->parent;
+        detail::fit_metric(parent->primitive,c.info(),u,tol,params);
+        return c;
+      }
       if(kind=="fit_metric") {
         const auto &g=catalogue(h.dimension,integer(q.at("group_number")));
         auto c=detail::fit_metric(h,g,u,tol,params);
@@ -212,9 +243,19 @@ json domains(const json &q,const std::string &kind) {
     result["orientation"]=mat(c.frame.orientation);
     result["acute"]=c.frame.acute;
     result["orbits"]=orbits(c.orbits);
+    if(parent) {
+      result["input_transform"]=mat(parent->transform.cast<double>());
+      result["input_sites"]=list(parent->sites,mapped);
+      result["frames"]=list(parent->primitive.frames,mat);
+      result["directed_bonds"]=list(parent->primitive.exchanges,[](const interaction &v) {
+        json row=link(v.link);
+        row["tensor"]=mat(v.tensor);
+        return row;
+      });
+    }
     return result;
   }
-  auto d=domain_orbit(h,tol);
+  auto d=parent?parent->detect(h,tol):detect(h,tol);
   const matrix a=h.vectors.transpose(),inv=a.inverse();
   auto image=[](const site_mapping &m)->json{
     return {{"r",mat(m.rotation)},{"translation",vec(m.translation)},{"fixed",m.fixed},
@@ -253,8 +294,8 @@ json request(const json &q) {
       orbit.members.push_back({parse_link(m.at("link")),read(m.at("left")),read(m.at("right"))});
     return list(orbit.evaluate(q.at("values").get<std::vector<double>>()),mat);
   }
-  if(kind=="domain_orbit"||kind=="preserves"||kind=="declared_operations"||
-     kind=="recover"||kind=="fit_metric") return domains(q,kind);
+  if(kind=="detect"||kind=="domain_orbit"||kind=="preserves"||kind=="declared_operations"||
+     kind=="recover"||kind=="recover_parent"||kind=="fit_metric") return domains(q,kind);
   auto c=geometry(q);
   if(kind=="geometry") return description(c);
   if(kind=="catalogue") {

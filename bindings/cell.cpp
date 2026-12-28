@@ -154,7 +154,9 @@ py::object minimize(model_input m, const py::object &order, double spin, int sta
   }
   if (full_output) return py::cast(std::move(best));
   if (!best.converged && PyErr_WarnEx(PyExc_RuntimeWarning,
-      "Spin minimization reached max_iter. Use full_output=True to inspect the residual.", 1) < 0)
+      best.unstable ? "Unresolved instability in spin order. Use full_output=True to inspect the result." :
+      best.iterations == max_iter ? "Spin minimization reached max_iter. Use full_output=True to inspect the residual." :
+      "Spin minimization stalled. Use full_output=True to inspect the residual.", 1) < 0)
     throw py::error_already_set();
   return py::cast(std::move(best.order));
 }
@@ -188,7 +190,7 @@ PYBIND11_MODULE(_spinwaves_model, m) {
     .def_property_readonly("index", [](const bond &b){ return b.index.cast<int>().eval(); });
 
   py::class_<cell_input> unit(m, "unit_cell");
-  py::class_<model_input> model(m, "spin_model");
+  py::class_<model_input> model(m, "spin_model", py::dynamic_attr());
   model.def(py::init(&make_model), "cell"_a, py::kw_only(), "fields"_a=py::none(), "order"_a=py::none());
 
   // Register each spelling independently so callers can migrate one keyword at a time.
@@ -270,6 +272,8 @@ PYBIND11_MODULE(_spinwaves_model, m) {
     .def_readonly("start", &classical_minimum::start)
     .def_readonly("residual", &classical_minimum::residual)
     .def_readonly("max_torque", &classical_minimum::max_torque)
+    .def_readonly("escapes", &classical_minimum::escapes)
+    .def_readonly("unstable", &classical_minimum::unstable)
     .def_readonly("converged", &classical_minimum::converged);
 
   for (auto lambda : {"ewald_lambda", "ew_lambda"})
@@ -281,7 +285,7 @@ PYBIND11_MODULE(_spinwaves_model, m) {
                 "starts"_a=1, "seed"_a=0, "tol"_a=1e-14, "max_iter"_a=10000,
                 "dipolar"_a=false, py::arg(lambda)=py::none(), py::arg(cutoff)=8, "full_output"_a=false,
                 "Relax order (default model.order or a random start) without changing the model. "
-                "Return the lowest-energy order, or its diagnostics with full_output=True.");
+                "Prefer converged orders, choosing the lowest energy. Use full_output=True for diagnostics.");
     }
   m.def("order_spectrum", [](model_input m,bool lt,swim::grid size,double spin,int threads,
                              bool dipolar,double lambda,int cutoff,bool vectors,vec3 approach,
@@ -313,7 +317,11 @@ PYBIND11_MODULE(_spinwaves_model, m) {
       return py::module_::import("spinwaves.symmetry").attr("_supercell")(self,t,q,axis,full);
     }, "transform"_a=py::none(),py::kw_only(),"q"_a=py::none(),"axis"_a=py::none(),"full_output"_a=false,
        "Repeat a cell. With one q and axis, rotate the existing order in solver spin coordinates.")
-    .def("copy", [](const model_input &m){ return m; })
+    .def("copy", [](const py::object &self){
+      auto result=py::cast(model_input(self.cast<const model_input &>()));
+      if(py::hasattr(self,"_symmetry")) result.attr("_symmetry")=self.attr("_symmetry");
+      return result;
+    })
     .def_property_readonly("cell", [](const model_input &m) {
       return cell_input{m.h.cell, m.angstrom, m.hkl};
     })
@@ -335,6 +343,12 @@ PYBIND11_MODULE(_spinwaves_model, m) {
       if (order) m.order.push_back(*order);
       return m.h.cell.sites.size()-1;
     }, "position"_a, py::kw_only(), "order"_a=py::none(), "frame"_a=1., "field"_a=vec3::Zero().eval())
+    .def("add_single_ion", [](model_input &m, int i, py::object tensor) {
+      const auto a = py::array::ensure(tensor);
+      require(a && a.ndim() == 2,
+              "Expected a real symmetric 3 by 3 single-ion tensor");
+      swim::add_single_ion(m.h, i, matrix(tensor));
+    }, "i"_a, "tensor"_a, "Add S_i^T tensor S_i in spin coordinates, with no factor of one half.")
     .def("add_exchange", &add_exchange, "i"_a, "j"_a, "shift"_a, "exchange"_a,
          py::kw_only(), "reverse"_a=true)
     .def("add_exchange", &add_exchange, "i"_a, "j"_a, "index"_a, "exchange"_a,

@@ -45,11 +45,63 @@ print(cut.source["settings"]["statistics"])  # classical
 This single spin precesses at energy 0.7. Its transverse response has
 peaks at ±0.7. In the nonlinear calculation fluctuations of the mode
 occupation give a connected longitudinal peak at zero energy with
-variance (0.07 / 0.7)². The elastic Bragg contribution is excluded.
+variance (0.07 / 0.7)². The spectrum excludes the disconnected Bragg
+contribution. At Γ the [static structure factor](python.md#static-structure-factor)
+separates the two even though both occur at zero energy.
+
+```python
+static = calc.static_structure_factor([0, 0, 0])
+print(round(static.ll[2, 2].real, 2))     # 0.01
+print(round(static.bragg[2, 2].real, 2))  # 0.64
+```
+
+The second value is 4 × (0.5 − 0.1)² for four cells. Setting
+`include_bragg=False` retains the longitudinal variance.
 
 Saved classical measurements record `statistics="classical"` in the
 settings and model header. An absent statistics key means quantum.
 `sw.average` requires matching statistics across results.
+
+## Static susceptibility
+
+For classical spins the connected equal-time tensor is $k_B T$ times
+the isothermal susceptibility. Use the [single spin above](#reading-a-spectrum)
+to check the full 3 × 3 matrix at Γ.
+
+```python
+import numpy as np
+
+chi = calc.static_susceptibility([0, 0, 0])
+np.testing.assert_allclose(calc.kbt * chi.total, static.connected, atol=1.e-14)
+```
+
+The longitudinal response is $0.01/0.07$ even though $S^z$ is conserved.
+The Bragg weight of 0.64 does not enter. Use positive bare modes with
+self-consistency off. See the [Python API](python.md#static-susceptibility)
+and the [derivation](static_susceptibility.md).
+
+## Interacting free energy
+
+Add an easy axis to the [single spin above](#reading-a-spectrum) and
+use unit spin length. The field is 0.7 and the anisotropy is
+$K(S^z)^2$ with $K=-0.1$. The bare mode has energy 0.9.
+
+```python
+import numpy as np
+
+ion = model.copy()
+ion.add_single_ion(0, np.diag([0, 0, -.1]))
+easy = sw.calculation(ion, spin=1., grid=4, statistics="classical", kbt=.09)
+f = easy.thermodynamics(interacting=True)
+np.testing.assert_allclose(f.correction, -.002)
+np.testing.assert_allclose(f.total, easy.free_energy() + f.correction)
+```
+
+The mean occupation is $\bar n=0.09/0.9=0.1$. The classical harmonic
+average gives $\langle n^2\rangle=2\bar n^2$, so the quartic term
+contributes $2K\bar n^2=-0.002$ per cell. There is no cubic interaction
+in this example. See the [free-energy terms](python.md#free-energy)
+and [derivation](free_energy.md).
 
 ## Thermal gap of the square-lattice compass ferromagnet
 
@@ -84,8 +136,9 @@ The cubic vertex vanishes for this order.
 
 Use `quasiparticles()` for the converged energies. Both `harmonic_modes()` and
 `thermodynamics()` use the bare harmonic Hamiltonian. An exact zero mode
-makes the bare thermal covariance divergent. Swim leaves the choice of
-physical pinning to the caller.
+makes the bare thermal covariance divergent. The interacting free energy
+also requires positive bare modes and rejects self-consistent calculations.
+Swim leaves the choice of physical pinning to the caller.
 
 ## Classical contractions and spectra
 

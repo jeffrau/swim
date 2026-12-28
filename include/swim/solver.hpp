@@ -3,12 +3,24 @@
 #include <model.hpp>
 #include <array>
 #include <memory>
+#include <stdexcept>
 
 struct spin_waves;
 
 namespace swim {
 
 using grid = std::array<int, 3>;
+
+// H_i = S_i^T K S_i, in the site's input spin coordinates. A self-link
+// occurs once in the directed list, whose entire sum has a factor 1/2.
+inline void add_single_ion(heisenberg_model &model, int i, const mat3 &tensor) {
+  if (i < 0 || size_t(i) >= model.cell.sites.size())
+    throw std::out_of_range("Invalid single-ion site index.");
+  const mat3 j = tensor + tensor.transpose();
+  if (!j.allFinite() || !tensor.isApprox(tensor.transpose(), 1.e-12))
+    throw std::invalid_argument("Single-ion anisotropy needs a finite symmetric tensor.");
+  model.exchanges.emplace_back(i, i, vec3::Zero(), j);
+}
 
 struct settings {
   grid size{1, 1, 1};
@@ -94,6 +106,14 @@ struct energy_terms {
   double total() const { return classical + (normal_ordering + zero_point) + thermal; }
 };
 
+struct interacting_energy_terms {
+  energy_terms harmonic;
+  double quartic, tadpole, three_magnon;
+  double cubic() const { return tadpole + three_magnon; }
+  double correction() const { return quartic + cubic(); }
+  double total() const { return harmonic.total() + correction(); }
+};
+
 struct mode_shifts {
   vector<double> bare, energies, linewidths; // linewidths are half widths
   vector<complex> shifts;
@@ -126,6 +146,22 @@ struct perturbative_data {
   vector<complex> pair_correction;
   // Optional, in grid order. Entries ab are <a^dagger_ka a_kb>, <a_ka a_-kb>.
   vector<mat> normal, anomalous, normal_correction, anomalous_correction;
+};
+
+struct static_data {
+  vec3 q;
+  mat tt, ll, tl, bragg;  // ordered equal-time tensors per cell, bragg empty if excluded
+  mat connected() const { return tt + ll + tl; }
+  mat total() const {
+    if (!bragg.size()) throw std::logic_error("Bragg weight was not requested");
+    return connected() + bragg;
+  }
+};
+
+struct susceptibility_data {
+  vec3 q;
+  mat tt, ll, tl;  // connected isothermal response per cell
+  mat total() const { return tt + ll + tl; }
 };
 
 struct mode_data {
@@ -180,10 +216,21 @@ public:
   mat3c harmonic_structure_factor(vec3 q, vec3 approach = vec3::Zero()) {
     return modes(q, approach).equal_time;
   }
+  // Exact finite-grid momenta, with the reciprocal lift. Site blocks omit
+  // basis phases. Set moments=false for spin coordinates before site frames.
+  static_data static_structure_factor(grid indices, bool include_bragg = true,
+                                      bool sites = false, bool moments = true);
+  // Zero Matsubara frequency, including degenerate connected fluctuations.
+  // Bare harmonic or strict through relative order 1/S. No quartic iteration.
+  susceptibility_data static_susceptibility(grid indices, bool sites = false,
+                                            bool moments = true);
   energy_terms thermodynamics();
+  // Strict order S^0 correction on the bare, stationary harmonic grid.
+  interacting_energy_terms interacting_thermodynamics();
   double zero_point_energy();
   double thermal_free_energy();
   double free_energy() { return thermodynamics().total(); }
+  double interacting_free_energy() { return interacting_thermodynamics().total(); }
   // A zero Matsubara frequency, independent of spectral broadening. Harmonic
   // stiffness can be negative even when the corresponding poles are undefined.
   stiffness_data stability(grid indices, stability_level level=stability_level::automatic,

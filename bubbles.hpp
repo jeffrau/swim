@@ -3,12 +3,23 @@
 #include "spin-waves.hpp"
 #include <array>
 
-namespace swim { struct perturbative_data; class energy_selection; }
+namespace swim { struct static_data; struct susceptibility_data; struct perturbative_data; class energy_selection;
+                 struct interacting_energy_terms; }
 namespace bubbles {
 class CpuSums;
 void apply_bond_identities(spin_waves &sw, const string &mode);
 diagram_set select_diagrams(const spin_waves &sw, double temperature, const string &mode);
 const char *diagram_name(diagram_set diagrams);
+// Lower-degree quantum terms from normal ordering a single spin twice.
+// The source is on the right of the static linear system.
+struct single_ion_terms {
+  vec source, normal, pairing;
+  explicit single_ion_terms(const spin_waves &sw);
+  void add(mat &block, bool anomalous) const {
+    if (normal.size()) block.diagonal() += anomalous ? pairing : normal;
+  }
+};
+
 // All tables in one batch refer to a single, unchanged tabulation of sw.
 // Standalone solver calls create a fresh batch, since the tables are public.
 struct EqualTime {
@@ -16,6 +27,7 @@ struct EqualTime {
   vector<mat> yy, yx;
   const double temperature;
   const diagram_set diagrams;
+  const single_ion_terms ion;
   vector<double> occupation;
   explicit EqualTime(spin_waves &sw, double temperature = 0.,
                      diagram_set diagrams = diagram_set::full);
@@ -48,9 +60,11 @@ struct Batch : EqualTime {
   void prepare_cut(int k, const vector<double> &ws, double delta);
   void prepare_sweep(int k, size_t count, double delta);
   vector<complex> one, pair;
+  mat bragg; // expanded Bragg tensor in the local spin basis, for this prepared grid
   vector<double> density;
   vector<mat> corrections(bool anomalous) const;
   const mat &base(int k, bool anomalous);
+  mat static_self_energy(int k, bool quartic_only = false);
   vector<mat> mp(int k, const vector<complex> &ws);
   vector<mat> mm(int k, const vector<complex> &ws);
   vector<mat> green(int k, const vector<double> &ws, double delta,
@@ -83,6 +97,13 @@ private:
 };
 
 swim::perturbative_data perturbative_averages(const Batch &state, bool matrices);
+void free_energy_correction(const Batch &state, swim::interacting_energy_terms &out);
+mat connected_correction(const Batch &b, int k, bool cubic, const mat &normal,
+                         const mat &anomalous, const mat &reverse, mat *mixed = nullptr);
+swim::static_data static_response(Batch &b, int k, vec3 q, bool linear, bool include_bragg,
+                                  bool sites, bool moments);
+swim::susceptibility_data susceptibility(spin_waves &sw, Batch *b, int k, vec3 q,
+                                         bool sites, bool moments);
 
 // Reuse the finite-grid Fourier support across quartic-only iterations.
 struct quartic_grid {

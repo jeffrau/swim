@@ -18,6 +18,8 @@ def main():
     for field in (.25, .5, .75, 1.):
         model.fields = np.tile([0, 0, field], (2, 1))
         result = model.minimize(order, spin=.5, full_output=True)
+        if result.unstable:
+            raise RuntimeError(f"Unresolved instability in the two-site cell at field {field}")
         if not result.converged:
             raise RuntimeError(f"Unconverged order at field {field}, residual {result.residual}")
         order = result.order

@@ -8,8 +8,7 @@ existing thermal response, including the connected zero-frequency term.
 
 For a [single-peak comparison](../spinwaves/README.md#observation-time-and-broadening)
 use the square ferromagnet. This nonlinear example uses the Yb₂Ti₂O₇
-model and its energy-minimized order. Run it from the repository root
-with GSL enabled for minimization.
+model and its energy-minimized order. Run it from the repository root.
 
 ```python
 import swim as sw

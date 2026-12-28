@@ -8,11 +8,11 @@ import swim as sw
 
 
 def compass_model(j=1., k=5.):
-    cell = sw.unit_cell(a1=[1, 0, 0], a2=[0, 1, 0], sites=[[0, 0, 0]])
-    model = sw.spin_model(cell, order=[[1, 0, 0]])
-    model.add_exchange(0, 0, [1, 0, 0], np.diag([-j-k, -j, -j]))
-    model.add_exchange(0, 0, [0, 1, 0], np.diag([-j, -j-k, -j]))
-    return model
+    square = sw.layer_group(61)
+    square.add_orbit("a")
+    # A quarter turn takes the x bond into the y bond.
+    square.add_exchange(0, 0, [1, 0, 0], tensor=np.diag([-j-k, -j, -j]))
+    return square.model(order=[[1, 0, 0]])
 
 
 def main():

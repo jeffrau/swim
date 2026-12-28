@@ -32,6 +32,32 @@ class energy_terms(NamedTuple):
     total: float
 
 
+class interacting_energy_terms(NamedTuple):
+    classical: float
+    normal_ordering: float
+    zero_point: float
+    thermal: float
+    quartic: float
+    tadpole: float
+    three_magnon: float
+
+    @property
+    def harmonic(self):
+        return self.classical + (self.normal_ordering + self.zero_point) + self.thermal
+
+    @property
+    def cubic(self):
+        return self.tadpole + self.three_magnon
+
+    @property
+    def correction(self):
+        return self.quartic + self.cubic
+
+    @property
+    def total(self):
+        return self.harmonic + self.correction
+
+
 class mode_shifts(NamedTuple):
     bare: np.ndarray
     energies: np.ndarray
@@ -91,6 +117,54 @@ class perturbative_data(NamedTuple):
     boson_mean = property(lambda self: self.one)
     boson_pair = property(lambda self: self.pair)
     boson_pair_correction = property(lambda self: self.pair_correction)
+
+
+class static_data(NamedTuple):
+    q: np.ndarray
+    approach: np.ndarray
+    tt: np.ndarray
+    ll: np.ndarray
+    tl: np.ndarray
+    bragg: np.ndarray | None
+    sites: bool
+
+    @property
+    def connected(self):
+        return self.tt + self.ll + self.tl
+
+    @property
+    def total(self):
+        if self.bragg is None:
+            raise ValueError("Bragg weight was not requested")
+        return self.connected + self.bragg
+
+    def intensity(self, part=None):
+        """Unpolarized weight, without a magnetic form factor."""
+        if self.sites:
+            raise ValueError("Use sites=False to combine the site tensors before projection")
+        if part is None:
+            part = "connected" if self.bragg is None else "total"
+        if part not in ("tt", "ll", "tl", "bragg", "connected", "total"):
+            raise ValueError("Use tt, ll, tl, bragg, connected or total")
+        w = getattr(self, part)
+        if w is None:
+            raise ValueError("Bragg weight was not requested")
+        v = unit_q(self.q, self.approach)
+        return (w.trace(axis1=-2, axis2=-1) -
+                np.einsum("...i,...ij,...j->...", v, w, v)).real
+
+
+class susceptibility_data(NamedTuple):
+    q: np.ndarray
+    approach: np.ndarray
+    tt: np.ndarray
+    ll: np.ndarray
+    tl: np.ndarray
+    sites: bool
+
+    @property
+    def total(self):
+        return self.tt + self.ll + self.tl
 
 
 class mode_data(NamedTuple):
@@ -364,21 +438,73 @@ class calculation:
         solve = self._get_state().harmonic_structure_factor
         return np.stack([solve(k, d) for k, d in zip(p, v)]).reshape(shape + (3, 3))
 
-    def thermodynamics(self, *, approach=(0., 0., 0.)):
-        """Harmonic energy terms per magnetic cell. The approach is Cartesian."""
+    def static_structure_factor(self, q, *, frame="hkl", approach=None, include_bragg=True,
+                                sites=False, moments=True):
+        """Ordered equal-time tensors per cell on the exact finite grid.
+
+        Nonlinear mode retains the connected response and the expanded Bragg
+        tensor through absolute order S**0. At a reciprocal vector, requesting
+        Bragg weight can require a second grid sum. Connected fluctuations
+        at exactly zero energy stay in their channels. Linear mode stops at S.
+        Quartic mode uses the converged Gaussian contractions without H3.
+        Set sites=True for site-major blocks before basis phases, moments=False
+        for spin coordinates before the site moment tensors.
+        """
+        if any(type(x) is not bool for x in (include_bragg, sites, moments)):
+            raise ValueError("include_bragg, sites and moments must be boolean")
+        p, v, shape = self._continuous(q, frame, approach)
+        iq = _exact(p @ np.linalg.inv(self.step), self.step)
+        solve = self._get_state().static_structure_factor
+        rows = [solve(k, d, include_bragg, sites, moments) for k, d in zip(iq, v)]
+        arrays = [np.stack(col).reshape(shape + col[0].shape) if col[0].size else None
+                  for col in zip(*rows)]
+        return static_data(p.reshape(shape+(3,)), v.reshape(shape+(3,)), *arrays, sites)
+
+    def static_susceptibility(self, q, *, frame="hkl", approach=None, sites=False, moments=True):
+        """Connected isothermal response per cell on the exact finite grid.
+
+        Integrates the imaginary-time correlation, including degenerate
+        fluctuations. Returns tt, ll, tl and their total in squared moments
+        per energy. Use moments=False for spin coordinates, sites=True for
+        site-major blocks before basis phases. Linear mode gives the bare
+        transverse response. Nonlinear mode adds the first 1/S correction.
+        """
+        if "self_consistent" in self.settings:
+            raise ValueError("Static susceptibility requires a calculation without self-consistency")
+        if type(sites) is not bool or type(moments) is not bool:
+            raise ValueError("sites and moments must be boolean")
+        p, v, shape = self._continuous(q, frame, approach)
+        iq = _exact(p @ np.linalg.inv(self.step), self.step)
+        solve = self._get_state().static_susceptibility
+        rows = [solve(k, d, sites, moments) for k, d in zip(iq, v)]
+        arrays = [np.stack(col).reshape(shape + col[0].shape) for col in zip(*rows)]
+        return susceptibility_data(p.reshape(shape+(3,)), v.reshape(shape+(3,)), *arrays, sites)
+
+    def thermodynamics(self, *, approach=(0., 0., 0.), interacting=False):
+        """Free energy per cell, harmonic by default. The approach is Cartesian.
+
+        interacting=True adds the strict quartic, tadpole and three-magnon
+        corrections using the bare modes. Requires stationary, stable order.
+        The three-magnon term can require a double grid sum.
+        """
+        if type(interacting) is not bool:
+            raise ValueError("interacting must be boolean")
+        if interacting:
+            terms = self._get_state().interacting_thermodynamics(_array(approach, (3,)))
+            return interacting_energy_terms(*terms)
         return energy_terms(*self._get_state().thermodynamics(_array(approach, (3,))))
 
-    def zero_point_energy(self, **options):
+    def zero_point_energy(self, *, approach=(0., 0., 0.)):
         """Half the grid-averaged sum of positive energies, or zero for classical spins."""
-        return self.thermodynamics(**options).zero_point
+        return self.thermodynamics(approach=approach).zero_point
 
-    def thermal_free_energy(self, **options):
+    def thermal_free_energy(self, *, approach=(0., 0., 0.)):
         """Thermal contribution only, in exchange units per magnetic cell."""
-        return self.thermodynamics(**options).thermal
+        return self.thermodynamics(approach=approach).thermal
 
-    def free_energy(self, **options):
-        """Total harmonic free energy per magnetic cell, including the classical energy."""
-        return self.thermodynamics(**options).total
+    def free_energy(self, *, approach=(0., 0., 0.), interacting=False):
+        """Total per magnetic cell. Pass interacting=True for the leading correction."""
+        return self.thermodynamics(approach=approach, interacting=interacting).total
 
     def _diagnostics(self, q, frame, approach, method, *args):
         if isinstance(q, dict):
@@ -520,7 +646,7 @@ class calculation:
 
     def symmetries(self, *, grid_compatible=False):
         """Hamiltonian point operations, optionally restricted to the full momentum grid."""
-        ops = rotations(self.info)
+        ops = rotations(self.info, model=self._model)
         if grid_compatible:
             return np.asarray([r for r in ops if preserves_grid(r, self.step)])
         return ops
@@ -531,11 +657,11 @@ class calculation:
         Each domain has a rotation, translation, magnetic cell, local order and
         Cartesian moments per unit spin. Chemical translations count only once.
         """
-        return rotations(self.info, order=self.order, cell=self._model.cell)
+        return rotations(self.info, model=self._model, order=self.order, cell=self._model.cell)
 
     def domain_rotations(self):
         """Cartesian rotation matrices in the same order as domains()."""
-        return rotations(self.info, order=self.order)
+        return rotations(self.info, model=self._model, order=self.order)
 
     @_measurement_keywords
     def plan(self, geometry, *, momentum_window=None, momentum_sampling="exact", keep=None,
@@ -751,7 +877,7 @@ class plan:
 
     def source(self):
         c = self.calc
-        return dict(interface="0.5.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
+        return dict(interface="0.6.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
                     at=self.at, band=self.band, rotations=self.rotations, weights=self.weights,
                     **({"symmetry_reuse":True} if self.symmetry_reuse else {}),
                     **({"bands":self.bands} if self.bands is not None else {}),

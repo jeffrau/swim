@@ -4,12 +4,7 @@
 #include "model.hpp"
 #include "ewald.hpp"
 
-struct classical_minimum {
-  matd order;
-  double energy, initial_energy, residual, max_torque;
-  int iterations, start;
-  bool converged;
-};
+#include "minimize.hpp"
 
 struct simulation {
 
@@ -40,6 +35,7 @@ struct simulation {
   site_t *index_nn;
   mat3 *index_ex;
   vec3 *index_field;
+  vector<mat3> local_quadratic;   // Hessian for finite moves when single-ion terms are present
 
   ////////////////////////////////////////////////////////////////////////////////
   
@@ -104,9 +100,7 @@ struct simulation {
   void anneal(const double T0,const double T1, const int nsw);
   void cond_anneal(const double T0,const double T1, const int nsw,const double energy0);  
 
-  pair<double,int> direct_minimization(double ftol, double niter, size_t stall_limit=0);
   classical_minimum minimize_order(double tolerance, int max_iter, int starts=1);
-  pair<double,int> gradient_minimization(const double ftol,const double niter);
   
   float64 schedule (float64 x,float64 T0,float64 T1);
   float64 linear_schedule (float64 x,float64 T0,float64 T1);

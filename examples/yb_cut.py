@@ -5,6 +5,8 @@ import numpy as np
 import swim as sw
 
 
+# Keep the site and bond order of the reference data for direct comparisons.
+# Notebook 05 builds the same Hamiltonian from one local matrix on 16d.
 # Four local spin frames in cubic Cartesian coordinates.
 signs = np.array([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]])
 z = signs / np.sqrt(3)
@@ -75,7 +77,8 @@ def main(out):
             ax.tick_params(labelsize=10)
         axes[-1].set_xlabel("Momentum (cubic r.l.u.)")
         fig.suptitle("Thompson model at zero field   /   spin axis [001]", fontsize=14)
-        fig.colorbar(axes[0].collections[0], ax=axes, label="Intensity (model units per meV)", pad=.02)
+        fig.colorbar(axes[0].collections[0], ax=axes, pad=.02,
+                     label=r"Intensity ($\mu_{\mathrm{B}}^2$/meV per four-Yb cell)")
         fig.savefig(out / "yb.png")
         plt.close(fig)
 

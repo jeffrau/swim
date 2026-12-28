@@ -69,13 +69,14 @@ vector<vec3> find_order_seed(spin_model<mat3, vec3> &model,
   sim.energy = sim.naive_energy();
   cout << "# Starting minimization for order ..." << endl;
   cout << "# Initial energy = " << sim.naive_energy() << endl;
-  const auto p = sim.direct_minimization(ftol, niter);
+  const auto p = sim.minimize_order(ftol, niter);
+  if (p.unstable) throw std::runtime_error("Unresolved instability in initial order");
 
   for (int is = 0; is < sim.ns; is++)
   {
     ret[is] = sim.s[is];
   }
-  cout << "# ... done. " << p.second << " iterations, with value = " << p.first << endl;
+  cout << "# ... done. " << p.iterations << " iterations, with residual = " << p.residual << endl;
   cout << "# Final energy = " << sim.naive_energy() << endl;
   cout << "# Found order: " << endl;
   for (int is = 0; is < sim.ns; is++)

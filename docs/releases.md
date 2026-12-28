@@ -1,3 +1,83 @@
+# Swim 0.6.0
+
+Calculate equal-time correlations and the response to a static field
+on the same momentum grid. Swim also supports single-ion anisotropy,
+the leading interaction correction to the free energy and automatic
+recovery of crystal symmetries and doublets.
+
+## Equal-time correlations and static response
+
+A single spin in a field illustrates the distinction. Its longitudinal
+moment is conserved, but thermal fluctuations still give a nonzero
+longitudinal susceptibility.
+
+```python
+import swim as sw
+
+cell = sw.unit_cell(a1=[1, 0, 0], sites=[[0, 0, 0]])
+ion = sw.spin_model(cell, fields=[[0, 0, 1]], order=[[0, 0, 1]])
+calc = sw.calculation(ion, spin=1.5, grid=4, kbt=.6)
+q = [0, 0, 0]
+corr = calc.static_structure_factor(q, include_bragg=False)
+chi = calc.static_susceptibility(q)
+print(corr.connected[2, 2].real.round(8))  # 0.28707868
+print(chi.total[2, 2].real.round(8))   # 0.47846446
+```
+
+Here the connected longitudinal variance is k_B T times the response.
+This relation need not hold for other components of a quantum spin.
+
+- The [static structure factor](python.md#static-structure-factor)
+  includes both signs of energy transfer. Python includes the Bragg
+  contribution by default. Use `include_bragg=False` for the connected
+  result shown by default on the website.
+- The [static susceptibility](python.md#static-susceptibility) gives the
+  isothermal response, including fluctuations at exactly zero transfer.
+  Both static observables use the finite grid directly, independently
+  of energy bins and linewidths.
+- The [normalization guide](normalization.md) explains the units per
+  magnetic cell and how to convert intensities to a per-ion basis.
+- On the [website](solver.md#choose-an-observable), choose an observable
+  for a path, plane or powder average. New planes use Cartesian XY.
+  Intensity plots start with reversed Cubehelix.
+
+## Energies and magnetic order
+
+- [Single-ion anisotropy](python.md#single-ion-anisotropy) uses
+  `model.add_single_ion(i, K)` for the energy Sᵀ K S. The equivalent
+  directed on-site exchange is one entry with matrix 2K. The nonlinear
+  calculation includes the normal-ordering corrections.
+- [Free energy](python.md#free-energy) includes the leading interaction
+  correction with `calc.free_energy(interacting=True)`. The default
+  remains harmonic. The perturbative correction and static susceptibility
+  use a fixed reference order without quartic self-consistency.
+- The [fixed-cell minimizer](python.md#minimization) is shared by the
+  native solver and website. It checks for unstable directions at
+  stationary points and can escape saddles. It searches within the
+  supplied cell and cannot certify a global minimum.
+
+## Symmetry and doublets
+
+- Use `sw.symmetry.detect(model)` for Hamiltonian operations and
+  `sw.symmetry.recover(model)` for an [editable parent crystal](symmetry.md#recover-a-group-from-an-explicit-model).
+  The former spelling `domain_orbit` still works.
+- [Doublet search](symmetry.md#which-doublet-fits) is optional. Pass
+  `doublets="auto"` to test the catalogue in the fitted setting.
+  If several assignments fit, the error lists the choices and shows
+  how to specify an orbit by input site.
+- Inspect the [allowed exchange matrix](symmetry.md#check-an-exchange-matrix-from-a-paper)
+  or [moment tensor](symmetry.md#check-a-g-tensor) before entering it.
+  Swim reports violated constraints when checking a supplied matrix.
+- The [notebooks](../notebooks/) now build magnetic supercells from
+  one-site chemical parents for the square and triangular antiferromagnets
+  and K₂IrCl₆.
+
+## Upgrading to 0.6.0
+
+Rebuild the native Python modules after updating the source.
+The CPU and CUDA builds no longer need GSL. Keep the default symmetry
+module enabled for doublet search and the notebook examples.
+
 # Swim 0.5.0
 
 Find a candidate ordering wavevector, build a magnetic unit cell and

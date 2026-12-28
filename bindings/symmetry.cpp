@@ -107,6 +107,14 @@ PYBIND11_MODULE(_swim_symmetry,m) {
     .def_readonly("orbits",&crystal::orbits)
     .def_property_readonly("origin",[](const crystal &c){return c.frame.origin;})
     .def("expand",&crystal::expand).def("set_orbits",&crystal::set_orbits)
+    .def("_with_orbit",[](crystal c, const seed &s){
+      // Construct on a copy. Python references to the old sites and seeds
+      // would dangle if set_orbits invalidated them during validation.
+      auto seeds=c.orbits;
+      seeds.push_back(s);
+      c.set_orbits(seeds);
+      return c;
+    })
     .def("identify",&crystal::identify)
     .def("exchange",[](const crystal &c,const bond &b,std::string s,std::optional<std::string> f){
       return c.exchange(b,axes(s),form(f));
@@ -126,6 +134,35 @@ PYBIND11_MODULE(_swim_symmetry,m) {
     .def_readonly("representatives",&orbit::representatives).def_readonly("zero_field",&orbit::zero_field)
     .def_readonly("chemical_vectors",&orbit::chemical_vectors);
   using edges=std::vector<std::tuple<int,int,vector,matrix>>;
+  py::class_<recovered_cell>(m,"recovered_cell")
+    .def_readonly("parent",&recovered_cell::parent)
+    .def_readonly("sites",&recovered_cell::sites)
+    .def_readonly("transform",&recovered_cell::transform)
+    .def_property_readonly("frames",[](const recovered_cell &r){return r.primitive.frames;})
+    .def_property_readonly("exchanges",[](const recovered_cell &r){
+      edges out;
+      for(auto &[b,t]:r.primitive.exchanges) out.emplace_back(b.a,b.b,b.shift.cast<double>(),t);
+      return out;
+    })
+    .def("appended",[](recovered_cell r,const crystal &updated){
+      r.append(updated);
+      return r;
+    })
+    .def("detect",&recovered_cell::detect,py::call_guard<py::gil_scoped_release>())
+    .def("_detect_local",[](const recovered_cell &fit,const hamiltonian &h,double tol,
+                            const std::vector<matrix> &axes){
+      auto out=fit.detect(h,tol);
+      auto convert=[&](site_mapping &op) {
+        for(size_t i=0;i<op.sites.size();++i)
+          op.spin[i]=axes.at(op.sites[i].site)*op.spin[i]*axes.at(i).transpose();
+      };
+      for(auto &op:out.operations) {
+        convert(op);
+        if(op.opposite_mapping) convert(*op.opposite_mapping);
+      }
+      return out;
+    },py::call_guard<py::gil_scoped_release>())
+    .def("expand",&recovered_cell::expand);
   py::class_<hamiltonian>(m,"hamiltonian")
     .def(py::init([](int d,matrix a,std::vector<vector> p,std::vector<matrix> f,std::vector<vector> fields,
                      std::vector<vector> order,const edges &links,std::vector<matrix> time,
@@ -135,7 +172,14 @@ PYBIND11_MODULE(_swim_symmetry,m) {
       return h;
     }))
     .def("little_group",&little_group,py::call_guard<py::gil_scoped_release>())
+    .def("detect",&detect,py::call_guard<py::gil_scoped_release>())
     .def("domain_orbit",&domain_orbit,py::call_guard<py::gil_scoped_release>())
     .def("preserves",&preserves,py::call_guard<py::gil_scoped_release>())
+    .def("recover_doublets",[](const hamiltonian &h,const matrix &u,double tol,
+                               const std::map<int,std::string> &sites,std::optional<bool> kramers,
+                               bool use_declared,const crystal *geometry){
+      return recover_doublets(h,{sites,kramers,use_declared},u,tol,geometry);
+    },py::call_guard<py::gil_scoped_release>())
+    .def("recover_parent",&recover_parent,py::call_guard<py::gil_scoped_release>())
     .def("recover",&recover,py::call_guard<py::gil_scoped_release>());
 }

@@ -11,7 +11,7 @@ def main():
         model.add_exchange(bond, np.diag([1.0, 1.0, 1.5]))
 
     q = sw.point((0.25, 0, 0))
-    print("Approximation    Magnon energy    Longitudinal weight (4 to 7)")
+    print("Approximation    Magnon energy    LL weight from 4 to 7 (spin² per two-site cell)")
     for linear in (True, False):
         calc = sw.calculation(
             model, spin=1, grid=32, kbt=0.3, linear=linear,

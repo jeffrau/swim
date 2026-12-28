@@ -22,8 +22,12 @@ struct search {
   std::vector<matrix> inverse;
   std::map<key,matrix> bonds;
   bool singular=false;
-  search(const hamiltonian &h,double tol,bool finite=false) : h(h), n(int(h.positions.size())),d(h.dimension),
-      tol(tol),a(h.vectors.transpose()) {
+  // Recovery specifies a common spin basis even when the moment is singular.
+  const matrix *axes;
+  const recovered_cell *layout;
+  search(const hamiltonian &h,double tol,bool finite=false,const matrix *axes=nullptr,
+         const recovered_cell *layout=nullptr) : h(h),n(int(h.positions.size())),d(h.dimension),
+      tol(tol),a(h.vectors.transpose()),axes(axes),layout(layout) {
     if(d<(finite?0:1)||d>3||!n||!a.allFinite()||!a.fullPivLu().isInvertible()||
        !(tol>0 && tol<.1)) throw error("vectors","Invalid cell, sites or tolerance");
     inv=a.inverse();
@@ -39,11 +43,11 @@ struct search {
       for(int j=0;j<i;++j) if(near(h.positions[i]-h.positions[j]))
         throw error("sites","Coincident sites in magnetic cell",i);
       bool regular=f.fullPivLu().isInvertible();
-      if(!regular) singular=true;
+      if(!regular && !axes) singular=true;
       inverse.push_back(regular?matrix(f.inverse()):matrix(matrix::Zero()));
       field.push_back(h.fields.empty()?vector(vector::Zero()):vector(f.transpose()*h.fields[i]));
     }
-    if(singular&&h.declared.empty())
+    if(singular&&!layout&&h.declared.empty())
       throw error("frames","Singular moment frames require explicit domain calculations or declared site actions");
     for(auto &op:h.declared) {
       if(!rotation(op.r)||int(op.spin.size())!=n||int(op.sites.size())!=n)
@@ -74,11 +78,28 @@ struct search {
   std::optional<mapping> match(const matrix &r,const vector &t,const operation *declared=nullptr) const {
     matrix w=inv*r*a,o=axial(r);
     mapping map{{r,a*t,{}, {},true,true},{}};
+    matrix common;
+    if(axes) common=outer(axes->transpose(),o).unaryExpr(&clean);
+    // In a recovered magnetic cell, the parent supplies the otherwise
+    // ambiguous spin actions. Match both sites modulo chemical translations,
+    // even if R takes a magnetic translation to a different sublattice.
+    if(singular && layout) {
+      const vector shift=layout->transform.transpose().cast<double>()*t;
+      const auto &ops=layout->parent.operations;
+      auto op=std::find_if(ops.begin(),ops.end(),[&](const operation &v){
+        vector delta=shift-v.t;
+        return (r-v.r).norm()<tol && (delta-shifts(delta,d).cast<double>()).norm()<tol;
+      });
+      if(op==ops.end()) return {};
+      declared=&*op;
+    }
     auto action=[&](int i,int j,matrix &u) {
       if(declared) {
-        if(declared->sites[i].site!=j) return false;
-        u=declared->spin[i];
-      } else if(!singular) u=inverse[j]*o*h.frames[i];
+        int source=layout?layout->sites[i].site:i, target=layout?layout->sites[j].site:j;
+        if(declared->sites[source].site!=target) return false;
+        u=declared->spin[source];
+      } else if(axes) u=common;
+      else if(!singular) u=inverse[j]*o*h.frames[i];
       else if(i==j&&(r-matrix::Identity()).norm()<tol) u=matrix::Identity();
       else return false;
       if(!close(h.frames[j]*u,o*h.frames[i]) ||
@@ -145,7 +166,7 @@ struct search {
       if(!out || (!out->fixed && (m->fixed || (!out->opposite && m->opposite))))
         out=std::move(m);
     };
-    if(singular) {
+    if(singular&&!layout) {
       for(auto &op:h.declared) if((op.r-r).norm()<tol) append(match(r,op.t,&op));
     } else for(const auto &p:h.positions) append(match(r,p-w*h.positions.front()));
     if(out) out->opposite_mapping=std::move(reverse);
@@ -179,7 +200,9 @@ matrix triad(vector a,vector b) {
   m.col(0)=a; m.col(1)=c.cross(a); m.col(2)=c;
   return m;
 }
-std::vector<matrix> candidates(const matrix &cell,int d) {
+}
+
+std::vector<vector> detail::lattice_vectors(const matrix &cell,int d) {
   // Selling reduction. The subset sums include the relevant translations
   // even for skew cells. Two independent images and a sign determine R.
   std::vector<vector> b;
@@ -215,6 +238,11 @@ std::vector<matrix> candidates(const matrix &cell,int d) {
     normals.push_back(v);
   }
   std::sort(normals.begin(),normals.end(),shorter);
+  return normals;
+}
+namespace {
+std::vector<matrix> candidates(const matrix &cell,int d) {
+  auto normals=lattice_vectors(cell,d);
   vector x=normals.front(),y=vector::Zero();
   for(auto &v:normals) if(x.cross(v).norm()>1.e-9*x.norm()*v.norm()) { y=v;break; }
   matrix base=triad(x,y);
@@ -327,8 +355,9 @@ std::vector<mapping> little_group(const hamiltonian &h,const vector &q,double to
   return out;
 }
 
-orbit domain_orbit(const hamiltonian &h,double tol) {
-  search s(h,tol);
+static orbit identify_operations(const search &s) {
+  const auto &h=s.h;
+  const double tol=s.tol;
   auto ts=s.translations();
   if(ts.empty()) throw error("sites","Missing identity translation");
   orbit out;
@@ -337,7 +366,7 @@ orbit domain_orbit(const hamiltonian &h,double tol) {
   for(auto &t:ts) out.translations.push_back(t.translation);
   std::vector<matrix> rotations;
   if(s.singular) {
-    for(auto &op:h.declared) rotations.push_back(op.r);
+    for(auto &op:s.layout?s.layout->parent.operations:h.declared) rotations.push_back(op.r);
   } else rotations=candidates(out.chemical_vectors,s.d);
   for(auto &r:rotations) {
     if(std::any_of(out.operations.begin(),out.operations.end(),[&](auto &m){return (m.rotation-r).norm()<tol;})) continue;
@@ -363,5 +392,36 @@ orbit domain_orbit(const hamiltonian &h,double tol) {
     if(!equivalent) out.representatives.push_back(i);
   }
   return out;
+}
+
+orbit detect(const hamiltonian &h,double tol) {
+  return identify_operations(search(h,tol));
+}
+orbit recovered_cell::detect(hamiltonian h,double tol) const {
+  if(h.positions.size()!=sites.size() || h.dimension!=parent.dimension ||
+     !h.vectors.isApprox(transform.cast<double>()*parent.vectors,tol))
+    throw error("sites","Expected the recovered input cell");
+  h.time.clear();
+  for(int i=0;i<int(sites.size());++i) {
+    const auto &m=sites[i];
+    const auto &original=parent.sites.at(m.site);
+    vector x=transform.transpose().cast<double>()*h.positions[i];
+    if((x-original.position-m.shift.cast<double>()).norm()>tol)
+      throw error("sites","Site does not match the recovered parent",i);
+    h.time.push_back(original.time);
+  }
+  return identify_operations(search(h,tol,false,nullptr,this));
+}
+orbit domain_orbit(const hamiltonian &h,double tol) {
+  return detect(h,tol);
+}
+matrix detail::chemical_lattice(const hamiltonian &h,const matrix &axes,double tol) {
+  search s(h,tol,false,&axes);
+  auto ts=s.translations();
+  if(ts.empty()) throw error("sites","Missing identity translation");
+  return parent(s,ts);
+}
+orbit detail::detect_axial(const hamiltonian &h,const matrix &axes,double tol) {
+  return identify_operations(search(h,tol,false,&axes));
 }
 }

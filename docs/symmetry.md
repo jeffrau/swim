@@ -1,21 +1,122 @@
 # Crystal symmetry in Swim
 
-A single magnetic site and one nearest-neighbour bond specify a pyrochlore
-Ising model. We will build it from space group 227, check the allowed
-exchange, then calculate its four excitation energies. The same library
-also finds the spatial symmetries of a Hamiltonian supplied as arrays.
+Start with a matrix for one directed bond. Swim can show which entries
+are independent, check the matrix and generate the other bonds. We will
+do this for a honeycomb layer, then build a pyrochlore from its Wyckoff
+sites and calculate its four excitation energies.
 
 Follow the Python blocks in order after [installation](../spinwaves/README.md#installation),
-or run the [Python example](../examples/pyrochlore_doublets.py).
+or run the [honeycomb](../examples/rucl3.py) and
+[pyrochlore](../examples/pyrochlore_doublets.py) examples.
 The [C++ example](../examples/symmetry.cpp) uses just the symmetry library
 and Eigen. See [the Python reference](python.md#crystal-symmetry) for signatures.
 
-## Choose the lattice
+## Check an exchange matrix from a paper
+
+For the α-RuCl₃ example use layer group 72, position `c`. The honeycomb
+lies in the laboratory xy plane. The exchange is written in cubic spin
+axes. The columns of `rotation` give those axes in the laboratory frame.
+For example, cubic [111] points along the layer normal.
 
 ```python
 import numpy as np
 import swim as sw
 
+rotation = np.array([[1, -1, 0], [1, 1, -2], [1, 1, 1]]) / np.sqrt([[2], [6], [3]])
+ru = sw.layer_group(72, a=np.sqrt(3), spin_axes=rotation)
+ru.add_orbit("c")
+cell = ru.unit_cell()
+print(rotation @ (np.ones(3) / np.sqrt(3)))  # [0, 0, 1] up to roundoff
+for b in cell.neighbours(1):
+    print(b.i, b.j, b.shift, cell.delta(b).round(4))
+```
+
+The neighbour list gives each pair once. When a matrix follows the
+listed direction, pass `b.i, b.j, b.shift` to `ru.add_exchange` with
+`tensor=matrix`. Here the vertical bond appears as
+1 → 0 with shift (0, −1, 0) and displacement (0, −1, 0). The convention
+here uses the opposite direction, 0 → 1 with shift (0, 1, 0). To reverse
+a directed bond, swap the sites, negate the primitive shift and transpose
+the matrix. This changes the sign of its antisymmetric part.
+
+```python
+shift = [0, 1, 0]
+z_bond = ru.bond(0, 1, shift)
+print(z_bond)
+```
+
+```text
+Bond 0 -> 1, shift [0, 1, 0] (solver)
+Allowed exchange
+[A B C]
+[B A C]
+[C C D]
+4 independent real parameters, 3 equivalent bonds
+```
+
+Read the rows as components of spin 0 and the columns as components of
+spin 1 in S₀ᵀ M S₁. On this z bond A = J, B = Γ, C = Γ′ and D = J + K.
+Enter the full matrix in meV. The third neighbours carry isotropic
+exchange, so one named coefficient suffices.
+
+```python
+j, k, gamma, gp = -4.75, -7.567, 4.276, 2.362
+matrix = np.array([[j, gamma, gp],
+                   [gamma, j, gp],
+                   [gp, gp, j+k]])
+ru.add_exchange(0, 1, [-1, -1, 0], coefficients={"J": 3.4})
+```
+
+### What happens if two entries disagree?
+
+Deliberately increase just xz and zx by 0.100 meV. The test below checks
+that the third-neighbour exchanges survive unchanged and no first
+neighbours are added.
+
+```python
+wrong = matrix.copy()
+wrong[0, 2] = wrong[2, 0] = gp + .100
+before = ru.model().exchanges
+try:
+    ru.add_exchange(0, 1, shift, tensor=wrong)
+except ValueError as error:
+    print(error)
+else:
+    raise AssertionError("Inconsistent exchange was accepted")
+
+after = ru.model().exchanges
+assert len(after) == len(before) == 6
+for old, new in zip(before, after):
+    for a, b in zip(old, new):
+        np.testing.assert_array_equal(a, b)
+```
+
+The error identifies the bond, repeats the allowed matrix and reports
+`Required Jxz = Jyz` and `Given Jxz = 2.462, Jyz = 2.362`. Check the
+bond direction, axes and signs against the source. Here we know which
+entries we changed, so we can supply the original matrix.
+
+```python
+ru.add_exchange(0, 1, shift, tensor=matrix)
+print(len(ru.model().exchanges))  # 12 directed exchanges
+```
+
+Swim keeps an accepted reference matrix. If you want to fit a noisy
+matrix to the nearest allowed one, do that explicitly. In these solver
+axes the fit averages the four entries marked C, giving 2.412 meV.
+
+```python
+fit = z_bond.basis.project(wrong)
+fitted = z_bond.basis.evaluate(fit)
+print(fitted.round(3))
+```
+
+The fit changes the proposed parameters and leaves `ru` alone. Use
+`basis.project` only with a Cartesian matrix in solver axes for exchange.
+
+## Choose the lattice
+
+```python
 group = sw.symmetry.catalogue(227)
 print(group.hm, group.hall, group.parameters)  # F d -3 m 526 ['a']
 site = group.position("d")
@@ -135,18 +236,74 @@ first site is `gxx = 2`.
   coordinates. A spatial operation acts by `op.spin[i]` and can change
   the site index.
 
-To fit a known moment tensor, inspect `c.moment_basis(i)` on a trial
-orbit. Its `project` and `evaluate` methods work like the bond basis
-below. Supply the fitted coefficients as `g` when building the final
-orbit. With `g=None` a bare spin has unit response. For a doublet the
-default is the projection of the identity onto the allowed space.
+### Check a g tensor
+
+Rows of g specify the moment components and columns specify the
+pseudospin components. The two can transform differently. Here are the
+allowed matrices at 16d in the default local axes.
+
+| Doublet | Local g | Independent entries |
+| --- | --- | --- |
+| `G4g` | diag(A, A, B) | xx, zz |
+| `Eg` | diag(0, 0, A) | zz |
+| `G5g+G6g` | First two rows zero, last row (0, A, B) | zy, zz |
+
+For instance, the last doublet allows a local y pseudospin to produce
+a z moment. Putting the same entry at yz would violate the symmetry.
+Inspect the site on a trial crystal, then pass the matrix to `add_orbit`.
+
+```python
+trial = sw.space_group(227)
+trial.add_orbit("d", doublet="G5g+G6g")
+moment = trial.moment_basis(0, spin_basis="local")
+print(moment)  # or moment.allowed_g() for the text
+
+ion = sw.space_group(227)
+g_local = np.array([[0., 0., 0.],
+                    [0., 0., 0.],
+                    [0., 2., 4.]])
+ion.add_orbit("d", doublet="G5g+G6g", spin_basis="local", g=g_local)
+```
+
+To check what an experiment would see, rotate the stored frame back
+to local axes. For site axes A and solver axes U, the local matrix is
+`A @ frame @ (A @ U).T`. Here U is the identity.
+
+```python
+for site, frame in zip(ion.sites, ion.frames):
+    a = site.axes
+    np.testing.assert_allclose(a @ frame @ a.T, g_local, atol=1.e-13)
+```
+
+A failed check leaves the crystal unchanged. The error names the site,
+Wyckoff position and doublet, shows the allowed matrix in your input
+axes and identifies the discrepancy. In rotated axes the relation may
+involve a linear combination of several entries.
+
+```python
+check = sw.space_group(227)
+try:
+    check.add_orbit("d", doublet="G5g+G6g", spin_basis="local", g=g_local.T)
+except ValueError as error:
+    print(error)  # Required gyz = 0, given gyz = 2
+assert len(check.sites) == len(check.orbits) == 0
+```
+
+With `g=None` a bare spin has unit response. For a doublet the default
+is the projection of the identity onto the allowed space. To fit a
+measured g tensor intentionally, use `moment.project` on a Cartesian
+lab tensor, then supply the coefficients on a new orbit. A full
+`g=` matrix in solver axes maps solver spins to lab moments directly.
 
 ## From one bond to all its images
 
-Use `c.unit_cell().neighbours(1)` to inspect the first shell. A shell
-can split into several families of bonds under the group. On this
-lattice the bond from site 0 to site 1 in the same cell generates
-the entire first shell.
+Use `c.unit_cell().neighbours(1)` to inspect the first shell. In the
+pyrochlore above the bond from site 0 to site 1 in the same cell
+generates the entire shell. A shell can split into several orbits.
+For example, the tetragonal magnetic cell of K₂IrCl₆ has four
+nearest-neighbour orbits with 8, 8, 4 and 4 bonds. In
+[notebook 07](../notebooks/07_k2ircl6.ipynb) we specify the exchange
+once in the cubic parent and let `supercell` generate all 24 bonds.
 
 Choose a ferromagnetic coupling of −0.10 meV between the two local
 z components. Inspect the independent coefficients on the reference
@@ -204,6 +361,40 @@ With different actions the same scalar term becomes `J * left @ right.T`.
 This explains why a Heisenberg coupling can have off-diagonal entries
 in different local spin frames.
 
+### Single-ion anisotropy
+
+For spins with S ≥ 1, a local easy axis can come from a term
+Sᵢᵀ Kᵢ Sᵢ. Start a separate crystal with ordinary spins on 16d.
+The four easy axes follow the local ⟨111⟩ directions. A single
+coefficient fixes the strength on all four sites.
+
+```python
+ions = sw.space_group(227)
+ions.add_orbit("d")
+allowed = ions.bond(0, 0, spin_basis="local").basis
+print(allowed.labels)  # ['xx', 'zz']
+anisotropy = ions.add_single_ion(0, spin_basis="local", coefficients={"zz": -.12})
+print(len(anisotropy.members))  # 4
+
+local_model = ions.model(spin_basis="local")
+for i, j, shift, matrix in local_model.exchanges:
+    assert i == j and not np.any(shift)
+    np.testing.assert_allclose(matrix, np.diag([0, 0, -.24]), atol=1.e-14)
+```
+
+The coefficients describe K, so `tensor=np.diag([0, 0, -.12])` in
+the same local axes gives the same interaction. The exported model
+stores one directed term 2K per site to account for the overall ½.
+Use `spin=1.5` on the calculation for a spin-3/2 ion. For the spin-½
+doublet used earlier, a symmetric K contributes only a constant.
+
+For `i == j` at zero translation the basis enforces symmetry under
+interchange of the two spin components. Even in space group 1 it has
+only six independent real entries. A nonzero translation can allow all nine.
+For ladder operators use `form="spherical"` on both `bond` and
+`add_single_ion`. The local labels here become `["zz", "+-"]`.
+See [single-ion conventions](python.md#single-ion-anisotropy).
+
 ### Signed spherical coefficients
 
 Write S± = Sˣ ± iSʸ. Each key names the **signed coefficient** of a
@@ -224,7 +415,7 @@ entries in `basis.labels`. Symmetry determines the rest. If a paper
 writes −J±(Sᵢ⁺Sⱼ⁻ + Sᵢ⁻Sⱼ⁺), enter `"+-": -jpm` for that term.
 Signs and bond phases depend on the triads and on the directed bond.
 
-For Er₂Ti₂O₇ use the following reference triad and the bond 0 → 1 in
+For [Er₂Ti₂O₇](../notebooks/06_er2ti2o7.ipynb) use the following reference triad and the bond 0 → 1 in
 the same cell. The entries are in meV. In these axes the two transverse
 g factors coincide and the four independent exchange coefficients are
 real. Swim determines the components from the chosen axes and bond.
@@ -264,7 +455,8 @@ back to real Cartesian exchange.
 
 ### Square-lattice compass exchange
 
-In notebook 08 the interaction on an x bond is −J Sᵢ·Sⱼ − K SᵢˣSⱼˣ.
+In [notebook 08](../notebooks/08_classical_compass.ipynb) the interaction
+on an x bond is −J Sᵢ·Sⱼ − K SᵢˣSⱼˣ.
 In Cartesian components the diagonal entries are −J−K, −J, −J. A
 quarter-turn generates the y bond. We can verify the spherical
 coefficients of the same interaction without adding the bond twice.
@@ -274,8 +466,7 @@ square = sw.layer_group(61, a=1.)
 square.add_orbit("a")
 j, k = 1., 5.
 x_bond = (0, 0, [1, 0, 0])
-cart = square.add_exchange(*x_bond, form="cartesian",
-                           coefficients={"xx": -j-k, "yy": -j, "zz": -j})
+cart = square.add_exchange(*x_bond, tensor=np.diag([-j-k, -j, -j]))
 basis = square.bond(*x_bond, form="spherical").basis
 print(basis.labels)  # ['zz', '+-', '++']
 matrix = basis.evaluate({"zz": -j, "+-": -j/2-k/4, "++": -k/4})
@@ -286,6 +477,25 @@ print(len(cart.members))  # 2
 With the default `spin_basis="solver", form=None` an axial-spin bond
 uses the original isotropic, antisymmetric and symmetric traceless
 coefficients. For example, `Dz = (Jxy - Jyx) / 2` on a directed bond.
+
+### Directed exchange on kagome
+
+In the [kagome Hall example](../examples/kagome_hall.py), site 2 is at
+the origin and site 1 lies one unit along +x. Positive D on 2 → 1 gives
+the term D (S₂ˣ S₁ʸ − S₂ʸ S₁ˣ). The reverse bond has the opposite sign.
+Inspect both entries in the exported Hamiltonian.
+
+```python
+kagome = sw.layer_group(80, a=2., acute=True, origin=(.5, .5, 0))
+kagome.add_orbit("d")
+kagome.add_exchange(2, 1, coefficients={"J": -1., "Dz": .15})
+for i, j, shift, matrix in kagome.model().exchanges:
+    if {i, j} == {1, 2} and not np.any(shift):
+        print(i, j, matrix[0, 1], matrix[1, 0])
+```
+
+The xy and yx entries are +0.15 and −0.15 for 2 → 1, and −0.15 and
+0.15 for 1 → 2. Enter only one of the two directions.
 Use `form="cartesian"` to specify the independent entries directly.
 
 ### Two different doublets
@@ -377,7 +587,7 @@ lattice steps. The phase follows from the
 ## Inspect spatial domains
 
 ```python
-orbit = c.domain_orbit(order=z)
+orbit = c.detect(order=z)
 print(len(orbit.operations), len(orbit.representatives))  # 48 2
 for n in orbit.representatives:
     op = orbit.operations[n]
@@ -394,7 +604,7 @@ the distinct spatial rotations of the Hamiltonian, with a compatible
 translation for each. The search checks fields, sites, moment frames
 and directed exchange. It can recover chemical translations hidden
 inside an enlarged magnetic cell. Supply the same `fields` and `order`
-to `c.domain_orbit` as to `c.model` when comparing them.
+to `c.detect` as to `c.model` when comparing them.
 
 - `orbit.chemical_vectors` gives the parent lattice rows and
   `orbit.translations` the chemical translations inside the supplied
@@ -409,12 +619,71 @@ to `c.domain_orbit` as to `c.model` when comparing them.
 - `orbit.representatives` gives operation indices, reference first.
   Without an order, inspect `orbit.operations` for the Hamiltonian
   symmetries. No reversing mapping is returned in that case.
-- The moment map in the Ising example is singular. A moment along z
-  cannot tell you how the transverse pseudospin transforms. Keep the
-  crystal and call `c.domain_orbit` to retain the declared site actions.
-  Exporting to an explicit model loses those actions. For spectra of
-  such domains, calculate each ordered model explicitly and combine
-  the results with `sw.average`.
+- The Ising moment points along local z. The declared `Eg` action tells
+  Swim how the other two pseudospin components transform. The model
+  exported by `c.model()` keeps this information for `sw.symmetry.detect`,
+  `calc.symmetries()` and `calc.domains()`.
+
+### Which doublet fits?
+
+In the Ising example we chose `Eg` when we built the crystal.
+Suppose instead that we know only the moment and exchange matrices.
+Can they distinguish the three possible doublets at 16d?
+
+```python
+print(sw.symmetry.recover(model).orbits[0].doublet)  # Eg
+try:
+    sw.symmetry.recover(model, doublets="auto")
+except ValueError as error:
+    print(error)
+```
+
+```text
+Ambiguous doublets. Compatible choices by orbit
+  input site 0 (16d, group 227)  G4g  G5g+G6g  Eg
+Specify doublets by input site and retry. One compatible assignment is doublets={0: "G4g"}.
+```
+
+The moment and exchange contain only local z components. All three
+doublets allow them. The suggested assignment is one way to reproduce
+these tensors. To choose between them we need more information. For
+example, if the ion has a non-Kramers doublet, only `Eg` remains.
+
+```python
+fit = sw.symmetry.recover(model, doublets="auto", kramers=False)
+print(fit.orbits[0].doublet)  # Eg
+known = sw.symmetry.detect(model, doublets={0: "Eg"})
+print(len(known.operations), len(known.representatives))  # 48 2
+print(len(calc.symmetries()), len(calc.domains()))         # 48 2
+```
+
+One input site fixes its whole orbit. A dictionary searches any
+remaining orbits, even when they had declarations. Use `None` for an
+ordinary spin, for example `doublets={0: None, 4: "Eg"}` in a model with
+two distinct orbits. The error lists only choices that occur in a
+complete solution. Picking one label from each row independently can
+violate an inter-orbit exchange. For example, couple 16d to 16c with
+a transverse xx term. A transverse component is odd under time reversal
+for `G4g` and even for `Eg`. The product is allowed for two `G4g` or
+two `Eg` sites, but forbidden for a mixed pair.
+
+```python
+two = sw.space_group(227)
+two.add_orbit("d", doublet="Eg", spin_basis="local", g={"zz": 4.})
+two.add_orbit("c", doublet="Eg", spin_basis="local", g={"zz": 3.})
+two.add_exchange(0, 4, spin_basis="local", coefficients={"xx": .55, "zz": .71})
+matched = sw.symmetry.recover(two.model(), doublets={4: "G4g"})
+print([orbit.doublet for orbit in matched.orbits])  # ['G4g', 'G4g']
+```
+
+On a model exported with `spin_basis="local"` Swim retains the local
+triads in memory. Use `fit.model(spin_basis="local")` to export
+the fit in those same axes. A copy or supercell keeps the declaration.
+For tensors read from a file, supply the [search options](python.md#doublet-search)
+again. Swim uses bond strengths and the matrices `F_i @ J_ij @ F_j.T`
+in moment coordinates to help find the parent setting. It tests the
+doublets within one fitted or declared setting. An arbitrary rotation
+of the pseudospin axes can prevent a fit.
 
 ## Recover a group from an explicit model
 
@@ -427,8 +696,7 @@ model and then change the field.
 layer = sw.layer_group(80, acute=True)
 layer.add_orbit("b")
 exchange = np.diag([-1., -1., -1.1])
-v = layer.bond(0, 1).basis.project(exchange)
-layer.add_exchange(0, 1, coefficients=v)
+layer.add_exchange(0, 1, tensor=exchange)
 up = [[0, 0, 1], [0, 0, 1]]
 field = [[0, 0, .5], [0, 0, .5]]
 fm = layer.model(fields=field, order=up)
@@ -436,15 +704,23 @@ fm = layer.model(fields=field, order=up)
 found = sw.symmetry.recover(fm)
 print(found.info.number)  # 80
 restored = found.model(fields=field, order=up)
-print(len(layer.domain_orbit(order=up).representatives))       # 2
-print(len(sw.symmetry.domain_orbit(restored).representatives))  # 1
+print(len(layer.detect(order=up).representatives))        # 2
+print(len(sw.symmetry.detect(restored).representatives))  # 1
 ```
 
-Recovery checks standard settings in the supplied primitive basis and a
-limited set of origins. It preserves site numbering and checks the moment
-frames and paired directed exchanges. It can return a subgroup or fail.
-It does not infer doublets. The fields and order are independent of this
-fit. Restoring the field removes the orientation along −z.
+The field removes the orientation along −z. `detect` checks the
+Hamiltonian including fields, then uses the order to distinguish
+domains. The earlier spelling `domain_orbit` still works.
+
+`recover` uses the same symmetry checks on the sites, moment frames and
+paired directed exchanges, leaving out the fields and order. It finds
+chemical translations, tries primitive bases from Selling reduction
+and fits the origin for standard space or layer group settings. A
+change of basis or origin in the input is fine. The search can still
+return a subgroup or fail. If the solver axes differ from the laboratory
+axes, pass `spin_axes` as when [constructing the crystal](python.md#crystal-symmetry).
+For a plain model, the default fit assumes axial spins. Use
+[doublet search](#which-doublet-fits) to test pseudospin representations.
 
 ### Select domains for a measurement
 
@@ -484,9 +760,31 @@ a sequence from `calc.domains()` and matching `domain_populations`.
 For the three-domain K₂IrCl₆ example and the rules for momentum windows
 see [Domains](python.md#domains).
 
+### Singular moment frames
+
+If only the z component carries a moment, the moment matrix alone leaves
+the transformation of the x and y spin components undetermined.
+On a plain model, `sw.symmetry.detect(model)` raises an error in this
+case. For a doublet use the model exported with its declaration or
+resolve the assignment with `doublets`.
+
+For an ordinary axial spin, the recovered crystal supplies the missing
+action even in a repeated cell. Here a field on just one of the two
+copies removes the translation that exchanges them.
+
+```python
+square = sw.layer_group(61)
+square.add_orbit("a", g={"gzz": 3.})
+pair = square.model(order=[[0, 0, 1]]).supercell([2, 1])
+axial = sw.symmetry.recover(pair)
+zero = axial.detect(order=pair.order)
+biased = axial.detect(fields=[[0, 0, 1], [0, 0, 0]], order=pair.order)
+print(len(zero.translations), len(biased.translations))  # 2 1
+```
+
 ## Type-III order on the FCC lattice
 
-For K₂IrCl₆ we can start with a single Ir site in the primitive FCC cell.
+For K₂IrCl₆ we start with a single Ir site in the primitive FCC cell.
 Its first translation lies in the yz plane. The exchange on that bond
 has diagonal entries (J + K, J, J) in cubic axes. Space group 225
 generates the other nearest neighbours.
@@ -500,6 +798,8 @@ fcc.add_exchange(0, 0, [1, 0, 0], form="cartesian",
 chemical = fcc.model()
 ```
 
+[Notebook 07](../notebooks/07_k2ircl6.ipynb) supplies the same exchange
+as `tensor=np.diag([j+k, j, j])`.
 The [website export](python.md#python-scripts-from-the-website) writes this
 same bond as `coefficients={"J": 0.79, "Γxx": 0.1, "Γyz": 0}`. Here `"J"`
 is the trace divided by three, J + K/3. The traceless part adds
@@ -544,6 +844,45 @@ from the prepared order. They are distinct from the four translations
 of its magnetic cell. See [magnetic supercells](python.md#magnetic-supercells)
 for explicit transforms and multiple wavevectors.
 
+### Recover the cubic parent
+
+Suppose you have only the four-site magnetic model. Use `recover`
+to find the smallest repeating chemical cell and inspect its bonds.
+
+```python
+parent = sw.symmetry.recover(type_iii)
+primitive = parent.model(primitive=True)
+print(parent.info.number, len(parent.sites), len(primitive.exchanges))  # 225 1 12
+print(parent.input_sites)  # [0 0 0 0]
+np.testing.assert_allclose(parent.input_transform @ parent.vectors,
+                           type_iii.cell.vectors, atol=1.e-12)
+```
+
+The four Ir sites are translates of site 0. Each row of
+`parent.input_transform` gives one magnetic lattice vector in parent
+translations. `parent.input_sites[i]` gives the parent site for magnetic
+site `i`. The parent basis can differ from the one we started with.
+
+Use **parent indices** for `parent.frames`, `parent.bond` and
+`parent.add_exchange`. Pick a bond from
+`parent.unit_cell(primitive=True).neighbours(1)`. An edit to that
+bond applies to all its symmetry images and all translated copies.
+
+```python
+restored_ir = parent.model(fields=type_iii.fields, order=type_iii.order)
+print(len(restored_ir.order), len(restored_ir.exchanges))  # 4 48
+np.testing.assert_allclose(restored_ir.cell.cartesian_positions,
+                           type_iii.cell.cartesian_positions, atol=1.e-12)
+np.testing.assert_allclose(restored_ir.hkl_basis, type_iii.hkl_basis)
+```
+
+By default `parent.unit_cell()` and `parent.model()` return to the
+input lattice, including site numbering, positions and reciprocal
+labels. Swim restores the directed cell shifts on export. Supply
+fields and order in that original site order. An explicit tetragonal
+model with the same interactions gives the same cubic parent and
+retains its own site order on export.
+
 ### Two translations for one rotation
 
 The identity rotation makes the distinction clear in K₂IrCl₆. Leaving
@@ -551,7 +890,7 @@ the spins in place preserves the order. A translation by half a cycle
 of the type-III pattern exchanges up and down spins.
 
 ```python
-ir_orbit = sw.symmetry.domain_orbit(type_iii)
+ir_orbit = sw.symmetry.detect(type_iii)
 ops = ir_orbit.operations
 print(len(ops), len(ir_orbit.representatives))              # 48 3
 print(sum(op.fixed for op in ops))                         # 16
@@ -642,9 +981,12 @@ and link your target to `swim::symmetry`.
 | Build a magnetic cell | [`supercell`](solver.md#magnetic-supercells) with primitive reciprocal rows or an integer transform |
 | Rotate spins for a single wave | [`spiral_rotations(layout.phases, axis)`](solver.md#magnetic-supercells) |
 | Check one spatial rotation | `preserves(h, rotation)` |
-| Find Hamiltonian operations | `domain_orbit(h)` |
+| Find Hamiltonian operations | `detect(h)` |
 | Find the [unitary little group](#little-groups-and-spin-patterns) | `little_group(h, q)` with q in primitive reciprocal coordinates |
-| Search standard settings | `recover(h)` |
+| Recover the parent crystal | `recover(h)` |
+| Keep the parent Hamiltonian and the map to the input cell | `recover_parent(h)` |
+| Use the parent's spin actions in the input cell | `fit.detect(h)` with `fit = recover_parent(h)` |
+| Search site doublets and keep the input map | `recover_doublets(h, options)` |
 
 Include `<swim/symmetry.hpp>`. `setting` holds `orientation`, `origin`
 and `acute`. Each `seed` carries a letter, `xyz`, optional doublet key
@@ -661,15 +1003,56 @@ Keep the declared actions whenever the moment frames are singular.
 Use `h.add_exchange` once per physical bond. If you fill `h.exchanges`
 directly, include both directions of each intersite bond.
 
-Each `domain_orbit(h).operations` entry is a `swim::symmetry::mapping`.
+For single-ion anisotropy use `c.exchange({i, i, {0, 0, 0}})` to get
+the symmetric tensor basis and its images. When assembling the symmetry
+library's `hamiltonian`, use `h.add_exchange(link, 2*k)` once for each
+site with tensor `k`. For a solver `heisenberg_model` the
+[`swim::add_single_ion` helper](solver.md#single-ion-anisotropy) takes
+`k` directly.
+
+Each `detect(h).operations` entry is a `swim::symmetry::mapping`.
 With `h.order` supplied, `fixed` and `opposite` describe that mapping.
 Its `opposite_mapping` member has type `std::optional<site_mapping>`.
 Use `if (op.opposite_mapping)` to check for a
 [reversing operation](#two-translations-for-one-rotation), then read
 `translation`, `sites` and `spin` from `*op.opposite_mapping`.
 
-`domain_orbit`, `little_group` and `preserves` use tolerance `1.e-7` by default.
-`recover` defaults to identity spin axes and tolerance `1.e-8`.
+`detect`, `little_group` and `preserves` use tolerance `1.e-7` by default.
+`domain_orbit(h)` remains available. Recovery calls default to
+identity spin axes and tolerance `1.e-8`.
+
+For an explicit model with ordinary spins, `auto fit = recover_parent(h);`
+gives the crystal in `fit.parent` and its primitive Hamiltonian in
+`fit.primitive`. `fit.transform.cast<double>() * fit.parent.vectors` gives the input
+lattice rows. Input site `i` is the parent site `fit.sites[i].site`
+translated by `fit.sites[i].shift` in primitive units. Use
+`fit.expand(links)` to lift a `std::vector<bond>` of directed parent
+bonds back to input indices and cell shifts.
+`fit.detect(h)` uses the parent's spin and time-reversal actions in
+the input cell. This also works for ordinary spins with
+[singular moment frames](#singular-moment-frames).
+
+For the [Ising example](../examples/symmetry.cpp), a single site
+choice fixes all four members of 16d.
+
+```cpp
+sy::doublet_search options;
+options.sites[0] = "Eg";
+auto fit = sy::recover_doublets(h, options);
+auto domains = fit.detect(h);
+std::cout << domains.representatives.size() << '\n';  // 2
+```
+
+The keys of `options.sites` are original input indices. Use an empty
+string for an axial spin. `options.kramers` defaults to no restriction.
+The last three arguments of `recover_doublets(h, options, spin_axes,
+tolerance, geometry)` default to the identity, `1.e-8` and `nullptr`.
+Pass a pointer to a crystal to fix its setting and site axes. With a
+geometry, `options.use_declared` defaults to true and fills unspecified
+sites from its declarations. Set it to false to search those orbits.
+An ambiguous assignment raises `swim::symmetry::error` with
+`field == "doublets"`.
+
 A `swim::symmetry::error` carries the offending `field` and `item`
 when available. See the [C++ example with ordinary spins](solver.md#standalone-crystal-symmetry)
 for an alternative starting point.
@@ -794,7 +1177,7 @@ final fields and bonds.
 
 Here 16 point operations preserve the magnetic lattice. Each admits
 four translations, giving 64 mappings. For the full zero-field model,
-`domain_orbit` returns one primary mapping per Hamiltonian rotation.
+`detect` returns one primary mapping per Hamiltonian rotation.
 Of its 48 rotations, 16 have `preserves_cell` set. The remaining 32
 take the magnetic lattice to another orientation. Grouping translated
 orders gives three domains.
@@ -863,6 +1246,11 @@ const fit = request("fit_metric", {...h, group_number: 227});
 const found = request("recover", {...h, skip: 0});
 const valid = request("declared_operations", h);
 console.log(fit.params.a, found.group_number, valid.length);  // 1 227 48
+
+const detected = request("detect", h);
+const parent = request("recover_parent", h);
+console.log(detected.operations.length, parent.group_number);  // 48 227
+console.log(parent.frames.length, parent.directed_bonds.length);  // 4 24
 ```
 
 Supply one copy of each physical bond. Each site carries a primitive
@@ -873,13 +1261,20 @@ are three-component vectors. Keep the site `time` matrices and declared
 - `fit_metric` checks the lattice against one `group_number` and
   returns the fitted `params`, `orientation` and `acute` setting.
   It does not test the sites or interactions.
-- `recover` checks the expanded model. `skip` defaults to zero and counts
+- `recover_parent` finds the primitive parent, allowing changes of
+  basis and origin as in Python's `sw.symmetry.recover`. The result
+  includes the parent `vectors`, `frames` and `directed_bonds` with
+  their tensors. Multiply `input_transform` by `vectors` to get the
+  input lattice. Each `input_sites` entry gives the parent index `i`
+  and a primitive `shift` for one input site.
+- `recover` fits the expanded model in its supplied basis.
+  `skip` defaults to zero and counts
   compatible candidates to pass over. Different origins can give the
   same group number. The search reports an error when none remain.
 - `declared_operations` returns indices into the supplied `operations`
   that preserve the periodic cell and Hamiltonian. To check a single
   Cartesian `rotation` use `preserves`.
-- `domain_orbit` searches for the Hamiltonian operations and groups
+- `detect` searches for the Hamiltonian operations and groups
   equivalent orientations of the order. Its `representatives` index
   the **returned** `operations`. Include an `order` on every site to
   distinguish magnetic domains. Each rotation has one primary mapping
@@ -892,5 +1287,27 @@ are three-component vectors. Keep the site `time` matrices and declared
   site images. Without an order the value is `null`.
 
 The browser uses `tolerance=1.e-7` by default for these checks.
-`skip` and `fit_metric` belong to the browser interface. The Python
-and C++ `recover` calls return the first compatible fit.
+The earlier `domain_orbit` request gives the same result as `detect`.
+Only the browser's fixed-basis `recover` accepts `skip`.
+
+### Search for doublets in the browser
+
+The v1 `recover_parent` and `detect` requests also accept
+`doublets: "auto"` or a map from original site indices to keys.
+Use `null` for an axial spin and an optional boolean `kramers` to
+filter the doublets. The same options work with `domain_orbit`.
+
+```javascript
+const ising = request("expand_orbits", {
+  ...group, orbits: [{letter: "d", doublet: "Eg"}]
+});
+const input = {dimension: 3, vectors: ising.vectors, sites: ising.sites, bonds: []};
+const fitIsing = request("recover_parent", {...input, doublets: {0: "Eg"}});
+console.log(fitIsing.orbits[0].doublet);  // Eg
+console.log(request("detect", {...input, kramers: false}).operations.length);  // 48
+```
+
+Here `doublets: "auto"` alone is ambiguous. The raw response has
+`ok: false` with `error.field` equal to `"doublets"`. Read the
+choices in `error.message` and retry with the site keys. The
+`request` helper above throws the message on failure.

@@ -152,7 +152,12 @@ bond_orbit crystal::exchange(const bond &ref,spin_basis axes,tensor_form form) c
     bool reversed=!same(link,orbit.members[k].link);
     orbit.member_index.push_back(k);
     orbit.reversed.push_back(reversed);
-    if(!k) stabilizer.push_back({op.spin[a],op.spin[b],reversed});
+    if(!k) {
+      stabilizer.push_back({op.spin[a],op.spin[b],reversed});
+      // Interchanging the two factors in a Hermitian single-ion
+      // anisotropy also fixes this link, even in the trivial group.
+      if(a==b && ref.shift.isZero()) stabilizer.push_back({op.spin[a],op.spin[b],true});
+    }
   }
   orbit.basis=project_basis(stabilizer,sites[a].time,sites[b].time,
                             pseudo?coordinates::cartesian:coordinates::exchange,"J");

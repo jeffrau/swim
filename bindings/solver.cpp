@@ -52,6 +52,16 @@ struct state {
     return py::make_tuple(e.classical, e.normal_ordering, e.zero_point, e.thermal, e.total());
   }
 
+  auto interacting_thermodynamics(vec3 approach) {
+    auto e = locked([&](auto &s) {
+      s.prepare_harmonic(approach);
+      return s.interacting_thermodynamics();
+    });
+    const auto &h = e.harmonic;
+    return py::make_tuple(h.classical, h.normal_ordering, h.zero_point, h.thermal,
+                          e.quartic, e.tadpole, e.three_magnon);
+  }
+
   auto convergence(vec3 approach) {
     return locked([&](auto &s) {
       s.prepare(approach);
@@ -86,6 +96,22 @@ struct state {
 
   mat3c harmonic_structure_factor(vec3 q, vec3 approach) {
     return locked([&](auto &s) { return s.harmonic_structure_factor(q, approach); });
+  }
+
+  auto static_structure_factor(grid q, vec3 approach, bool include_bragg, bool sites, bool moments) {
+    auto r = locked([&](auto &s) {
+      s.prepare(approach);
+      return s.static_structure_factor(q,include_bragg,sites,moments);
+    });
+    return py::make_tuple(std::move(r.tt),std::move(r.ll),std::move(r.tl),std::move(r.bragg));
+  }
+
+  auto static_susceptibility(grid q, vec3 approach, bool sites, bool moments) {
+    auto r = locked([&](auto &s) {
+      s.prepare(approach);
+      return s.static_susceptibility(q, sites, moments);
+    });
+    return py::make_tuple(std::move(r.tt), std::move(r.ll), std::move(r.tl));
   }
 
   auto stability(grid q, vec3 approach, const string &name) {
@@ -221,6 +247,7 @@ PYBIND11_MODULE(SW_MODULE, m) {
     .def_property_readonly("ep", [](const state &s) { return s.solver->ep(); })
     .def_property_readonly("backend", [](const state &) { return swim::solver::backend(); })
     .def("thermodynamics", &state::thermodynamics)
+    .def("interacting_thermodynamics", &state::interacting_thermodynamics)
     .def("site_averages", &state::site_averages)
     .def("perturbative_averages", &state::perturbative_averages)
     .def("convergence", &state::convergence)
@@ -232,6 +259,8 @@ PYBIND11_MODULE(SW_MODULE, m) {
     })
     .def("modes", &state::modes)
     .def("harmonic_structure_factor", &state::harmonic_structure_factor)
+    .def("static_structure_factor", &state::static_structure_factor)
+    .def("static_susceptibility", &state::static_susceptibility)
     .def("stability", &state::stability)
     .def("quasiparticles", &state::quasiparticles)
     .def("self_energy", &state::self_energy)

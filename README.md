@@ -4,7 +4,7 @@ Swim calculates magnon energies, linewidths and neutron scattering
 intensities in ordered magnets at zero and finite temperature. It uses
 linear and nonlinear spin-wave theory and runs on CPUs and NVIDIA GPUs.
 
-[What's new in Swim 0.5.0](docs/releases.md)
+[What's new in Swim 0.6.0](docs/releases.md)
 
 [Open Swim](https://jeffrau.github.io/swim/) to build a model
 and plot a spectrum in your browser. No installation is needed.
@@ -24,9 +24,8 @@ cmake --build build/cpu --target spinwaves_python -j 4
 ```
 
 The CPU build uses Eigen's FFT module. For a [GPU build](spinwaves/README.md#installation),
-install the CUDA Toolkit with cuFFT.
-For classical energy minimization, install GSL and add `-Dswim_gsl=on`
-to the CMake configuration command.
+install the CUDA Toolkit with cuFFT. Both builds include
+[classical energy minimization](docs/python.md#minimization).
 
 ## Calculate a magnon energy
 
@@ -66,6 +65,10 @@ cut.plot(energy_sigma=0.05)
 plt.savefig("square.png")
 ```
 
+Swim reports [scattering per magnetic cell](docs/normalization.md).
+Here the cell contains one spin. The plot shows a density per unit
+energy. `cut.integrate(2, 3).values` gives the weight in that interval.
+
 ## Reopen the spectrum and choose a spin axis
 
 Swim saves the complex spin correlation tensor in HDF5. You can separate
@@ -82,6 +85,7 @@ non_spin_flip = saved.nsf(axis).values
 
 ## More examples
 
+- [Check an exchange matrix against the bond symmetry](docs/symmetry.md#check-an-exchange-matrix-from-a-paper) · [Check a g tensor](docs/symmetry.md#check-a-g-tensor)
 - [Find the triangular 120° order and construct its magnetic supercell](spinwaves/README.md#find-the-triangular-order)
 - [Identify a soft mode and its symmetry](spinwaves/README.md#which-mode-softens)
 - [Find harmonic modes between grid points and calculate ordered moments](spinwaves/README.md#harmonic-modes-between-grid-points)

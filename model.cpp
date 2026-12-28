@@ -1,4 +1,18 @@
 #include "model.hpp"
+#include <stdexcept>
+
+bool swim::validate_single_ions(const heisenberg_model &model) {
+  vector<mat3> sums;
+  for (const auto &bond : model.exchanges) {
+    if (!is_single_ion(bond)) continue;
+    if (sums.empty()) sums.resize(model.cell.sites.size(), mat3::Zero());
+    sums.at(bond.site1) += bond.t;
+  }
+  for (const auto &j : sums)
+    if (!j.allFinite() || !j.isApprox(j.transpose(), 1.e-11))
+      throw std::invalid_argument("Single-ion anisotropy needs a finite symmetric tensor.");
+  return !sums.empty();
+}
 
 unit_cell::unit_cell(){}
 unit_cell::unit_cell(vec3 a1,vec3 a2,vec3 a3): a1(a1),a2(a2),a3(a3){

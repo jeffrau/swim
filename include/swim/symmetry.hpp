@@ -179,7 +179,7 @@ struct site_mapping {
   bool fixed, opposite;
 };
 struct mapping : site_mapping {
-  // domain_orbit prefers a fixed mapping. A different translation of
+  // detect prefers a fixed mapping. A different translation of
   // the same rotation may reverse the order instead.
   std::optional<site_mapping> opposite_mapping;
 };
@@ -193,8 +193,39 @@ struct orbit {
 // All unitary operations of the supplied translation lattice leaving
 // primitive q invariant modulo reciprocal periods. Includes translations.
 std::vector<mapping> little_group(const hamiltonian &model,const vector &q,double tolerance=1.e-7);
+orbit detect(const hamiltonian &model,double tolerance=1.e-7);
+// Earlier spelling retained for existing clients.
 orbit domain_orbit(const hamiltonian &model,double tolerance=1.e-7);
 bool preserves(const hamiltonian &model,const matrix &rotation,double tolerance=1.e-7);
+// Each original site is parent.sites[site] + shift, in primitive units.
+// The input direct vectors equal transform * parent.vectors.
+struct recovered_cell {
+  crystal parent;
+  Eigen::Matrix3i transform;
+  std::vector<member> sites;
+  hamiltonian primitive;
+  // Keep the parent spin and time-reversal actions in the input cell.
+  orbit detect(hamiltonian input,double tolerance=1.e-7) const;
+  // A newly appended orbit gets the generic copy-major ordering after the
+  // original sites. Existing site indices and offsets remain fixed.
+  void append(const crystal &updated);
+  // Lift directed parent bonds to the original site order and image convention.
+  std::vector<bond> expand(const std::vector<bond> &links) const;
+};
+recovered_cell recover_parent(const hamiltonian &model,const matrix &spin_axes=matrix::Identity(),
+                              double tolerance=1.e-8);
+// Constraints refer to original input sites. One label fixes its whole
+// crystallographic orbit. An empty label explicitly means an axial spin.
+struct doublet_search {
+  std::map<int,std::string> sites;
+  std::optional<bool> kramers;
+  bool use_declared = true;
+};
+// Find the unique assignment in the catalogue gauge, or report the
+// surviving choices. A supplied crystal fixes the setting and site axes.
+recovered_cell recover_doublets(const hamiltonian &model,const doublet_search &options={},
+                                 const matrix &spin_axes=matrix::Identity(),double tolerance=1.e-8,
+                                 const crystal *geometry=nullptr);
 crystal recover(const hamiltonian &model,const matrix &spin_axes=matrix::Identity(),
                 double tolerance=1.e-8);
 }
