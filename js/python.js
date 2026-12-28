@@ -275,7 +275,7 @@ function python_script(m,input) {
   }
   lines.push('','if __name__ == "__main__":','    import matplotlib.pyplot as plt','',
     '    fig, ax = plt.subplots(layout="constrained")',
-    '    image = ax.pcolormesh(x, y, intensity, cmap="Reds", shading="nearest")',
+    '    image = ax.pcolormesh(x, y, intensity, cmap="cubehelix_r", vmin=0, shading="nearest")',
     '    fig.colorbar(image, ax=ax, label="Intensity")',
     '    ax.set_title(name, parse_math=False)');
   if (path) lines.push('    ax.set_xticks(cut.axes["ticks"] / cell.angstrom_per_unit, labels, parse_math=False)',

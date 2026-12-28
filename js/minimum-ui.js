@@ -6,7 +6,7 @@ let compact_order=small_editor.matches;
 
 function toggle_order(compact=!compact_order) {
   const pane=$('order-tools');
-  compact_order=compact && !pane.querySelector('[aria-invalid=true]');
+  compact_order=compact;
   pane.classList.toggle('compact-order',compact_order);
   pane.querySelector('.order-toggle')?.setAttribute('aria-expanded',String(!compact_order));
 }
@@ -27,22 +27,21 @@ function show_order_tools() {
   if (pane.hidden) {pane.replaceChildren();return;}
   const result=minima.get(model);
   const active=minimum_job?.visible,view=domain_views.get(model);
+  const spin=$('panel').querySelector('[data-set=spin]');
+  if (spin) spin.disabled=!!active;
   const can_run=model.groups.length || model.sites.some(s=>norm(s.field));
   const status=active?'<span id="relaxing">Finding minimum…</span>':
     result?'<span class="minimum-info" title="Local search · S = '+fmt(model.spin)+' · Residual '+result.residual.toExponential(2)+'">'+
       result.message+'<span class="minimum-energy">'+tex('E = '+quantity(Number(result.energy.toPrecision(7))))+' meV/cell</span></span>':
     '';
   pane.classList.toggle('compact-order',compact_order);
-  let html='<div class="row order-head"><h2>Magnetic order</h2>'+
-    '<span class="spin-summary">'+tex('S = '+quantity(fmt(model.spin)))+'</span><div class="inline">'+
+  let html='<div class="row order-head"><h2>Magnetic order</h2><div class="inline">'+
     btn('domains','Domains','small','aria-expanded="'+!!view+'" '+(active||!model.sites.length?'disabled':''))+
     (active?btn('stop_minimum','Stop','small search'):
       btn('find_minimum','Find minimum','small search',(can_run?'':'disabled ')+
         'title="Relax the spins using active bonds and fields from five starting points"'))+
     btn('toggle_order',icon('down'),'icon order-toggle','title="Magnetic order settings" aria-label="Magnetic order settings" aria-expanded="'+!compact_order+'"')+
-    '</div></div><div class="row order-settings">'+
-    '<label class="inline">Spin length '+tex('S')+num('spin',model.spin,'Spin length',!!active)+'</label>'+
-    '<div class="order-status muted" role="status">'+status+'</div></div>';
+    '</div></div><div class="order-status muted" role="status">'+status+'</div>';
   if (view) {
     const {orders,index,operations,reverse,zero}=view,n=orders.length;
     const axes=Domains.axis_labels(view.base,view.rotations);
@@ -92,7 +91,6 @@ function select_domain(delta) {
 }
 document.getElementById('order-tools').onkeydown=e=>$('panel').onkeydown(e);
 document.getElementById('order-tools').onchange=e=>{
-  if (e.target.dataset.set==='spin') return $('panel').onchange(e);
   try {
     if (e.target.id==='domain-index') select_domain(Number(e.target.value)-domain_views.get(model).index);
     if (e.target.id==='reverse-domains') open_domains(e.target.checked);

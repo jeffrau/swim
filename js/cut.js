@@ -184,7 +184,7 @@ function energy_cut(suffix,options) {
       if (lo<a) uncomputed(ctx,left,top,X(a)-left,bottom-top);
       if (hi>b) uncomputed(ctx,X(b),top,right-X(b),bottom-top);
     }
-    ctx.textBaseline='middle';ctx.font='13px STIX, serif';
+    ctx.textBaseline='middle';ctx.font=canvas_font(13);
     function grid(x0,y0,x1,y1,stroke) {
       ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.strokeStyle=stroke;ctx.stroke();
     }
@@ -197,13 +197,13 @@ function energy_cut(suffix,options) {
     for (const v of axis_ticks(lo,hi,Math.min(12,Math.max(3,Math.floor((right-left)/64))))) {
       grid(X(v),top,X(v),bottom,'#ebebeb');ctx.fillText(format(v),X(v),bottom+13,42);
     }
-    ctx.font='15px STIX, serif';
+    ctx.font=canvas_font(15);
     if (radial()) draw_tex(ctx,'powder',(left+right)/2,h-11,16);
     else ctx.fillText('Energy (meV)',(left+right)/2,h-10);
     ctx.save();ctx.translate(11,(top+bottom)/2);ctx.rotate(-Math.PI/2);
     // Leave room for both editable axis limits and a gap beside the label.
     const label_width=Math.max(10,bottom-top-36);
-    if (radial() && label_width<120) ctx.font='13px STIX, serif';
+    if (radial() && label_width<120) ctx.font=canvas_font(13);
     ctx.fillText(radial()?'Integrated intensity':'Intensity',0,0,label_width);ctx.restore();
     ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
     if (radial()) {

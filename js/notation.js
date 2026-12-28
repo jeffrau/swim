@@ -1,4 +1,8 @@
 "use strict";
+// Use the same face for canvas text and PNGs as for the surrounding controls.
+const ui_family=getComputedStyle(document.documentElement).fontFamily;
+const canvas_font=(size,weight=400)=>weight+' '+size+'px '+ui_family;
+
 // Only application formulas, numbers and validated identifiers enter TeX.
 // Editable values, arbitrary labels, accessible names and CSV stay plain text.
 const tex=source=>katex.renderToString(source,{output:'mathml',strict:'error',trust:false});
@@ -62,7 +66,7 @@ function draw_plane_axis(ctx,label,x,y) {
   if (key!=='Q') return draw_tex(ctx,key,x,y,16);
   // Oblique Cartesian slabs use a direction projected onto the plane.
   const text=label.slice('Q · '.length,-' (Å⁻¹)'.length);
-  ctx.save();ctx.font='16px STIX, serif';ctx.fillStyle='#292929';
+  ctx.save();ctx.font=canvas_font(16);ctx.fillStyle='#292929';
   ctx.textBaseline='middle';ctx.textAlign='center';
   const width=ctx.measureText(text).width;
   draw_tex(ctx,'dot',x-width/2-18,y,16);

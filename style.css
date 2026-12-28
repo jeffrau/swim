@@ -1,18 +1,18 @@
-@font-face { font-family:STIX; font-weight:400; font-style:normal; src:url('fonts/stix-two-text-latin-400-normal.woff2') format('woff2'); }
-@font-face { font-family:STIX; font-weight:400; font-style:normal; src:url('fonts/stix-two-text-greek-400-normal.woff2') format('woff2'); unicode-range:U+0370-03FF; }
-@font-face { font-family:STIX; font-weight:400; font-style:italic; src:url('fonts/stix-two-text-latin-400-italic.woff2') format('woff2'); }
-@font-face { font-family:STIX; font-weight:400; font-style:italic; src:url('fonts/stix-two-text-greek-400-italic.woff2') format('woff2'); unicode-range:U+0370-03FF; }
-@font-face { font-family:STIX; font-weight:700; font-style:normal; src:url('fonts/stix-two-text-latin-700-normal.woff2') format('woff2'); }
-@font-face { font-family:STIX; font-weight:700; font-style:normal; src:url('fonts/stix-two-text-greek-700-normal.woff2') format('woff2'); unicode-range:U+0370-03FF; }
-@font-face { font-family:STIX; font-weight:700; font-style:italic; src:url('fonts/stix-two-text-latin-700-italic.woff2') format('woff2'); }
-@font-face { font-family:STIX; font-weight:700; font-style:italic; src:url('fonts/stix-two-text-greek-700-italic.woff2') format('woff2'); unicode-range:U+0370-03FF; }
+/* GLC's symbol subsets include tabular numerals as well as Greek and scientific symbols. */
+@font-face {font-family:Inter;src:url('fonts/inter.woff2') format('woff2');font-display:swap}
+@font-face {font-family:Inter;src:url('fonts/inter-600.woff2') format('woff2');font-weight:600 800;font-display:swap}
+@font-face {font-family:Inter;src:url('fonts/inter-symbols.woff2') format('woff2');font-display:swap;
+  unicode-range:U+30-39,U+300-36F,U+370-3FF,U+1D00-1DBF,U+2010-27BF}
+@font-face {font-family:Inter;src:url('fonts/inter-symbols-600.woff2') format('woff2');font-weight:600 800;font-display:swap;
+  unicode-range:U+30-39,U+300-36F,U+370-3FF,U+1D00-1DBF,U+2010-27BF}
 
 :root {
   --ink:#191a1c; --muted:#606369; --soft:#f0f1f3; --border:#c8cbd0; --line:#dfe1e4;
   --shelf:#f7f8f9; --subtle:#f8f9fb; --field:#c5cbd1; --selected:#eff1f3;
   --gutter:16px; --space:16px; --control:32px; --target:32px; --radius:5px;
   --error:#a52c20; --side:clamp(395px,32vw,485px);
-  color:var(--ink); background:#eff0f2; font:16px/1.36 STIX, "Times New Roman", serif;
+  --ui-font:Inter,Arial,sans-serif;
+  color:var(--ink); background:#eff0f2; font:15px/1.4 var(--ui-font);
   font-variant-numeric:lining-nums tabular-nums; accent-color:var(--ink);
 }
 * {box-sizing:border-box}
@@ -20,8 +20,10 @@
 [hidden] {display:none!important}
 body {margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column}
 h1,h2,h3,p {margin:0}
-h1 {font-size:24px;line-height:1.2;overflow-wrap:anywhere}
-h2 {font-size:19px;line-height:1.25}
+h1,h2,h3,b,strong,th {font-weight:600}
+h1,h2 {letter-spacing:-.015em}
+h1 {font-size:22px;line-height:1.2;overflow-wrap:anywhere}
+h2 {font-size:17px;line-height:1.25}
 h3 {font-size:16px}
 p {margin:8px 0}
 a {text-decoration:none;color:inherit}
@@ -42,7 +44,7 @@ input:focus {outline-offset:0}
 svg.ico {width:17px;height:17px;display:block;flex-shrink:0;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 button.icon {width:var(--target);height:var(--target);min-height:var(--target);color:#464a50;border-color:transparent;background:transparent;padding:0;flex-shrink:0}
 button.icon:disabled {color:#b2b5ba}
-button.primary {background:var(--ink);color:white;border-color:var(--ink);font-size:16px;min-height:36px;padding:6px 16px;gap:8px}
+button.primary {background:var(--ink);color:white;border-color:var(--ink);font-size:15px;font-weight:600;min-height:36px;padding:6px 16px;gap:8px}
 button.primary:hover:not(:disabled) {background:#373737}
 button.primary:disabled {opacity:.45}
 button.danger,.error {color:var(--error)}
@@ -55,16 +57,16 @@ button.action,button.small {font-size:14px;padding:4px 10px;min-height:28px;gap:
 
 /* Workspace and viewer */
 header {background:#131313; color:white; display:flex; gap:40px; padding:0 20px; min-height:56px; align-items:center;flex:none}
-.brand {display:flex;gap:8px;align-items:center;font-size:26px;font-weight:bold;letter-spacing:-.55px}
+.brand {display:flex;gap:8px;align-items:center;font-size:25px;font-weight:600;letter-spacing:-.7px}
 .brand img {width:40px}
 nav,.files {display:flex;align-items:stretch;gap:28px;align-self:stretch}
-nav a {display:flex; align-items:center; font-size:17px;position:relative;padding-inline:2px;color:#c5c5c5}
+nav a {display:flex; align-items:center; font-size:15px;position:relative;padding-inline:2px;color:#c5c5c5}
 nav a[aria-current],nav a:hover {color:white}
-nav a[aria-current] {font-weight:bold}
+nav a[aria-current] {font-weight:600}
 nav a[aria-current]::after,.tabs button[aria-pressed=true]::after {content:"";position:absolute;bottom:0;left:0;right:0;height:3px;background:currentColor}
 header :focus-visible {outline-color:white}
 .files {margin-left:auto;align-items:center;gap:8px}
-.resources {display:flex;align-items:center;gap:14px;font-size:16px;white-space:nowrap}
+.resources {display:flex;align-items:center;gap:14px;font-size:15px;white-space:nowrap}
 .resources a {display:flex;align-items:center;min-height:34px;color:#ddd}
 .resources a:hover {color:white;text-decoration:underline;text-underline-offset:4px}
 .resources img {opacity:.88}
@@ -99,8 +101,8 @@ canvas {position:absolute;inset:0;display:block;width:100%;height:100%;touch-act
 #caption {min-height:52px;border-top:1px solid var(--line);padding:12px 0;flex-wrap:wrap;gap:6px}
 #formula {font-size:18px}
 .katex {font-style:normal;white-space:nowrap;line-height:1.1}
-.katex math {font-size:1.04em}
-.katex mi[mathvariant=bold] {text-transform:none;font:700 1em STIX,serif}
+.katex math {font-size:1.12em}
+.katex mi[mathvariant=bold] {text-transform:none;font-weight:bold;font-style:normal}
 #resize {cursor:col-resize;touch-action:none;display:grid;place-items:center}
 #resize::before {content:"";width:3px;height:48px;border-radius:3px;background:#b5bac1}
 #resize:hover::before {background:#717171}
@@ -113,14 +115,14 @@ aside {overflow-wrap:anywhere;isolation:isolate}
 .tabs {display:flex;background:white;flex:none;border-bottom:1px solid var(--line)}
 .tabs button {position:relative;flex:1 1 0;gap:7px;padding:14px 4px 12px;min-height:50px;border:0;border-radius:0;color:var(--muted);background:transparent}
 .tabs button:hover:not(:disabled) {background:var(--subtle)}
-.tabs button[aria-pressed=true] {color:var(--ink);font-weight:bold}
+.tabs button[aria-pressed=true] {color:var(--ink);font-weight:600}
 .tabs button[aria-pressed=true]::after {bottom:-1px}
 .library-tabs {gap:24px;margin-top:4px}
 .library-tabs button {flex:none;padding-inline:0}
 #tabs {border-radius:7px 7px 0 0;z-index:3}
 #tabs:empty {display:none}
 .switch {display:flex;padding:3px;gap:2px;background:#edeff1;border-radius:6px}
-.switch button {flex:1 1 auto;font-size:15px;min-height:26px;padding:3px 10px;border:0;background:transparent;color:#565a61}
+.switch button {flex:1 1 auto;font-size:14px;min-height:26px;padding:3px 9px;border:0;background:transparent;color:#565a61}
 .switch button[aria-pressed=true] {color:var(--ink);background:white;box-shadow:0 0 0 1px #0002,0 1px 2px #0001}
 .switch button:hover:not(:disabled,[aria-pressed=true]) {background:#fff9;color:var(--ink)}
 .switch [data-act^="dim:"] {padding-inline:12px}
@@ -138,6 +140,7 @@ aside.above #tabs {box-shadow:0 6px 12px -8px #1323324d}
 .field {display:flex;align-items:center;gap:8px;justify-content:space-between}
 .field>input:not([type=color]),.field>select {width:56%}
 .field>.num,.field>input.num:not([type=color]) {width:95px}
+.field>select[data-set=doublet] {width:auto;max-width:72%}
 .field>.inline {justify-content:flex-end}
 .field .inline .num {width:82px}
 .num {width:100%; text-align:center;padding:4px 3px;min-width:0}
@@ -161,7 +164,7 @@ aside.above #tabs {box-shadow:0 6px 12px -8px #1323324d}
 .chevron {color:var(--muted);margin-left:3px}
 .summary {padding:9px 5px 0}
 details {margin-top:12px}
-summary {font-weight:bold;padding:3px 0}
+summary {font-weight:600;padding:3px 0}
 
 /* Actions and order settings remain accessible while the panel scrolls. */
 #order-tools,#feedback,#foot {background:var(--shelf)}
@@ -190,15 +193,10 @@ aside.energy-below .energy-jump {display:flex}
 .order-head {flex-wrap:wrap;gap:6px}
 .order-head>div {margin-left:auto}
 .order-toggle[aria-expanded=true] .ico {transform:rotate(180deg)}
-.spin-summary {font-size:15px;color:var(--muted);margin-left:6px;white-space:nowrap}
 .compact-order {padding-block:8px}
-.compact-order :is(.order-settings,.domain-choices,[data-act=domains]),.minimum:not(.compact-order) .spin-summary {display:none}
-.order-settings {margin-top:8px;min-height:32px;flex-wrap:wrap}
+.compact-order :is(.order-status,.domain-choices,[data-act=domains]),.order-status:empty {display:none}
 .minimum-energy {display:block;white-space:nowrap;color:var(--ink)}
-.order-settings label {flex:none}
-.order-settings .num {width:72px;min-height:28px;padding:3px}
-.order-settings .num:enabled:not(:focus,[aria-invalid]) {background:var(--subtle)}
-.order-status {margin-left:auto;text-align:right;font-variant-numeric:tabular-nums;line-height:1.15}
+.order-status {margin-top:8px;text-align:right;font-variant-numeric:tabular-nums;line-height:1.15}
 .domain-choices {margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:14px}
 .domain-choices select {width:auto;padding-block:3px}
 .domain-choices .previous {transform:rotate(180deg)}
@@ -214,9 +212,9 @@ aside.energy-below .energy-jump {display:flex}
 .dressed-key,.linear-key {width:18px;border-top:2px dashed #131313}
 .linear-key {border-top:2px solid #1958ad}
 .colour-tools {grid-column:-3;grid-row:1;justify-self:end}
-.colour-tools select,#export-plot,.colour-tools [data-act=auto_colour] {font-size:15px;padding:4px 9px}
+.colour-tools select,#export-plot,.colour-tools [data-act=auto_colour] {font-size:14px;padding:4px 9px}
 .colour-tools [data-act=auto_colour] {gap:3px}
-.colour-tools [data-act=auto_colour][aria-pressed=true] {font-weight:bold;background:var(--selected);border-color:#a9aeb4}
+.colour-tools [data-act=auto_colour][aria-pressed=true] {font-weight:600;background:var(--selected);border-color:#a9aeb4}
 .colour-tools [data-act=auto_colour][aria-pressed=false] svg {display:none}
 #export-plot {grid-column:-2;grid-row:1;justify-self:end}
 #export-plot .ico:last-child {width:14px;height:14px}
@@ -232,6 +230,12 @@ aside.energy-below .energy-jump {display:flex}
   .colour-tools select {flex:1;min-width:52px}
   #export-plot {gap:5px}
   .stage-head:has(.result-tools:not([hidden])) {padding-block:8px}
+}
+
+@container (max-width:343px) {
+  .colour-tools {gap:4px}
+  .colour-tools select {font-size:14px;padding-inline:4px}
+  .colour-tools [data-act=auto_colour] {padding-inline:5px}
 }
 
 /* The PNG keeps the canvas tick labels behind editable endpoints. */
@@ -334,7 +338,7 @@ dialog::backdrop {background:#1d1d1d40}
 .path-row {display:grid;grid-template-columns:1fr repeat(var(--coords,3),1.25fr) var(--target);gap:6px;align-items:center;padding:2px 0}
 .path-row input {width:100%}
 .path-row.muted {text-align:center;margin-top:4px}
-#visibility .inline:has(.gestures) {gap:7px}
+#visibility .inline:has(.gestures) {gap:7px;min-width:var(--target)}
 #placement {width:min(95vw,555px)}
 #place-grid {display:block;width:100%;cursor:crosshair;touch-action:none;user-select:none;margin:12px 0;max-height:53dvh}
 #place-grid text {fill:var(--ink);paint-order:stroke;stroke:white;stroke-width:3px}
@@ -391,7 +395,8 @@ dialog::backdrop {background:#1d1d1d40}
   #pin-status {font-size:13px}
 }
 .site-table {--tools:var(--target);margin-top:8px}
-.site-table.editing {margin-top:6px;max-height:clamp(132px,25dvh,270px);overflow-y:auto;scrollbar-width:thin}
+.site-table.editing {margin-top:6px}
+.site-table.editing,.generated-sites {max-height:clamp(132px,25dvh,270px);overflow-y:auto;scrollbar-width:thin}
 .site-table.editing:has([data-act^="place:"]) {--tools:calc(2 * var(--target) + 4px)}
 .site-row {display:grid;grid-template-columns:minmax(52px,1.15fr) repeat(3,minmax(0,1fr)) var(--tools);gap:6px;align-items:center;cursor:pointer;border-radius:4px;padding:2px 0}
 .site-row.column-head {cursor:default;margin:0;position:sticky;top:0;z-index:1;padding-top:0;background:white}
@@ -494,6 +499,7 @@ dialog::backdrop {background:#1d1d1d40}
 /* Site averages use one row for each distinct set of expectations. */
 .averages {container-type:inline-size;overflow-x:auto}
 .averages table {border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.averages td .katex math {font:inherit;font-variant-numeric:tabular-nums}
 .averages th,.averages td {text-align:right;padding:8px 4px;vertical-align:middle}
 .averages th:first-child {text-align:left;padding-left:0;overflow-wrap:anywhere;max-width:16ch}
 .averages tr>:last-child {padding-right:0}
@@ -544,7 +550,7 @@ dialog::backdrop {background:#1d1d1d40}
   body {height:auto;min-height:100dvh}
   header {flex-wrap:wrap;gap:0;padding:8px 14px 0}
   nav {order:3;width:100%;gap:8px;height:42px;margin-top:3px;padding-right:8px}
-  nav a {font-size:16px;justify-content:center;flex:1}
+  nav a {font-size:15px;justify-content:center;flex:1}
   header:has(.resources) nav {flex:1 0 calc(100% - 120px)}
   .resources {order:4;margin:3px 0 0 auto;gap:12px}
   .brand {font-size:23px;gap:6px}
@@ -584,8 +590,7 @@ dialog::backdrop {background:#1d1d1d40}
   #foot .status {margin-left:3px}
   .minimum .row,.minimum .inline {gap:4px}
   .compact-order .order-head {flex-wrap:nowrap}
-  .compact-order .spin-summary {margin-left:4px}
-  #panel:has(.site-table.editing) .block {padding-block:12px}
+  #panel:has(.site-table.editing,.generated-sites) .block {padding-block:10px}
   .site-table.editing .site-row {padding-inline:4px}
   .site-row[aria-current=true] {box-shadow:inset 2px 0 var(--ink)}
   button.action,button.small {min-height:32px;padding:5px 8px}
@@ -618,7 +623,7 @@ dialog::backdrop {background:#1d1d1d40}
 @media(max-width:370px) {
   .brand {gap:4px;font-size:21px}
   .brand img {width:27px}
-  #foot .status,.draft-label svg,.compact-order .spin-summary,#export-plot svg:first-child {display:none}
+  #foot .status,.draft-label svg,#export-plot svg:first-child {display:none}
   header {padding-inline:10px}
   header button {padding-inline:6px}
   nav {gap:5px}
@@ -774,6 +779,6 @@ main.comparing {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(68
   .comparing #run-header {flex-wrap:wrap;gap:4px}
 }
 @media(max-width:410px) {
-  #foot:has([data-act="compare"]) button {padding-inline:5px;font-size:14px}
+  #run-header #foot:has([data-act="compare"]) button {padding-inline:6px;font-size:13px}
   #foot:has([data-act="compare"]) .ico {display:none}
 }

@@ -1,7 +1,7 @@
 "use strict";
-let running=null, contribution=0, palette='reds', plane_ready=false;
+let running=null, contribution=0, palette='cubehelix_r', plane_ready=false;
 let energy_limits=null,signed_palette='diverging',zone_geometry=null;
-const palette_options=[...Object.keys(palettes).map(k=>[k,titleCase(k)]),['ember','Ember'],
+const palette_options=[...Object.keys(palettes).map(k=>[k,titleCase(k).replace(/_r$/, ' (rev.)')]),['ember','Ember'],
   ['sea','Ocean'],['gray','Greyscale'],['diverging','Blue–red']];
 let limits={},logarithmic=false,plane_view='primitive',show_zones=true;
 const plane_bases=[['primitive',tex('HKL')],['cartesian','Cartesian']];
@@ -790,7 +790,7 @@ function draw_chart(chart,result,cut,suffix) {
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();
   }
   function label(text,x,y,size=15,c='#292929',align='center') {
-    ctx.font=size+'px STIX, serif';ctx.textBaseline='middle';ctx.textAlign=align;ctx.fillStyle=c;ctx.fillText(text,x,y);
+    ctx.font=canvas_font(size);ctx.textBaseline='middle';ctx.textAlign=align;ctx.fillStyle=c;ctx.fillText(text,x,y);
   }
   function marker([x,y],r,color) {
     ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fillStyle=color;ctx.fill();
@@ -844,8 +844,9 @@ const color_stops={
   gray:[[255,255,255],[0,0,0]],
   ember:[[13,12,34],[54,24,87],[121,36,108],[199,55,72],[242,124,52],[251,202,85],[255,252,208]]
 };
+const active_stops=signed=>color_stops[signed?signed_palette:palette];
 function colorAt(t,signed) {
-  const stops=color_stops[signed?signed_palette:palette];
+  const stops=active_stops(signed);
   const v=Math.max(0,Math.min(1,t))*(stops.length-1),i=Math.min(stops.length-2,Math.floor(v));
   return stops[i].map((c,k)=>Math.round(c+(v-i)*(stops[i+1][k]-c)));
 }
@@ -862,10 +863,11 @@ function colour_bar({ctx,w,label,suffix},left,right,top,bottom,scale,signed) {
   const height=bottom-top;
   const plot=$('plot'+suffix).style;
   for (const [k,v] of Object.entries({left,bar,top,bottom})) plot.setProperty('--'+k,v+'px');
-  for (let k=0;k<height;k++) {
-    ctx.fillStyle='rgb('+colorAt(1-k/height,signed).join(',')+')';
-    ctx.fillRect(bar,top+k,width,1.1);
-  }
+  // One continuous fill avoids seams between rows at fractional display scales.
+  const gradient=ctx.createLinearGradient(0,bottom,0,top),stops=active_stops(signed);
+  stops.forEach((rgb,i)=>gradient.addColorStop(i/(stops.length-1),'rgb('+rgb.join(',')+')'));
+  ctx.fillStyle=gradient;
+  ctx.fillRect(bar,top,width,height);
   draw_tex(ctx,'I',bar+width/2,top-14,14);
   // Keep the frame and ticks on the canvas so they also appear in PNGs.
   ctx.strokeStyle='#000';ctx.lineWidth=1;
@@ -1000,7 +1002,7 @@ function tick_rows(ctx,ticks,X,size) {
   if (!ticks) return [];
   // Compact a crowded path without moving any of its actual momentum ticks.
   // Leave every tick focusable even if neither row can fit its full label.
-  ctx.font=size+'px STIX, serif';
+  ctx.font=canvas_font(size);
   const ends=[-Infinity,-Infinity];
   return ticks.map(([name,v])=>{
     const bounds=plot_tex.symbols['point:'+name]?.bounds;

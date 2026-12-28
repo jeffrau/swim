@@ -246,10 +246,18 @@ function sitesPanel() {
   if (model.symmetry) return SymmetryUI.sites();
   const s=model.sites[site];
   const list=block('Basis sites',siteList(),plus('addSite','Add site'));
-  if (!s) return list;
-  const prefix='sites.'+site;
-  return list+orderSection()+fieldSection()+axesSection()+
-    block('Site frame',tensor(prefix+'.frame',s.frame,'Site frame'),btn('resetFrame','Identity','small'));
+  if (!s) return list+spinSection();
+  const frame=block('Site frame',tensor('sites.'+site+'.frame',s.frame,'Site frame'),btn('resetFrame','Identity','small'));
+  return list+siteProperties(frame);
+}
+function spinSection(doublet='') {
+  const magnitude=field('Spin '+tex('S')+' <small>· All sites</small>',
+    num('spin',model.spin,'Spin S · All sites',!!minimum_job?.visible));
+  return block('Spin',doublet+magnitude+(doublet?
+    '<p class="hint">Changing the doublet projects '+tex('g')+' and reference exchanges onto the allowed components.</p>':''));
+}
+function siteProperties(response,doublet='') {
+  return spinSection(doublet)+response+axesSection()+orderSection()+fieldSection();
 }
 function fieldSection() {
   const s=model.sites[site],local=Model.local_fields(model);
@@ -263,18 +271,18 @@ function fieldSection() {
 }
 let axes_open=false,local_order=false;
 const rounded=x=>Math.abs(x)<1e-13?'0':fmt(x);
-function axesSection(extra='') {
+function axesSection() {
   const s=model.sites[site],reference=model.symmetry?model.sites.find(t=>t.orbit===s.orbit):s;
   const axes=Model.site_axes(reference),own=Model.site_axes(s);
   const directions=own.map((v,i)=>'<span>'+tex('\\hat{'+bold('xyz'[i])+'}='+tuple(v.map(rounded_decimal)))+'</span>').join('');
-  const body=extra+'<details id="local-axes" '+(axes_open?'open':'')+'><summary>Local axes · '+esc(s.name)+'</summary>'+
+  const body='<details id="local-axes" '+(axes_open?'open':'')+'><summary>Edit axes · '+esc(s.name)+'</summary>'+
     '<div class="axis-values">'+directions+'</div>'+
     '<div class="row"><b>Reference · '+esc(reference.name)+'</b><div class="inline">'+
     btn('flip_axes','Flip','small','title="Reverse the local y and z directions"')+
     btn('auto_axes',model.symmetry?'Automatic':'Reset','small')+'</div></div>'+
     axisLabels()+vector('triad.2',axes[2],'z')+vector('triad.0',axes[0],'x')+
     '<p class="hint">'+tex('\\hat{z}')+' is fixed first. '+tex('\\hat{x}')+' is made perpendicular to it.</p></details>';
-  return block('Site axes',body,btn('view_axes',icon('cube')+'View axes','small','title="View along the sum of the three local axes"'));
+  return block('Local axes',body,btn('view_axes',icon('cube')+'View axes','small','title="View along the sum of the three local axes"'));
 }
 const rounded_decimal=x=>Math.abs(x)<1e-13?0:Number(x.toPrecision(5));
 $('panel').addEventListener('toggle',e=>{if(e.target.id==='local-axes')axes_open=e.target.open;},true);
@@ -533,14 +541,14 @@ function goTab(name) {
 }
 function selectSite(i,direction=false) {
   site=i;goTab('sites');
-  const row=$('panel').querySelector('.site-row[aria-current=true]');
+  const row=$('panel').querySelector('.site-row[aria-current=true],.generated-sites [aria-pressed=true]');
   if (row && row.parentElement.scrollHeight>row.parentElement.clientHeight) {
     const table=row.parentElement;
     table.scrollTop+=row.getBoundingClientRect().top-table.getBoundingClientRect().top-table.clientHeight/2;
   }
   const input=$('direction')?.querySelector('input');
   if (direction) input?.select();
-  if (model.sites.length>5 || direction) input?.scrollIntoView({block:'nearest'});
+  if (direction) input?.scrollIntoView({block:'nearest'});
 }
 function selectGroup(i) {group=i;goTab('exchanges');}
 function nextName() {
@@ -640,7 +648,10 @@ function handleAction(action) {
     case 'resetCell':return edit(Model.resetCell,true);
     case 'tab':
       if (draft && (tab===k || !canLeaveDraft())) return;
-      return goTab(k);
+      goTab(k);
+      if (k==='sites' && matchMedia('(max-width:850px)').matches)
+        $('tabs').parentElement.scrollIntoView({block:'start'});
+      return;
     case 'cancelSupercell':return goTab('lattice');
     case 'undo': case 'redo': return undoRedo(act==='undo');
     case 'site':return selectSite(i);

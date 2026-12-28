@@ -132,7 +132,7 @@ function orbits() {
 function sites() {
   const g=info(),adding=!!draft;
   const i=model.sites[site]?.orbit;
-  if (!adding && i==null) return orbits();
+  if (!adding && i==null) return orbits()+spinSection();
   const orbit=adding?draft:model.symmetry.orbits[i];
   const w=S.entry(g,orbit.letter);
   const prefix=adding?'draft':'symmetry.orbits.'+i;
@@ -155,11 +155,11 @@ function sites() {
     (warning?'<p class="error">'+esc(warning)+'</p>':''),
     adding?'':tool('deleteOrbit','trash','Remove Wyckoff position and its exchanges'));
   const list=points?block(model.symmetry.supercells?'Magnetic cell':'Primitive cell','<div class="column-head"><span>Site</span>'+[...'abc'].map(x=>'<span>'+tex(x)+'</span>').join('')+'</div>'+
-    points.map((s,j)=>{
+    '<div class="generated-sites">'+points.map(s=>{
       const row=labelOf(s)+s.position.map(x=>'<span>'+tex(quantity(fmt(x)))+'</span>').join('');
       return adding?'<div class="list">'+row+'</div>':btn('site:'+model.sites.indexOf(s),row,'list','aria-pressed="'+(model.sites[site]===s)+'"');
-    }).join(''),'<span class="muted">'+plural(points.length,'site')+'</span>'):'';
-  return (adding?'':orbits())+detail+list+(adding?'':orderSection()+site_response(i));
+    }).join('')+'</div>','<span class="muted">'+plural(points.length,'site')+'</span>'):'';
+  return (adding?'':orbits())+detail+list+(adding?'':siteProperties(site_response(i),doublet_controls(i)));
 }
 
 const parameter=name=>tex(component(name));
@@ -175,8 +175,7 @@ function doublet_controls(i) {
   if (!states.length) return '';
   const name=t=>t.label+(t.kramers?' · Kramers':' · Non-Kramers');
   const choices=[['','Generic spin'],...states.map(t=>[t.key,name(t)])];
-  return field('Doublet',choose('doublet',choices,key,'Doublet'))+
-    '<p class="hint">Changing the doublet projects '+tex('g')+' and reference exchanges onto the allowed components.</p>';
+  return field('Doublet',choose('doublet',choices,key,'Doublet'));
 }
 function site_response(i) {
   const selected=model.sites[site],orbit=model.symmetry.orbits[i],ref=model.sites[orbitIndices(i)[0]];
@@ -186,8 +185,7 @@ function site_response(i) {
   const matrix=local_moment?Coordinates.moment(model,site):
     Coordinates.transform(Model.identity,selected.frame,model.spin_axes||Model.identity);
   const entries=matrix.flat().map(x=>'<span title="'+x+'">'+tex(quantity(rounded(x)))+'</span>').join('');
-  return fieldSection()+axesSection(doublet_controls(i))+
-    block(tex('g')+' tensor · '+esc(ref.name),'<div class="parameters">'+controls+'</div>'+
+  return block(tex('g')+' tensor · '+esc(ref.name),'<div class="parameters">'+controls+'</div>'+
       '<details class="g-values"><summary>Tensor at '+esc(selected.name)+'</summary>'+
       '<div class="tensor-view" aria-label="Site g tensor">'+entries+'</div></details>'+
       (orbit.g?btn('identity_moment',orbit.doublet?'Reset':'Identity','small'):''),

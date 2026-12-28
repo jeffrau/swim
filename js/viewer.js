@@ -282,7 +282,7 @@ function latticeView(canvas, onPick, onHover) {
       const dy=project(unit(sites[n.i].order))[1]<0 ? 1 : -1;
       const offset=n.i===selection.site?1.55:1;
       const name=sites[n.i].name;
-      const font='bold italic '+(w<460?13:16)+'px STIX, serif';
+      const font=canvas_font(w<460?13:15,600);
       ctx.font=font;
       const half=ctx.measureText(name).width/2;
       const candidates=[[1,dy],[1,-dy],[-1,dy],[-1,-dy]].map(([a,b])=>[n.at[0]+a*(r+4+half),n.at[1]+b*r*offset]);
@@ -290,7 +290,7 @@ function latticeView(canvas, onPick, onHover) {
       text(name,x,y,'#171717',font);
       if (!model.symmetry) label_boxes.push({n,label:true,x,y,half:half+3});
     }
-    if (!sites.length) text(model.symmetry?'Add a Wyckoff position':'Add a site to start the model',w/2,h/2,'#676767','17px STIX, serif');
+    if (!sites.length) text(model.symmetry?'Add a Wyckoff position':'Add a site to start the model',w/2,h/2,'#676767',canvas_font(17));
     if (w>270 && h>160) {
       const origin=[51,h-52,0];
       const axes=[[1,0,0],[0,1,0],[0,0,1]].map((v,i)=>({v:project(v),i})).sort((a,b)=>a.v[2]-b.v[2]);

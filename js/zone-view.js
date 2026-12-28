@@ -96,7 +96,7 @@ const ZoneView=(()=>{
       const {x,y,row,primary,selected,hot}=hit;
       if (!primary||x<0||x>w||y<0||y>h) continue;
       const name=row[0]||'Q',font=18;
-      ctx.font=font+'px STIX, serif';
+      ctx.font=canvas_font(font);
       const size=Math.max(9,ctx.measureText(name).width/2+3);
       const dirs=[[0,-1],[1,0],[-1,0],[0,1],[1,-1],[-1,-1],[1,1],[-1,1]];
       if (dim===2) {
