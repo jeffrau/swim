@@ -108,9 +108,9 @@ function persist() {
 // Enumerate only when adding exchanges. Five shells is the initial page.
 function load_shells(count=5) {
   try {
-    const used=usedBonds();
+    const source=Symmetry.parent(model),used=usedBonds(source);
     do {
-      shells=Model.findShells(model,count);
+      shells=Model.findShells(source,count);
       count*=2;
     } while (shells.length&&!shells.some(s=>s.links.some(l=>!used.has(Model.key(l)))));
     shellError='';
@@ -228,7 +228,7 @@ function latticePanel() {
   const length='<div class="cell-controls">'+
     '<div class="row">'+field('Length unit','<span class="inline">'+num('units',model.units,'Length unit')+' Å</span>')+
     edge_controls(model.cell.open,d)+'</div>'+enlarge+'</div>';
-  if (model.symmetry) return block('Unit cell',mode+SymmetryUI.cell(reset)+length,dims)+fieldSection()+SymmetryUI.orbits()+exchange;
+  if (model.symmetry) return block(model.symmetry.supercells?'Parent cell':'Unit cell',mode+SymmetryUI.cell(reset)+length,dims)+fieldSection()+SymmetryUI.orbits()+exchange;
   const id=Model.preset(model);
   const choices=Model.presets[d].map(key=>[key,({bcc:'BCC · Body-centred cubic',fcc:'FCC · Face-centred cubic'})[key]||Model.lattices[key][0]]);
   if (!id) choices.unshift(['','Custom']);
@@ -297,40 +297,60 @@ function orderSection() {
     btn('reverseSite:'+site,icon('flipSpin')+'Flip spin','small')+'</div>'+
     '<div id="direction" title="Enter three components or paste a vector. Press Enter to normalize.">'+axisLabels()+direction+'</div>');
 }
+function supercellRows(d,rows,waves) {
+  const cols=(waves?'hkl':'abc').slice(0,d);
+  const fields=rows.map((row,i)=>{
+    const symbol=waves?bold('k')+(rows.length>1?'_{'+(i+1)+'}':''):bold('abc'[i])+"'";
+    const path=waves?(i?'draft.extra.'+(i-1):'draft.vector'):'draft.matrix.'+i;
+    const label=waves?'Ordering vector '+(i+1):'New '+'abc'[i];
+    const inputs=row.slice(0,d).map((x,j)=>num(path+'.'+j,x,label+' · '+cols[j])).join('');
+    const action=waves?(i?tool('removeWave:'+(i-1),'trash','Remove ordering vector '+(i+1)):
+      tool('addWave','plus','Add ordering vector')):'';
+    return '<div class="vector">'+tex(symbol)+inputs+action+'</div>';
+  }).join('');
+  return '<div class="supercell-grid'+(waves?' waves':'')+'" style="--dim:'+d+'">'+axisLabels(cols)+fields+'</div>';
+}
 function supercellPanel() {
-  const d=model.cell.dimension,repeat=draft.method==='repeat';
-  const method=switches('cellMethod',[['repeat','Repeats'],['vector','Ordering vector']],draft.method);
-  const controls=repeat?edge_controls(draft.open,d,true):axisLabels('hkl')+vector('draft.vector',draft.vector,'k',d)+edge_controls(draft.open,d);
+  const d=model.cell.dimension,repeat=draft.method==='repeat',waves=draft.method==='vector';
+  const options=[['repeat','Repeats'],['vector','Ordering vector']];
+  if (d>1) options.push(['matrix','Matrix']);
+  const method=switches('cellMethod',options,draft.method);
+  const values=waves?[draft.vector,...draft.extra]:draft[draft.method];
+  const single=waves&&values.length===1;
+  const controls=(repeat?'':supercellRows(d,waves?values:values.slice(0,d),waves))+edge_controls(draft.open,d,repeat);
+  const hint=repeat?'Copy the existing order along each translation.':
+    !waves?'Enter the new translations as integer rows in the current lattice basis.':
+    single?'Enter '+tex(bold('k'))+' in primitive reciprocal units. Fractions work.':
+    'Use the smallest common cell. Spin directions are copied for you to edit.';
   let description='',preview='';
   draft.preview=null;
   try {
-    const shape=Supercell.geometry(model,draft.method,draft[draft.method]);
+    const shape=Supercell.geometry(model,draft.method,values);
     const n=shape.reps.length;
     draft.rows=shape.rows;
-    const source=model.symmetry?Symmetry.detach(model):model;
-    draft.preview=Supercell.build(source,shape,repeat?null:draft.axis);
+    draft.preview=Supercell.build(model,shape,single?draft.axis:null);
     if (draft.open.some(Boolean)) draft.preview.cell.open=draft.open.slice();
     else delete draft.preview.cell.open;
     const id=starterId();
     if (id) draft.preview.name=Model.lattices[id][0]+' supercell';
-    if (!repeat) description=n===2?
+    if (single) description=n===2?
       '<p class="hint">Reverse the spins in the translated cell.</p>':
       '<p class="hint">Rotate spins by '+tex('2\\pi\\,\\mathbf{k}\\cdot\\mathbf{T}')+' about the Cartesian axis below.</p>'+axisLabels()+vector('draft.axis',draft.axis,'u');
     const count=draft.preview.sites.length;
     const vectors=shape.rows.slice(0,d).map((row,i)=>'<span>'+tex(bold('abc'[i])+"' = "+tuple(row))+'</span>').join('');
     const periodic=Model.periodic_axes(draft.preview.cell);
     preview=block(plural(n,'cell')+' · '+plural(count,'site')+' · '+bond_summary(draft.preview),
-      '<p class="hint">New translations in the current lattice basis</p><div class="primitive">'+vectors+'</div>'+
+      (draft.method==='matrix'?'':'<p class="hint">New translations in the current lattice basis</p><div class="primitive">'+vectors+'</div>')+
       '<p class="hint">'+(!periodic.length?'Finite cluster · no periodic directions':
         draft.preview.cell.open?'Periodic along '+periodic.map(i=>'abc'[i]+'′').join(', ')+' · '+periodic.length+'D grid':
         'The path and plane will keep their physical momenta.')+'</p>'+
-      (model.symmetry?'<p class="hint">The enlarged model uses unconstrained sites and the expanded exchange tensors.</p>':''));
+      (model.symmetry?'<p class="hint">Copies share the parent Wyckoff positions and exchange coefficients. Each spin direction is editable.</p>':''));
   } catch (err) {
-    if (!repeat && !norm(draft.axis)) description=axisLabels()+vector('draft.axis',draft.axis,'u');
+    if (single && !norm(draft.axis)) description=axisLabels()+vector('draft.axis',draft.axis,'u');
     preview='<p class="error">'+esc(err.message)+'</p>';
   }
   return block('Magnetic supercell',method+
-    '<p class="hint">'+(repeat?'Copy the existing order along each translation.':'Enter '+tex(bold('k'))+' in reciprocal lattice units. Fractions work.')+'</p>'+
+    '<p class="hint">'+hint+'</p>'+
     controls+description)+preview;
 }
 function linkTitle(l) {
@@ -380,7 +400,7 @@ function exchangeFields(g,prefix) {
     (kind==='scalar'?field('Coupling '+math_name(g.name),num(prefix+'.J',g.J,'Coupling')):
       kind==='parts'?componentFields(g):manual_matrix(g,prefix));
 }
-function usedBonds() { return new Set(model.groups.flatMap(g=>g.links.map(Model.key))); }
+function usedBonds(m=model) { return new Set(m.groups.flatMap(g=>g.links.map(Model.key))); }
 function available(s) {
   const used=usedBonds();
   return s.links.filter(l=>!used.has(Model.key(l)));
@@ -444,7 +464,7 @@ function showModel(reset=false) {
       select.group=group;
       if (pickedBond) {select.inspected=pickedBond.key;select.origin=pickedBond.origin;}
     }
-    else if (draft.mode==='orbit') select.preview=draft.options[draft.index].members.map(m=>m.link);
+    else if (draft.mode==='orbit') select.preview=draft.analysis.members.map(m=>m.link);
     else if (draft.mode==='shell') select.preview=draft.shell>=0 ? available(shells[draft.shell]) : [];
     else {
       select.first=first;
@@ -484,7 +504,6 @@ function render(reset=false) {
   if (workspace!=='results') Comparison.end();
   path_layout_ui(workspace==='results' && (result?.plan.kind==='path'||Comparison.active));
   show_order_tools();
-  if (editing) $('quartic-tools').hidden=true;
   if (editing) showModel(reset);
   else showCalculation();
   restore_inputs();
@@ -531,7 +550,7 @@ function nextName() {
 }
 function pick(hit) {
   if (draft?.mode==='orbit' && hit?.rod) {
-    const members=draft.options[draft.index].members;
+    const members=draft.analysis.members;
     return SymmetryUI.inspect(members.findIndex(m=>Model.key(m.link)===Model.key(hit.rod.link)));
   }
   if (draft?.mode==='link' && hit?.n) {
@@ -606,7 +625,7 @@ function handleAction(action) {
   if (workspace!=='model') return calculationAction(act,k);
   if (act==='addGroup') load_shells();
   if (act==='more_shells') {
-    const next=Model.findShells(model,shells.length*2);
+    const next=Model.findShells(Symmetry.parent(model),shells.length*2);
     if (model.symmetry) draft.options=Symmetry.available(model,next);
     shells=next;
     return render();
@@ -708,11 +727,27 @@ function handleAction(action) {
     case 'supercell':
       tab='lattice';
       draft={mode:'supercell',method:'repeat',repeat:[2,1,1],vector:[.5,0,0],axis:[0,1,0],
+        extra:[],matrix:[[2,0,0],[0,1,0],[0,0,1]],
         open:model.cell.open?.slice()||Array(model.cell.dimension).fill(false)};
       $('panel').scrollTop=0;render();view.fit();return;
     case 'cellMethod':draft.method=k;render();view.fit();return;
+    case 'addWave':
+      draft.extra.push([0,0,0]);render();view.fit();
+      $('panel').querySelector('[data-set="draft.extra.'+(draft.extra.length-1)+'.0"]').select();return;
+    case 'removeWave':
+      pending.delete('draft.extra.'+i);
+      for (let j=i+1;j<draft.extra.length;j++) {
+        const key='draft.extra.'+j,entry=pending.get(key);
+        if (!entry) continue;
+        const next='draft.extra.'+(j-1);
+        entry.fields=Object.fromEntries(Object.entries(entry.fields).map(([path,x])=>[path.replace(key,next),x]));
+        pending.delete(key);pending.set(next,entry);
+      }
+      draft.extra.splice(i,1);render();view.fit();return;
     case 'applySupercell': {
-      const next=draft.preview,nextPlan=validatePlan(boundary_plan(model.cell,next.cell,Supercell.remapPlan(plan,draft.rows)));
+      const next=draft.preview,copied=draft.method!=='vector'||draft.extra.length>0;
+      const mapped=Supercell.remapPlan(plan,draft.rows,copied?next:null);
+      const nextPlan=validatePlan(boundary_plan(model.cell,next.cell,mapped));
       draft=null;site=group=0;
       replace(next,false,nextPlan);view.fit();return;
     }
@@ -835,12 +870,12 @@ function inputChanged(el,values) {
     } else for (const [key,v] of Object.entries(values)) setValue(next,key,v);
   },/^(cell|position|symmetry\.(params|orbits))\./.test(path));
 }
-function read_direction(text) {
+function read_direction(text,el) {
   const ratio=text.trim().replace(/^\[(.*)\]$|^\((.*,.*)\)$/,'$1$2').trim();
   const parts=ratio.includes(',')?ratio.split(','):ratio.split(/\s+/);
-  if (parts.length!==3) return;
+  if (parts.length!==3&&!(el.closest('.supercell-grid')&&parts.length===model.cell.dimension)) return;
   const v=parts.map(readNumber);
-  if (Model.triple(v)) return v;
+  if (v.every(Number.isFinite)) return v;
 }
 // Keep incomplete text separate from the valid model, plan and result.
 // Connected fields can pass through a singular or empty intermediate state.
@@ -857,7 +892,7 @@ function input_group(path) {
   if (/^sites\.\d+\.name$/.test(path)) return 'names';
   if (/^sites\.\d+\.(order|field|frame)\./.test(path)) return path.split('.').slice(0,3).join('.');
   if (/^groups\.\d+\.J\./.test(path)) return path.split('.').slice(0,3).join('.');
-  if (/^draft\.(repeat|vector|axis|link\.shift)\./.test(path)) return path.slice(0,-2);
+  if (/^draft\.(repeat|vector|extra|matrix|axis|link\.shift)\./.test(path)) return path.slice(0,-2);
   if (path==='lo'||path==='hi') return 'energy';
   return path.replace(/([._])(min|max)$/,'$1range');
 }
@@ -946,7 +981,7 @@ document.addEventListener('focusout',e=>{
   if (!el.matches('input[data-set]')||!el.isConnected) return;
   const group=input_group(el.dataset.set);
   if (el.closest('.vector,.repeat-grid') && pending.get(group)?.fields[el.dataset.set]) {
-    const vector=read_direction(el.value);
+    const vector=read_direction(el.value,el);
     if (vector) fill_vector(el,vector);
   }
   if (group===input_group(e.relatedTarget?.dataset?.set)) return;
@@ -955,6 +990,7 @@ document.addEventListener('focusout',e=>{
 function fill_vector(el,values) {
   if (el.closest('.sym-cell')) return false;
   const inputs=[...el.closest('.vector,.repeat-grid').querySelectorAll('input[data-set]')];
+  if (el.closest('.supercell-grid')&&values.slice(inputs.length).some(Boolean)) return false;
   if (inputs.some((input,i)=>input.disabled&&values[i]!==0)) return false;
   inputs.forEach((input,i)=>{
     if (!input.disabled) {input.value=String(values[i]);stage_input(input);}
@@ -963,7 +999,7 @@ function fill_vector(el,values) {
 }
 $('panel').addEventListener('paste',e=>{
   if (!e.target.closest('.vector,.repeat-grid')) return;
-  const values=read_direction(e.clipboardData.getData('text'));
+  const values=read_direction(e.clipboardData.getData('text'),e.target);
   if (!values||!fill_vector(e.target,values)) return;
   e.preventDefault();
   commit_inputs(e.target);

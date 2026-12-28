@@ -56,6 +56,7 @@ function measurement_settings(p,domain_error) {
   const kelvin=temperature_unit==='K';
   const displayed=kelvin?Number((p.temperature/kb_mev_per_k).toPrecision(12)):p.temperature;
   return '<div class="field"><span>Spin waves</span>'+switches('theory',[['linear','Linear'],['nonlinear','Nonlinear']],p.linear?'linear':'nonlinear')+'</div>'+
+    QuarticUI.choice(p)+
     field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection'))+
     '<div class="field"><span>'+(kelvin?'Temperature':'Temperature '+tex('k_{\\mathrm B}T'))+
     '</span><span class="inline">'+num('temperature',displayed,'Temperature',false,String)+
@@ -64,7 +65,7 @@ function measurement_settings(p,domain_error) {
     '<details id="solver-settings" '+($('solver-settings')?.open||pending.get('pinning')?.error?'open':'')+'>'+
     '<summary>Solver settings<span class="muted" id="pin-status">'+pin_status(p.pinning??0)+'</span>'+icon('down')+'</summary>'+
     field('Order pinning '+tex('\\eta')+' (meV)',num('pinning',p.pinning??0,'Order pinning',false,String))+
-    field('Workers',choose('workers',choices,String(worker_limit),'Workers'))+QuarticUI.choice(p)+
+    field('Workers',choose('workers',choices,String(worker_limit),'Workers'))+QuarticUI.unavailable(p)+
     '<p class="hint">Pinning shifts each local field along the ordered spin for this calculation. It can move low-energy features.</p></details>'+
     (p.temperature>0?'<p class="hint">Fixed order at '+decimal(p.temperature/kb_mev_per_k)+' K · '+tex('k_{\\mathrm B}T = '+quantity(decimal(p.temperature)))+' meV. Use a negative lower energy for neutron energy gain.</p>':'');
 }
@@ -552,6 +553,7 @@ async function run() {
   } catch(e) {
     const reported=QuarticUI.failure(job,e);
     running=null;render();
+    if (reported) $('quartic-tools')?.scrollIntoView({block:'nearest'});
     if (!job.cancelled&&!reported) message(/supplied order is not stationary/.test(e.message)?
       e.message+' Go to Model → Magnetic order and select Find minimum.':e);
   }
@@ -594,7 +596,7 @@ function path_layout_ui(path) {
 }
 function showCalculation() {
   const planning=workspace==='calculation';
-  const incompatible=QuarticUI.editor();
+  const incompatible=planning&&plan.self_consistent&&QuarticUI.conflict(model);
   const tabs=$('tabs'),panel=$('panel'),foot=$('foot');
   $('plot-tools').classList.toggle('result-tools',!planning && !!result);
   $('readout').textContent='';

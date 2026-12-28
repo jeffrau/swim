@@ -2,8 +2,6 @@
 // Quartic iterations belong to a calculation. They leave the order and
 // fields in the model alone, including when the iteration fails.
 const QuarticUI=(()=>{
-  const pane=$('quartic-tools');
-  pane.onkeydown=e=>$('panel').onkeydown(e);
   let expanded=true,last_attempt;
   const blocked=new WeakMap();
   const energy=x=>tex(quantity(Number(x.toPrecision(3))))+' meV';
@@ -16,28 +14,39 @@ const QuarticUI=(()=>{
     return math_name(group.name)+' on '+esc(model.sites[a].name)+'–'+esc(model.sites[b].name)+
       ' couples longitudinal and transverse components. Quartic iteration would omit these three-boson terms.';
   }
+  function unavailable(p) {
+    if (p.linear||p.self_consistent||!model.sites.length) return '';
+    const bond=conflict(model);
+    return bond?'<details class="cell-info cubic-info"><summary>Self-consistency'+
+      '<span>'+tex('H_3\\ne 0')+'</span>'+icon('down')+'</summary><p>'+explain(bond)+'</p></details>':'';
+  }
   function choice(p) {
     if (!model.sites.length) return '';
-    if (p.linear) {
-      const linear=Examples.linear_suggestion(model);
-      if (!linear||conflict(model)) return '';
-      const restore=p.pinning!==linear.pinning?linear_button(linear):'<span>Example</span>';
-      return '<div class="field">'+restore+quartic_button(Examples.quartic_suggestion(model))+'</div>';
-    }
+    const active=!!p.self_consistent,linear=p.linear&&Examples.linear_suggestion(model);
+    if (p.linear&&!linear) return '';
     const bond=conflict(model);
-    if (bond) return '<details class="cell-info cubic-info"><summary>Self-consistency'+
-      '<span>'+tex('H_3\\ne 0')+'</span>'+icon('down')+'</summary><p>'+explain(bond)+'</p></details>';
-    return '<div class="field"><span>Self-consistency</span>'+
-      switches('sc',[['off','Off'],['quartic','Quartic']],p.self_consistent?'quartic':'off')+'</div>';
+    if (bond&&!active) return '';
+    // A paired example can start in linear theory. Its Quartic shortcut
+    // also switches theory and applies the example's shift and pinning.
+    const title=linear?' title="'+suggestion_title(Examples.quartic_suggestion(model))+'"':'';
+    const controls='<div class="switch" role="group" aria-label="Self-consistency">'+
+      btn('sc:off','Off','','aria-pressed="'+!active+'"')+
+      btn('sc:quartic','Quartic','','aria-pressed="'+active+'" aria-controls="quartic-tools"'+title+(bond?' disabled':''))+'</div>';
+    const restore=linear&&p.pinning!==linear.pinning?linear_button(linear):'';
+    return '<div class="sc-option"><div class="field"><span>Self-consistency</span>'+controls+'</div>'+
+      '<section id="quartic-tools" aria-label="Quartic iteration"'+(active?'':' hidden')+'>'+
+      (active?editor(p,bond):'')+'</section>'+restore+'</div>';
   }
   function linear_button(linear) {
     return btn('sc:linear','Use linear settings','small','title="Linear, pinning '+linear.pinning+' meV"');
   }
-  function quartic_button(hint) {
-    const title='Nonlinear, initial shift '+hint.mu+' meV, mixing '+hint.mixing+
+  function suggestion_title(hint) {
+    return 'Nonlinear, initial shift '+hint.mu+' meV, mixing '+hint.mixing+
       (hint.pinning===undefined?'':', pinning '+(hint.pinning?hint.pinning+' meV':'off'));
+  }
+  function quartic_button(hint) {
     const label=hint.pinning===undefined?'Use '+tex('\\mu='+quantity(hint.mu))+' meV, mixing '+hint.mixing:'Use quartic settings';
-    return btn('sc:suggestion',label,'small','title="'+title+'"');
+    return btn('sc:suggestion',label,'small','title="'+suggestion_title(hint)+'"');
   }
   function disable(linear=false,settings={}) {
     for (const k of [...Object.keys(quartic_defaults),...Object.keys(settings)]) pending.delete(k);
@@ -48,15 +57,24 @@ const QuarticUI=(()=>{
   }
   function select(value) {
     if (running) return;
-    if (value==='toggle') {
-      if (Object.keys(quartic_defaults).some(k=>pending.get(k)?.error)) return;
-      expanded=!expanded;
-      return render();
+    if (value==='toggle'||(value==='quartic'&&plan.self_consistent)) {
+      if (value==='toggle'&&Object.keys(quartic_defaults).some(k=>pending.get(k)?.error)) return;
+      expanded=value==='quartic'||!expanded;
+      render();
+      if (expanded) $('quartic-tools')?.scrollIntoView({block:'nearest'});
+      return;
     }
-    if (value==='off') return disable();
+    if (value==='off') {
+      if (plan.self_consistent) disable();
+      return;
+    }
     const linear=Examples.linear_suggestion(model);
     if (value==='linear'&&linear) return disable(true,linear);
-    if ((plan.linear&&!(linear&&value==='suggestion'))||conflict(model)) return;
+    if (conflict(model)) return;
+    if (plan.linear) {
+      if (!linear||value!=='quartic') return;
+      value='suggestion';
+    }
     const suggestion=Examples.quartic_suggestion(model);
     if (value==='suggestion'&&!suggestion) return;
     const settings=value==='reset'?quartic_defaults:value==='suggestion'?
@@ -64,35 +82,27 @@ const QuarticUI=(()=>{
     for (const k of Object.keys(settings)) pending.delete(k);
     expanded=true;
     calculationInput('self_consistent',value,{...settings,self_consistent:'quartic'});
+    $('quartic-tools')?.scrollIntoView({block:'nearest'});
   }
-  function editor() {
-    pane.hidden=workspace!=='calculation'||!plan.self_consistent||!model.sites.length;
-    pane.inert=!!running;
-    if (pane.hidden) {pane.replaceChildren();return false;}
-    const bond=conflict(model),off=btn('sc:off','Turn off','small');
-    const heading='<h2>Quartic iteration</h2>';
-    if (bond) {
-      patch(pane,'<div class="row">'+heading+off+'</div><p class="error">'+explain(bond)+'</p>');
-      return true;
-    }
-    const cfg=quartic_options(plan),hint=Examples.quartic_suggestion(model);
+  function editor(p,bond) {
+    if (bond) return '<p class="error" role="alert">'+explain(bond)+'</p>';
+    const cfg=quartic_options(p),hint=Examples.quartic_suggestion(model);
     const input=(key,label,aria)=>'<label><span>'+label+'</span>'+num(key,cfg[key],aria,false,String)+'</label>';
-    const toggle=btn('sc:toggle',icon('down'),'icon order-toggle',
-      'aria-label="Iteration settings" aria-expanded="'+expanded+'"');
+    const toggle=btn('sc:toggle','Iteration settings'+icon('down'),'order-toggle',
+      'aria-expanded="'+expanded+'"');
     const linear=Examples.linear_suggestion(model);
-    const suggest=linear&&Object.entries(hint).every(([k,v])=>plan[k]===v)?
+    const suggest=linear&&Object.entries(hint).every(([k,v])=>p[k]===v)?
       linear_button(linear):
-      hint?quartic_button(hint):tex('\\mu')+' seeds the first solve only.';
+      hint?quartic_button(hint):'';
+    const reset=expanded?btn('sc:reset',icon('undo')+' Reset','small','title="Restore iteration defaults"'):'';
     const settings=expanded?
       '<div class="iteration-grid">'+input('mf_iter','Max iterations','Maximum iterations')+
       input('mu','Initial shift '+tex('\\mu')+' (meV)','Initial diagonal shift in meV')+
       input('mixing','Mixing','Mixing fraction')+input('mf_tol','Tolerance (meV)','Residual tolerance in meV')+'</div>'+
-      '<div class="row sc-help">'+suggest+
-      btn('sc:reset',icon('undo')+' Reset','small','title="Restore iteration defaults"')+'</div>':'';
-    const failed=last_attempt?.model===model&&last_attempt.plan===plan;
-    patch(pane,'<div class="row sc-heading">'+heading+'<div class="inline">'+off+toggle+'</div></div>'+
-      settings+(failed?'<p class="error" role="alert">'+esc(last_attempt.error)+'</p>':''));
-    return false;
+      suggest:'';
+    const failed=last_attempt?.model===model&&last_attempt.plan===p;
+    return '<div class="row">'+toggle+reset+'</div>'+settings+
+      (failed?'<p class="error" role="alert">'+esc(last_attempt.error)+'</p>':'');
   }
   function attach(job) {
     last_attempt=null;
@@ -123,6 +133,7 @@ const QuarticUI=(()=>{
     const error=/did not converge/i.test(e.message)?
       'No convergence after '+plural(job.residuals.length,'iteration')+'. Residual '+r.toExponential(3)+' meV.':
       e.message.replace('initial mu','initial shift');
+    expanded=true;
     last_attempt={model:job.source_model,plan:job.source_plan,error};
     return model===job.source_model&&plan===job.source_plan&&workspace==='calculation';
   }
@@ -140,5 +151,5 @@ const QuarticUI=(()=>{
     result.residuals.forEach((r,i)=>rows.push([i+1,r].join(',')));
     download(slug(result.model.name)+'-convergence.csv',rows.join('\n')+'\n','text/csv');
   }
-  return {editor,select,choice,disable,attach,progress,failure,report,csv};
+  return {choice,unavailable,conflict,select,disable,attach,progress,failure,report,csv};
 })();

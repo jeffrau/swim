@@ -57,7 +57,8 @@ function cell(reset) {
   const keys=S.fields(d,g),setting=s.setting;
   const {slots,extra}=setting?.orientation||setting?.acute?{slots:{},extra:keys}:S.parameter_slots(d,g);
   const parameter=k=>num('symmetry.params.'+k,s.params[k],'Conventional '+k);
-  const rows=model.cell.vectors.slice(0,d).map((v,i)=>
+  const base=S.parent(model);
+  const rows=base.cell.vectors.slice(0,d).map((v,i)=>
     '<div class="vector"><b>'+tex(bold('abc'[i]))+'</b>'+
     v.map((x,j)=>{
       const index=i*3+j,key=slots[index];
@@ -83,9 +84,28 @@ function cell(reset) {
   return '<div class="row cell-choice"><span>'+title+'</span>'+choose('groupNumber',groups,g.number,title)+reset+'</div>'+
     '<div class="sym-cell" role="group" aria-label="Primitive cell vectors">'+axisLabels()+rows+'</div>'+
     (more?'<div class="conventional"><span>Conventional</span>'+more+'</div>':'')+
-    '<details class="cell-info" '+($('panel').querySelector('.cell-info[open]')?'open':'')+'>'+
+    '<details class="cell-info" '+($('panel').querySelector('.cell-info[open]:not(#magnetic-cell)')?'open':'')+'>'+
     '<summary><span>'+constraints.join(' · ')+'</span>'+icon('down')+'</summary>'+
-    '<p>Hall '+g.hall+(g.setting?' · Setting '+esc(g.setting):'')+placement+'</p></details>';
+    '<p>Hall '+g.hall+(g.setting?' · Setting '+esc(g.setting):'')+placement+'</p></details>'+
+    (s.supercells?magnetic_cell(base):'');
+}
+function magnetic_cell(base) {
+  const copies=model.sites.length/base.sites.length,d=model.cell.dimension;
+  const rows=model.cell.vectors.slice(0,d).map((v,i)=>
+    '<div class="vector"><b>'+tex(bold('abc'[i])+"'")+'</b>'+
+    v.map(x=>'<span>'+tex(quantity(fmt(x)))+'</span>').join('')+'</div>').join('');
+  const steps=S.construction(model).steps.map(({q,hkl,transform})=>{
+    if (!q) return tex('T = \\begin{pmatrix}'+transform.slice(0,d).map(v=>v.slice(0,d).join('&')).join('\\\\')+'\\end{pmatrix}');
+    return q.map((v,i)=>{
+      const wave='<span>Primitive '+tex(bold('k')+' = '+tuple(v.slice(0,d)))+'</span>';
+      const parent=norm(sub(v,hkl[i]))<1e-10?'':'<span>Parent '+tex('hkl = '+tuple(hkl[i].slice(0,d)))+'</span>';
+      return '<div class="primitive">'+wave+parent+'</div>';
+    }).join('');
+  });
+  return '<details class="cell-info" id="magnetic-cell" '+($('magnetic-cell')?.open?'open':'')+'>'+
+    '<summary><span>Magnetic cell · '+copies+(copies===1?' copy':' copies')+' · '+plural(model.sites.length,'site')+'</span>'+icon('down')+'</summary>'+
+    steps.map((s,i)=>'<div class="magnetic-step">'+(steps.length>1?'Step '+(i+1):'')+s+'</div>').join('')+
+    axisLabels()+rows+'</details>';
 }
 // Preview only derived slots. The user can still edit several parameters
 // (including temporarily degenerate angles) before committing one undo step.
@@ -125,7 +145,7 @@ function sites() {
       const trial=clone(model);
       trial.symmetry.orbits.push({letter:orbit.letter,xyz:orbit.xyz});
       S.rebuild(trial);
-      points=trial.sites.slice(model.sites.length);
+      points=trial.sites.filter(s=>s.orbit===model.symmetry.orbits.length);
       draft.preview=trial;
     } catch (e) {warning=e.message;}
   } else points=orbitIndices(i).map(k=>model.sites[k]);
@@ -134,7 +154,7 @@ function sites() {
     (fields?'<div class="parameters">'+fields+'</div>':'')+
     (warning?'<p class="error">'+esc(warning)+'</p>':''),
     adding?'':tool('deleteOrbit','trash','Remove Wyckoff position and its exchanges'));
-  const list=points?block('Primitive cell','<div class="column-head"><span>Site</span>'+[...'abc'].map(x=>'<span>'+tex(x)+'</span>').join('')+'</div>'+
+  const list=points?block(model.symmetry.supercells?'Magnetic cell':'Primitive cell','<div class="column-head"><span>Site</span>'+[...'abc'].map(x=>'<span>'+tex(x)+'</span>').join('')+'</div>'+
     points.map((s,j)=>{
       const row=labelOf(s)+s.position.map(x=>'<span>'+tex(quantity(fmt(x)))+'</span>').join('');
       return adding?'<div class="list">'+row+'</div>':btn('site:'+model.sites.indexOf(s),row,'list','aria-pressed="'+(model.sites[site]===s)+'"');
@@ -173,7 +193,7 @@ function site_response(i) {
       (orbit.g?btn('identity_moment',orbit.doublet?'Reset':'Identity','small'):''),
       pair_switch('moment_axes',local_moment));
 }
-const bond=l=>model.sites[l.a].name+' → '+model.sites[l.b].name+'  '+coord(l.shift);
+const bond=(l,m=model)=>m.sites[l.a].name+' → '+m.sites[l.b].name+'  '+coord(l.shift);
 function formulaEntry(basis,index) {
   let html='';
   for (const [name,value] of basis) {
@@ -227,7 +247,7 @@ function matrixPanel(analysis,values,form) {
   return block('Bond tensor',field('Inspect bond',choose('inspected',items,inspected,'Inspect bond'))+body,
     switches('tensorDisplay',[['numeric','Values'],['formula','Formula']],symbolic?'formula':'numeric'));
 }
-const current_analysis=()=>draft?draft.options[draft.index]:S.analyse(model.groups[group].links[0],S.context(model));
+const current_analysis=()=>draft?draft.analysis:S.group_analysis(model,group);
 function form_for(analysis) {
   return exchange_form==='parts'&&(local_exchange||analysis.pseudo)?'cartesian':exchange_form;
 }
@@ -236,10 +256,11 @@ function exchanges() {
   const term=adding?draft:model.symmetry.terms[group];
   let header;
   if (adding) {
-    const opts=draft.options.map(({ref,shell,members},i)=>[i,'Shell '+shell+'  ·  '+bond(ref)+'  ·  '+plural(members.length,'bond')]);
+    const base=S.parent(model),copies=model.sites.length/base.sites.length;
+    const opts=draft.options.map(({ref,shell,members},i)=>[i,'Shell '+shell+'  ·  '+bond(ref,base)+'  ·  '+plural(members.length*copies,'bond')]);
     const option=draft.options[draft.index];
     header=block('New exchange','<div class="orbit-select">'+choose('draft.index',opts,draft.index,'Bond orbit')+'</div>'+
-      '<div class="row"><span class="hint">Distance '+fmt(option.distance)+' · '+plural(option.members.length,'equivalent bond')+'</span>'+
+      '<div class="row"><span class="hint">Distance '+fmt(option.distance)+' · '+plural(draft.analysis.members.length,'equivalent bond')+'</span>'+
         btn('more_shells','More shells','small')+'</div>');
   } else {
     if (!model.sites.length) return orbits();
@@ -273,6 +294,7 @@ function selection(select) {
 }
 function chooseOrbit(i) {
   draft.index=i;
+  draft.analysis=S.magnetic_analysis(model,draft.options[i]);
   draft.values=draft.options[i].basis.map((_,j)=>j===0?1:0);
   resetSelection();render();
 }
@@ -337,7 +359,7 @@ function action(act,k) {
       const next=clone(model);
       next.symmetry.orbits.push({letter:draft.letter,xyz:draft.xyz});
       S.rebuild(next);
-      site=model.sites.length;draft=null;
+      site=S.parent(model).sites.length;draft=null;
       replace(next);view.fit();return;
     }
     case 'cancelOrbit':return goTab('sites');

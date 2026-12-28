@@ -91,7 +91,8 @@ const Zone=(()=>{
       return [gamma,x,equal&&near(ab,0)?mid:['S',.5,.5,0],['Y',0,.5,0]];
     }
     let key;
-    if (m.symmetry) key=table.lattice[m.symmetry.number];
+    const declared=m.symmetry&&!m.symmetry.supercells;
+    if (declared) key=table.lattice[m.symmetry.number];
     else if (cubic && all(.5)) key='cF';
     else if (cubic && all(-1/3)) key='cI';
     else if (all(0)) key=cubic?'cP m-3m':equal?'tP':'oP';
@@ -100,7 +101,7 @@ const Zone=(()=>{
     // Use the same star arms as the starter paths, plus K and U on FCC.
     if (key.startsWith('cP')) return [gamma,x,mid,['R',.5,.5,.5]];
     if (key==='cI') return [gamma,['H',-.5,.5,.5],['N',.5,0,0],['P',.25,.25,.25]];
-    const P=S.centering[m.symmetry?S.byModel(m).centering:key[1]];
+    const P=S.centering[declared?S.byModel(m).centering:key[1]];
     const rows=table[key].slice();
     if (key==='cF') rows.push(['K',.75,.75,0],['U',.25,1,.25]);
     return rows.map(([label,...q])=>[label,...P.map(v=>dot(v,q))]);

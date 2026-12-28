@@ -110,9 +110,45 @@ function placement(fit) {
   if (!near(fit.origin,zero)) setting.origin=fit.origin;
   return setting;
 }
+// A magnetic cell need not have the parent's metric or Wyckoff positions.
+// Restore its construction only if every physical site and bond still fits.
+function restore_supercell(m,symmetry) {
+  const next=clone(m);
+  delete next.source_symmetry;
+  next.symmetry=symmetry;
+  S.rebuild(next);
+  ensure(near(m.cell.vectors,next.cell.vectors),'The magnetic lattice vectors changed.');
+  ensure(m.sites.length===next.sites.length,'The number of magnetic sites changed.');
+  const op=S.context(next)[0];
+  for (const [i,site] of m.sites.entries()) {
+    const t=next.sites[i];
+    ensure(site.name===t.name&&near(site.position,t.position)&&same_tensor(site.frame,t.frame)&&
+      (!site.axes||near(site.axes,t.axes))&&near(site.time||identity.map(v=>mul(v,-1)),op.time[i%op.time.length]),
+      'Site '+site.name+' no longer matches its parent image.');
+  }
+  const bonds=new Map();
+  for (const g of m.groups) for (const l of g.links) bonds.set(M.key(l),{link:l,J:M.matrix(g.J)});
+  function tensor(l) {
+    const b=bonds.get(M.key(l));
+    ensure(b,'An equivalent bond of the parent crystal is missing.');
+    return b.link.a===l.a&&near(b.link.shift,l.shift)?b.J:transpose(b.J);
+  }
+  for (const [i,g] of next.groups.entries()) {
+    const J=tensor(g.links[0]);
+    if (!same_tensor(g.J,J)) symmetry.terms[i].values=S.project(S.group_analysis(next,i).basis,J);
+  }
+  S.rebuild(next);
+  for (const g of next.groups) for (const l of g.links) {
+    ensure(same_tensor(tensor(l),l.J),'The exchange tensors in '+g.name+' do not obey the parent group.');
+    bonds.delete(M.key(l));
+  }
+  ensure(!bonds.size,'The magnetic cell has additional bonds.');
+  return next;
+}
 function restore(m) {
   const s=clone(m.source_symmetry),d=m.cell.dimension,info=S.tables[d]?.[s.number];
   ensure(info,'The cell dimension changed.');
+  if (s.supercells) return restore_supercell(m,s);
   if (!near(S.geometry(d,info,s.params,s.setting).vectors,m.cell.vectors)) {
     const metric=S.request('fit_metric',{dimension:d,group_number:s.number,vectors:m.cell.vectors,
       sites:[],bonds:[],tolerance:1e-11});

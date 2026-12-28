@@ -7,6 +7,7 @@ const Examples=(()=>{
   const M=node?require('./model.js'):Model;
   const S=node?require('./symmetry.js'):Symmetry;
   const plan_for=node?require('./scattering.js').defaultPlan:defaultPlan;
+  const iteration_settings=node?require('./scattering.js').quartic_options:quartic_options;
   const zero=[0,0,0],up=[0,0,1],down=[0,0,-1];
   const coplanar=[[1,0,0],[-.5,Math.sqrt(3)/2,0],[-.5,-Math.sqrt(3)/2,0]];
   const gamma=['Γ',0,0,0];
@@ -93,21 +94,17 @@ const Examples=(()=>{
       spin:2.5,plan:{path:[gamma,['X',2/3,-1/3,0],['Y',.5,0,0],gamma,
         ['Γ′',1,0,0],['X′',5/3,-1/3,0],['Y′',1.5,0,0],['Γ′',1,0,0]],
         L:72,hi:40,nw:500,delta:.16,pinning:.000334}},
-    // The I-centred tetragonal cell (a,a,2a) is the fcc type-III magnetic
-    // lattice. Cubic (h,k,l) maps to ((k-h)/2+l,(h-k)/2+l,(h+k)/2-l).
+    // Cubic (1,0,1/2) gives four translation phases on the FCC lattice.
     {id:'k2ircl6',name:'K₂IrCl₆',subtitle:'Type-III antiferromagnet',
-      cue:String.raw`Use quartic settings for the gap at $(001)$. Choose Domains → Domain average for all three orientations.`,
-      notes:String.raw`One $Z$ domain of the fcc Heisenberg–Kitaev model, in cubic coordinates. The four nearest-neighbour orbits share $J=0.74$ and $K=0.15$ meV. The editor separates the isotropic part $J+K/3=0.79$ meV from the traceless anisotropy. Linear mode uses $\eta=10^{-9}$ meV. The harmonic spin reduction is singular as pinning vanishes. The optional quartic run starts at $\mu=0.1$ meV with pinning off. Compare the lowest dressed band at $(001)$ with the notebook gap of $0.6553$ meV. Choose Domains → Domain average to combine the $Z$, $X$ and $Y$ intensities. Plane shows $(h,k,0)$ at $1.2\pm0.15$ meV for the same domain.`,
+      cue:String.raw`Look for the quartic gap at $(001)$. Choose Domains → Domain average for all three orientations.`,
+      notes:String.raw`One $Z$ domain of the fcc Heisenberg–Kitaev model, in cubic coordinates. One nearest-neighbour orbit has $J=0.74$ and $K=0.15$ meV. The editor separates the isotropic part $J+K/3=0.79$ meV from the traceless anisotropy. Quartic iteration starts at $\mu=0.1$ meV with pinning off. Compare the lowest dressed band at $(001)$ with the notebook gap of $0.6553$ meV. “Use linear settings” restores the reference with $\eta=10^{-9}$ meV. The harmonic spin reduction is singular as pinning vanishes. Choose Domains → Domain average to combine the $Z$, $X$ and $Y$ intensities. Plane shows $(h,k,0)$ at $1.2\pm0.15$ meV for the same domain.`,
       reference:'Wang et al. · PRX (2025)',url:'https://doi.org/10.1103/PhysRevX.15.021021',
-      dimension:3,number:139,letters:'abd',params:{a:1,c:2},units:iridium_a,
-      order:[up,down,up,down],
-      bonds:[[0,1,[-1,-1,-1],[.79,-.05,0],'J1a'],
-        [0,2,[-1,-1,-1],[.79,0,-.05,.10,0],'J1b'],
-        [1,2,[-1,0,-1],[.79,0,.10,-.05,0],'J1c'],
-        [2,3,[0,-1,-1],[.79,-.05,0,0],'J1d']],
-      quartic:{mu:.1,mixing:.5,pinning:0},
-      spin:.5,plan:{path:[['(001)',1,1,-1],['(000)',0,0,0],['(010)',.5,-.5,.5],['(110)',0,0,1],
-        ['(000)',0,0,0],['(½½½)',.5,.5,0]],L:12,hi:3.2,nw:320,delta:.07,linear:true,pinning:1e-9,
+      dimension:3,number:225,letters:'a',params:{a:1},units:iridium_a,
+      supercells:[{q:[[.25,.75,.5]]}],order:[up,up,down,down],
+      bonds:[[0,0,[1,0,0],[.79,.10,0]]],
+      quartic:{mu:.1,mixing:.5,pinning:0},linear_reference:{pinning:1e-9},
+      spin:.5,plan:{path:[['(001)',0,0,1],['(000)',0,0,0],['(010)',0,-1,-.5],['(110)',-1,-1,0],
+        ['(000)',0,0,0],['(½½½)',-.5,-.5,.5]],L:12,hi:3.2,nw:320,delta:.07,self_consistent:'quartic',
         plane:{basis:'cartesian',sampling:'cells',origin:[0,0,0],u:[1,0,0],v:[0,1,0],
           min:-iridium_extent,max:iridium_extent,n:75},
         windows:{plane:{lo:1.05,hi:1.35,nw:30}}}},
@@ -145,22 +142,25 @@ const Examples=(()=>{
     Object.assign(m.symmetry.params,e.params);
     m.symmetry.orbits=[...e.letters].map(letter=>({letter,xyz:[...zero],...(e.axes?{axes:M.clone(e.axes)}:{}),...(e.g?{g:[...e.g]}:{})}));
     S.rebuild(m);
-    m.sites.forEach((site,i)=>{
-      site.order=M.unit(e.order[i]);
-      site.field=[...(e.field||zero)];
-    });
     for (const [i,[a,b,shift,values,name]] of e.bonds.entries()) {
       const analysis=S.analyse({a,b,shift:[...shift]},S.context(m));
       S.addExchange(m,analysis,name||'J'+(i+1),[...values]);
     }
+    if (e.supercells) m.symmetry.supercells=M.clone(e.supercells);
+    S.rebuild(m);
+    m.sites.forEach((site,i)=>{
+      site.order=M.unit(e.order[i]);
+      site.field=[...(e.field||zero)];
+    });
     const {path,...settings}=e.plan;
     const plan={...plan_for('square'),...M.clone(settings),path:path.map(q=>[...q])};
+    if (plan.self_consistent==='quartic') Object.assign(plan,iteration_settings(plan),e.quartic);
     if (e.quartic) suggestions.set(m,e);
-    return {version:3,model:S.rebuild(m),plan};
+    return {version:3,model:m,plan};
   }
   function linear_suggestion(m) {
-    const p=suggestions.get(m)?.plan;
-    if (p?.linear) return {linear:true,pinning:p.pinning??0};
+    const reference=suggestions.get(m)?.linear_reference;
+    if (reference) return {linear:true,...reference};
   }
   function equivalent_order(from,to) {
     if (suggestions.has(from)) suggestions.set(to,suggestions.get(from));

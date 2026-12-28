@@ -17,7 +17,7 @@ const Domains=(()=>{
   function decorated(m) {
     const active=M.periodic_axes(m.cell),axes=[...active,...[0,1,2].filter(i=>!active.includes(i))];
     const reorder=v=>axes.map(i=>v[i]);
-    const ops=m.symmetry&&m.sites.length?S.context(m):[];
+    const ops=m.symmetry&&m.sites.length?S.cell_operations(m):[];
     const sites=m.sites.map(({position,frame,order,field,time},i)=>({
       position:reorder(position),frame,order:unit(order),field,time:ops.length?S.time_map(ops[0],i):time
     }));
@@ -57,7 +57,7 @@ const Domains=(()=>{
     }
     const spatial=orders.length;
     if (zero && reverse) {
-      const op=m.symmetry?S.context(m)[0]:null;
+      const op=m.symmetry?S.cell_operations(m)[0]:null;
       for (const state of orders.slice()) add(state.map((v,j)=>op?apply(S.time_map(op,j),v):m.sites[j].time?apply(m.sites[j].time,v):mul(v,-1)));
     }
     return {orders,rotations,operations,spatial,zero};
@@ -104,10 +104,15 @@ const Domains=(()=>{
     const ops=d.operations.map(op=>{
       const mapped=[];
       for(const [i,{i:j}] of op.sites.entries()) mapped[j]=unit(apply(op.spin[i],m.sites[i].order));
-      const order=mapped.filter(Boolean).length===m.sites.length?mapped:null;
-      return {R:op.r,order,opposite:op.opposite};
+      // A bijection of just the basis can still send a magnetic translation
+      // to a chemical translation that reverses the order.
+      const order=op.preserves_cell&&mapped.filter(Boolean).length===m.sites.length?mapped:null;
+      // The same rotation can reverse the order at a different origin.
+      return {R:op.r,order,opposite:op.opposite||!!op.opposite_mapping};
     });
-    return orientations(m,local,reverse,ops,d.representatives.map(i=>ops[i]),d.translations.length);
+    const view=orientations(m,local,reverse,ops,d.representatives.map(i=>ops[i]),d.translations.length);
+    view.stabilizer=d.operations.filter(op=>op.fixed).map(op=>op.r);
+    return view;
   }
   function orientations(m,local,reverse,ops,distinct,translations) {
     const rotations=[],orders=[],cells=[];
@@ -122,7 +127,7 @@ const Domains=(()=>{
     if (reverse&&zero&&!ops.some(op=>op.opposite)) {
       for (let i=0;i<spatial;i++) {
         const member=select(m,{orders,cells},i);
-        const op=member.symmetry?S.context(member)[0]:null;
+        const op=member.symmetry?S.cell_operations(member)[0]:null;
         orders.push(member.sites.map((s,j)=>op?apply(S.time_map(op,j),s.order):
           s.time?apply(s.time,s.order):mul(s.order,-1)));
         cells.push(cells[i]);
@@ -167,7 +172,8 @@ const Domains=(()=>{
     tensors.forEach((F,k)=>{if (F) s.orbits[k].g=S.project(S.moment_basis(m,k),F);});
     const ops=S.context(m);
     const expected=base.groups.map(g=>carry(P,g.links[0].J,P));
-    terms.forEach((t,k)=>t.values=S.project(S.analyse(base.groups[k].links[0],ops).basis,expected[k]));
+    const refs=S.parent(base).groups;
+    terms.forEach((t,k)=>t.values=S.project(S.analyse(refs[k].links[0],ops).basis,expected[k]));
     s.terms=terms;S.rebuild(m);
     M.ensure(m.sites.every((site,i)=>match(site.frame,target[i].frame))&&
       m.groups.every((g,k)=>match(g.links[0].J,expected[k])),
@@ -216,6 +222,19 @@ const Domains=(()=>{
     const axis=mode==='3'&&m.cell.dimension===3?[1,1,1]:[0,0,1];
     return {mode,axis,weights:Array(Number(mode)).fill(1)};
   }
+  // A supercell can give the same orientations different representatives.
+  // Use the native order stabilizer to transfer populations only for a
+  // bijection. A changed orbit still needs explicit review in resolve().
+  function repeated_domains(m,d) {
+    const {rotations,stabilizer}=orbit(m);
+    if (!stabilizer||rotations.length!==d.rotations.length) return d;
+    const indices=rotations.map(R=>d.rotations.findIndex(A=>{
+      const relative=product(transpose(R),A);
+      return stabilizer.some(B=>match(B,relative));
+    }));
+    if (indices.includes(-1)||new Set(indices).size!==indices.length) return d;
+    return {...d,rotations:M.clone(rotations),weights:indices.map(i=>d.weights[i])};
+  }
   function validate(d) {
     if (!d) return;
     const {ensure}=M,{mode,axis,weights,rotations}=d;
@@ -249,6 +268,6 @@ const Domains=(()=>{
     }
     return rotations.flatMap((R,index)=>weights[index]?[{R,index,weight:weights[index]/scale/sum}]:[]);
   }
-  return {orbit,cell_orbit,select,change_cell,axis_labels,settings,validate,resolve,rotation,preserves};
+  return {orbit,cell_orbit,select,change_cell,axis_labels,settings,repeated_domains,validate,resolve,rotation,preserves};
 })();
 if (typeof module!=='undefined') module.exports=Domains;

@@ -50,7 +50,7 @@ function python_script(m,input) {
 
   // A fitted crystal can interleave Wyckoff members and put them in
   // translated cells. Python appends each whole orbit in catalogue order.
-  function catalogue_order(sym) {
+  function catalogue_order(sym,m) {
     const indices=[],images=[];
     const orbits=m.symmetry.orbits;
     if (!orbits.some(o=>o.members?.length)) return {parent:m};
@@ -90,9 +90,10 @@ function python_script(m,input) {
     return {parent,indices,images};
   }
 
+  let path_basis;
   function crystal_model() {
     const sym=node?require('./symmetry.js'):Symmetry;
-    const {parent,indices,images}=catalogue_order(sym);
+    const base=sym.parent(m),{parent,indices,images}=catalogue_order(sym,base);
     const {number,params,setting={},orbits,terms}=parent.symmetry;
     const info=sym.byModel(parent),d=m.cell.dimension;
     const angles={α:'alpha',β:'beta',γ:'gamma'};
@@ -136,32 +137,48 @@ function python_script(m,input) {
       call('crystal.add_exchange',[[ref.a,ref.b,py(ref.shift)].join(', '),'coefficients='+coefficients(basis,t.values)]);
     }
     lines.push('');
-    state();
     const open=(m.cell.open||[]).flatMap((cut,i)=>cut?[i]:[]);
-    if (!indices&&!open.length) {
+    const steps=m.symmetry.supercells||[];
+    if (!steps.length&&!indices&&!open.length) {
+      state();
       lines.push('model = crystal.model(fields=fields, order=order)','cell = model.cell');
     } else {
-      lines.push('','parent = crystal.model()', 'vectors = parent.cell.vectors.copy()',
-        'positions = parent.cell.cartesian_positions','frames = parent.cell.frames');
+      lines.push('parent = crystal.model()');
       if (indices) lines.push('','# Restore the original site indices and primitive cell images.',
         'site_index = np.array('+py(indices)+')', 'site_image = np.array('+rows(images)+')',
         'original_order = np.argsort(site_index)',
-        'positions = (positions + site_image @ crystal.vectors)[original_order]',
-        'frames = frames[original_order]');
-      if (open.length) lines.push('','# Complete the periodic directions with perpendicular unit vectors.',
+        'positions = (parent.cell.cartesian_positions + site_image @ crystal.vectors)[original_order]',
+        'cell = sw.unit_cell(parent.cell.vectors, sites=positions, frames=parent.cell.frames[original_order],',
+        '                    angstrom_per_unit=crystal.angstrom_per_unit, hkl_basis=parent.cell.hkl_basis)',
+        'ordered = sw.spin_model(cell)',
+        'for i, j, shift, tensor in parent.exchanges:',
+        '    shift = shift + site_image[i] - site_image[j]',
+        '    ordered.add_exchange(site_index[i], site_index[j], shift, tensor, reverse=False)',
+        'parent = ordered');
+      if (steps.length) {
+        const construction=sym.construction(m);
+        if (!open.length) path_basis=construction.basis;
+        lines.push('','# Magnetic cell. Wavevectors use the conventional hkl of the parent crystal.');
+        for (const [i,{transform,hkl}] of construction.steps.entries()) {
+          const arg=hkl?'q='+py(hkl.length===1?hkl[0]:hkl):py(transform);
+          lines.push((i===steps.length-1?'model':'parent')+' = parent.supercell('+arg+')');
+        }
+      } else lines.push('model = parent');
+      if (open.length) lines.push('','# Cut only the outer faces of the final cell.',
+        'periodic = model','vectors = periodic.cell.vectors.copy()',
         'open_axes = '+py(open),'basis = []',
         'for i in '+py([...M.periodic_axes(m.cell),...open])+':',
         '    v = vectors[i].copy()', '    for u in basis:', '        v -= (v @ u) * u',
-        '    basis.append(v / np.linalg.norm(v))','    if i in open_axes:', '        vectors[i] = basis[-1]');
-      lines.push('', 'cell = sw.unit_cell(vectors, sites=positions, frames=frames,',
+        '    basis.append(v / np.linalg.norm(v))','    if i in open_axes:', '        vectors[i] = basis[-1]',
+        'cell = sw.unit_cell(vectors, sites=periodic.cell.cartesian_positions, frames=periodic.cell.frames,',
         '                    angstrom_per_unit=crystal.angstrom_per_unit)',
-        'model = sw.spin_model(cell, fields=fields, order=order)',
-        '# The parent already includes both directions of each bond.',
-        'for i, j, shift, tensor in parent.exchanges:');
-      if (indices) lines.push('    shift = shift + site_image[i] - site_image[j]',
-        '    i, j = site_index[i], site_index[j]');
-      if (open.length) lines.push('    if np.any(shift[open_axes]):', '        continue');
-      lines.push('    model.add_exchange(i, j, shift, tensor, reverse=False)');
+        'model = sw.spin_model(cell)',
+        'for i, j, shift, tensor in periodic.exchanges:',
+        '    if np.any(shift[open_axes]):', '        continue',
+        '    model.add_exchange(i, j, shift, tensor, reverse=False)');
+      lines.push('','# Independent fields and spin directions in magnetic site order.',
+        'model.fields = '+rows(m.sites.map(s=>s.field)),
+        'model.order = '+rows(m.sites.map(s=>M.unit(s.order))),'cell = model.cell');
     }
     if (!path) lines.push('vectors = cell.vectors','positions = cell.cartesian_positions');
   }
@@ -181,9 +198,10 @@ function python_script(m,input) {
     'domain_rotations = np.array('+rows(group.map(d=>d.R))+')',
     'domain_populations = '+py(group.map(d=>d.weight)),'');
   if (path) {
-    lines.push('waypoints = '+rows(p.path.map(w=>w.slice(1))),
+    const waypoints=p.path.map(([label,...q])=>path_basis?path_basis.map(row=>M.dot(row,q)):q);
+    lines.push('waypoints = '+rows(waypoints),
       'labels = '+py(p.path.map(w=>w[0])),
-      'line = sw.path(waypoints, frame="primitive", labels=labels)',
+      'line = sw.path(waypoints, frame="'+(path_basis?'hkl':'primitive')+'", labels=labels)',
       'cut = calc.run(line'+(p.domains?', domains=domain_rotations, domain_populations=domain_populations':'')+')',
       '# Keep one copy of each junction, including a return to the first Q.',
       'take = np.r_[True, np.diff(cut.axes["x"]) > 0]',
