@@ -16,7 +16,7 @@ def kagome(dm=.15):
 
 
 if __name__ == "__main__":
-    calc = sw.calculation(kagome(), spin=.5, grid=48, temperature=.4)
+    calc = sw.calculation(kagome(), spin=.5, grid=48, kbt=.4)
     print("Energy terms per cell (meV)", calc.thermodynamics())
     print("Chern numbers", [calc.chern_number(i) for i in range(3)])
     print("Band contributions (W/K)", calc.thermal_hall_spectrum(si=True)[...,2].sum(axis=(0,1)))

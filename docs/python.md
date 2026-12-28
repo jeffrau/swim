@@ -6,11 +6,11 @@ Import Swim with `import swim as sw`. Build a model once, then use the
 same calculation for as many momenta, energy cuts and plots as you need.
 
 - [First calculation](#first-calculation)
-- [Unit cells and bonds](#unit-cells-and-bonds) · [Spin models](#spin-models) · [Minimization](#minimization)
+- [Unit cells and bonds](#unit-cells-and-bonds) · [Crystal symmetry](#crystal-symmetry) · [Spin models](#spin-models) · [Minimization](#minimization)
 - [Calculation settings](#calculation-settings) · [Observation window](#observation-window) · [Classical spin waves](#classical-spin-waves) · [Linear spin waves](#linear-spin-waves) · [Quartic self-consistency](#quartic-self-consistency)
 - [Momentum coordinates](#momentum-coordinates)
 - [Points, paths, planes and volumes](#points-paths-planes-and-volumes)
-- [Plans and measurements](#plans-and-measurements) · [What to keep](#what-to-keep)
+- [Plans and measurements](#plans-and-measurements) · [Energy cuts](#energy-cuts) · [What to keep](#what-to-keep)
 - [Momentum windows and powder](#momentum-windows-and-powder)
 - [Form factors and kinematics](#form-factors-and-kinematics) · [Domains](#domains)
 - [Result arrays](#result-arrays) · [Polarization](#polarization) · [Plots and images](#plots-and-images)
@@ -19,6 +19,7 @@ same calculation for as many momenta, energy cuts and plots as you need.
 - [Site averages](#site-averages) · [Perturbative averages](#perturbative-averages)
 - [Energies and linewidths](#energies-and-linewidths) · [Free energy](#free-energy)
 - [Berry curvature and thermal Hall conductivity](#berry-curvature-and-thermal-hall-conductivity)
+- [Earlier Python names](#earlier-python-names)
 
 ## First calculation
 
@@ -34,7 +35,7 @@ import swim as sw
 
 cell = sw.unit_cell(
     a1=[1, 0, 0], a2=[0, 1, 0],
-    sites=[[0, 0, 0]], angstrom=3.0,
+    sites=[[0, 0, 0]], angstrom_per_unit=3.0,
 )
 model = sw.spin_model(
     cell, fields=[[0, 0, 0.5]], order=[[0, 0, 1]],
@@ -56,7 +57,7 @@ print(cut.tensor().shape)            # (10, 100, 3, 3)
 ```
 
 Each segment contains five momenta. X appears twice so that each segment
-has its own endpoint. Use [`calc.modes(q)`](#harmonic-modes-and-equal-time-correlations)
+has its own endpoint. Use [`calc.harmonic_modes(q)`](#harmonic-modes-and-equal-time-correlations)
 for bare energies and weights at any momentum, or
 [`calc.quasiparticles(line)`](#energies-and-linewidths) for energy shifts
 and linewidths on the grid.
@@ -65,9 +66,9 @@ and linewidths on the grid.
 
 ```text
 sw.unit_cell(a1, a2=None, a3=None, *,
-             sites=None, frames=None, angstrom=None, hkl=None)
+             sites=None, frames=None, angstrom_per_unit=None, hkl_basis=None)
 sw.unit_cell(vectors, sites=None, frames=None, *,
-             angstrom=None, hkl=None)
+             angstrom_per_unit=None, hkl_basis=None)
 cell.add_site(position, frame=1.0)
 cell.neighbours(shell=1)
 sw.neighbours(cell, shell=1)
@@ -83,32 +84,283 @@ All positions and translations have three components.
 - `frames` has shape `(n, 3, 3)`. Each matrix maps a local spin to a
   Cartesian magnetic moment. Its columns can include the g tensor.
   A scalar frame multiplies the identity. The default is the identity.
-- `angstrom` gives the length of one model unit in Å. For positions
-  already in Å, use `angstrom=1`.
-- `hkl` sets the three conventional reciprocal basis vectors as rows in
+- `angstrom_per_unit` gives the length of one model unit in Å. For positions
+  already in Å, use `angstrom_per_unit=1`.
+- `hkl_basis` sets the three conventional reciprocal basis vectors as rows in
   radians per model length. See [momentum coordinates](#momentum-coordinates).
 
 Read the geometry from `cell.dim`, `cell.a1`, `cell.a2`, `cell.a3`,
-`cell.vectors`, `cell.sites`, `cell.frames`, `cell.reciprocal`,
-`cell.volume`, `cell.angstrom` and `cell.hkl`. Unused direct axes are
+`cell.vectors`, `cell.cartesian_positions`, `cell.frames`, `cell.reciprocal`,
+`cell.volume`, `cell.angstrom_per_unit` and `cell.hkl_basis`. Unused direct axes are
 `None`. The reciprocal basis has three rows even for a chain or layer.
 
 `neighbours` lists each bond once per cell, omitting the reverse direction.
 Shells start at 1 for the nearest neighbours and go up to 100.
 `cell.neighbors()` and `sw.neighbors(cell)` are equivalent spellings.
 
+For the one-site square cell above, `cell.neighbours(1)` returns two bonds
+along the square edges, each of length 1. `cell.neighbours(2)` returns
+two diagonals of length √2. Each shell gives four directed exchanges
+when added with the default `reverse=True`.
+
 - `bond.i` and `bond.j` are zero-based site indices.
-- `bond.index` is the three-integer translation of the cell containing j.
+- `bond.shift` is the three-integer translation of the cell containing j.
 - `cell.delta(bond)` is the Cartesian displacement from i to the translated j.
+
+## Crystal symmetry
+
+Use `sw.space_group` or `sw.layer_group` when you know the symmetry of
+the lattice. Supply one site per Wyckoff orbit and one exchange tensor
+per family of equivalent bonds. Call `c.model()` to pass the expanded
+model to `sw.calculation`. Start with the [pyrochlore and honeycomb examples](../spinwaves/README.md#build-a-model-from-symmetry)
+or follow [the full symmetry guide](symmetry.md) for doublets, tensor
+projection, recovery and magnetic domains.
+
+### Choose a setting
+
+```text
+sw.symmetry.catalogue(number, *, dimension=3)
+sw.space_group(number, **kwargs)
+sw.layer_group(number, **kwargs)
+sw.symmetry.crystal(dimension, number, *, origin=(0, 0, 0),
+                    orientation=None, acute=False, spin_axes=None,
+                    angstrom_per_unit=None, **params)
+```
+
+The two constructors select dimension 3 (space groups 1–230) or 2
+(layer groups 1–80). Swim uses the standard Moyo settings. Look up a
+group with `sw.symmetry.catalogue(227)` or read `c.info` on a crystal.
+Use `.hm` for the symbol, `.hall` for the Hall number and `.parameters`
+for the independent lattice parameters. For instance, space group 227
+accepts `a` alone. Supply lengths in model units, `angstrom_per_unit` in Å per
+model unit and angles `alpha`, `beta`, `gamma` in degrees.
+
+- `c.conventional` and `c.vectors` hold the conventional and primitive
+  lattice vectors as Cartesian rows. `orientation` right-multiplies the
+  conventional rows by an orthogonal matrix. `acute=True` chooses a 60°
+  primitive basis for a primitive hexagonal layer.
+- `c.from_conventional` acts on a column of conventional fractional
+  coordinates. Swim adds `origin` in primitive fractional coordinates.
+  Only periodic components wrap. The height of a layer stays unwrapped.
+
+### Sites and magnetic moments
+
+```text
+c.expand(letter, xyz=(0., 0., 0.))
+c.add_orbit(letter, xyz=(0., 0., 0.), *, doublet=None, local_axes=None,
+            g=None, spin_basis="solver", form=None)
+c.moment_basis(site, *, spin_basis="solver", form=None)
+c.unit_cell(*, hkl_basis=None, spin_basis="solver")
+```
+
+Choose a `.letter` from `c.info.positions`. For `16d` pass `"d"`.
+`c.info.position("d")` gives the conventional multiplicity, coordinate
+expression, site symmetry and available doublets. Pass free Wyckoff
+parameters in the conventional `(x, y, z)` slots. If they reduce the
+multiplicity, choose the corresponding special position.
+
+`expand` previews sites with a primitive fractional `.position` and an
+integer `.offset`. `add_orbit` appends them and returns their zero-based
+indices. The exported `cell.cartesian_positions` equal `c.fractional_positions @ c.vectors`.
+The exported cell uses conventional reciprocal coordinates for `frame="hkl"`
+by default. Pass `hkl_basis` as three Cartesian reciprocal vectors in rows to
+keep chemical momentum labels when the magnetic cell is larger.
+`c.orbits` lists the seeds and `c.sites[i].orbit` points back to the
+seed that generated site `i`.
+
+By default a spin transforms as an axial vector. For a pseudospin,
+pass the `.key` of a doublet from the chosen position's `.doublets`.
+`.key` and `.label` use the same case-sensitive plain text. A plus sign
+joins the two parts of a pair. Use `.kramers` to distinguish Kramers
+and non-Kramers doublets.
+
+```python
+import swim as sw
+
+c = sw.space_group(227)
+print([d.key for d in c.info.position("d").doublets])  # ['G4g', 'G5g+G6g', 'Eg']
+a = c.add_orbit("d", doublet="Eg")
+b = c.add_orbit("c", doublet="G5g+G6g")
+print(c.bond(a[0], b[0]).basis.labels)  # ['Jxx', 'Jxy']
+```
+
+On these sites, `G4g` is the conventional Kramers doublet, `G5g+G6g`
+the dipolar–octupolar doublet and `Eg` the non-Kramers doublet.
+If you enter an invalid key, Swim lists the choices for that site.
+The website converts older keys when it opens a saved model.
+In Python and C++, use the plain keys shown by the catalogue.
+
+`local_axes` gives the right-handed orthonormal local triad as rows at the
+reference site. The crystal-wide `spin_axes` gives the solver spin axes
+as columns in laboratory coordinates. Choose the doublet explicitly
+even when supplying axes.
+
+Use the same `spin_basis` and `form` for `moment_basis` and `add_orbit`.
+The labels describe the independent entries of `g` at the first site.
+For example, the longitudinal response of a non-Kramers doublet is
+particularly simple in local Cartesian axes.
+
+```python
+ising = sw.space_group(227)
+ising.add_orbit("d", doublet="Eg", spin_basis="local", g={"zz": 6.})
+print(ising.moment_basis(0, spin_basis="local").labels)  # ['zz']
+```
+
+Swim generates the other frames by symmetry. With `g=None`, a bare spin
+has unit response in the specified spin basis. For a doublet, Swim projects the identity
+onto the allowed moment tensors. Each `c.frames[i]` maps solver spins
+to lab moments.
+
+`c.operations` gives the declared group actions. Each acts on a
+primitive fractional column `p` as `op.w @ p + op.t`. `op.r` is the
+Cartesian rotation, `op.sites[i]` the target site and cell shift, and
+`op.spin[i]` the transformation of spin components. The expanded
+Hamiltonian can have different symmetry once you add fields or set
+some couplings to zero.
+
+### Exchange tensors
+
+```text
+c.bond(i, j, shift=(0, 0, 0), *, spin_basis="solver", form=None)
+c.add_exchange(i, j, shift=(0, 0, 0), *, coefficients=None, tensor=None,
+               spin_basis="solver", form=None)
+c.model(*, fields=None, order=None, hkl_basis=None, spin_basis="solver")
+```
+
+`c.bond` inspects the bond from site `i` to site `j` in cell `shift`,
+an integer triple in the primitive basis. Use zero for the third
+component in a layer. One distance shell can contain several bond
+orbits. Inspect the site indices and shifts with `c.unit_cell().neighbours(1)`.
+
+Choose the input axes and components independently. These options apply
+to `add_orbit`, `moment_basis`, `bond` and `add_exchange` for each call.
+
+| Option | Meaning |
+| --- | --- |
+| `spin_basis="solver"` | Use the crystal's solver spin coordinates. This is the default. |
+| `spin_basis="local"` | Use the local triad at each site. For a g tensor both indices use the site's local axes. |
+| `form=None` | Keep the original symmetry labels in solver coordinates. In local coordinates use Cartesian components. |
+| `form="cartesian"` | Name independent matrix entries such as `xx`, `xy` and `zz`. |
+| `form="spherical"` | Name independent real and imaginary parts of ladder-operator coefficients. |
+
+```python
+bond = ising.add_exchange(
+    0, 1, spin_basis="local", form="spherical", coefficients={"zz": -.10},
+)
+print(bond.basis.labels)  # ['zz', '+-', '++']
+```
+
+Supply one of the following inputs.
+
+- `coefficients` accepts a dictionary of independent real entries or a
+  sequence in `bond.basis.labels` order. Missing keys give zero. Unknown
+  keys raise an error. The same convention applies to `g` and `evaluate`.
+- `tensor` takes a full 3 × 3 matrix in the requested axes. Use a real
+  Cartesian matrix by default or a complex coefficient matrix for
+  `form="spherical"`. Swim converts it to Cartesian solver coordinates and
+  checks the bond symmetry. A relative mismatch above `1.e-10` in the
+  Frobenius norm raises an error.
+
+Inspect `c.bond(i, j, ...).basis.labels` before choosing components.
+Site symmetry, time reversal, bond direction and the choice of axes
+can all affect which entries are independent. `basis.tensors` holds one
+Cartesian matrix per label. `basis.evaluate(values)` gives the reference
+matrix and `bond.evaluate(values)` gives one per member of the orbit.
+`basis.project(matrix)` fits coefficients by least squares. The matrix
+returned by `evaluate` or passed to `project` is always Cartesian. Use
+solver coordinates for exchange and lab coordinates for moments. For a
+moment tensor `G` and solver-axis matrix `U`, the reference site's
+exported frame is `G @ U`. With `spin_basis="solver"` and an explicit
+`form`, the moment labels refer to this frame. The default `form=None`
+keeps the original lab tensor labels.
+
+`add_exchange` stores the orbit and returns it. Each member's `.link`
+gives `i`, `j` and `shift`. In the order of `c.operations`,
+`bond.member_index` identifies the image bond and `bond.reversed` records
+whether its direction was reversed. Swim adds the transposed tensor for
+the reverse bond on export. Adding an equivalent bond twice raises
+an error. `c.model()` returns a [spin model](#spin-models). Supply
+`fields` and `order` separately as arrays of shape `(ns, 3)` in site order.
+
+The default `spin_basis="solver"` keeps solver coordinates.
+`c.unit_cell(spin_basis="local")` expresses the moment frames in each site's
+local axes. `c.model(spin_basis="local")` also transforms every exchange matrix.
+Supply `order` in the exported spin axes. Fields remain Cartesian.
+Both methods accept the same `hkl_basis` override. Neither changes the crystal,
+so `c.domain_orbit(order=...)` still expects the original solver axes.
+
+### Cartesian and spherical components
+
+```text
+sw.symmetry.spherical(tensor)
+sw.symmetry.cartesian(tensor)
+sw.symmetry.exchange_basis(*, form="cartesian", left=None, right=None)
+```
+
+`spherical` converts a real Cartesian 3 × 3 matrix to the coefficients
+of the spin products with row order `(+, -, z)` and column order
+`(-, +, z)`. With S± = Sˣ ± iSʸ, entry `[0, 0]` multiplies Sᵢ⁺Sⱼ⁻.
+`cartesian` inverts the conversion and rejects matrices that would give
+complex Cartesian exchange. Neither function rotates the axes.
+
+`exchange_basis` provides all nine real parameters without a crystal.
+`left` and `right` are right-handed orthonormal triads as rows, each
+defaulting to the identity. For Cartesian exchange `J` the labels describe
+components of `left @ J @ right.T`. The returned basis evaluates back to
+`J` in the original coordinates.
+
+```python
+free = sw.symmetry.exchange_basis(form="spherical")
+j = free.evaluate({"+-": .5, "im_+-": .1, "zz": 1.})
+np.testing.assert_allclose(j, [[1., .2, 0.], [-.2, 1., 0.], [0., 0., 1.]])
+np.testing.assert_allclose(sw.symmetry.cartesian(sw.symmetry.spherical(j)), j)
+```
+
+See [signed components and bond phases](symmetry.md#signed-spherical-coefficients)
+for the complete convention and a worked Er₂Ti₂O₇ example.
+
+### Recover a group and inspect domains
+
+```text
+sw.symmetry.recover(model, *, spin_axes=None, tolerance=1.e-8)
+c.domain_orbit(*, fields=None, order=None, tolerance=1.e-7)
+sw.symmetry.domain_orbit(model, *, order=None, tolerance=1.e-7)
+```
+
+`recover` returns a new crystal with the original site indices. It tests
+standard settings in the supplied primitive basis against the sites,
+moment frames and directed exchanges. Reverse bonds must be paired.
+The search can find a lower symmetry or fail because it checks a limited
+set of origins and bases. It does not infer doublets. Supply fields and
+order again when exporting the recovered crystal.
+
+Use [Domains](#domains) for a measurement. Use `domain_orbit` to inspect
+the symmetry of the Hamiltonian, including fields. The model form uses
+`model.order` when present unless overridden. The crystal form takes
+the order explicitly and keeps the declared site actions, which are
+essential for singular moment frames.
+
+- `orbit.operations` contains one mapping per distinct spatial rotation,
+  identity first. `orbit.translations` lists the chemical translations
+  within the supplied cell. `orbit.chemical_vectors` gives the parent basis.
+- `orbit.representatives` indexes `orbit.operations`, once per orientation
+  of the supplied order modulo translations. Without an order the only
+  representative is the identity.
+- For a mapping `op`, `op.rotation` and `op.translation` act in Cartesian
+  space. Site `i` maps to `op.sites[i].site` with integer cell shift
+  `op.sites[i].shift`. Its spin becomes `op.spin[i] @ order[i]`.
+  With an order, `op.fixed` and `op.opposite` report whether some
+  allowed translation gives the original or time-reversed pattern,
+  respectively. `orbit.zero_field` reports whether the effective fields vanish.
 
 ## Spin models
 
 ```text
 sw.spin_model(cell, *, fields=None, order=None)
-sw.spin_model(vectors, *, angstrom=None, hkl=None)
+sw.spin_model(vectors, *, angstrom_per_unit=None, hkl_basis=None)
 model.add_site(position, *, order=None, frame=1.0, field=(0, 0, 0))
 model.add_exchange(bond, exchange, *, reverse=True)
-model.add_exchange(i, j, index, exchange, *, reverse=True)
+model.add_exchange(i, j, shift, exchange, *, reverse=True)
 model.copy()
 ```
 
@@ -123,17 +375,17 @@ supply an order for every site or assign the full array afterwards.
 - Both arrays have shape `(n, 3)` when supplied. Assign the complete array
   to change it. The getters return copies. Use `model.copy()` for an
   independent model and `model.cell` for a copy of its cell. Read the
-  supplied length scale and conventional basis from `model.angstrom` and
-  `model.hkl`.
+  supplied length scale and conventional basis from `model.angstrom_per_unit` and
+  `model.hkl_basis`.
 
 For isotropic exchange, give a scalar J. Positive J favours antiparallel
 spins. For anisotropic exchange, give a real 3 × 3 matrix in the local
 spin bases at i and j. The default adds the reverse term with translation
-`-index` and matrix `exchange.T`. On-site terms appear once. Use
+`-shift` and matrix `exchange.T`. On-site terms appear once. Use
 `reverse=False` when entering both directions yourself. Unused translation
 components must be zero.
 
-`model.exchanges` lists the directed terms as `(i, j, index, exchange)`.
+`model.exchanges` lists the directed terms as `(i, j, shift, exchange)`.
 For the square lattice above, two bonds give four directed terms.
 To check which symmetry constraints fit a cell and its exchanges in the
 browser, see [Edit a model and restore symmetry](solver.md#edit-a-model-and-restore-symmetry).
@@ -142,10 +394,10 @@ browser, see [Edit a model and restore symmetry](solver.md#edit-a-model-and-rest
 
 ```text
 model.energy(order=None, *, spin=0.5, dipolar=False,
-             ew_lambda=None, ew_cutoff=8)
+             ewald_lambda=None, ewald_cutoff=8)
 model.minimize(order=None, *, spin=0.5, starts=1, seed=0,
                tol=1e-14, max_iter=10000, dipolar=False,
-               ew_lambda=None, ew_cutoff=8, full_output=False)
+               ewald_lambda=None, ewald_cutoff=8, full_output=False)
 ```
 
 `energy` returns the classical energy per supplied cell. It uses
@@ -179,8 +431,8 @@ when comparing energies and spectra.
 sw.calculation(model, *, grid=32, spin=0.5, order="ansatz",
                energy=(0.0, 2.0), bins=1024, delta=0.001,
                supersample=2, threads=8, use_gpu=None,
-               build=None, dipolar=False, pinning=0.0,
-               solver=None, temperature=0.0, diagrams="auto",
+               build_dir=None, dipolar=False, pinning=0.0,
+               solver=None, kbt=0.0, diagrams="auto",
                linear=False, self_consistent=None, statistics="quantum",
                broadening="legacy")
 ```
@@ -206,19 +458,20 @@ the Hamiltonian, order, grid, temperature, statistics or broadening.
   uniform coverage. Plot smoothing is separate.
 - **Broadening.** `"legacy"` (default) and `"window"` specify when to apply
   the Lorentzian at zero temperature. See [observation window](#observation-window).
-- **Temperature.** Use k_B T in the same energy units as the exchange.
+- **Temperature.** Supply `kbt` in the same energy units as the exchange.
+  For 700 mK and a model in meV use `kbt=0.08617333262 * 0.700`.
   Set a negative lower bound for energy gain. The response already
   includes thermal populations. See [finite temperature](solver.md#finite-temperature).
 - **Statistics.** `"quantum"` is the default. [Classical spin waves](#classical-spin-waves)
-  use `statistics="classical"`, positive `temperature` and `spin` as the spin length.
+  use `statistics="classical"`, positive `kbt` and `spin` as the spin length.
 - **Backend.** `threads` controls CPU threads. The default uses CUDA when
   both the module and a device are available. `use_gpu=True` requires
   CUDA and `False` requires CPU. `calc.use_gpu` records the choice.
-  `build` selects the solver directory. Set `spinwaves_build` before
+  `build_dir` selects the solver directory. Set `spinwaves_build` before
   importing Swim to locate both the model and solver modules.
 - **Solver.** `dipolar=True` enables Ewald sums. The `solver` dictionary
-  accepts `ew_cutoff` (8), `ew_lambda` (√(π/|cell volume|)),
-  `order_iter` (1,000,000) and `order_tol` (10⁻¹⁴). The last two apply
+  accepts `ewald_cutoff` (8), `ewald_lambda` (√(π/|cell volume|)),
+  `order_max_iter` (1,000,000) and `order_tol` (10⁻¹⁴). The last two apply
   to `order="minimize"`. Quartic calculations also accept the iteration
   settings below.
 - **Linear spin waves.** Set `linear=True` for the
@@ -269,7 +522,7 @@ spectra. At positive temperature both choices give the same thermal
 projection. At fixed `delta`, changing `broadening` leaves
 `quasiparticles()` and `self_energy()` unchanged. A momentum
 [window](#momentum-windows-and-powder) on `run` and Gaussian smoothing
-with `sigma` are independent choices.
+with `energy_sigma` are independent choices.
 
 The projection requires a stable response. A harmonic zero mode or a
 nonpositive dressed static matrix can cause a failure even when the
@@ -287,11 +540,11 @@ temperature. You can [check the setting in a saved run](#saving-loading-and-queu
 ## Classical spin waves
 
 Swim evaluates the classical limit directly on CPU and CUDA. Set
-`temperature` to the desired k_B T in exchange units. Increasing the
+`kbt` to the desired k_B T in exchange units. Increasing the
 temperature of a quantum calculation still uses quantum statistics.
 
 For unit-length spins at k_B T = 0.05, use
-`sw.calculation(model, spin=1., statistics="classical", temperature=.05)`.
+`sw.calculation(model, spin=1., statistics="classical", kbt=.05)`.
 In the [square ferromagnet example](#first-calculation)
 the zone-centre energy is 0.5, so the occupation is 0.1.
 
@@ -305,8 +558,8 @@ degenerate transitions. It excludes the disconnected Bragg peak.
   cubic and quartic terms. `perturbative_averages()` uses the same statistics.
 - [Quartic self-consistency](#quartic-self-consistency) iterates the quartic
   terms and omits cubic interactions. For an unpinned zero mode,
-  `solver=dict(mu=.1)` gives the first iteration a positive shift.
-  Read converged energies with `quasiparticles()`. Both `modes()`
+  `solver=dict(initial_shift=.1)` gives the first iteration a positive shift.
+  Read converged energies with `quasiparticles()`. Both `harmonic_modes()`
   and `thermodynamics()` use the original harmonic spectrum.
 
 The thermal covariance requires positive energies. Check the spin
@@ -327,7 +580,7 @@ For example, reuse the [square lattice and path](#first-calculation).
 
 ```python
 lswt = sw.calculation(
-    model, linear=True, grid=8, temperature=0.2,
+    model, linear=True, grid=8, kbt=0.2,
     energy=(-5, 5), bins=200, delta=0.025, threads=2,
 )
 one_magnon = lswt.run(line)
@@ -376,14 +629,14 @@ see [K₂IrCl₆ in notebook 07](solver.md#compare-notebook-07).
 
 ```python
 sc = sw.calculation(
-    model, grid=6, temperature=0.5, self_consistent="quartic",
-    solver=dict(mu=0.1, mixing=0.5, mf_tol=1e-8, mf_iter=1000),
+    model, grid=6, kbt=0.5, self_consistent="quartic",
+    solver=dict(initial_shift=0.1, mixing=0.5, quartic_tol=1e-8, quartic_max_iter=1000),
     threads=2,
 )
 history = sc.convergence()
 print(history.iterations, history.residual)
 x = (0.5, 0, 0)
-print(sc.modes(x).energies)            # [2.5]
+print(sc.harmonic_modes(x).energies)            # [2.5]
 print(sc.quasiparticles(x).energies)   # [2.45229081]
 ```
 
@@ -397,18 +650,18 @@ mode. For dipoles pass a nonzero Cartesian `approach`.
 
 | `solver` key | Default | Meaning |
 | --- | --- | --- |
-| `mu` | `0.0` | Initial diagonal shift in energy units. A positive value can stabilize the first solve. Only `pinning` adds a persistent pinning field. |
+| `initial_shift` | `0.0` | Initial diagonal shift in energy units. A positive value can stabilize the first solve. Only `pinning` adds a persistent pinning field. |
 | `mixing` | `0.5` | Fraction of the proposed correction applied at each step, greater than zero and at most one. |
-| `mf_tol` | `1e-8` | Positive absolute tolerance in energy units. |
-| `mf_iter` | `1000` | Maximum number of grid solves, a positive integer. |
+| `quartic_tol` | `1e-8` | Positive absolute tolerance in energy units. |
+| `quartic_max_iter` | `1000` | Maximum number of grid solves, a positive integer. |
 | `quartic_sum` | `"auto"` | How to evaluate the static quartic correction. Choose `"auto"`, `"fft"` or `"direct"`. |
 
 `history.residuals` contains one number per solve, the largest absolute
 element of the proposed change across all momenta and both normal and
 anomalous matrices, **before mixing**. `iterations` counts the solves and
-`residual` is the final value. The solver stops at `residual <= mf_tol`.
-An unstable iterate or failure to converge within `mf_iter` raises
-`RuntimeError`. Check the order and initial `mu` for an unstable first
+`residual` is the final value. The solver stops at `residual <= quartic_tol`.
+An unstable iterate or failure to converge within `quartic_max_iter` raises
+`RuntimeError`. Check the order and `initial_shift` for an unstable first
 step. Smaller `mixing` can help if subsequent steps oscillate.
 
 **Choosing the sum.** With `self_consistent="quartic"` the default uses
@@ -422,24 +675,24 @@ accept this key. See the [dipolar example](../spinwaves/README.md#checking-a-dip
 Each iteration diagonalizes the Hamiltonian at every grid point, even
 for one requested Q. With N grid points and n sites per cell the FFT
 [contraction costs O(n² N log N)](solver.md#quartic-contraction).
-The choice of sum leaves `ew_cutoff`, `ew_lambda` and the directional
+The choice of sum leaves `ewald_cutoff`, `ewald_lambda` and the directional
 limit at Γ unchanged.
 
 The same calculation gives access to two dispersions.
 
-- **Converged.** `quasiparticles(q).bare` and `.energies`, the saved
-  `en0` array and `cut.modes()` all use the converged Hamiltonian.
+- **Converged.** `quasiparticles(q).reference_energies` and `.energies`, the saved
+  `en0` array and `cut.reference_energies()` all use the converged Hamiltonian.
   Additional shifts and intrinsic linewidths are zero. `self_energy`
   gives the static normal and anomalous corrections relative to the
   original Hamiltonian, repeated at every requested frequency.
-- **Original harmonic.** `modes`, `harmonic_structure_factor`,
+- **Original harmonic.** `harmonic_modes`, `harmonic_structure_factor`,
   thermodynamics and transport still use the original harmonic problem.
   These calls can fail if that problem is unstable, even if the quartic
   iteration converges.
 
 Spectra include the transverse (`"tt"`) and longitudinal (`"ll"`)
 channels with the usual `delta` broadening. The mixed channel (`"tl"`)
-is zero. Site averages use the converged modes and `one` is zero.
+is zero. Site averages use the converged modes and `boson_mean` is zero.
 HDF5 recipes preserve `self_consistent` and the iteration settings.
 
 ## Momentum coordinates
@@ -449,11 +702,11 @@ Every momentum has three components. Multiply a row vector by
 
 | `frame` | Meaning of the three numbers |
 | --- | --- |
-| `"hkl"` | Conventional reciprocal coefficients. The default basis is 2π times the identity. Set `hkl` on the unit cell to override it. |
+| `"hkl"` | Conventional reciprocal coefficients. The default basis is 2π times the identity. Set `hkl_basis` on the unit cell to override it. |
 | `"primitive"` | Coefficients of the reciprocal primitive vectors, the rows of `calc.basis`. |
 | `"grid"` | Signed grid indices. Each row of `calc.step` is a primitive reciprocal vector divided by its grid length. |
 | `"cartesian"` | Cartesian components in radians per model length. |
-| `"inverse_angstrom"` | Cartesian components in Å⁻¹. Requires `angstrom`. |
+| `"inverse_angstrom"` | Cartesian components in Å⁻¹. Requires `angstrom_per_unit`. |
 
 `calc.length()` returns the number of Å per model unit and raises
 `ValueError` if the scale is missing. For the example above, X is
@@ -476,7 +729,7 @@ sw.plane(pattern=None, *, u=None, v=None, u_range, v_range,
 sw.volume(*, h, k, l, frame="hkl", approach=None)
 ```
 
-These geometries work with `calc.run`, `calc.plan`, `calc.modes` and
+These geometries work with `calc.run`, `calc.plan`, `calc.harmonic_modes` and
 `calc.harmonic_structure_factor`. Supply a nonzero `approach` in the
 geometry's frame for neutron projection at Q = 0 and for dipolar limits
 at any zone centre.
@@ -505,28 +758,33 @@ plane = sw.plane(
     "hk0", u_range=(-0.5, 0.5, 9),
     v_range=(-0.5, 0.5, 9), approach=(1, 0, 0),
 )
-peak = calc.run(plane, band=(2.4, 2.6))
+peak = calc.run(plane, energy_window=(2.4, 2.6))
 print(peak.intensity().values.shape)  # (9, 9)
 ```
 
 ## Plans and measurements
 
 ```text
-calc.plan(geometry, *, window=None, method="exact", keep=None,
-          at=None, band=None, form_factor=None, instrument=None,
-          rotations=None, weights=None)
-calc.run(geometry, *, save=None, scratch=None, **options)
+calc.plan(geometry, *, momentum_window=None, momentum_sampling="exact", keep=None,
+          energy_bin_at=None, energy_window=None, energy_windows=None, energy_sigma=0,
+          form_factor=None, instrument=None, domains=None, domain_populations=None)
+calc.run(geometry, *, momentum_window=None, momentum_sampling="exact", keep=None,
+         energy_bin_at=None, energy_window=None, energy_windows=None, energy_sigma=0,
+         form_factor=None, instrument=None, domains=None, domain_populations=None,
+         save=None, scratch=None)
 job.summary()
 job.source()
 job.run(*, save=None, scratch=None)
 ```
 
 `calc.run` accepts all the options of `calc.plan` and returns a result.
+The returned job exposes `momentum_window`, `momentum_sampling`, `energy_bin_at`,
+`energy_window`, `energy_windows` and `energy_sigma`.
 Use a plan first to check grid compatibility and estimate the amount of
 work before solving.
 
 ```python
-job = calc.plan(line, at=2.5)
+job = calc.plan(line, energy_bin_at=2.5)
 print(job.summary()["solver_points"])  # 9
 fixed = job.run()
 print(fixed.edges)  # [2.5  2.55]
@@ -538,17 +796,55 @@ solver points, batches, grid, backend choice, retention level and estimated
 temporary storage. `job.source()` gives the input model, settings, geometry,
 sampling choices and build information.
 
-Choose one energy selection per measurement.
+## Energy cuts
 
-- Omit `at` and `band` to keep a spectrum at each momentum.
-- `at=energy` keeps the density in the bin containing that energy.
-  The lower edge belongs to the bin and the upper edge to the next bin.
-- `band=(lo, hi)` keeps the integral over that interval. Partial bins
-  contribute in proportion to their overlap.
+Omit the energy selection to keep a spectrum at every momentum. To
+calculate a cut, pass one of these arguments to `calc.plan` or `calc.run`.
 
-Both selections remove the energy axis from the returned values and
-reduce storage. The solver still evaluates the spectrum. Use
-[`cut.integrate`](#plots-and-images) to try several bands after a run.
+| Argument | What you get at each momentum |
+| --- | --- |
+| `energy_bin_at=2.5` | Spectral density in the bin containing 2.5 |
+| `energy_window=(2.4, 2.6)` | Intensity integrated from 2.4 to 2.6 |
+| `energy_windows=[(2.4, 2.6), (4.4, 4.6)]` | One integral per interval, in the supplied order |
+
+Use the plane from [the geometry example](#points-paths-planes-and-volumes)
+to plot the second of two maps.
+
+```python
+windows = [(2.4, 2.6), (4.4, 4.6)]
+maps = calc.run(plane, energy_windows=windows, energy_sigma=.05)
+intensity = maps.intensity()
+print(intensity.values.shape)  # (9, 9, 2)
+image = intensity.energy_window(1).image()
+image.plot()
+```
+
+`energy_windows` accepts a nonempty list of intervals inside the calculation's
+energy range. Each lower bound must be below its upper bound. Intervals
+may overlap, repeat or appear out of order. To get the mean density in
+each window, divide `intensity.values` by `maps.energy_windows[:, 1] - maps.energy_windows[:, 0]`.
+
+**Sampling.** A bin includes its lower edge and excludes its upper edge.
+`energy_bin_at` keeps the original bin and all its raw samples. An integral multiplies
+each bin's density by its overlap width. Swim evaluates the union of
+the required samples on the original discrete grid, including any
+neighbours needed for smoothing. To request unbinned values at specific
+frequencies, see [C++ frequency samples](solver.md#frequency-samples-and-energy-bands).
+
+**Energy resolution.** With `energy_window` or `energy_windows`, `energy_sigma` is a Gaussian
+standard deviation in energy units. The default is zero. A positive
+value uses SciPy and the same zero-padded discrete filter as
+`view.integrate(lo, hi, energy_sigma=...)`. Smoothing precedes integration
+and leaves the solver's Lorentzian half width `delta` unchanged. To keep
+the tails of a peak, extend the calculation's energy range several
+standard deviations beyond the windows.
+Instrument masks and flux factors still apply at each original bin
+centre. With a mask, smoothing fills missing bins with zero and restores
+the mask before integration. An interval with no accepted bins gives NaN.
+
+For CPU or CUDA, rebuild the native Python extensions after updating
+the source. To try different windows later, keep a full spectrum and
+use [`cut.integrate`](#plots-and-images).
 
 ## What to keep
 
@@ -570,7 +866,7 @@ as the square of the number of sites.
 ```text
 sw.box(*directions, axes=None, half_width=None)
 sw.sample(n, seed=0)
-sw.powder(*, q, bins)
+sw.powder(*, q_range, q_bins)
 ```
 
 A box moves with each measurement centre. Pass one to three
@@ -582,9 +878,9 @@ zero thickness. You can also give `axes` and a scalar or list of half-widths.
 ```python
 scan = sw.path([(0, 0, 0), (0.5, 0, 0)])
 window = sw.box(((0, 1, 0), 0.25))
-mean = calc.run(scan, window=window)
+mean = calc.run(scan, momentum_window=window)
 sampled = calc.run(
-    scan, window=window, method=sw.sample(3, seed=57),
+    scan, momentum_window=window, momentum_sampling=sw.sample(3, seed=57),
 )
 print(mean.array("drawn"))  # [5 5 5 5 5]
 print(sampled.stderr().values.shape)  # (5, 100)
@@ -596,7 +892,7 @@ coordinates. Multiplying a direction by two leaves the box unchanged.
 Window centres can fall between nodes. For a path with off-grid endpoints,
 give an explicit `count`.
 
-`method="exact"` averages every eligible grid point. `sw.sample(n, seed)`
+`momentum_sampling="exact"` averages every eligible grid point. `sw.sample(n, seed)`
 draws up to n points uniformly without replacement per centre or shell.
 All energy bins use the same draws. Phases, neutron projection, form
 factors and kinematic acceptance are evaluated at each physical Q
@@ -604,13 +900,13 @@ before averaging.
 
 For powder, pass a positive radial interval in Å⁻¹ and the number of
 equal-width shells. Each shell includes its lower edge and excludes
-its upper edge. Use a 3D cell with `angstrom`, `dipolar=False` and no
+its upper edge. Use a 3D cell with `angstrom_per_unit`, `dipolar=False` and no
 additional window.
 
 ```python
 cubic = sw.unit_cell(
     a1=[1, 0, 0], a2=[0, 1, 0], a3=[0, 0, 1],
-    sites=[[0, 0, 0]], angstrom=3.0,
+    sites=[[0, 0, 0]], angstrom_per_unit=3.0,
 )
 bulk = sw.spin_model(
     cubic, fields=[[0, 0, 0.5]], order=[[0, 0, 1]],
@@ -621,7 +917,7 @@ for bond in cubic.neighbours():
 calc3 = sw.calculation(
     bulk, grid=4, energy=(0, 7), bins=70, delta=0.05, threads=2,
 )
-shells = sw.powder(q=(0.4, 1.6), bins=4)
+shells = sw.powder(q_range=(0.4, 1.6), q_bins=4)
 powder = calc3.run(shells)
 print(powder.intensity().values.shape)  # (4, 70)
 ```
@@ -632,13 +928,13 @@ print(powder.intensity().values.shape)  # (4, 70)
 sw.ions
 sw.ion(name, *, g=None)
 sw.form_factor(j0, source, j2=None, g=2.0, name="custom")
-sw.direct(ei, angle=(0.0, 180.0), flux=None)
+sw.direct(ei, two_theta_range_deg=(0.0, 180.0), flux=None)
 instrument.weights(q, energy)
 ```
 
 `sw.ions` lists available names. `sw.ion("fe2+")` returns a callable
 amplitude F(|Q|) with a `.source` record. Pass a name or an amplitude
-as `form_factor` to apply a common |F|² once. Set `angstrom` on the cell.
+as `form_factor` to apply a common |F|² once. Set `angstrom_per_unit` on the cell.
 
 For a custom amplitude, supply three or four Gaussian pairs followed
 by a constant and give a source string. With Q in Å⁻¹ and
@@ -649,13 +945,13 @@ The amplitude is `R₀(x) + (2/g − 1) x R₂(x)`. Supply `j2` when `g != 2`.
 See the [coefficient sources and ion defaults](../spinwaves/README.md#form-factors).
 
 ```python
-instrument = sw.direct(ei=4.0, angle=(5, 135), flux="kf_ki")
+instrument = sw.direct(ei=4.0, two_theta_range_deg=(5, 135), flux="kf_ki")
 measured = calc.run(line, instrument=instrument, form_factor="fe2+")
 print(measured.coverage().values.shape)  # (10, 100)
 ```
 
 Use meV for `ei` and all model energies. Positive energy transfer means
-neutron energy loss. `angle` bounds the full scattering angle in degrees.
+neutron energy loss. `two_theta_range_deg` bounds the full scattering angle in degrees.
 `weights` accepts radii in Å⁻¹ and energy transfers in meV and returns a
 Boolean acceptance mask and a flux multiplier.
 
@@ -666,58 +962,89 @@ before integration. Empty bins contain NaN and plot blank.
 
 ## Domains
 
+`calc.run(line)` uses the prepared magnetic order. Pass `domains="average"`
+to average over its distinct spatial orientations with equal populations.
+The same options work on `calc.plan`. The default build uses the native
+symmetry library. Builds with `-Dswim_symmetry=OFF` use `spglib` for
+domain discovery.
+
+```python
+point = calc.run(sw.point([1, .5, 0]), domains="average")
+domains = calc.domains()
+print(domains[0].order)
+```
+
+The field in the first example leaves one orientation. With the K₂IrCl₆
+calculation in notebook 07, the same call averages three domains.
+For that model, use `domain_populations=[2, 1, 1]` to give the reference
+domain half the population, or select two domains explicitly.
+
+```text
+calc.run(line, domains="average", domain_populations=[2, 1, 1])
+calc.run(line, domains=[domains[0], domains[2]], domain_populations=[.7, .3])
+calc.run(line, domains=domains[1])
+```
+
+Populations follow the supplied order, or the order of `calc.domains()`
+for `"average"`. Swim normalizes finite nonnegative values with a positive
+total. Zero populations drop out before grid selection and window sampling.
+Inspect `job.domain_rotations` and `job.domain_populations` for the active
+matrices and normalized fractions.
+
 ```text
 calc.symmetries(*, grid_compatible=False)
+calc.domains()
 calc.domain_rotations()
-calc.run(geometry, rotations=..., weights=...)
 sw.average(results, weights=None)
 ```
 
 `calc.symmetries()` returns Cartesian 3 × 3 point operations of the
-Hamiltonian. Swim uses spglib to find candidates, including rotations
+Hamiltonian. Swim finds the chemical translations, including those
 hidden by an enlarged magnetic cell. It checks the translated sites,
 moment frames, fields and directed exchanges in the original basis.
 Use `grid_compatible=True` to keep only operations that map the entire
 momentum grid onto itself. Singular moment frames require separate
-domain calculations. For the web controls, see
+domain calculations for measurements. To inspect the underlying maps,
+see [Recover a group and inspect domains](#recover-a-group-and-inspect-domains).
+For the web controls, see
 [Magnetic domains on the website](solver.md#magnetic-domains-on-the-website).
 
-`calc.domain_rotations()` returns one matrix per distinct spatial
-orientation of the prepared order, with the identity first. Orders
-related by a chemical translation count once. The search excludes
+`calc.domains()` returns a tuple with the reference domain first.
+Orders related by a chemical translation count once. The search excludes
 independent spin rotations, time reversal as a separate operation and
-unrelated minima.
+unrelated minima. Each member `d` exposes the following quantities.
 
-Both `calc.plan` and `calc.run` use the reference domain by default.
-To average over all spatial orientations, pass the matrices as
-`rotations`. This requires the optional `spglib` package.
+| Attribute | Meaning |
+| --- | --- |
+| `d.rotation`, `d.translation` | Cartesian spatial operation `r′ = R r + t` with `t` in model units |
+| `d.cell` | Magnetic unit cell, reoriented when the operation changes the magnetic translation lattice |
+| `d.order` | Local unit spin directions in the site order of `d.cell` |
+| `d.moments` | Cartesian magnetic moments per unit spin, including each site's moment frame |
 
-```python
-ops = calc.domain_rotations()
-point = calc.run(sw.point([1, .5, 0]), rotations=ops, keep="tensor")
-```
-
-The field in the first example leaves one orientation. With `calc`
-from notebook 07, the same calls average the three K₂IrCl₆ domains.
-Pass `weights` in the same order as `rotations` to change the equal
-populations. Swim evaluates inverse-rotated momenta in the reference
-state and rotates each response back. See the
+`calc.domain_rotations()` returns just the rotation matrices in the same
+order. You may also pass a sequence of Cartesian 3 × 3 matrices as `domains`.
+Swim checks each against the Hamiltonian, evaluates inverse-rotated
+momenta in the reference state and rotates each response back. See the
 [worked example](../spinwaves/README.md#symmetry-related-domains).
+
+Existing scripts can still pass `rotations` and `weights` together. These
+names also remain in saved recipes. In that older interface every supplied
+rotation constrains the grid, even at zero weight.
 
 **Exact momenta.** Each requested point must lie on every selected
 grid. A path with no `count` takes the common grid points along each
 segment, keeping both visits to an interior waypoint. With an explicit
-`count`, all requested momenta must be available. If only a subset of
-orientations should constrain the path, pass only those matrices.
+`count`, all requested momenta must be available.
 
 **Momentum windows.** The box stays fixed in the laboratory. Swim
 enumerates or samples it on each rotated grid, applies the neutron
 projection, form factor and acceptance, then forms each domain's mean
 before applying its population. A denser grid in the box gives that
 domain more samples with the same population. A bin with no accepted
-samples in a positive-weight domain gives NaN. For a band, each domain
-integrates its own accepted bins first. For powder the radial shell
-rotates with the domain.
+samples in a populated domain gives NaN. For unsmoothed integrals,
+each domain must contribute somewhere in the interval. With Gaussian
+smoothing and a kinematic mask, Swim smooths the combined spectrum
+with its per-bin mask. For powder the radial shell rotates with the domain.
 
 For different grids, check `cut.available` for `domain_iq` at exact
 momenta. Window results instead store `sample_domain` for each draw,
@@ -745,45 +1072,51 @@ the energy axis. A tensor appends two more axes in Cartesian x, y, z order.
 | Volume | `(nh, nk, nl, bins)` |
 | Powder | `(shells, bins)` |
 
-With `at` or `band`, drop the final `bins` dimension. A point then gives
-a scalar value with shape `()`.
+With `energy_bin_at` or `energy_window`, drop the final `bins` dimension. A point then gives
+a scalar value with shape `()`. With `energy_windows`, replace `bins` by the
+number of intervals, even for a single interval. Index a scalar channel
+with `cut.intensity().values[..., i]`. For retained tensors, use
+`cut.tensor()[..., i, :, :]` or `cut.projected_tensor()[..., i, :, :]`.
 
 - `cut.kind`, `cut.axes` and `cut.labels` identify the geometry.
   `cut.q` gives Cartesian centres with shape `cut.shape + (3,)`.
   For powder it gives the radial centres in Å⁻¹.
 - `cut.edges` gives the retained energy bounds. `cut.energy` gives bin
-  centres, including a length-one array for `at`. A band has only bounds.
+  centres, including a length-one array for `energy_bin_at`. An integrated window has only bounds.
+- For `energy_windows`, `cut.energy_windows` and `cut.edges` give the same `(n, 2)` array of
+  bounds, including after `sw.load`. Otherwise `cut.energy_windows` is `None`.
 - `cut.summary()` reports shape, energy range, bins, retention level,
   elapsed seconds and file size. `cut.source` holds the recipe and
   `cut.model` the solver header.
 - `cut.available` lists stored keys. `cut.array(key, row=None)` reads
   a dataset or a selection directly. Raw response arrays use flattened
-  momentum rows, then part, then energy, even for a single energy.
+  momentum rows, then part, then energy bin or band, even for a single
+  energy.
   For site matrices each final index is `3 * site + component`.
 
 ```text
-cut.intensity(part=None, *, scale=None, form_factor=None, angstrom=None)
+cut.intensity(part=None, *, scale=None, form_factor=None, angstrom_per_unit=None)
 cut.tensor(part=None, *, row=None, scale=None)
-cut.magnetic(part=None, *, row=None, scale=None)
+cut.projected_tensor(part=None, *, row=None, scale=None)
 cut.coverage()
 cut.stderr()
-cut.modes()
+cut.reference_energies()
 cut.dos()
 ```
 
 `intensity()` returns a view of unpolarized magnetic scattering. Access
 its NumPy array with `.values`. For individual momenta with no previous
-form factor you can apply one to this view, supplying `angstrom` if missing.
+form factor you can apply one to this view, supplying `angstrom_per_unit` if missing.
 
 `tensor()` returns the complex NumPy array S including the moment frames
-and site phases. `magnetic()` returns P S P with P the projector perpendicular
-to Q. A window retains the mean of P S P and supports `magnetic()` only.
+and site phases. `projected_tensor()` returns P S P with P the projector perpendicular
+to Q. A window retains the mean of P S P and supports `projected_tensor()` only.
 Use `row` to read one flattened momentum row without loading the full array.
 
 ```python
 xy = cut.tensor("tt", row=2)[:, 0, 1]
 print(xy.imag.shape)  # (100,)
-projected = cut.magnetic()
+projected = cut.projected_tensor()
 np.testing.assert_allclose(
     projected.trace(axis1=-2, axis2=-1).real,
     cut.intensity().values, atol=1e-12,
@@ -795,15 +1128,17 @@ np.testing.assert_allclose(
 to add all three once. These are separate from neutron polarization.
 
 Spectra default to density per unit energy. Use `scale="native"` for the
-solver's bin sums. A band already contains an integral.
+solver's bin sums. Integrated results have no native spectrum scale.
 
 - `coverage()` gives the accepted fraction of draws, weighted by energy
   overlap for a band. For raw counts read `eligible`, `drawn` and `accepted`.
+  For integrated cuts with an instrument, `accepted_bins` identifies the
+  original energy bins in the last axis of `accepted`.
 - `stderr()` estimates the sampling error of total unpolarized intensity
   for a single sampled domain. It is unavailable for a band with an
   instrument mask. A fully enumerated nonempty sample has zero sampling
   error. Otherwise fewer than two accepted draws give NaN.
-- `cut.modes()` reads the energies saved in `en0` along a path. These
+- `cut.reference_energies()` reads the energies saved in `en0` along a path. These
   are harmonic by default and converged for [quartic self-consistency](#quartic-self-consistency).
   `dos()` gives the two-magnon density of states with its own histogram
   edges. These diagnostics require a full, unaveraged spectrum from one domain.
@@ -852,22 +1187,25 @@ These channels exclude nuclear scattering and nuclear–magnetic interference.
 ## Plots and images
 
 ```text
-cut.integrate(lo, hi, *, sigma=0)
-cut.image(sigma=0)
-cut.plot(ax=None, **kwargs)
-view.integrate(lo, hi, *, sigma=0)
+cut.integrate(lo, hi, *, energy_sigma=0)
+cut.image(energy_sigma=0)
+cut.plot(ax=None, *, energy_sigma=0, **kwargs)
+view.integrate(lo, hi, *, energy_sigma=0)
+view.energy_window(index)
 view.slice(**where)
-view.image(sigma=0)
-view.plot(ax=None, *, sigma=0, **kwargs)
+view.image(energy_sigma=0)
+view.plot(ax=None, *, energy_sigma=0, **kwargs)
 image.plot(ax=None, **kwargs)
 sw.plot(data, ax=None, **kwargs)
 ```
 
 `cut.plot()` and `cut.image()` use `cut.intensity()`. Maps default to
 `"turbo"`. Pass `cmap` to choose a different colour map. A view contains
-`values`, `axes`, `kind`, `edges`, `labels` and `aspect`. Use
+`values`, `axes`, `kind`, `edges`, `energy_windows`, `labels` and `aspect`. For
+`energy_windows` select a zero-based index before plotting, for example
+`maps.intensity("tt").energy_window(0).plot()`. Use
 `view.integrate` to integrate a particular channel. The return is a
-new view with the energy dimension removed. A positive `sigma` smooths
+new view with the energy dimension removed. A positive `energy_sigma` smooths
 along energy with a Gaussian of that standard deviation in energy units
 before display or integration.
 
@@ -875,7 +1213,7 @@ before display or integration.
 import matplotlib.pyplot as plt
 
 plt.style.use("default")
-image = cut.sf((1, 0, 0)).image(sigma=0.05)
+image = cut.sf((1, 0, 0)).image(energy_sigma=0.05)
 fig, ax = plt.subplots()
 mesh = ax.pcolormesh(
     image.x_edges, image.y_edges, image.data, cmap="turbo",
@@ -906,7 +1244,7 @@ cube = sw.volume(
     h=(-0.5, 0.5, 5), k=(-0.5, 0.5, 5),
     l=(-0.5, 0.5, 5), approach=(0, 0, 1),
 )
-volume = calc3.run(cube, band=(2.4, 2.6))
+volume = calc3.run(cube, energy_window=(2.4, 2.6))
 layer = volume.intensity().slice(l=0)
 print(layer.values.shape)  # (5, 5)
 ```
@@ -946,8 +1284,15 @@ or individual contributions without a new calculation, export CSV.
 | Plane | Coordinate along u | Coordinate along v |
 | Powder | Momentum magnitude in Å⁻¹ | Energy in meV |
 
-The script builds the expanded cell and exchange matrices with
-`import swim as sw`. It preserves the order, grid, temperature, pinning,
+For **Symmetry** models, the script creates a crystal with `sw.space_group`
+or `sw.layer_group`. Each Wyckoff representative has one `crystal.add_orbit`
+call. Each independent bond has one `crystal.add_exchange` call. Edit the
+named `coefficients` to change all symmetry-related bonds together. The
+script restores any custom site ordering and removes bonds across open
+edges after expansion. **Unconstrained** models keep explicit sites and
+exchange matrices.
+
+The script preserves the order, grid, temperature, pinning,
 linear or nonlinear treatment, quartic iteration settings and active
 domain populations. Python chooses the backend and thread count.
 
@@ -956,8 +1301,8 @@ domain populations. Python chooses the backend and thread count.
   `omega = calc.edges[:-1]`. A plane integrates over `[lo, hi)`.
 - **Paths.** `sw.path` takes primitive coordinates. The script keeps
   one copy of each junction and uses the laboratory x direction for
-  neutron projection at zero momentum. Domain averages on paths need
-  `spglib`.
+  neutron projection at zero momentum. Domain averages use the same
+  [symmetry checks](#domains) as other paths.
 - **Planes and powder.** The script requests `sw.point` spectra with
   `keep="sites"` so it can apply the browser's interpolation, phases
   and projection at each sample. Powder averages use Fibonacci directions.
@@ -1038,7 +1383,7 @@ files with matching recipes and builds. A conflicting file raises
 ## Harmonic modes and equal-time correlations
 
 ```text
-calc.modes(q, *, frame="hkl", approach=None)
+calc.harmonic_modes(q, *, frame="hkl", approach=None)
 calc.harmonic_structure_factor(q, *, frame="hkl", approach=None)
 ```
 
@@ -1048,7 +1393,7 @@ two momenta lie between nodes of the [square lattice grid](#first-calculation).
 
 ```python
 q = np.array([[0.137, 0, 0], [0.271, 0, 0]])
-poles = calc.modes(q)
+poles = calc.harmonic_modes(q)
 print(poles.energies.shape)     # (2, 1)
 print(poles.intensity()[:, 0])  # neutron weight of the first band
 
@@ -1061,7 +1406,7 @@ path, plane or volume. For arrays, `approach` uses the same [frame](#momentum-co
 as `q`. For geometries, set both on the geometry. Use `count` on a straight
 path to sample between grid nodes. The default path follows the grid.
 
-`calc.modes` returns the following arrays. Momentum axes come first.
+`calc.harmonic_modes` returns the following arrays. Momentum axes come first.
 For `n` sites there are `n` bands. A single Q has no leading momentum axes.
 
 | Field | Shape at one Q | Meaning |
@@ -1101,17 +1446,17 @@ and magnetic moment at each site. For dipoles, supply a nonzero **Cartesian**
 `approach`.
 
 ```python
-warm = sw.calculation(model, grid=8, temperature=0.2, threads=2)
+warm = sw.calculation(model, grid=8, kbt=0.2, threads=2)
 sites = warm.site_averages()
-print(sites.fraction[0])  # fraction of S along the ordered direction
+print(sites.longitudinal_fraction[0])  # fraction of S along the ordered direction
 print(sites.moment[0])    # Cartesian magnetic moment
 ```
 
 - `density` is the mean boson number ⟨a†a⟩. The ordered component
-  `longitudinal` is `S - density` and `fraction` is `longitudinal / S`.
-- `one` and `pair` are the complex local averages ⟨a⟩ and ⟨aa⟩. The
+  `longitudinal` is `S - density` and `longitudinal_fraction` is `longitudinal / S`.
+- `boson_mean` and `boson_pair` are the complex local averages ⟨a⟩ and ⟨aa⟩. The
   cubic interaction contributes a transverse spin correction through
-  `one`. Both linear and quartic calculations set `one` to zero.
+  `boson_mean`. Both linear and quartic calculations set `boson_mean` to zero.
 - These five arrays have shape `(n,)`. The vectors `spin` and `moment`
   have shape `(n, 3)`. For site `i`, `spin[i]` uses the same coordinates
   as the order and `moment[i]` is `cell.frames[i] @ spin[i]`.
@@ -1154,10 +1499,10 @@ the corrections in the last column.
 | --- | --- | --- |
 | `magnitude`, ordered spin length | `longitudinal` | `magnitude_correction` |
 | `density`, ⟨a†a⟩ | `density` | `density_correction` |
-| `pair`, ⟨aa⟩ | `pair` | `pair_correction` |
+| `boson_pair`, ⟨aa⟩ | `boson_pair` | `boson_pair_correction` |
 
-`one` is the leading complex ⟨a⟩ from `site_averages()`. The spin length
-before applying the g tensor is `S - density + abs(one)**2`. The last
+`boson_mean` is the leading complex ⟨a⟩ from `site_averages()`. The spin length
+before applying the g tensor is `S - density + abs(boson_mean)**2`. The last
 term removes the disconnected part of the density. Only the leading
 ⟨a⟩ is needed for the magnitude at this order. The call returns no
 corrected spin direction. See [which terms enter the expansion](solver.md#perturbative-averages).
@@ -1178,9 +1523,9 @@ term proportional to the number of grid points N.
 | `normal[..., i, j]` | ⟨a†(k,i) a(k,j)⟩ | `N * one[i].conj() * one[j]` |
 | `anomalous[..., i, j]` | ⟨a(k,i) a(−k,j)⟩ | `N * one[i] * one[j]` |
 
-Averaging the diagonals over momentum gives `density` and `pair`. The
+Averaging the diagonals over momentum gives `density` and `boson_pair`. The
 same operation on the corrections gives `density_correction` and
-`pair_correction`. See the [four-site example](../spinwaves/README.md#perturbative-averages).
+`boson_pair_correction`. See the [four-site example](../spinwaves/README.md#perturbative-averages).
 
 ### Ordered moment at zero temperature
 
@@ -1220,11 +1565,12 @@ sigma = calc.self_energy(line, [0.5, 1.0, 2.5])
 print(sigma.normal.shape)  # (10, 3, 1, 1)
 ```
 
-Mode arrays have the momentum axes followed by a band axis. `bare`
+Mode arrays have the momentum axes followed by a band axis. `reference_energies`
 contains the harmonic energies by default or the converged energies
 for [quartic self-consistency](#quartic-self-consistency).
+For the original harmonic dispersion use `calc.harmonic_modes(q).energies`.
 `shifts` contains complex on-shell
-corrections. The corrected `energies` are `bare + shifts.real` and the
+corrections. The corrected `energies` are `reference_energies + shifts.real` and the
 half widths `linewidths` are `-shifts.imag`.
 
 Supply a nonempty vector of real frequencies for the retarded self-energy.
@@ -1251,7 +1597,7 @@ the chosen order for either choice of statistics.
 See the [energy conventions](solver.md#thermodynamics).
 
 ```python
-warm = sw.calculation(model, grid=8, temperature=0.2, threads=2)
+warm = sw.calculation(model, grid=8, kbt=0.2, threads=2)
 terms = warm.thermodynamics()
 print(terms.thermal, terms.total)
 ```
@@ -1283,7 +1629,7 @@ Only xy is active in 2D.
 - `thermal_hall()` gives three components. `thermal_hall_spectrum()`
   includes grid weights. Sum over the grid and band axes for the total.
   The default sets k_B = ℏ = 1. With energies in meV, `si=True` returns
-  W/K per layer in 2D or W/(K m) in 3D. The 3D conversion needs `angstrom`.
+  W/K per layer in 2D or W/(K m) in 3D. The 3D conversion needs `angstrom_per_unit`.
 
 ```python
 parts = warm.thermal_hall_spectrum()
@@ -1297,3 +1643,35 @@ for a mesh-based check. Chern numbers always use plaquettes. Dipolar
 calculations require plaquettes and a nonzero Cartesian `approach`.
 Plaquette Hall sums require individually isolated bands. Check convergence
 on finer grids. See the [sign and normalization conventions](solver.md#berry-curvature-and-thermal-hall-conductivity).
+
+## Earlier Python names
+
+Earlier Python scripts and saved measurements still work. Use one spelling
+per argument. Rebuild the Python extensions and restart any open kernels
+before using the new names for unit cells and bonds. The units, defaults and array shapes are unchanged. Saved
+recipes retain the original keys so that `sw.calculation(model, **settings)`
+can replay them. The C++ settings and browser options keep their own names.
+
+| Earlier spelling | Current Python spelling |
+| --- | --- |
+| `local=True` or `False` on crystal export | `spin_basis="local"` or `"solver"` |
+| `axes` on `add_orbit` | `local_axes` |
+| `hkl`, `angstrom` on a model or cell | `hkl_basis`, `angstrom_per_unit` |
+| `values` on `add_exchange` | `coefficients` |
+| `a, b, shift` or `i, j, index` on bonds | `i, j, shift` |
+| `temperature`, `build` | `kbt`, `build_dir` |
+| `mu`, `mf_tol`, `mf_iter` | `initial_shift`, `quartic_tol`, `quartic_max_iter` |
+| `order_iter`, `ew_lambda`, `ew_cutoff` | `order_max_iter`, `ewald_lambda`, `ewald_cutoff` |
+| `window`, `method` on measurements | `momentum_window`, `momentum_sampling` |
+| `at`, `band`, `bands` on measurements | `energy_bin_at`, `energy_window`, `energy_windows` |
+| `sigma` on measurements and plots | `energy_sigma` |
+| `q`, `bins` on `powder` | `q_range`, `q_bins` |
+| `angle` on `direct` | `two_theta_range_deg` |
+| `calc.modes(q)` | `calc.harmonic_modes(q)` |
+| `quasiparticles(q).bare`, `cut.modes()` | `quasiparticles(q).reference_energies`, `cut.reference_energies()` |
+| `cut.magnetic()` | `cut.projected_tensor()` |
+| `cut.bands`, `view.band(i)` | `cut.energy_windows`, `view.energy_window(i)` |
+| `one`, `pair`, `pair_correction`, `fraction` | `boson_mean`, `boson_pair`, `boson_pair_correction`, `longitudinal_fraction` |
+
+`bands` on a Berry or thermal Hall calculation still selects magnon branches.
+`frame="hkl"` still selects conventional reciprocal coordinates.

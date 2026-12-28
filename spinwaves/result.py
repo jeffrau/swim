@@ -10,6 +10,7 @@ import h5py
 import numpy as np
 
 from ._archive import convert
+from ._keywords import aliases
 from .neutrons import factor, polarized, projected, unit_q
 from .plot import view
 
@@ -71,6 +72,7 @@ class result:
                 self.model.setdefault("broadening", "legacy")
                 if "settings" in self.source:
                     self.source["settings"].setdefault("broadening", self.model["broadening"])
+            self.bands = self.edges if self.source.get("bands") is not None else None
             self.nraw = f.attrs.get("nw_raw")
             self.legacy = schema == "spin-waves/1"
             self.averaged = bool(f.attrs.get("averaged", self.kind == "powder"))
@@ -119,8 +121,9 @@ class result:
 
     def summary(self):
         size = self.path.getbuffer().nbytes if isinstance(self.path, BytesIO) else self.path.stat().st_size
-        return dict(kind=self.kind, shape=self.shape, energy=(float(self.edges[0]), float(self.edges[-1])),
-                    bins=len(self.edges)-1, keep=self.source["keep"], elapsed_s=self.elapsed,
+        return dict(kind=self.kind, shape=self.shape, energy=(float(self.edges.min()), float(self.edges.max())),
+                    bins=len(self.bands) if self.bands is not None else len(self.edges)-1,
+                    keep=self.source["keep"], elapsed_s=self.elapsed,
                     size_mib=size / 2**20)
 
     def save(self, path):
@@ -129,9 +132,14 @@ class result:
         publish(self.path, path, copy=True)
 
     @property
+    def energy_windows(self):
+        """Bounds of stacked integrated maps, in the requested order."""
+        return self.bands
+
+    @property
     def energy(self):
         """Bin centers. For a band integral use edges for the two bounds."""
-        if self.source.get("band"):
+        if self.source.get("band") or self.bands is not None:
             raise ValueError("A band integral has no energy axis. Use edges for its bounds.")
         return (self.edges[1:] + self.edges[:-1]) / 2
 
@@ -175,7 +183,7 @@ class result:
                 raise ValueError("Unknown archive supersampling. Supply supersample on ZIP import.")
             data *= self.native
         if not self.legacy and scale == "native":
-            if self.source["band"]:
+            if self.source["band"] or self.bands is not None:
                 raise ValueError("A band integral has no native spectrum")
             data /= self.native
         return data
@@ -186,8 +194,8 @@ class result:
 
     def _view(self, data, edges=None):
         return view(self._shape(data), self.axes, self.kind,
-                    None if self.single else (self.edges if edges is None else edges),
-                    self.labels, self.aspect)
+                    None if self.single or self.bands is not None else (self.edges if edges is None else edges),
+                    self.labels, self.aspect, self.bands)
 
     def _spin(self, part, row, scale):
         if "sites" not in self.available:
@@ -201,7 +209,7 @@ class result:
 
     def tensor(self, part=None, *, row=None, scale=None):
         if self.averaged:
-            raise ValueError("Use magnetic() for a projected window average")
+            raise ValueError("Use projected_tensor() for a projected window average")
         return self._shape(self._spin(part, row, scale), row)
 
     def _direction(self, row=None):
@@ -217,15 +225,19 @@ class result:
             return self._part("magnetic", part, row, scale)
         return projected(self._spin(part, row, scale), self._direction(row)[..., None, :])
 
-    def magnetic(self, part=None, *, row=None, scale=None):
+    def projected_tensor(self, part=None, *, row=None, scale=None):
+        """Neutron tensor P S P, projected at each momentum before averaging."""
         return self._shape(self._magnetic(part, row, scale), row)
 
-    def intensity(self, part=None, *, scale=None, form_factor=None, angstrom=None):
+    magnetic = projected_tensor
+
+    @aliases(angstrom="angstrom_per_unit")
+    def intensity(self, part=None, *, scale=None, form_factor=None, angstrom_per_unit=None):
         data = self._part("intensity", part, None, scale)
         if form_factor is not None:
             if self.averaged or self.source.get("form_factor"):
                 raise ValueError("Apply form factors once, before averaging")
-            length = self.source.get("angstrom") if angstrom is None else angstrom
+            length = self.source.get("angstrom") if angstrom_per_unit is None else angstrom_per_unit
             if length is None or not 0 < length < np.inf:
                 raise ValueError("Provide the length unit in angstroms")
             radius = np.linalg.norm(self.array("q"), axis=-1)/length
@@ -265,7 +277,14 @@ class result:
         n = self.array("drawn")[:, None]
         counts = self.array("accepted")
         coverage = np.divide(counts, n, out=np.zeros_like(counts, dtype=float), where=n > 0)
-        if self.single and coverage.shape[1] > 1:
+        if "accepted_bins" in self.available:
+            edges = self.array("solver_edges")
+            bins = self.array("accepted_bins")
+            lo, hi = np.atleast_2d(self.edges).T
+            overlap = np.minimum(edges[bins+1], hi[:,None]) - np.maximum(edges[bins], lo[:,None])
+            overlap = np.maximum(overlap, 0.)
+            coverage = coverage @ (overlap / overlap.sum(axis=1, keepdims=True)).T
+        elif self.single and coverage.shape[1] > 1:
             edges = self.array("solver_edges")
             lo, hi = self.edges
             width = np.minimum(edges[1:], hi) - np.maximum(edges[:-1], lo)
@@ -278,19 +297,25 @@ class result:
     def dos(self):
         return self._view(self.array("dos"), self.array("dos_edges"))
 
-    def modes(self):
+    def reference_energies(self):
+        """Path energies of the harmonic or converged quartic reference Hamiltonian."""
         if self.kind != "path":
             raise ValueError("Use array('en0') for individual mode energies")
         return view(self.array("en0"), self.axes, "modes", None)
 
-    def integrate(self, lo, hi, **kwargs):
-        return self.intensity(scale="density").integrate(lo, hi, **kwargs)
+    modes = reference_energies
 
-    def image(self, sigma=0):
-        return self.intensity().image(sigma)
+    @aliases(sigma="energy_sigma")
+    def integrate(self, lo, hi, *, energy_sigma=0):
+        return self.intensity(scale="density").integrate(lo, hi, energy_sigma=energy_sigma)
 
-    def plot(self, ax=None, **kwargs):
-        return self.intensity().plot(ax=ax, **kwargs)
+    @aliases(sigma="energy_sigma")
+    def image(self, energy_sigma=0):
+        return self.intensity().image(energy_sigma)
+
+    @aliases(sigma="energy_sigma")
+    def plot(self, ax=None, *, energy_sigma=0, **kwargs):
+        return self.intensity().plot(ax=ax, energy_sigma=energy_sigma, **kwargs)
 
 
 def average(results, weights=None):
@@ -308,10 +333,10 @@ def average(results, weights=None):
            or r.source["keep"] == "sites" or r.nraw != first.nraw for r in results):
         raise ValueError("Use matching tensor or channel results with the same sampling conventions")
     keys = ("omega_edges", "q", "iq", "approach", "solver_edges", "eligible", "drawn",
-            "target", "accepted", "q_edges", "counts", "sample_domain",
+            "target", "accepted", "accepted_bins", "q_edges", "counts", "sample_domain",
             "domain_eligible", "domain_drawn", "domain_accepted")
     for r in results[1:]:
-        for k in ("at", "band", "form_factor", "instrument", "angstrom", "hkl", "window", "grid"):
+        for k in ("at", "band", "bands", "sigma", "form_factor", "instrument", "angstrom", "hkl", "window", "grid"):
             if r.source.get(k) != first.source.get(k):
                 raise ValueError(f"Mismatched domain setting {k}")
         for k in ("l1", "l2", "l3", "b1", "b2", "b3", "del", "temperature", "statistics", "broadening"):

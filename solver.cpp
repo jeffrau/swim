@@ -1,6 +1,7 @@
 #include <swim/solver.hpp>
 #include <bubbles.hpp>
 #include "thermal.hpp"
+#include <cstdint>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
@@ -501,17 +502,99 @@ self_energies solver::self_energy(grid indices, const vector<double> &frequencie
   return {batch.mp(k, z), batch.mm(k, z)};
 }
 
+energy_selection::energy_selection(double lo, double hi, int total, int nraw,
+                                   const vector<int> &take, const matd &fractions)
+    : bins(int(take.size())), outputs(int(fractions.rows())) {
+  if (total < 2 || nraw < total || !(hi > lo && std::isfinite(hi-lo)) ||
+      take.empty() || take.size() > size_t(total) ||
+      fractions.rows() > std::numeric_limits<int>::max() ||
+      (outputs && (fractions.cols() != bins || !fractions.allFinite())))
+    throw std::invalid_argument("Invalid energy selection or band fractions.");
+  // Sample i belongs to floor(i * total / nraw). Use the exact integer
+  // inverse even for isolated bins and nonintegral supersampling ratios.
+  const double step = (hi-lo)/nraw;
+  auto first = [&](std::int64_t b) { return (b*nraw + total-1)/total; };
+  if (outputs) weights.resize(bins);
+  for (int j = 0; j < bins; ++j) {
+    const int b = take[j];
+    if (b < 0 || b >= total || (j && b <= take[j-1]))
+      throw std::invalid_argument("Select distinct increasing bin indices.");
+    for (auto i = first(b); i < first(b+1); ++i) {
+      samples.push_back(lo + step*double(i));
+      targets.push_back(j);
+    }
+    for (int r = 0; r < outputs; ++r)
+      if (fractions(r,j) != 0.) weights[j].emplace_back(r, step*fractions(r,j));
+  }
+}
+
+vector<mat> energy_selection::integrate(const vector<mat> &values) const {
+  if (!outputs || values.size() != samples.size())
+    throw std::invalid_argument("Missing weights or mismatched frequency count.");
+  const auto &first = values.front();
+  vector<mat> out(outputs, mat::Zero(first.rows(),first.cols()));
+  mat sum(first.rows(),first.cols());
+  for (size_t i = 0; i < samples.size();) {
+    const int j = targets[i];
+    sum.setZero();
+    // Preserve the original within-bin addition order.
+    do {
+      if (values[i].rows() != first.rows() || values[i].cols() != first.cols())
+        throw std::invalid_argument("Inconsistent matrix dimensions in band integral.");
+      sum += values[i++];
+    } while (i < samples.size() && targets[i] == j);
+    for (const auto &[band, scale] : weights[j])
+      out[band] += scale * sum;
+  }
+  return out;
+}
+
+band_response solver::bands(grid indices, const energy_selection &cut, double delta) {
+  if (!cut.bands() || !(delta > 0. && std::isfinite(delta)))
+    throw std::invalid_argument("Supply band fractions and positive broadening.");
+  auto &sw = data->sw;
+  if (!data->linear && data->temperature == 0. && !sw.observation_window) {
+    if (!data->batch) prepare(data->direction);
+    auto &batch = *data->batch;
+    if (!batch.mixed()) {
+      thread_scope scope(sw.num_threads);
+      const int k = data->index(indices);
+      batch.prepare_cut(k, cut.frequencies(), delta);
+      auto [tt,ll,tl] = batch.integrated(k, cut, delta);
+      return {std::move(tt), std::move(ll), std::move(tl)};
+    }
+  }
+  // Keep the thermal and window projections and both ordered mixed
+  // products at their original frequencies before taking weighted sums.
+  const auto s = sample(indices, cut.frequencies(), delta);
+  return {cut.integrate(s.tt), cut.integrate(s.ll), cut.integrate(s.tl)};
+}
+
 spectrum solver::point(grid indices, double lo, double hi, int samples, double delta,
                        int diagnostic_bins) {
   if (samples < 2 || !(hi > lo && std::isfinite(hi - lo)) ||
       !(delta > 0 && std::isfinite(delta)) || diagnostic_bins < 0 ||
       diagnostic_bins == 1 || diagnostic_bins > samples)
     throw std::invalid_argument("Invalid frequency grid or broadening.");
+  return evaluate(indices, linspace(lo, hi, samples), delta, false, diagnostic_bins, lo, hi);
+}
+
+spectrum solver::sample(grid indices, vector<double> frequencies, double delta) {
+  if (!(delta > 0 && std::isfinite(delta)) || frequencies.empty() ||
+      frequencies.size() > size_t(std::numeric_limits<int>::max()) / 2 ||
+      !std::all_of(frequencies.begin(), frequencies.end(), [](double w) { return std::isfinite(w); }))
+    throw std::invalid_argument("Supply finite frequencies and positive broadening.");
+  return evaluate(indices, std::move(frequencies), delta, true, 0, 0., 0.);
+}
+
+spectrum solver::evaluate(grid indices, vector<double> frequencies, double delta,
+                          bool selected, int diagnostic_bins, double lo, double hi) {
+  const int samples = int(frequencies.size());
   auto &sw = data->sw;
   thread_scope scope(sw.num_threads);
   spectrum result;
   result.q = data->momentum(indices, false);
-  result.frequencies = linspace(lo, hi, samples);
+  result.frequencies = std::move(frequencies);
   if (data->linear) {
     tie(result.energies, result.tt) = sw.linear_spectrum(
         data->momentum(indices, true), data->direction, result.frequencies, delta, data->temperature);
@@ -528,9 +611,13 @@ spectrum solver::point(grid indices, double lo, double hi, int samples, double d
   if (!data->batch) prepare(data->direction);
   auto &batch = *data->batch;
   const int k = data->index(indices);
-  batch.prepare_sweep(k, samples, delta);
   result.energies = sw.tE[k];
-  result.edges = sw.two_magnon_edges(k);
+  if (selected) {
+    batch.prepare_cut(k, result.frequencies, delta);
+  } else {
+    batch.prepare_sweep(k, samples, delta);
+    result.edges = sw.two_magnon_edges(k);
+  }
   if (diagnostic_bins) {
     result.dos = sw.two_magnon_dos(k, linspace(lo, hi, diagnostic_bins));
     if (data->quartic()) result.shifts.resize(sw.ns);

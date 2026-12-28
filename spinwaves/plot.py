@@ -4,6 +4,8 @@ from typing import NamedTuple
 
 import numpy as np
 
+from ._keywords import aliases
+
 
 class panel(NamedTuple):
     data: np.ma.MaskedArray
@@ -75,6 +77,20 @@ class view:
     labels: list | None = None
     aspect: float | str = "auto"
 
+    bands: np.ndarray | None = None
+
+    @property
+    def energy_windows(self):
+        return self.bands
+
+    def energy_window(self, index):
+        """Return the integrated map for one of the requested energy windows."""
+        if self.bands is None or not isinstance(index, (int, np.integer)):
+            raise ValueError("Select an energy window by index from a stack")
+        return view(self.values[..., index], self.axes, self.kind, None, self.labels, self.aspect)
+
+    band = energy_window
+
     def _smooth(self, sigma):
         if not sigma:
             return self.values
@@ -86,12 +102,13 @@ class view:
                                    axis=-1, mode="constant")
         return np.where(valid, values, np.nan)
 
-    def integrate(self, lo, hi, *, sigma=0):
+    @aliases(sigma="energy_sigma")
+    def integrate(self, lo, hi, *, energy_sigma=0):
         if self.edges is None or not self.edges[0] <= lo < hi <= self.edges[-1]:
             raise ValueError("Integration needs bounds inside the spectrum")
         width = np.minimum(self.edges[1:], hi) - np.maximum(self.edges[:-1], lo)
         use = width > 0
-        data = self._smooth(sigma)[..., use]
+        data = self._smooth(energy_sigma)[..., use]
         integral = np.nansum(data * width[use], axis=-1)
         integral = np.where(np.isfinite(data).any(axis=-1), integral, np.nan)
         return view(integral, self.axes, self.kind, None, self.labels, self.aspect)
@@ -105,10 +122,13 @@ class view:
             raise ValueError(f"No unique slice at {key}={value}")
         data = self.values.take(pos[0], axis=list(self.axes).index(key))
         axes = {k:v for k,v in self.axes.items() if k != key}
-        return view(data, axes, "plane", self.edges)
+        return view(data, axes, "plane", self.edges, bands=self.bands)
 
-    def image(self, sigma=0):
-        data = np.ma.masked_invalid(self._smooth(sigma).T)
+    @aliases(sigma="energy_sigma")
+    def image(self, energy_sigma=0):
+        if self.bands is not None:
+            raise ValueError("Use .energy_window(index) to select an integrated map")
+        data = np.ma.masked_invalid(self._smooth(energy_sigma).T)
         if data.ndim != 2 or self.kind not in ("plane", "powder", "path"):
             raise ValueError("Select a cut or plane before making an image")
         if self.kind == "plane":
@@ -123,10 +143,13 @@ class view:
         return image(data, edges, self.edges, "Momentum path", "Energy",
                      _panels(x, self.edges, data), self.axes.get("ticks"), self.labels)
 
-    def plot(self, ax=None, *, sigma=0, **kwargs):
+    @aliases(sigma="energy_sigma")
+    def plot(self, ax=None, *, energy_sigma=0, **kwargs):
+        if self.bands is not None:
+            raise ValueError("Use .energy_window(index) to select an integrated map")
         ax = _axes(ax)
         if self.kind == "point" and self.edges is not None:
-            ax.stairs(self._smooth(sigma), self.edges, baseline=None, **kwargs)
+            ax.stairs(self._smooth(energy_sigma), self.edges, baseline=None, **kwargs)
             ax.set_xlabel("Energy")
         elif self.kind == "modes":
             ax.plot(self.axes["x"], self.values, **kwargs)
@@ -136,7 +159,7 @@ class view:
             else:
                 ax.stairs(self.values, self.axes["q_edges"], baseline=None, **kwargs)
         else:
-            self.image(sigma).plot(ax, **kwargs)
+            self.image(energy_sigma).plot(ax, **kwargs)
         return ax
 
 

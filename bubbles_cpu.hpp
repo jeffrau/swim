@@ -15,6 +15,7 @@ public:
           diagram_set diagrams = diagram_set::full);
   ~CpuSums();
   void prepare(int k, size_t count, double delta);
+  bool prepare_cut(int k, const std::vector<double> &ws, double delta);
   int moment_bins() const;
   bool add(Channel channel, int k, const vector<complex> &ws, vector<mat> &out);
 };

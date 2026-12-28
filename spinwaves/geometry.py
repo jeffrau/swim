@@ -6,6 +6,7 @@ import math
 
 import numpy as np
 
+from ._keywords import aliases
 from .native import _array
 from .shells import shells
 
@@ -42,11 +43,13 @@ def volume(*, h, k, l, frame="hkl", approach=None):
     return dict(kind="volume", h=h, k=k, l=l, frame=frame, approach=approach)
 
 
-def powder(*, q, bins):
-    lo, hi = q
-    if not 0 < lo < hi < math.inf or type(bins) is not int or bins <= 0:
+@aliases(q="q_range", bins="q_bins")
+def powder(*, q_range, q_bins):
+    """Radial shells in inverse angstroms."""
+    lo, hi = q_range
+    if not 0 < lo < hi < math.inf or type(q_bins) is not int or q_bins <= 0:
         raise ValueError("Use positive shell limits in inverse angstroms and a positive bin count")
-    return dict(kind="powder", q=q, bins=bins)
+    return dict(kind="powder", q=q_range, bins=q_bins)
 
 
 def box(*directions, axes=None, half_width=None):
@@ -197,7 +200,7 @@ def resolve(calc, g, window, method, *, steps=()):
     step = steps[0] if steps else calc.step
     if method != "exact":
         if not isinstance(method, dict):
-            raise ValueError("Use method='exact' or sample(n, seed)")
+            raise ValueError("Use momentum_sampling='exact' or sw.sample(n, seed)")
         method = sample(**method)
     if kind == "powder":
         if window or calc.dipolar or calc.info["dim"] != 3:

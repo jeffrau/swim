@@ -1,13 +1,73 @@
 """Candidate spatial symmetries of the Hamiltonian, before choosing its ordered domain."""
 from collections import defaultdict
+from dataclasses import dataclass
 
 import numpy as np
 
 from ._spectra import indices
 
 
-def rotations(info, *, order=None, tolerance=1e-7):
-    """Hamiltonian point operations or representatives modulo the order stabilizer."""
+@dataclass(frozen=True, eq=False)
+class domain:
+    """A spatial domain with unit spins in the local frames of its magnetic cell."""
+    rotation: np.ndarray
+    translation: np.ndarray
+    cell: object
+    order: np.ndarray
+
+    @property
+    def moments(self):
+        """Cartesian moment vectors per unit spin, in the order of cell.sites."""
+        return np.einsum("nij,nj->ni", self.cell.frames, self.order)
+
+
+def rotations(info, *, order=None, cell=None, tolerance=1e-7):
+    """Find point operations, or the distinct ordered domains if a cell is requested."""
+    from .symmetry import _explicit
+    try:
+        model = _explicit(info, order)
+    except ImportError:
+        return _reference_rotations(info, order=order, cell=cell, tolerance=tolerance)
+    result = model.domain_orbit(tolerance)
+    operations = result.operations
+    if order is None:
+        return np.asarray([m.rotation for m in operations])
+    reps = result.representatives
+    if cell is None:
+        return np.asarray([operations[i].rotation for i in reps])
+    a = np.asarray(indices(info, "a"))
+    inv = np.linalg.inv(a)
+    frames = np.asarray(info["frames"])
+
+    def close(x, y):
+        return np.allclose(x, y, rtol=0., atol=tolerance)
+
+    def orientation(i):
+        op = operations[i]
+        r, shift = op.rotation.copy(), op.translation.copy()
+        target = np.asarray([s.site for s in op.sites])
+        spin = np.asarray(op.spin)
+        directions = np.einsum("nij,nj->ni", spin, order)
+        # Keep the input site indexing when the magnetic lattice maps to itself.
+        # Otherwise several images can coincide modulo the *old* translations.
+        vectors = cell.vectors @ r.T
+        transform = vectors @ inv
+        if close(r, np.eye(3)):
+            oriented, directions = cell, order.copy()
+        elif close(transform, transform.round()) and len(np.unique(target)) == len(frames):
+            oriented = cell
+            directions = directions[np.argsort(target)]
+        else:
+            oriented = type(cell)(vectors, sites=cell.sites @ r.T + shift,
+                                  frames=frames[target], angstrom=cell.angstrom, hkl=cell.hkl)
+        for x in (r, shift, directions):
+            x.setflags(write=False)
+        return domain(r, shift, oriented, directions)
+
+    return tuple(orientation(i) for i in reps)
+
+
+def _reference_rotations(info, *, order=None, cell=None, tolerance=1e-7):
     import spglib
 
     a = np.asarray(indices(info, "a"))
@@ -53,48 +113,57 @@ def rotations(info, *, order=None, tolerance=1e-7):
         target = distances.argmin(axis=1)
         rows = np.arange(len(images))
         if np.any(distances[rows, target] > tolerance):
-            return False
+            return None
         offset = shift[rows, target].astype(np.int64)
         spin = np.linalg.solve(frames[target], axial @ frames[source])
         if (not close(spin @ spin.transpose(0, 2, 1), np.eye(3))
                 or not close(np.linalg.det(spin), 1)
                 or not close((spin @ field[source, :, None])[..., 0], field[target])):
-            return False
+            return None
         if ordered and not close((spin @ order[source, :, None])[..., 0], order[target]):
-            return False
+            return None
         for i, j, matrix in edges:
             image = target[i], target[j], tuple(offset[j] - offset[i])
             if image not in bonds or not close(spin[i] @ matrix @ spin[j].T, bonds[image]):
-                return False
-        return True
+                return None
+        return target[:len(pos)].copy(), spin[:len(pos)].copy()
 
     def translation(t, ordered):
         t = t.copy()
         t[:dim] -= np.rint(t[:dim])
-        return np.linalg.norm(t @ a) <= tolerance or matches(coords + t, np.eye(3), ordered)
+        return (np.linalg.norm(t @ a) <= tolerance
+                or matches(coords + t, np.eye(3), ordered) is not None)
 
-    def preserves(r, ordered):
+    def mapping(r, ordered):
         transform = a @ r.T @ inv
         # Every image of a translated source cell follows from the reference
         # cell if each rotated translation generator preserves all decorations.
         if not all(translation(t, ordered) for t in transform[:dim]):
-            return False
+            return None
         images = (coords - pos[0]) @ transform
         axial = np.linalg.det(r) * r
-        return any(matches(images + anchor, axial, ordered) for anchor in pos)
+        for anchor in pos:
+            match = matches(images + anchor, axial, ordered)
+            if match is not None:
+                return (*match, (anchor - pos[0] @ transform) @ a)
 
-    valid = []
+    valid, mappings = [], []
     basis = primitive[0].T
     for r in basis @ ops["rotations"] @ np.linalg.inv(basis):
-        if not any(close(r, s) for s in valid) and preserves(r, False):
+        if any(close(r, s) for s in valid):
+            continue
+        match = mapping(r, False)
+        if match is not None:
             valid.append(r)
+            if cell is not None:
+                mappings.append(match)
     if order is None:
         return np.asarray(valid)
 
-    # Searching all allowed origins in preserves() identifies orders related
+    # Searching all allowed origins in mapping() identifies orders related
     # by a chemical translation. Two operations give the same orientation
     # exactly when their relative operation lies in this stabilizer.
-    stabilizer = np.asarray([r for r in valid if preserves(r, True)])
+    stabilizer = np.asarray([r for r in valid if mapping(r, True) is not None])
 
     def equivalent(a, b):
         return np.any(np.all(np.abs(stabilizer - a.T @ b) <= tolerance, axis=(1, 2)))
@@ -107,10 +176,33 @@ def rotations(info, *, order=None, tolerance=1e-7):
                 tuple(r.round(8).flat))
 
     reps = []
-    for r in sorted(valid, key=preference):
-        if not any(equivalent(s, r) for s in reps):
-            reps.append(r)
-    return np.asarray(reps)
+    for i in sorted(range(len(valid)), key=lambda i: preference(valid[i])):
+        if not any(equivalent(valid[j], valid[i]) for j in reps):
+            reps.append(i)
+    if cell is None:
+        return np.asarray([valid[i] for i in reps])
+
+    def orientation(i):
+        r = valid[i]
+        target, spin, shift = mappings[i]
+        directions = np.einsum("nij,nj->ni", spin, order)
+        # Keep the input site indexing when the magnetic lattice maps to itself.
+        # Otherwise several images can coincide modulo the *old* translations.
+        vectors = cell.vectors @ r.T
+        transform = vectors @ inv
+        if close(r, np.eye(3)):
+            oriented, directions = cell, order.copy()
+        elif close(transform, transform.round()) and len(np.unique(target)) == len(pos):
+            oriented = cell
+            directions = directions[np.argsort(target)]
+        else:
+            oriented = type(cell)(vectors, sites=cell.sites @ r.T + shift,
+                                  frames=frames[target], angstrom=cell.angstrom, hkl=cell.hkl)
+        for x in (r, shift, directions):
+            x.setflags(write=False)
+        return domain(r, shift, oriented, directions)
+
+    return tuple(orientation(i) for i in reps)
 
 
 def preserves_grid(r, step):
@@ -118,11 +210,7 @@ def preserves_grid(r, step):
     return np.allclose(mapping, mapping.round(), rtol=0., atol=1.e-8)
 
 
-def domains(calc, matrices, weights):
-    if matrices is None:
-        if weights is not None:
-            raise ValueError("Supply domain rotations with the weights")
-        return np.eye(3)[None], np.ones(1)
+def _validated_rotations(calc, matrices):
     ops = calc.symmetries()
     rotations = []
     for r in matrices:
@@ -132,8 +220,64 @@ def domains(calc, matrices, weights):
         if match is None:
             raise ValueError("Domain operation does not preserve the sites, moment frames, fields and exchanges")
         rotations.append(match)
-    weights = np.ones(len(rotations)) if weights is None else np.asarray(weights, dtype=float)
-    if (weights.shape != (len(rotations),) or not np.isfinite(weights).all()
-            or (weights < 0).any() or not weights.sum() > 0):
-        raise ValueError("Supply nonnegative domain weights with a positive total")
-    return np.array(rotations), weights / weights.sum()
+    return np.asarray(rotations)
+
+
+def _selected_rotations(calc, selection):
+    if isinstance(selection, str):
+        if selection == "average":
+            return calc.domain_rotations()
+        raise ValueError('Use domains="average" or select members of calc.domains()')
+    try:
+        items = [selection] if isinstance(selection, domain) else list(selection)
+    except TypeError:
+        raise ValueError('Use domains="average" or select members of calc.domains()') from None
+    if not any(isinstance(item, domain) for item in items):
+        return _validated_rotations(calc, items)
+
+    # A selection can be shared between calculations of the same order, e.g.
+    # linear and interacting spectra. Always use this calculation's operations.
+    available = calc.domains()
+    selected = []
+    for item in items:
+        if not isinstance(item, domain):
+            raise ValueError("Use either domain objects or rotation matrices")
+        for candidate in available:
+            if (np.allclose(item.rotation, candidate.rotation, rtol=0, atol=1e-8)
+                    and item.order.shape == candidate.order.shape
+                    and np.allclose(item.order, candidate.order, rtol=0, atol=1e-7)):
+                selected.append(candidate.rotation)
+                break
+        else:
+            raise ValueError("Select domains of the current magnetic order from calc.domains()")
+    return np.asarray(selected)
+
+
+def select_domains(calc, domains, domain_populations, rotations, weights):
+    """Resolve the active spatial operations before intersecting the grids."""
+    legacy = rotations is not None or weights is not None
+    if legacy:
+        if domains is not None or domain_populations is not None:
+            raise ValueError("Use domains and domain_populations together, without rotations or weights")
+        if rotations is None:
+            raise ValueError("Supply domain rotations with the weights")
+        ops = _validated_rotations(calc, rotations)
+        domain_populations = weights
+    elif domains is None:
+        if domain_populations is not None:
+            raise ValueError("Specify domains with domain_populations")
+        return np.eye(3)[None], np.ones(1)
+    else:
+        ops = _selected_rotations(calc, domains)
+
+    populations = (np.ones(len(ops)) if domain_populations is None
+                   else np.asarray(domain_populations, dtype=float))
+    if (populations.shape != (len(ops),) or not np.isfinite(populations).all()
+            or (populations < 0).any() or not np.any(populations > 0)):
+        raise ValueError("Supply one nonnegative domain population per domain with a positive total")
+    # Previously zero-weight rotations still constrained the common path grid.
+    if not legacy:
+        active = populations > 0
+        ops, populations = ops[active], populations[active]
+    populations = populations / populations.max()
+    return ops, populations / populations.sum()

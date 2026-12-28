@@ -41,6 +41,29 @@ struct spectrum {
   vector<double> dos;
 };
 
+// Select bins of the original half-open grid. For integration each row of
+// fractions gives the fraction of each selected bin assigned to one band.
+// A resolution kernel may redistribute these fractions across nearby bins.
+class energy_selection {
+  vector<double> samples;
+  vector<int> targets;
+  vector<vector<pair<int,double>>> weights;
+  int bins, outputs;
+
+public:
+  energy_selection(double lo, double hi, int bins, int nraw, const vector<int> &take,
+                   const matd &fractions = {});
+  const vector<double> &frequencies() const { return samples; }
+  int bin(size_t i) const { return targets.at(i); }
+  int selected() const { return bins; }
+  int bands() const { return outputs; }
+  vector<mat> integrate(const vector<mat> &values) const;
+};
+
+struct band_response {
+  vector<mat> tt, ll, tl;
+};
+
 // All four terms are energies per magnetic cell.
 struct energy_terms {
   double classical, normal_ordering, zero_point, thermal;
@@ -95,6 +118,8 @@ class solver {
   spin_waves &transport_modes();
   double temperature() const;
   void prepare_grid(vec3 approach, bool quartic);
+  spectrum evaluate(grid indices, vector<double> frequencies, double delta,
+                    bool selected, int diagnostic_bins, double lo, double hi);
 
 public:
   solver(const heisenberg_model &model, const vector<vec3> &order, settings options);
@@ -132,6 +157,11 @@ public:
   matd thermal_hall_spectrum(const vector<int> &bands = {},
                             curvature_method method = curvature_method::velocity);
   vec3 thermal_hall(curvature_method method = curvature_method::velocity);
+  // Unbinned TT, LL and TL in the requested order. Skips continuum
+  // diagnostics (edges are zero, DOS and shifts are empty).
+  spectrum sample(grid indices, vector<double> frequencies, double delta);
+  // Integrated site tensors in the order of the weight rows.
+  band_response bands(grid indices, const energy_selection &cut, double delta);
   spectrum point(grid indices, double lo, double hi, int samples, double delta,
                  int diagnostic_bins = 0);
 };

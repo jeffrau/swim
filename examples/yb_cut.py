@@ -17,7 +17,7 @@ cell = sw.unit_cell(
     a3=[.5, .5, 0],
     sites=signs / 8,
     frames=axes @ np.diag([4.17, 4.17, 2.14]),
-    angstrom=10.026,
+    angstrom_per_unit=10.026,
 )
 model = sw.spin_model(cell, fields=np.zeros((4, 3)))
 
@@ -68,7 +68,7 @@ def main(out):
         limit = np.percentile(views[0].image(.02).data.compressed(), 98)
         for ax, data, name in zip(axes, views, names):
             # Use image.data and image.x_edges directly, or let image.plot do it.
-            image = data.image(sigma=.02)
+            image = data.image(energy_sigma=.02)
             image.plot(ax, cmap=cmap, vmin=-1e-10, vmax=limit)
             ax.set(title=name, xlabel="", ylabel="Energy (meV)")
             ax.title.set_fontsize(11)

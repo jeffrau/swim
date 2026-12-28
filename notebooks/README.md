@@ -1,8 +1,8 @@
 # Spin waves with Swim
 
 Open any notebook to read it with the figures in place. Each builds the
-model from scratch. Start with the square lattice for a first spectrum,
-or go straight to a material.
+model from [crystal symmetry](../docs/symmetry.md). Start with the square
+lattice for a first spectrum, or go straight to a material.
 
 | Notebook | Question | [Swim](https://jeffrau.github.io/swim/) example |
 | --- | --- | --- |
@@ -38,8 +38,8 @@ signs in the data. See the [stability notes](../docs/observation_window.md)
 for the triangular antiferromagnet and zero-field Yb₂Ti₂O₇.
 
 In **K₂IrCl₆**, the four entries of `order` give the type-III pattern
-in cubic axes (+z, +z, −z, −z). `calc.domain_rotations()` finds
-the three orientations. The neutron plots use `calc.run` with quartic
+in cubic axes (+z, +z, −z, −z). `calc.domains()` finds the three
+orientations. The neutron plots use `domains="average"` with quartic
 self-consistency. Swim averages the transverse response and
 longitudinal two-magnon continuum over the grid points in each
 experimental window, then weights the three domains equally.
@@ -67,8 +67,9 @@ spin-dynamics simulations to determine the intrinsic linewidth.
 
 Follow the [Python installation instructions](../spinwaves/README.md#installation)
 in a virtual environment. For Yb₂Ti₂O₇, build with `-Dswim_gsl=on`
-for minimization. Install `spglib` for domain discovery in K₂IrCl₆
-and the optional domain average in Yb₂Ti₂O₇.
+for minimization. All eight notebooks use the native symmetry module,
+which `spinwaves_python` builds by default. If you previously disabled
+it, configure with `-Dswim_symmetry=ON` and rebuild that target.
 From the repository root in the same environment, run
 
 ```sh
@@ -76,7 +77,11 @@ python3 -m pip install jupyterlab
 python3 -m jupyterlab notebooks
 ```
 
-Choose the kernel with Swim installed, then **Restart Kernel and Run
+If you already built the Python modules and want to run directly from
+this checkout without an editable install, start Jupyter from the
+repository root with `PYTHONPATH="$PWD" python3 -m jupyterlab notebooks`.
+
+Choose the kernel you built Swim with, then **Restart Kernel and Run
 All Cells**. You can edit and rerun the plotting cells without repeating
 the calculations. The [Python reference](../docs/python.md) describes
 the arrays, units and conventions.

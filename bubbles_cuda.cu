@@ -378,6 +378,42 @@ __device__ double2 warp_sum(double2 value) {
   return value;
 }
 
+// For a short cut each warp visits 256 poles in one packed row. Reuse
+// the residue for all selected energies and both sides of the real axis.
+template<int width>
+__global__ void cut_weights(Vertices v, int rows, const int3 *sites, int count,
+                            double spin, const double *omega, double delta, int nw,
+                            double2 *partial) {
+  const int row = blockIdx.y, lane = threadIdx.x % 32;
+  const int warp = blockIdx.x * (threads / 32) + threadIdx.x / 32;
+  const int stride = gridDim.x * (threads / 32);
+  const auto site = sites[row];
+  const bool reverse = site.x == channels - 1;
+  const auto channel = reverse ? Channel::Normal : Channel(site.x);
+  double2 x[width]{}, y[width]{};
+  for (int i = warp * tile + lane; i < min(count, (warp+1)*tile); i += 32) {
+    const auto r = residue_at(v, count, site.y, site.z, i, channel, reverse, spin);
+#pragma unroll
+    for (int j = 0; j < width; ++j) {
+      if (j >= nw) break;
+      const double d = v.e[i] - omega[j], inv = 1. / (d*d + delta*delta);
+      x[j] = x[j] + (d*inv)*r;
+      y[j] = y[j] + (delta*inv)*r;
+    }
+  }
+#pragma unroll
+  for (int j = 0; j < width; ++j) {
+    if (j >= nw) break;
+    x[j] = warp_sum(x[j]);
+    y[j] = warp_sum(y[j]);
+    if (!lane) {
+      const int offset = 2 * (j*rows + row);
+      partial[offset*stride + warp] = x[j];
+      partial[(offset+1)*stride + warp] = y[j];
+    }
+  }
+}
+
 // One warp per packed row. Chunks from consecutive sort windows run in
 // stream order, with a fixed tree within a chunk and no atomic additions.
 __global__ void collect_zero(const double2 *partial, int count, double2 *out) {
@@ -742,7 +778,12 @@ struct Device::Impl {
   diagram_set diagrams = diagram_set::full;
   double temperature = 0.;
   bool classical = false;
-  Buffer<double> energies, e, weight, occupation;
+  Buffer<double> energies, e, weight, occupation, cut_frequencies;
+  std::vector<double> cut_grid;
+  std::vector<Complex> cut_values;
+  double cut_delta = 0.;
+  std::vector<Complex> cut_series(Channel channel, bool opposite,
+                                  const std::vector<Complex> &ws) const;
   size_t pole_count() const {
     return (temperature > 0. && diagrams != diagram_set::density ? 4 : 2) * branch;
   }
@@ -781,6 +822,7 @@ struct Device::Impl {
 void Device::Impl::prepare_moments(double requested) {
   solver_profile::Timer profile;
   MomentProfile kernels;
+  cut_grid.clear();
   bins = 0;
   zero.clear();
   radius = requested;
@@ -1160,12 +1202,112 @@ void Device::select(int k, int mk, const std::vector<int> &pairs) {
   b.bins = 0;
   b.zero.clear();
   b.radius = 0.;
+  b.cut_grid.clear();
   b.host_pairs = pairs;
   b.pairs.upload(pairs.data(), pairs.size() / 4);
   b.k = k;
   b.mk = mk;
   b.branch = (pairs.size() / 4) * b.n * b.n;
   b.cached = size_t(-1);
+}
+
+bool Device::prepare_cut(int k, const std::vector<double> &ws, double delta) {
+  auto &b = *impl;
+  if (b.direct || b.temperature != 0. || ws.empty() || ws.size() > 4)
+    return false;
+  if (b.bins && b.radius == delta * .25) return true;
+  const int n = b.n, nw = int(ws.size());
+  // Keep row indices and the y launch dimension in range. Larger cells
+  // use the normal row-windowed sum.
+  if (size_t(n)*n*channels > 65535) return false;
+  b.layout.init(n, b.diagrams);
+  const int rows = b.layout.count, outputs = 2 * rows * nw;
+  constexpr int warps = threads / 32;
+  // Bound each leg array at 16 MiB and partial sums at 32 MiB. Stream
+  // consecutive pole ranges into the same output in fixed order.
+  constexpr size_t budget = size_t(1) << 20;
+  const size_t total = b.pole_count();
+  const int cap = int(std::min({total, budget/n, (2*budget/outputs/warps)*warps*tile}));
+  if (!cap) return false;
+  const int span = warps*tile;
+  b.cut_grid.clear();
+  b.bins = 0;
+  b.radius = 0.;
+  b.cached = size_t(-1);
+  auto omega = ws;
+  if (k != b.k)
+    for (auto &w : omega) w = -w;
+  b.cut_frequencies.upload(omega.data(), nw);
+  if (!ll_only(b.diagrams)) {
+    b.l.reserve(cap*n);
+    b.r.reserve(cap*n);
+  }
+  b.d.reserve(cap*n);
+  b.e.reserve(cap);
+  b.weight.reserve(cap);
+  b.partial.reserve(size_t(outputs) * ((cap+span-1)/span) * warps);
+  b.result.reserve(outputs);
+  check(cudaMemset(b.result.data, 0, outputs*sizeof(double2)), "clear cut sums");
+  const Tables tables{n, b.energies.data, b.x.data, b.y.data, b.j.data,
+                      b.occupation.data, 0., false, b.diagrams, false};
+  Vertices v{b.e.data, b.weight.data, b.l.data, b.r.data, b.d.data};
+  for (size_t start = 0; start < total; start += cap) {
+    const int count = int(std::min(size_t(cap), total-start));
+    const int blocks = (count+span-1)/span;
+    vertices<<<dim3((count+threads-1)/threads, n), threads>>>(
+        tables, b.k, b.mk, b.pairs.data, b.branch, start, count, 1./b.nk, v);
+    check(cudaGetLastError(), "cut vertices");
+    if (nw == 1)
+      cut_weights<1><<<dim3(blocks, rows), threads>>>(
+          v, rows, b.layout.sites.data, count, b.spin, b.cut_frequencies.data, delta, nw, b.partial.data);
+    else
+      cut_weights<4><<<dim3(blocks, rows), threads>>>(
+          v, rows, b.layout.sites.data, count, b.spin, b.cut_frequencies.data, delta, nw, b.partial.data);
+    check(cudaGetLastError(), "cut weights");
+    collect_zero<<<outputs,32>>>(b.partial.data, blocks*warps, b.result.data);
+    check(cudaGetLastError(), "collect cut sums");
+  }
+  b.cut_values.resize(outputs);
+  check(cudaMemcpy(b.cut_values.data(), b.result.data, outputs*sizeof(Complex),
+                   cudaMemcpyDeviceToHost), "download cut sums");
+  b.cut_delta = delta;
+  b.cut_grid = std::move(omega);
+  return true;
+}
+
+std::vector<Complex> Device::Impl::cut_series(Channel channel, bool opposite,
+                                              const std::vector<Complex> &ws) const {
+  const size_t nw = cut_grid.size();
+  if (ws.size() != nw && ws.size() != 2*nw) return {};
+  auto matches = [&](bool reverse) {
+    for (size_t i = 0; i < ws.size(); ++i)
+      if (std::abs(ws[i].real()) != cut_delta ||
+          cut_grid[i % nw] != (reverse ? ws[i].imag() : -ws[i].imag()))
+        return false;
+    return true;
+  };
+  // At a self-inverse k the second Nambu block still requests -omega.
+  if (!matches(opposite)) {
+    if (k != mk || !matches(!opposite)) return {};
+    opposite = !opposite;
+  }
+  residue_map map(channel, opposite);
+  std::vector<Complex> out(size_t(n)*n*ws.size());
+  for (int a = 0; a < n; ++a)
+    for (int j = 0; j < n; ++j) {
+      const int index = layout.host_lookup[map.index(a,j,n)];
+      for (size_t i = 0; i < ws.size(); ++i) {
+        const int row = (i%nw)*layout.count + (index < 0 ? ~index : index);
+        auto x = cut_values[2*row], y = cut_values[2*row+1];
+        if (map.conjugate != (index < 0)) {
+          x = std::conj(x);
+          y = std::conj(y);
+        }
+        const double sign = (opposite != (ws[i].real() < 0.)) ? -1. : 1.;
+        out[(a*n+j)*ws.size()+i] = x + Complex(-sign*y.imag(), sign*y.real());
+      }
+    }
+  return out;
 }
 
 std::vector<Complex> Device::sum(Channel channel, int k,
@@ -1175,6 +1317,10 @@ std::vector<Complex> Device::sum(Channel channel, int k,
   const bool opposite = k != b.k;
   const bool is_static = b.temperature > 0. && !ws.empty() &&
       std::all_of(ws.begin(), ws.end(), [](Complex z) { return z == Complex{}; });
+  if (!b.cut_grid.empty()) {
+    auto result = b.cut_series(channel, opposite, ws);
+    if (!result.empty()) return result;
+  }
   if (is_static && b.bins)
     return b.static_series(channel, opposite, ws.size());
   auto accelerated = b.series(channel, opposite, ws);

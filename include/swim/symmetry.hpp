@@ -1,0 +1,168 @@
+#pragma once
+#include <Eigen/Core>
+#include <map>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+// A model-building library. It requires no solver state or momentum grid.
+// Direct vectors and local triads are rows. Operations act on columns.
+namespace swim::symmetry {
+using vector = Eigen::Vector3d;
+using index = Eigen::Vector3i;
+using matrix = Eigen::Matrix3d;
+using parameters = std::map<std::string,double>;
+
+struct error : std::invalid_argument {
+  std::string field;
+  int item;
+  error(std::string field, std::string message, int item=-1)
+    : std::invalid_argument(message), field(field), item(item) {}
+};
+struct doublet {
+  std::string key, label;
+  bool kramers;
+  vector parity;
+  std::vector<matrix> operations, rotations;
+};
+struct wyckoff {
+  int multiplicity;
+  std::string letter, coordinates, site_symmetry, point_group;
+  matrix linear, axes;
+  vector constant;
+  std::vector<doublet> doublets;
+  vector representative(const vector &xyz) const { return linear*xyz+constant; }
+};
+struct group {
+  int dimension, number, hall;
+  std::string setting, hm, centering, system;
+  matrix primitive;
+  int centering_count;
+  std::vector<std::string> parameters;
+  std::vector<wyckoff> positions;
+  const wyckoff &position(const std::string &letter) const;
+};
+const group &catalogue(int dimension, int number);
+
+struct setting {
+  matrix orientation = matrix::Identity();
+  vector origin = vector::Zero();
+  bool acute = false;
+};
+struct member {
+  int site;
+  index shift = index::Zero();
+};
+struct seed {
+  std::string letter;
+  vector xyz = vector::Zero();
+  std::string doublet;
+  std::optional<matrix> axes;
+  std::vector<member> members;
+};
+struct site {
+  int orbit;
+  vector position;
+  index offset;
+  matrix axes = matrix::Identity();
+  matrix time = -matrix::Identity();
+  bool pseudo = false;
+};
+struct operation {
+  matrix w, r;
+  vector t;
+  std::vector<member> sites;
+  std::vector<matrix> spin;
+};
+struct bond {
+  int a, b;
+  index shift;
+  bond reversed() const { return {b,a,-shift}; }
+};
+enum class spin_basis { solver, local };
+enum class tensor_form { standard, cartesian, spherical };
+// Rows (+,-,z), columns (-,+,z), with S+ = Sx + i Sy.
+Eigen::Matrix3cd spherical(const matrix &j);
+matrix cartesian(const Eigen::Matrix3cd &j);
+struct tensor_basis {
+  std::vector<std::string> labels;
+  std::vector<matrix> tensors;
+  matrix evaluate(const std::vector<double> &values) const;
+  std::vector<double> project(const matrix &tensor) const;
+  std::vector<double> coefficients(const parameters &named) const;
+  // Select independent entries of left * tensor * right.transpose().
+  // The returned tensors still act in the original coordinates.
+  tensor_basis components(tensor_form form, const matrix &left=matrix::Identity(),
+                          const matrix &right=matrix::Identity()) const;
+};
+// All nine components, including antisymmetric exchange, without a crystal.
+tensor_basis exchange_basis(tensor_form form=tensor_form::cartesian,
+                            const matrix &left=matrix::Identity(),const matrix &right=matrix::Identity());
+struct image {
+  bond link;
+  matrix left, right;
+  matrix transform(const matrix &j) const { return left*j*right.transpose(); }
+};
+struct bond_orbit {
+  tensor_basis basis;
+  std::vector<image> members;
+  std::vector<int> member_index;
+  std::vector<bool> reversed;
+  std::vector<matrix> evaluate(const std::vector<double> &values) const;
+};
+struct crystal {
+  int dimension, number;
+  matrix vectors, conventional, from_conventional, spin_axes;
+  setting frame;
+  std::vector<operation> operations;
+  std::vector<site> sites;
+  std::vector<seed> orbits;
+  crystal(int dimension, int number, const parameters &params={}, const setting &frame={},
+          const matrix &spin_axes=matrix::Identity());
+  const group &info() const { return catalogue(dimension,number); }
+  std::vector<site> expand(const seed &orbit) const;
+  void set_orbits(const std::vector<seed> &seeds);
+  bond_orbit exchange(const bond &ref,spin_basis axes=spin_basis::solver,
+                      tensor_form form=tensor_form::standard) const;
+  tensor_basis moment(int ref,spin_basis axes=spin_basis::solver,
+                      tensor_form form=tensor_form::standard) const;
+  // Return the full site frames mapping solver spin components to lab moments.
+  std::vector<matrix> moments(const std::vector<std::vector<double>> &coefficients,
+                              spin_basis axes=spin_basis::solver,
+                              tensor_form form=tensor_form::standard) const;
+  std::vector<seed> identify(const std::vector<vector> &positions) const;
+};
+
+struct interaction { bond link; matrix tensor; };
+struct hamiltonian {
+  int dimension;
+  matrix vectors;
+  std::vector<vector> positions;
+  std::vector<matrix> frames;
+  std::vector<vector> fields, order;
+  // Directed exchanges, including reverse edges. Repeated entries add.
+  std::vector<interaction> exchanges;
+  std::vector<matrix> time;
+  std::vector<operation> declared;
+  void add_exchange(const bond &link,const matrix &j);
+};
+struct mapping {
+  matrix rotation;
+  vector translation;
+  std::vector<member> sites;
+  std::vector<matrix> spin;
+  bool fixed, opposite;
+};
+struct orbit {
+  std::vector<mapping> operations;
+  std::vector<int> representatives;
+  std::vector<vector> translations;
+  matrix chemical_vectors;
+  bool zero_field;
+};
+orbit domain_orbit(const hamiltonian &model,double tolerance=1.e-7);
+bool preserves(const hamiltonian &model,const matrix &rotation,double tolerance=1.e-7);
+crystal recover(const hamiltonian &model,const matrix &spin_axes=matrix::Identity(),
+                double tolerance=1.e-8);
+}

@@ -1,11 +1,11 @@
 # Classical spin waves at finite temperature
 
-Set `statistics="classical"` and pass a positive `temperature` in exchange energy units.
+Set `statistics="classical"` and pass a positive `kbt` in exchange energy units.
 The temperature is $\tau=k_B T$. Set `spin` to the length of the classical spin.
 The default remains `statistics="quantum"`. Statistics and the choice of approximation
 are independent on both CPU and CUDA.
 
-Increasing `temperature` alone keeps the quantum terms in a quantum
+Increasing `kbt` alone keeps the quantum terms in a quantum
 calculation. Classical statistics evaluate the limiting expressions
 directly, even at small k_B T. The ordered-state expansion requires a
 spin reduction small compared with the spin length.
@@ -34,7 +34,7 @@ import swim as sw
 cell = sw.unit_cell(a1=[1, 0, 0], sites=[[0, 0, 0]])
 model = sw.spin_model(cell, fields=[[0, 0, .7]], order=[[0, 0, 1]])
 calc = sw.calculation(
-    model, spin=.5, grid=4, statistics="classical", temperature=.07,
+    model, spin=.5, grid=4, statistics="classical", kbt=.07,
     energy=(-1., 1.), bins=200, delta=.01,
 )
 cut = calc.run(sw.point([.25, 0, 0]))
@@ -69,20 +69,20 @@ import swim as sw
 from examples.classical_compass import compass_model
 
 calc = sw.calculation(
-    compass_model(), spin=1., grid=40, temperature=.016, statistics="classical",
-    self_consistent="quartic", solver=dict(mu=.1, mf_tol=1.e-12),
+    compass_model(), spin=1., grid=40, kbt=.016, statistics="classical",
+    self_consistent="quartic", solver=dict(initial_shift=.1, quartic_tol=1.e-12),
 )
 gap = calc.quasiparticles([0, 0, 0]).energies[0]  # 0.30758332
 moment = calc.site_averages().longitudinal[0]     # 0.99689920
 ```
 
-The bare zone-center mode has zero energy. The initial diagonal shift `mu`
+The bare zone-center mode has zero energy. The initial diagonal shift `initial_shift`
 makes the first covariance finite. The target self-energy contains no such
 shift. The calculation keeps all $40^2$ periodic momenta, including the zone
 center, with `pinning=0`. The gap comes from the thermal quartic terms.
 The cubic vertex vanishes for this order.
 
-Use `quasiparticles()` for the converged energies. Both `modes()` and
+Use `quasiparticles()` for the converged energies. Both `harmonic_modes()` and
 `thermodynamics()` use the bare harmonic Hamiltonian. An exact zero mode
 makes the bare thermal covariance divergent. Swim leaves the choice of
 physical pinning to the caller.

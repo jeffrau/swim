@@ -15,3 +15,5 @@ def __getattr__(name):
     if name in ("unit_cell", "spin_model", "model"):
         return getattr(_models(), "spin_model" if name == "model" else name)
     raise AttributeError(name)
+
+from .symmetry import space_group, layer_group

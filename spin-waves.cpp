@@ -1,5 +1,6 @@
 #include "spin-waves.hpp"
 #include "bubbles.hpp"
+#include <swim/solver.hpp>
 #include "thermal.hpp"
 #include "solver_profile.hpp"
 #include "two_magnon.hpp"
@@ -881,19 +882,42 @@ bubbles::Parts bubbles::Batch::parts(int k, const vector<double> &ws,
   return assemble(k, ws, delta, spectral);
 }
 
+bubbles::Parts bubbles::Batch::integrated(int k, const swim::energy_selection &cut,
+                                          double delta) {
+  if (mixed() || temperature != 0. || sw.observation_window)
+    throw std::logic_error("This response requires integration after spectral assembly.");
+  return assemble(k, cut.frequencies(), delta, true, nullptr, &cut);
+}
+
 bubbles::Parts bubbles::Batch::assemble(int k, const vector<double> &ws,
                                         double delta, bool spectral,
-                                        const vector<double> *widths) {
-  const int n = sw.ns, nw = ws.size();
+                                        const vector<double> *widths,
+                                        const swim::energy_selection *cut) {
+  const int n = sw.ns, nw = cut ? cut->bands() : int(ws.size());
   solver_profile::Timer profile;
   // In a number-conserving vacuum with no cubic interaction the upper
   // block contains exactly the creation poles. No contour integral is needed.
   const bool creation_only = spectral && sw.observation_window && diagrams == diagram_set::vacuum;
-  const auto resp = response(k, ws, delta, widths);
+  auto resp = response(k, ws, delta, widths);
   profile.split("response.mixed_ll");
   vector<mat> advanced;
-  const auto gr = green(k, ws, delta, spectral ? &advanced : nullptr, widths);
+  auto gr = green(k, ws, delta, spectral ? &advanced : nullptr, widths);
   profile.split("response.green");
+  if (cut) {
+    // The inverse must be evaluated at every energy. The spin rotations
+    // and operator corrections are linear and independent of energy.
+    for (size_t i = 0; i < ws.size(); ++i) {
+      if (ws[i] < 0.) {
+        gr[i].setZero();
+        resp.ll[i].setZero();
+      } else {
+        gr[i] -= advanced[i];
+        resp.ll[i] -= resp.ll[i].adjoint().eval();
+      }
+    }
+    gr = cut->integrate(gr);
+    resp.ll = cut->integrate(resp.ll);
+  }
   vector<mat> tt(nw), ll(nw), tl(nw);
   // Rotate the three local axes once per site. As in the original output,
   // the basis-position phases are applied downstream by the file reader.
@@ -911,7 +935,7 @@ bubbles::Parts bubbles::Batch::assemble(int k, const vector<double> &ws,
     tt[i] = mat::Zero(3 * n, 3 * n);
     ll[i] = mat::Zero(3 * n, 3 * n);
     tl[i] = mat::Zero(3 * n, 3 * n);
-    if (spectral && !creation_only && ws[i] < 0.)
+    if (!cut && spectral && !creation_only && ws[i] < 0.)
       continue;
     // F stacks the PP and PM mixed vertices. Include the site-diagonal
     // tadpoles before multiplying so the internal site sum is done once,
@@ -938,7 +962,7 @@ bubbles::Parts bubbles::Batch::assemble(int k, const vector<double> &ws,
       }
     }
     mat g = gr[i], d = resp.ll[i];
-    if (spectral) {
+    if (spectral && !cut) {
       g -= advanced[i];
       if (creation_only) g.bottomRightCorner(n,n).setZero();
       // The density residue is D D^dagger at each real pole.

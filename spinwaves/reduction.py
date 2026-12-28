@@ -13,30 +13,27 @@ class reduction:
         self.job, self.f = job, f
         self.rows, self.count = 0, job.count
         c, g = job.calc, job.g
-        edges = job.energy_edges
-        self.en = (edges[:-1] + edges[1:]) / 2
-        self.step = (c.edges[-1] - c.edges[0]) / c.nraw
+        self.en = job.centers
+        self.scale = ((c.edges[-1] - c.edges[0]) / c.nraw) / job.bin_width
         self.n = len(g.drawn)
-        self.nc = len(self.en)
-        self.nw = 1 if job.band else self.nc
+        self.nc, self.nw = len(self.en), job.nw
         self.ns = len(c.info["sites"])
         self.multi = job.average or len(job.weights) > 1
         self.measure_error = (job.method != "exact" and len(job.weights) == 1
-                              and not (job.band and job.instrument))
-        if job.band:
-            lo, hi = job.band
-            self.width = np.minimum(edges[1:], hi) - np.maximum(edges[:-1], lo)
-        self.preintegrate = job.band is not None and job.instrument is None
-        self.work_nw = 1 if self.preintegrate else self.nc
+                              and not (job.integrated and job.instrument))
+        self.preintegrate = job.integrated and job.instrument is None
+        self.work_nw = self.nw if self.preintegrate else self.nc
         self.kind = "magnetic" if job.average else "tensor"
-        f.attrs.update(shape=g.shape, averaged=job.average, scale="integral" if job.band else "density")
-        f["omega_edges"] = job.band if job.band else edges
+        f.attrs.update(shape=g.shape, averaged=job.average, scale="integral" if job.integrated else "density")
+        f["omega_edges"] = job.energy_edges
+        if job.integrated and job.instrument:
+            f["accepted_bins"] = job.bin_indices
         f["solver_edges"] = c.edges
         f.attrs.update(parts="tt ll tl", q_units="radians / model length", energy_units="model",
-                       components="Cartesian", normalization="per output energy unit" if not job.band
+                       components="Cartesian", normalization="per output energy unit" if not job.integrated
                        else "energy integral", sampling="exact" if job.method == "exact"
                        else "uniform without replacement",
-                       projector="at each physical Q", internal_spacing=self.step)
+                       projector="at each physical Q", internal_spacing=(c.edges[-1]-c.edges[0])/c.nraw)
         if g.kind != "powder":
             f["q"] = g.centers
             f["approach"] = g.directions
@@ -56,8 +53,8 @@ class reduction:
         axes = f.create_group("axes", track_order=True)
         for k, v in g.axes.items():
             axes[k] = v
-        if not job.average and len(job.weights) == 1 and job.band is None and job.at is None:
-            f["dos_edges"] = np.linspace(edges[0], edges[-2], self.nc+1)
+        if not job.average and len(job.weights) == 1 and not job.integrated and job.at is None:
+            f["dos_edges"] = np.linspace(c.edges[0], c.edges[-2], self.nc+1)
             for key in MODES:
                 f.create_dataset(key, (self.n,) if key.startswith("en2") else (self.n, self.ns),
                                  "f8", fillvalue=np.nan)
@@ -108,9 +105,6 @@ class reduction:
             self.domain_counts = counts
             self.accepted[:] = counts.sum(axis=0)
             present = counts[job.weights > 0] > 0
-            if job.band:
-                # Integrate each domain over its own kinematically allowed bins.
-                present = present.any(axis=-1, keepdims=True)
             self.complete = np.all(present, axis=0)
             f["domain_accepted"] = counts
 
@@ -119,12 +113,16 @@ class reduction:
         c = job.calc
         if not np.isfinite(raw).all() or not np.isfinite(dos).all():
             raise ValueError(f"Nonfinite spectrum at {k}")
-        raw = raw[:, job.selection] * (self.step / np.diff(job.energy_edges))[None, :, None, None]
-        if self.preintegrate:
-            raw = np.einsum("cwab,w->cab", raw, self.width)[:, None]
+        if not self.preintegrate:
+            raw *= self.scale[None, :, None, None]
         f["point_ms"][self.rows] = point_ms
         if job.exact_powder:
             add_shells(self, k, raw, c.info["sites"])
+            self.rows += 1
+            return
+        if (self.multi and job.keep == "channels" and not job.instrument
+                and job.native_selection is not None and len(self.group[k]) > 1):
+            self._project_group(self.group[k], raw)
             self.rows += 1
             return
         for domain, sample in self.group[k]:
@@ -164,19 +162,56 @@ class reduction:
                     f[key][row] = modes[key]
         self.rows += 1
 
+    def _project_group(self, views, raw):
+        """Project one reduced solve into all its lifted zones and domains."""
+        job = self.job
+        sites = np.asarray(job.calc.info["sites"])
+        # Bound the number of simultaneous phase and projector matrices.
+        step = max(1, (1 << 16) // raw.shape[-1]**2)
+        for start in range(0, len(views), step):
+            block = views[start:start+step]
+            domain, sample = np.asarray(block).T
+            row = job.g.target[sample]
+            q = np.array([job.queries[d][s] for d, s in block]) @ job.calc.step
+            phase = np.exp(-1j * (q @ sites.T))
+            direction = np.einsum("qa,qab->qb", job.unit[sample], job.rotations[domain])
+            pol = np.eye(3) - direction[:,:,None] * direction[:,None,:]
+            proj = np.einsum("qi,qj,qab->qiajb", phase, phase.conj(), pol)
+            spectra = np.einsum("qij,cwij->qcw", proj.reshape(len(block), *raw.shape[-2:]), raw).imag
+            scale = job.weights[domain]
+            if job.factor:
+                scale *= self.ff[sample]
+            if self.domain_counts is not None:
+                scale /= self.domain_counts[domain, row, 0]
+            else:
+                np.add.at(self.accepted, row[domain == 0], 1)
+            spectra *= scale[:,None,None]
+            np.add.at(self.buffers["intensity"], row, spectra)
+            if self.measure_error:
+                np.add.at(self.squares, row, spectra.sum(axis=1)**2)
+
     def write(self, row, values):
         count = self.accepted[row] if self.domain_counts is None else self.complete[row]
+        job = self.job
+        integrate = job.integrated and not self.preintegrate
+        if integrate:
+            valid = count > 0
+            kernel = job._weights(valid)
+            usable = (job.overlap > 0) @ valid
+            if self.domain_counts is not None and not job.sigma:
+                # Preserve band= semantics. Each domain must contribute
+                # somewhere in this band, possibly at different energies.
+                present = self.domain_counts[job.weights > 0, row] > 0
+                usable = np.all(present @ (job.overlap > 0).T, axis=0)
+                count = np.ones_like(count)
         for key, data in values.items():
             if not np.isfinite(data).all():
                 raise ValueError(f"Nonfinite {key} at row {row}")
             denom = count.reshape((1, -1) + (1,) * (data.ndim-2))
             mean = np.divide(data, denom, out=np.full_like(data, np.nan), where=denom > 0)
-            if self.job.band and not self.preintegrate:
-                # Average over the allowed Q separately at every energy, then integrate.
-                if count.any():
-                    mean = np.einsum("cw...,w->c...", np.nan_to_num(mean), self.width)[:, None]
-                else:
-                    mean = mean[:, :1]
+            if integrate:
+                mean = np.einsum("cw...,tw->ct...", np.nan_to_num(mean), kernel)
+                mean[:, ~usable] = np.nan
             self.f[key][row] = mean
             if key == "intensity" and self.measure_error:
                 n = self.job.g.drawn[row]

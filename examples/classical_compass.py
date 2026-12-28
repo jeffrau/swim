@@ -21,8 +21,8 @@ def main():
     for t in (.008, .016, .024, .032, .040):
         # mu stabilizes the first iteration. The converged Hamiltonian is unpinned.
         calc = sw.calculation(
-            model, spin=1., grid=40, statistics="classical", temperature=t,
-            self_consistent="quartic", solver=dict(mu=.1, mf_tol=1.e-12),
+            model, spin=1., grid=40, statistics="classical", kbt=t,
+            self_consistent="quartic", solver=dict(initial_shift=.1, quartic_tol=1.e-12),
             threads=2, use_gpu=False,
         )
         gap = calc.quasiparticles([0, 0, 0]).energies[0]

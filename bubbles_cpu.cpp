@@ -310,7 +310,8 @@ struct CpuSums::Impl {
                                    2 + size_t(s.nk) * n * n / 4096))) {}
 
   void layout();
-  bool partition();
+  bool partition(size_t cut_bytes = 0);
+  bool cut(int q, const vector<double> &ws, double delta);
   void pack();
   template <int sites>
   void make_residues(int index, double *v, double &energy, complex *work) const;
@@ -353,7 +354,7 @@ void CpuSums::Impl::layout() {
 
 // Stable counting sort. Fixed, disjoint input ranges give exactly the same
 // pole order with one thread or many. Only the permutation survives the sort.
-bool CpuSums::Impl::partition() {
+bool CpuSums::Impl::partition(size_t cut_bytes) {
   pairs.clear();
   pairs.reserve(size_t(sw.nk) / 2 + 8);
   for (int q = 0; q < sw.nk; ++q) {
@@ -373,6 +374,8 @@ bool CpuSums::Impl::partition() {
                             size_t(threads) * block * stride * sizeof(double);
   if (base_bytes > budget)
     return false;
+  // A short sweep consumes the unsorted pairs in bounded blocks.
+  if (cut_bytes) return cut_bytes <= budget - base_bytes;
   double maximum = 0.;
 #pragma omp parallel for num_threads(threads) if (threads > 1)                 \
     reduction(max : maximum)
@@ -761,7 +764,7 @@ void CpuSums::Impl::prepare(int q, size_t count, double delta, int channel) {
   const double d = std::abs(delta);
   if (direct || !(d >= 1e-100 && d <= 1e100))
     return;
-  if ((width == d || (temperature > 0. && leaves && width < d)) && (q == k || (only == all && q == mk)) &&
+  if (leaves && (width == d || (temperature > 0. && width < d)) && (q == k || (only == all && q == mk)) &&
       (only == all || only == channel))
     return;
   // The innermost SIMD products index a block with signed ints.
@@ -861,6 +864,79 @@ void CpuSums::Impl::visit(const Node &b, double lo, double hi,
   multiply(len, stride, w, data.get() + size_t(b.offset) * stride, dst);
 }
 
+// Reuse every signed pair across all channels and all frequency tiles.
+// The final packed rows have exactly the layout used by evaluate().
+bool CpuSums::Impl::cut(int q, const vector<double> &ws, double delta) {
+  if (direct || temperature != 0. || ws.empty() || ws.size() > 12 ||
+      size_t(n)*n > size_t(std::numeric_limits<int>::max()) / (16*block))
+    return false;
+  if (leaves && only == all && (q == k || q == mk) && width == delta)
+    return true;
+  grid.clear();
+  zero.clear();
+  leaves = 0;
+  k = q;
+  mk = sw.ineg(k);
+  only = all;
+  width = delta;
+  layout();
+
+  const int count = int(ws.size()), tiles = (count + tile - 1) / tile;
+  const size_t pitch = size_t(tiles) * 2 * tile * stride;
+  // Keep the reduction independent of the worker count. Larger sums
+  // distribute additional blocks among the same partials.
+  constexpr int chunk = 8 * block;
+  const size_t capacity = (size_t(32) << 20) / (pitch * sizeof(double));
+  if (!capacity) return false;
+  const int chunks = int(std::min(capacity, (2*size_t(sw.nk)*n*n + chunk-1)/chunk));
+  if (!partition((chunks+1)*pitch*sizeof(double))) return false;
+  if (!legs) pack();
+  const int total = 2 * branch;
+  const int groups = std::min(chunks, (total + chunk - 1) / chunk);
+  vector<double> partial(size_t(groups) * pitch);
+#pragma omp parallel num_threads(threads) if (threads > 1 && groups > 1)
+  {
+    vector<double> scratch(size_t(block) * stride);
+    vector<complex> work(3*n);
+    double energies[block], weights[block * 2 * tile];
+#pragma omp for schedule(static)
+    for (int b = 0; b < groups; ++b) {
+      auto *dst = partial.data() + size_t(b) * pitch;
+      for (int begin = b*chunk; begin < total; begin += groups*chunk) {
+        for (int start = begin; start < std::min(begin+chunk, total); start += block) {
+          const int len = std::min(total-start, block);
+          for (int i = 0; i < len; ++i)
+            residues(start+i, scratch.data()+i*stride, energies[i], work.data());
+          for (int t = 0; t < tiles; ++t) {
+            for (int j = 0; j < tile; ++j) {
+              const double w = ws[std::min(count-1, t*tile+j)];
+              for (int i = 0; i < len; ++i) {
+                const double x = energies[i] - w, inv = 1. / (x*x + delta*delta);
+                weights[2*(tile*i+j)] = x*inv;
+                weights[2*(tile*i+j)+1] = delta*inv;
+              }
+            }
+            multiply(len, stride, weights, scratch.data(), dst + t*2*tile*stride);
+          }
+        }
+      }
+    }
+    for (int step = 1; step < groups; step *= 2) {
+#pragma omp for schedule(static)
+      for (int b = 0; b < groups-step; b += 2*step) {
+        auto *dst = partial.data() + size_t(b) * pitch;
+        const auto *src = dst + size_t(step) * pitch;
+#pragma omp simd
+        for (size_t j = 0; j < pitch; ++j) dst[j] += src[j];
+      }
+    }
+  }
+  values.assign(partial.begin(), partial.begin()+pitch);
+  grid.reserve(ws.size());
+  for (double w : ws) grid.emplace_back(delta, -w);
+  return true;
+}
+
 void CpuSums::Impl::evaluate(int count) {
   solver_profile::Timer profile;
   const int tiles = (count + tile - 1) / tile;
@@ -912,7 +988,7 @@ bool CpuSums::Impl::add(Channel channel, int q, const vector<complex> &ws,
   }
   if (!on_axis && (channel == Channel::Normal || channel == Channel::Anomalous))
     prepare(q, ws.size(), d, int(channel));
-  if (!leaves || width > d || (q != k && q != mk) ||
+  if ((!leaves && grid.empty()) || width > d || (q != k && q != mk) ||
       (only != all && (q != k || only != int(channel))))
     return false;
   size_t count = ws.size();
@@ -937,6 +1013,8 @@ bool CpuSums::Impl::add(Channel channel, int q, const vector<complex> &ws,
     if (k == mk && only == all && matches(true))
       reverse = true;
     else {
+      // Without a tree only the explicitly prepared frequencies exist.
+      if (!leaves) return false;
       grid.resize(count);
       for (size_t i = 0; i < count; ++i)
         grid[i] = {std::abs(ws[i].real()),
@@ -969,6 +1047,9 @@ CpuSums::CpuSums(spin_waves &s, double temperature, const vector<double> &occupa
 CpuSums::~CpuSums() = default;
 void CpuSums::prepare(int q, size_t count, double delta) {
   impl->prepare(q, count, delta, all);
+}
+bool CpuSums::prepare_cut(int k, const vector<double> &ws, double delta) {
+  return impl->cut(k, ws, delta);
 }
 int CpuSums::moment_bins() const { return impl->leaves; }
 bool CpuSums::add(Channel c, int q, const vector<complex> &ws,

@@ -3,7 +3,7 @@
 #include "spin-waves.hpp"
 #include <array>
 
-namespace swim { struct perturbative_data; }
+namespace swim { struct perturbative_data; class energy_selection; }
 namespace bubbles {
 class CpuSums;
 void apply_bond_identities(spin_waves &sw, const string &mode);
@@ -45,6 +45,7 @@ struct Batch : EqualTime {
   Batch &operator=(const Batch &) = delete;
   Device &device(int k);
   CpuSums &cpu();
+  void prepare_cut(int k, const vector<double> &ws, double delta);
   void prepare_sweep(int k, size_t count, double delta);
   vector<complex> one, pair;
   vector<double> density;
@@ -56,6 +57,7 @@ struct Batch : EqualTime {
                     vector<mat> *advanced = nullptr,
                     const vector<double> *widths = nullptr);
   vector<complex> shifts(int k, double delta);
+  Parts integrated(int k, const swim::energy_selection &cut, double delta);
   Parts parts(int k, const vector<double> &ws, double delta, bool spectral);
   Response response(int k, const vector<double> &ws, double delta,
                     const vector<double> *widths = nullptr);
@@ -63,7 +65,8 @@ struct Batch : EqualTime {
 private:
   void prepare_static(int k);
   Parts assemble(int k, const vector<double> &ws, double delta, bool spectral,
-                 const vector<double> *widths = nullptr);
+                 const vector<double> *widths = nullptr,
+                 const swim::energy_selection *cut = nullptr);
   Parts thermal_parts(int k, const vector<double> &ws, double delta);
   Parts window_parts(int k, const vector<double> &ws, double delta);
   vector<std::pair<double,double>> bose_nodes;

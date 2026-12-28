@@ -62,6 +62,7 @@ public:
          bool classical = false);
   ~Device();
   bool contains(int k) const;
+  bool prepare_cut(int k, const std::vector<double> &ws, double delta);
   int moment_bins() const;
   // Each entry contains q, p, -q, -p for an unordered pair with q+p=k.
   void select(int k, int mk, const std::vector<int> &pairs);

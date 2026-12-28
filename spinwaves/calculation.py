@@ -14,8 +14,9 @@ import time
 import h5py
 import numpy as np
 
+from ._keywords import aliases
 from ._spectra import indices
-from .domains import domains, preserves_grid, rotations
+from .domains import preserves_grid, rotations, select_domains
 from .geometry import point, resolve, _exact, _centers
 from .native import backend, models, describe, grid_size, _array
 from .neutrons import factor, unit_q
@@ -36,6 +37,11 @@ class mode_shifts(NamedTuple):
     energies: np.ndarray
     linewidths: np.ndarray
     shifts: np.ndarray
+
+    @property
+    def reference_energies(self):
+        """Energies before on-shell shifts, already self-consistent in quartic mode."""
+        return self.bare
 
 
 class self_energies(NamedTuple):
@@ -64,6 +70,10 @@ class site_data(NamedTuple):
     spin: np.ndarray
     moment: np.ndarray
 
+    longitudinal_fraction = property(lambda self: self.fraction)
+    boson_mean = property(lambda self: self.one)
+    boson_pair = property(lambda self: self.pair)
+
 
 class perturbative_data(NamedTuple):
     magnitude: np.ndarray
@@ -77,6 +87,10 @@ class perturbative_data(NamedTuple):
     anomalous: np.ndarray | None
     normal_correction: np.ndarray | None
     anomalous_correction: np.ndarray | None
+
+    boson_mean = property(lambda self: self.one)
+    boson_pair = property(lambda self: self.pair)
+    boson_pair_correction = property(lambda self: self.pair_correction)
 
 
 class mode_data(NamedTuple):
@@ -99,19 +113,29 @@ class mode_data(NamedTuple):
                 np.einsum("...i,...bij,...j->...b", v, w, v)).real
 
 
+# Translate only at the Python boundary. The solver and saved recipes keep
+# their existing keys, including those needed to replay older measurements.
+_solver_keys = dict(initial_shift="mu", quartic_tol="mf_tol", quartic_max_iter="mf_iter",
+                    order_max_iter="order_iter", ewald_cutoff="ew_cutoff", ewald_lambda="ew_lambda")
+_measurement_keywords = aliases(window="momentum_window", method="momentum_sampling",
+                                at="energy_bin_at", band="energy_window", bands="energy_windows",
+                                sigma="energy_sigma")
+
+
 class calculation:
     """Spin waves with quantum (default) or classical statistics.
 
-    Use statistics="classical" with positive temperature in energy units
+    Use statistics="classical" with positive kbt in energy units
     for equipartition. The spin parameter gives the classical spin length.
     At zero temperature broadening="window" applies the Lorentzian to
     positive transitions. The default "legacy" clips after broadening.
     Both use the same thermal response at positive temperature.
     """
 
+    @aliases(temperature="kbt", build="build_dir")
     def __init__(self, model, *, grid=32, spin=0.5, order="ansatz", energy=(0., 2.),
                  bins=1024, delta=0.001, supersample=2, threads=8, use_gpu=None,
-                 build=None, dipolar=False, pinning=0., solver=None, temperature=0.,
+                 build_dir=None, dipolar=False, pinning=0., solver=None, kbt=0.,
                  diagrams="auto", linear=False, self_consistent=None, statistics="quantum",
                  broadening="legacy"):
         if not isinstance(model, models().spin_model):
@@ -123,21 +147,21 @@ class calculation:
         if self_consistent is not None and (self_consistent != "quartic" or linear
                                             or diagrams == "number_conserving"):
             raise ValueError("Use self_consistent='quartic' with linear=False and auto or full diagrams")
-        if isinstance(temperature, (bool, np.bool_)) or not math.isfinite(temperature) or temperature < 0:
-            raise ValueError("Temperature must be finite and nonnegative")
+        if isinstance(kbt, (bool, np.bool_)) or not math.isfinite(kbt) or kbt < 0:
+            raise ValueError("Temperature kbt must be finite and nonnegative")
         if broadening not in ("legacy", "window"):
             raise ValueError("Use broadening='legacy' or 'window'")
         if statistics not in ("quantum", "classical"):
             raise ValueError("Use statistics='quantum' or 'classical'")
-        if statistics == "classical" and not temperature:
-            raise ValueError("Classical spin waves require a positive temperature")
+        if statistics == "classical" and not kbt:
+            raise ValueError("Classical spin waves require a positive temperature (kbt)")
         self._model = model.copy()
         if not isinstance(order, str):
             self._model.order = order
             order = "ansatz"
         if not len(self._model.order) and order != "minimize":
             raise ValueError("Supply an order array with one unit vector per site")
-        self._backend, self.use_gpu = backend(build, use_gpu)
+        self._backend, self.use_gpu = backend(build_dir, use_gpu)
         self.info = describe(self._model, self.use_gpu)
         self.grid = grid_size(grid, self.info["dim"])
         self.angstrom = model.angstrom
@@ -163,18 +187,21 @@ class calculation:
                     ew_lambda=math.sqrt(np.pi / volume))
         if self_consistent:
             opts.update(mu=0., mixing=.5, mf_tol=1.e-8, mf_iter=1000, quartic_sum="auto")
-        for key, value in (solver or {}).items():
+        for name, value in (solver or {}).items():
+            key = _solver_keys.get(name, name)
+            if key != name and key in solver:
+                raise TypeError(f"Supply either {name} or {key}, not both")
             if key not in opts:
-                raise ValueError(f"Unsupported native solver option {key}")
+                raise ValueError(f"Unsupported native solver option {name}")
             if key == "quartic_sum":
                 if value not in ("auto", "fft", "direct"):
                     raise ValueError("Use quartic_sum='auto', 'fft' or 'direct'")
             elif type(opts[key]) is int:
                 if type(value) is not int or not 0 < value < 2**31:
-                    raise ValueError(f"Invalid {key}")
+                    raise ValueError(f"Invalid {name}")
             elif (isinstance(value, (bool, np.bool_)) or not math.isfinite(value)
                   or (key != "mu" and value <= 0) or (key == "mixing" and value > 1)):
-                raise ValueError(f"Invalid {key}")
+                raise ValueError(f"Invalid {name}")
             opts[key] = value
         self.settings = dict(spin=spin, order=order, energy=(lo, hi), bins=bins, delta=delta,
                              supersample=supersample, threads=threads, pinning=pinning,
@@ -186,14 +213,27 @@ class calculation:
         self.settings["broadening"] = self.header["broadening"] = broadening
         if statistics != "quantum":
             self.settings["statistics"] = self.header["statistics"] = statistics
-        if temperature:
-            self.settings["temperature"] = self.header["temperature"] = float(temperature)
+        if kbt:
+            self.settings["temperature"] = self.header["temperature"] = float(kbt)
         if linear:
             self.settings["linear"] = self.header["linear"] = True
         if self_consistent:
             self.settings["self_consistent"] = self.header["self_consistent"] = self_consistent
         self._state = None
         self._lock = Lock()
+
+    @property
+    def kbt(self):
+        """Thermal energy in the same units as exchange."""
+        return self.settings.get("temperature", 0.)
+
+    @property
+    def hkl_basis(self):
+        return self.hkl
+
+    @property
+    def angstrom_per_unit(self):
+        return self.angstrom
 
     def _get_state(self):
         with self._lock:
@@ -233,7 +273,7 @@ class calculation:
     def convergence(self, *, approach=None):
         """Solve the quartic fixed point and return the unmixed residuals in energy units.
 
-        Set mu (initial shift only), mixing, mf_tol and mf_iter in solver.
+        Set initial_shift, mixing, quartic_tol and quartic_max_iter in solver.
         quartic_sum='auto' chooses FFT for Ewald and bonds for finite exchange.
         Use 'direct' for the reference momentum sum or 'fft' to force FFTs.
         An unstable iterate or exhausted iteration budget raises RuntimeError.
@@ -294,7 +334,7 @@ class calculation:
             v = np.broadcast_to(v, p.shape)
         return p, v, shape
 
-    def modes(self, q, *, frame="hkl", approach=None):
+    def harmonic_modes(self, q, *, frame="hkl", approach=None):
         """Continuous bare harmonic modes. Rows of (x,y) have unit bosonic norm.
 
         Weights include site frames, basis phases and either Bose or
@@ -305,6 +345,8 @@ class calculation:
         columns = zip(*(solve(k, d) for k, d in zip(p, v)))
         arrays = [np.stack(c).reshape(shape + np.shape(c[0])) for c in columns]
         return mode_data(p.reshape(shape + (3,)), v.reshape(shape + (3,)), *arrays)
+
+    modes = harmonic_modes
 
     def harmonic_structure_factor(self, q, *, frame="hkl", approach=None):
         """Connected equal-time one-magnon tensor, summed over both signs of energy.
@@ -352,7 +394,7 @@ class calculation:
     def quasiparticles(self, q, *, frame="hkl", approach=None):
         """Reference and on-shell energies, half widths and complex shifts, band last.
 
-        For quartic self-consistency the reference ('bare') is the converged
+        For quartic self-consistency the reference (reference_energies) is the converged
         quadratic Hamiltonian, with zero further shifts and widths.
         """
         return mode_shifts(*self._diagnostics(q, frame, approach, "quasiparticles"))
@@ -443,7 +485,7 @@ class calculation:
 
     def length(self):
         if self.angstrom is None:
-            raise ValueError("Specify angstrom, the physical length of one Cartesian model unit")
+            raise ValueError("Specify angstrom_per_unit, the physical length of one Cartesian model unit")
         return self.angstrom
 
     def symmetries(self, *, grid_compatible=False):
@@ -453,30 +495,61 @@ class calculation:
             return np.asarray([r for r in ops if preserves_grid(r, self.step)])
         return ops
 
-    def domain_rotations(self):
-        """One matrix per spatial orientation of the order, reference first.
+    def domains(self):
+        """Distinct spatial orientations of the prepared order, reference first.
 
-        Chemical translations are equivalent. Pass the returned matrices as
-        rotations to plan or run to include all these domains.
+        Each domain has a rotation, translation, magnetic cell, local order and
+        Cartesian moments per unit spin. Chemical translations count only once.
         """
+        return rotations(self.info, order=self.order, cell=self._model.cell)
+
+    def domain_rotations(self):
+        """Cartesian rotation matrices in the same order as domains()."""
         return rotations(self.info, order=self.order)
 
-    def plan(self, geometry, **options):
-        return plan(self, geometry, **options)
+    @_measurement_keywords
+    def plan(self, geometry, *, momentum_window=None, momentum_sampling="exact", keep=None,
+             energy_bin_at=None, energy_window=None, energy_windows=None, energy_sigma=0.,
+             form_factor=None, instrument=None, domains=None, domain_populations=None, **legacy):
+        """Plan a measurement. Choose one energy bin or integrate one or more windows.
 
-    def run(self, geometry, *, save=None, scratch=None, **options):
-        return self.plan(geometry, **options).run(save=save, scratch=scratch)
+        Use momentum_sampling="exact" or sw.sample(n, seed=...) for a momentum
+        window or powder shell. Set domains="average" to average the prepared order.
+        """
+        return plan(self, geometry, window=momentum_window, method=momentum_sampling, keep=keep,
+                    at=energy_bin_at, band=energy_window, bands=energy_windows, sigma=energy_sigma,
+                    form_factor=form_factor, instrument=instrument, domains=domains,
+                    domain_populations=domain_populations, **legacy)
+
+    @_measurement_keywords
+    def run(self, geometry, *, momentum_window=None, momentum_sampling="exact", keep=None,
+            energy_bin_at=None, energy_window=None, energy_windows=None, energy_sigma=0.,
+            form_factor=None, instrument=None, domains=None, domain_populations=None,
+            save=None, scratch=None, **legacy):
+        """Calculate a measurement with the same selections as plan().
+
+        energy_bin_at returns a bin density. energy_window integrates an interval.
+        energy_windows stacks integrals in input order. The optional energy_sigma
+        is a Gaussian standard deviation applied before integration.
+        """
+        job = self.plan(geometry, momentum_window=momentum_window, momentum_sampling=momentum_sampling,
+                        keep=keep, energy_bin_at=energy_bin_at, energy_window=energy_window,
+                        energy_windows=energy_windows, energy_sigma=energy_sigma, form_factor=form_factor,
+                        instrument=instrument, domains=domains, domain_populations=domain_populations,
+                        **legacy)
+        return job.run(save=save, scratch=scratch)
 
 
 class plan:
     def __init__(self, calc, geometry, *, window=None, method="exact", keep=None,
-                 at=None, band=None, form_factor=None, instrument=None,
-                 rotations=None, weights=None):
+                 at=None, band=None, bands=None, sigma=0., form_factor=None, instrument=None,
+                 domains=None, domain_populations=None, rotations=None, weights=None):
         self.calc = calc
         self.request = deepcopy(geometry)
         self.window, self.method = deepcopy(window), deepcopy(method)
-        self.rotations, self.weights = domains(calc, rotations, weights)
-        self.rotated_grid = rotations is not None and any(
+        selected = domains is not None or rotations is not None
+        self.rotations, self.weights = select_domains(calc, domains, domain_populations, rotations, weights)
+        self.rotated_grid = selected and any(
             not preserves_grid(r, calc.step) for r in self.rotations)
         steps = tuple(calc.step @ r.T for r in self.rotations) if self.rotated_grid else ()
         self.g = g = resolve(calc, geometry, window, method, steps=steps)
@@ -484,28 +557,12 @@ class plan:
         self.keep = keep or ("channels" if g.kind == "powder" else "tensor")
         if self.keep not in ("channels", "tensor", "sites") or (g.kind == "powder" and self.keep != "channels"):
             raise ValueError("Use channels for powder, channels/tensor/sites for individual Q")
-        if self.keep == "sites" and (self.average or rotations is not None):
+        if self.keep == "sites" and (self.average or selected):
             raise ValueError("Site diagnostics require individual Q and a single unrotated state")
         self.factor, self.instrument = factor(form_factor), instrument
         if self.factor or instrument:
             calc.length()
-        self.at, self.band = at, tuple(band) if band is not None else None
-        edges = calc.edges
-        if at is not None:
-            if band is not None or not edges[0] <= at < edges[-1]:
-                raise ValueError("Choose one energy inside [min, max) or a band")
-            i = np.searchsorted(edges, at, side="right") - 1
-            self.selection = slice(i, i+1)
-        elif band is not None:
-            lo, hi = band
-            if not edges[0] <= lo < hi <= edges[-1]:
-                raise ValueError("Band must lie within the energy range")
-            self.selection = slice(np.searchsorted(edges, lo, side="right") - 1,
-                                   np.searchsorted(edges, hi, side="left"))
-        else:
-            self.selection = slice(None)
-        self.energy_edges = edges[self.selection.start or 0:
-                                  self.selection.stop+1 if self.selection.stop else None]
+        self._energies(at, band, bands, sigma)
         self.exact_powder = g.kind == "powder" and method == "exact"
         if self.exact_powder:
             # Rotating each domain's grid with the domain leaves its complete
@@ -525,7 +582,7 @@ class plan:
         self.directions = g.directions[g.target]
         self.active = np.ones(len(self.q), dtype=bool)
         if instrument:
-            energy = (self.energy_edges[1:] + self.energy_edges[:-1]) / 2
+            energy = self.centers
             for first in range(0, len(self.q), 1024):
                 block = slice(first, first + 1024)
                 radius = np.linalg.norm(self.q[block], axis=1) / calc.length()
@@ -559,10 +616,97 @@ class plan:
         self.groups = groups
         self.count = sum(map(len, groups.values()))
 
+    momentum_window = property(lambda self: self.window)
+    momentum_sampling = property(lambda self: self.method)
+    energy_bin_at = property(lambda self: self.at)
+    energy_window = property(lambda self: self.band)
+    energy_windows = property(lambda self: self.bands)
+    energy_sigma = property(lambda self: self.sigma)
+
+    def _energies(self, at, band, bands, sigma):
+        c = self.calc
+        edges = c.edges
+        bins = len(edges)-1
+        if sum(x is not None for x in (at, band, bands)) > 1:
+            raise ValueError("Choose one of energy_bin_at, energy_window and energy_windows")
+        self.integrated = band is not None or bands is not None
+        if not np.isscalar(sigma) or not np.isfinite(sigma) or sigma < 0 or (sigma and not self.integrated):
+            raise ValueError("Use a nonnegative energy_sigma with energy_window or energy_windows")
+        self.sigma = float(sigma)
+        self.at, self.band, self.bands = at, None, None
+        self.selection = slice(None)
+        self.native_selection = None
+        if at is not None:
+            if not edges[0] <= at < edges[-1]:
+                raise ValueError("Choose one energy inside [min, max)")
+            i = np.searchsorted(edges, at, side="right") - 1
+            self.selection = slice(i, i+1)
+        elif self.integrated:
+            bounds = np.asarray([band] if band is not None else bands, dtype=float)
+            if (bounds.ndim != 2 or bounds.shape[1] != 2 or not len(bounds)
+                    or not np.isfinite(bounds).all() or np.any(bounds[:,0] >= bounds[:,1])
+                    or bounds.min() < edges[0] or bounds.max() > edges[-1]):
+                raise ValueError("Supply one or more increasing windows inside the energy range")
+            if band is not None:
+                self.band = tuple(bounds[0])
+            else:
+                self.bands = tuple(map(tuple, bounds))
+            lo, hi = bounds.T
+            width = np.minimum(edges[1:], hi[:,None]) - np.maximum(edges[:-1], lo[:,None])
+            width = np.maximum(width, 0.)
+            # The discrete zero-padded Gaussian is symmetric. Move it onto
+            # the integration weights before taking the union of their supports.
+            self.sigma_bins = self.sigma / (edges[1] - edges[0])
+            kernel = width
+            if self.sigma:
+                from scipy.ndimage import gaussian_filter1d
+                kernel = gaussian_filter1d(width, self.sigma_bins, axis=-1, mode="constant")
+            use = np.flatnonzero(kernel.any(axis=0))
+            self.selection = slice(use[0], use[-1]+1) if len(use) == use[-1]-use[0]+1 else use
+            self.overlap = width[:, self.selection]
+            self.kernel = kernel[:, self.selection]
+
+        self.bin_indices = np.arange(bins)[self.selection]
+        self.centers = (edges[:-1][self.selection] + edges[1:][self.selection]) / 2
+        self.bin_width = np.diff(edges)[self.selection]
+        self.nw = len(self.kernel) if self.integrated else len(self.centers)
+        if at is not None or self.integrated:
+            args = (edges[0], edges[-1], bins, c.nraw, self.bin_indices.tolist())
+            if self.integrated and self.instrument is None:
+                args += (self.kernel / self.bin_width,)
+            self.native_selection = c._backend.energy_selection(*args)
+        if self.integrated:
+            self.energy_edges = self.band if self.band is not None else self.bands
+        elif at is not None:
+            self.energy_edges = edges[i:i+2]
+        else:
+            self.energy_edges = edges
+
+    def _weights(self, valid):
+        # With a kinematic mask, smooth zero-filled data and discard missing
+        # output bins exactly as view.integrate does. Gaps in the union of
+        # requested bins must not bring distant intervals closer together.
+        if not self.sigma or valid.all():
+            return self.kernel
+        from scipy.ndimage import gaussian_filter1d
+        width = np.zeros((self.nw, len(self.calc.edges)-1))
+        width[:, self.selection] = self.overlap * valid
+        return gaussian_filter1d(width, self.sigma_bins, axis=-1, mode="constant")[:, self.selection]
+
+    @property
+    def domain_rotations(self):
+        """Active Cartesian domain rotations in measurement order."""
+        return self.rotations
+
+    @property
+    def domain_populations(self):
+        """Normalized populations in measurement order."""
+        return self.weights
+
     def summary(self):
         ns = len(self.calc.info["sites"])
         dim = {"channels": 0, "tensor": 3, "sites": 3*ns}[self.keep]
-        nw = 1 if self.band else len(self.energy_edges)-1
+        nw = self.nw
         q_chiral = self.window is not None and self.keep == "tensor"
         size = len(self.g.drawn) * 3 * nw * (8 + 16*dim**2 + 8*q_chiral)
         return dict(eligible=int(self.g.eligible.sum()), samples=int(self.g.drawn.sum()), solver_points=self.count,
@@ -571,8 +715,10 @@ class plan:
 
     def source(self):
         c = self.calc
-        return dict(interface="0.3.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
+        return dict(interface="0.4.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
                     at=self.at, band=self.band, rotations=self.rotations, weights=self.weights,
+                    **({"bands":self.bands} if self.bands is not None else {}),
+                    **({"sigma":self.sigma} if self.sigma else {}),
                     form_factor=asdict(self.factor) if self.factor else None,
                     instrument=asdict(self.instrument) if self.instrument else None,
                     hkl=c.hkl, angstrom=c.angstrom, grid=c.grid, cuda=c.use_gpu,
@@ -595,7 +741,8 @@ class plan:
         # that must be applied before integrating a band.
         size = self.summary()["response_bytes"]
         if self.average or len(self.weights) > 1:
-            size *= 1 + (len(self.energy_edges)-1 if self.band and self.instrument else 1)
+            work = len(self.centers) if self.instrument else self.nw
+            size += size // self.nw * work
         large = size > 128 * 2**20
         tmp = None
         if save is not None or large:
@@ -623,7 +770,7 @@ class plan:
                         t0 = time.perf_counter()
                         raw, dos, modes = state.solve(k, direction, c.edges[0], c.edges[-1],
                                                       len(c.edges)-1, c.nraw, c.settings["delta"],
-                                                      diagnostics)
+                                                      diagnostics, self.native_selection)
                         reducer.add(tuple(k), raw, dos, modes, 1000*(time.perf_counter()-t0))
                         del raw
                 reducer.finish()

@@ -14,7 +14,7 @@ def main():
     print("Approximation    Magnon energy    Longitudinal weight (4 to 7)")
     for linear in (True, False):
         calc = sw.calculation(
-            model, spin=1, grid=32, temperature=0.3, linear=linear,
+            model, spin=1, grid=32, kbt=0.3, linear=linear,
             energy=(-1, 8), bins=450, delta=0.02, threads=2,
         )
         modes = calc.quasiparticles(q)

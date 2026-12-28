@@ -38,15 +38,15 @@ def main(out, model, order):
     line = sw.path([(-2.5, -.5, 0), (.5, 2.5, 0)], count=49)
     # Half widths in cubic r.l.u., relative to every point along the path.
     window = sw.box(((-1, 1, 0), .2), ((0, 0, 1), .2))
-    kwargs = dict(window=window, form_factor="yb3+", instrument=sw.direct(ei=2.5))
-    jobs = {"preview": calc.plan(line, method=sw.sample(6, seed=57), **kwargs),
+    kwargs = dict(momentum_window=window, form_factor="yb3+", instrument=sw.direct(ei=2.5))
+    jobs = {"preview": calc.plan(line, momentum_sampling=sw.sample(6, seed=57), **kwargs),
             "exact": calc.plan(line, **kwargs)}
     for name, job in jobs.items():
         print(name, job.summary())
     results = sw.queue(jobs, out=out)
     for name, cut in results.items():
         print(name, cut.summary())
-    maps = [results[k].image(sigma=.023) for k in ("preview", "exact")]
+    maps = [results[k].image(energy_sigma=.023) for k in ("preview", "exact")]
     compare(*maps, out / "window.png")
     preview, exact = [m.data for m in maps]
     valid = ~(np.ma.getmaskarray(preview) | np.ma.getmaskarray(exact))

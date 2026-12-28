@@ -62,6 +62,193 @@ on an instance. The returned spectra own their arrays.
   density-of-states bins in `dos` and on-shell `shifts`.
 - `swim::solver::backend()` reports `cpu`, `cuda` or `wasm`.
 
+## Standalone crystal symmetry
+
+The C++17 library `swim::symmetry` builds crystals, constrains the
+exchange and moment tensors, and finds magnetic domains. It uses Eigen
+and the bundled crystallographic tables. You can build it independently
+of the spin-wave solver. The [symmetry guide](symmetry.md#use-the-library-from-c)
+includes a standalone C++ example with a non-Kramers doublet.
+
+```sh
+cmake -S symmetry -B build/symmetry-lib -DCMAKE_BUILD_TYPE=Release
+cmake --build build/symmetry-lib
+```
+
+In a CMake project, add the `symmetry` subdirectory and link your target
+to `swim::symmetry`. The full Swim build includes it by default. Setting
+`-Dswim_symmetry=OFF` there also disables the Python symmetry extension.
+
+This example expands one pyrochlore bond and checks the spatial
+symmetries of the resulting Hamiltonian. In C++ the dimension comes
+first in `catalogue(3, 227)` and `crystal(3, 227)`.
+
+```cpp
+#include <swim/symmetry.hpp>
+#include <iostream>
+
+namespace sy = swim::symmetry;
+
+int main() {
+    sy::crystal c(3, 227, {{"a", 1.}});
+    c.set_orbits({{"d"}});
+    auto bonds = c.exchange({0, 1, {0, 0, 0}});
+    // bonds.basis.labels gives J, Dy, Γxx, Γyz for this reference bond.
+    auto tensors = bonds.evaluate({.18, -.02, 0., 0.});
+
+    sy::hamiltonian h{3, c.vectors};
+    h.frames = c.moments({{}});
+    h.declared = c.operations;
+    for (const auto &site : c.sites) {
+        h.positions.push_back(site.position);
+        h.time.push_back(site.time);
+    }
+    for (std::size_t i = 0; i < bonds.members.size(); ++i)
+        h.add_exchange(bonds.members[i].link, tensors[i]);
+
+    auto orbit = sy::domain_orbit(h);
+    std::cout << h.positions.size() << ' ' << h.exchanges.size() << ' '
+              << orbit.operations.size() << '\n';  // 4 24 48
+}
+```
+
+`set_orbits` takes all the Wyckoff seeds at once. To select a doublet,
+assign a plain-text key from `c.info().position("d").doublets` to
+`seed.doublet`. For example, `sy::seed s{"d"}; s.doublet = "G5g+G6g";`
+selects the dipolar–octupolar doublet at 16d in space group 227.
+An empty key selects an ordinary axial spin. Give `moments` one
+coefficient list per seed. An empty list gives unit response for a bare
+spin and projects the identity onto the allowed moment tensors for a
+doublet. Lattice vectors are rows, positions are primitive
+fractional coordinates and bond shifts are integer cell translations.
+`add_exchange` inserts the transposed reverse bond automatically.
+
+`sy::hamiltonian` holds the inputs for symmetry analysis. Set `h.fields`
+to the Cartesian fields in energy units and `h.order` to unit spins in
+the solver basis when needed. Keep `h.declared` for singular moment frames
+and `h.time` for doublets with mixed time-reversal parities.
+
+- `sy::domain_orbit(h, tolerance)` returns the Hamiltonian operations
+  and the indices of the distinct orientations of `h.order` in
+  `orbit.representatives`. `sy::preserves(h, rotation, tolerance)`
+  checks one Cartesian operation. Both default to `1.e-7`.
+- `sy::recover(h, spin_axes, tolerance)` searches for a compatible
+  crystal in the given primitive basis. The defaults are the identity
+  and `1.e-8`. See [Crystal symmetry](python.md#crystal-symmetry) for
+  settings, site maps and the limits of recovery.
+
+### Tensor components in C++
+
+`crystal::moment(site, axes, form)`, `crystal::moments(values, axes, form)`
+and `crystal::exchange(link, axes, form)` all take the same last two
+arguments. Their defaults are `spin_basis::solver` and `tensor_form::standard`.
+
+- `spin_basis::solver` uses solver spin axes. `spin_basis::local` uses
+  the local triad of each site.
+- `tensor_form::standard` keeps the original labels in solver axes and
+  selects Cartesian components in local axes. Use `tensor_form::cartesian`
+  or `tensor_form::spherical` to choose explicitly.
+
+For a non-Kramers doublet on 16d, specify the longitudinal g factor
+and the coupling of the two local z components directly.
+
+```cpp
+#include <swim/symmetry.hpp>
+#include <iostream>
+
+namespace sy = swim::symmetry;
+
+int main() {
+    sy::crystal c(3, 227);
+    sy::seed site{"d"};
+    site.doublet = "Eg";
+    c.set_orbits({site});
+
+    const auto local = sy::spin_basis::local;
+    const auto g = c.moment(0, local).coefficients({{"zz", 6.}});
+    const auto frames = c.moments({g}, local);
+    const auto orbit = c.exchange({0, 1, {0, 0, 0}}, local, sy::tensor_form::spherical);
+    const auto values = orbit.basis.coefficients({{"zz", -.10}});
+    const auto tensors = orbit.evaluate(values);
+    std::cout << frames.size() << ' ' << tensors.size() << '\n';  // 4 12
+}
+```
+
+`basis.coefficients(named)` returns a vector in `basis.labels` order.
+Omitted labels give zero. Use `basis.evaluate(values)` for the reference
+matrix and `orbit.evaluate(values)` for all images. Exchange matrices
+remain Cartesian in solver axes. A moment basis evaluates to a lab tensor,
+and `c.moments` returns the frames mapping solver spins to lab moments.
+Use `basis.project(matrix)` on a Cartesian solver exchange or a lab
+moment tensor to fit its coefficients, even for spherical labels.
+
+For a basis you already have, `basis.components(form, left, right)`
+chooses independent entries of `left * J * right.transpose()` while
+preserving the allowed tensor space. Both triads have right-handed
+orthonormal rows and default to identity. For unrestricted exchange,
+`sy::exchange_basis(form, left, right)` supplies all nine real parameters
+and defaults to Cartesian form.
+
+`sy::spherical(j)` returns an `Eigen::Matrix3cd` with rows (+, −, z)
+and columns (−, +, z). `sy::cartesian(s)` requires a real Cartesian
+result. See [signed coefficients](symmetry.md#signed-spherical-coefficients)
+for the signs and factors of two and the [standalone example](../examples/symmetry.cpp)
+for constructing the full Hamiltonian.
+
+## Frequency samples and energy bands
+
+Rebuild the CPU or CUDA library and any Python extensions after updating.
+Use the `solver` from the square-lattice example above to evaluate a
+list of frequencies at one momentum.
+
+```cpp
+swim::grid q{4, 2, 0};
+auto values = solver.sample(q, {2.51, 1.75, 2.51}, .025);
+```
+
+`sample` takes a nonempty `vector<double>` of finite frequencies and
+a positive Lorentzian half width. It returns unbinned `tt`, `ll` and
+`tl` site matrices in the requested order, including repeated values.
+The continuum `edges` are zero, and `dos` and `shifts` are empty.
+Use `point` for continuum diagnostics.
+
+For integrals on a uniform grid, construct a `swim::energy_selection`
+once and reuse it at every momentum. Here 60 bins span [0, 6), with
+240 raw samples. The two intervals [2.45, 2.60) and [2.50, 2.65)
+share bin 25. The first uses half of bin 24 and the second uses half
+of bin 26.
+
+```cpp
+matd fractions(2, 3);
+fractions << .5, 1., 0.,
+             0., 1., .5;
+swim::energy_selection cut(0., 6., 60, 240, {24, 25, 26}, fractions);
+auto maps = solver.bands(q, cut, .025);
+```
+
+`maps.tt[i]`, `maps.ll[i]` and `maps.tl[i]` are integrated site matrices
+for row `i` of `fractions`. Each column corresponds to one selected bin
+in the supplied list. Use dimensionless overlap fractions. Swim includes
+the raw sample spacing in the integral. The calculation is a discrete
+sum on the original grid.
+
+- `energy_selection(lo, hi, bins, nraw, indices, fractions)` requires
+  `lo < hi` and `nraw >= bins >= 2`. Supply a nonempty, strictly increasing
+  list of zero-based bin indices. The matrix has one row per output
+  band and one column per selected bin.
+- Sample `i` at `lo + i * (hi - lo) / nraw` belongs to bin
+  `floor(i * bins / nraw)`. `cut.frequencies()` lists the retained
+  samples. `cut.bin(i)` gives the column of the selected bin for
+  retained sample `i`.
+- To get only the sample list and bin assignment, omit `fractions`.
+  With fractions, `cut.integrate(values)` reduces a vector of matrices
+  evaluated at `cut.frequencies()`. `solver.bands` requires fractions.
+
+The [Python energy cuts](python.md#energy-cuts) build these weights from
+energy intervals and an optional Gaussian resolution. With an energy-dependent
+neutron mask, Python keeps the selected bins through the acceptance and
+population averages before integrating.
+
 ## Nonlinear diagrams
 
 Leave `swim::settings::diagrams` at `"auto"` to let Swim select
@@ -759,6 +946,41 @@ the same grid. The returned `energies` are the converged bands.
 For a quartic point request without map projection, `linear_energies`
 contains the original harmonic energies at the same momentum. An
 unstable harmonic matrix gives `NaN` entries for that comparison.
+
+### Browser symmetry module
+
+The website uses the [standalone symmetry library](#standalone-crystal-symmetry)
+for crystal construction and domain maps. To use it on its own, build
+`build/web/swim-symmetry.js` with `make -C web -f symmetry.mk`. The build
+needs Emscripten, Eigen and the nlohmann JSON headers. Load the file as
+a classic script. It embeds WebAssembly and answers synchronously, so
+you can expand a crystal before starting the spectral worker.
+
+```html
+<script src="swim-symmetry.js"></script>
+<script>
+  const reply = swim_symmetry.request({
+    version: 1, op: "expand_orbits",
+    dimension: 3, group_number: 227, params: {a: 1},
+    orbits: [{letter: "d"}]
+  });
+  if (!reply.ok) throw Error(reply.error.message);
+  console.log(reply.result.sites.length);  // 4
+</script>
+```
+
+See [Browser requests](symmetry.md#browser-requests) for group lookup,
+tensor projection, metric fitting, recovery and domain operations.
+The development tests in `tests/symmetry_wasm.cjs` check the results
+against saved models and both Wyckoff catalogues.
+
+The development repository includes the attributed group and doublet
+records in `tools/symmetry_data.json`. Run `node tools/symmetry_catalogue.cjs --check`
+to verify the compiled tables against those records. After editing the
+records, run `node tools/symmetry_catalogue.cjs` to regenerate
+`symmetry/catalogue.inc` and rebuild the library and browser module.
+The generator runs offline with Node. It requires no Moyo or Vista
+JavaScript packages.
 
 ### Native model text
 

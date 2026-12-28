@@ -1,0 +1,125 @@
+#include <pybind11/pybind11.h>
+#include <pybind11/eigen.h>
+#include <pybind11/complex.h>
+#include <pybind11/stl.h>
+#include <swim/symmetry.hpp>
+
+namespace py=pybind11;
+namespace sy=swim::symmetry;
+using namespace pybind11::literals;
+using namespace swim::symmetry;
+namespace {
+spin_basis axes(const std::string &name) {
+  if(name=="solver") return spin_basis::solver;
+  if(name=="local") return spin_basis::local;
+  throw error("spin_basis","Use spin_basis='solver' or 'local'");
+}
+tensor_form form(const std::optional<std::string> &name) {
+  if(!name) return tensor_form::standard;
+  if(*name=="cartesian") return tensor_form::cartesian;
+  if(*name=="spherical") return tensor_form::spherical;
+  throw error("form","Use form='cartesian' or 'spherical'");
+}
+std::vector<double> values(const tensor_basis &basis,const py::object &v) {
+  if(py::isinstance<py::dict>(v)) return basis.coefficients(v.cast<parameters>());
+  return v.cast<std::vector<double>>();
+}
+sy::index shift(vector v) {
+  if(!v.allFinite()||(v.array().round()!=v.array()).any()||v.cwiseAbs().maxCoeff()>1.e8)
+    throw error("shift","Expected a three-component lattice translation");
+  return v.cast<int>();
+}
+}
+PYBIND11_MODULE(_swim_symmetry,m) {
+  py::class_<doublet>(m,"doublet")
+    .def_readonly("key",&doublet::key).def_readonly("label",&doublet::label)
+    .def_readonly("kramers",&doublet::kramers).def_readonly("parity",&doublet::parity)
+    .def_readonly("operations",&doublet::operations).def_readonly("rotations",&doublet::rotations);
+  py::class_<wyckoff>(m,"wyckoff")
+    .def_readonly("multiplicity",&wyckoff::multiplicity).def_readonly("letter",&wyckoff::letter)
+    .def_readonly("coordinates",&wyckoff::coordinates).def_readonly("site_symmetry",&wyckoff::site_symmetry)
+    .def_readonly("point_group",&wyckoff::point_group).def_readonly("axes",&wyckoff::axes)
+    .def_readonly("doublets",&wyckoff::doublets).def("representative",&wyckoff::representative);
+  py::class_<group>(m,"group")
+    .def_readonly("dimension",&group::dimension).def_readonly("number",&group::number)
+    .def_readonly("hall",&group::hall).def_readonly("setting",&group::setting)
+    .def_readonly("hm",&group::hm).def_readonly("centering",&group::centering)
+    .def_readonly("system",&group::system).def_readonly("primitive",&group::primitive)
+    .def_readonly("centering_count",&group::centering_count).def_readonly("parameters",&group::parameters)
+    .def_readonly("positions",&group::positions)
+    .def("position",&group::position,py::return_value_policy::reference_internal);
+  m.def("catalogue",&catalogue,py::return_value_policy::reference);
+  py::class_<member>(m,"member").def_readonly("site",&member::site).def_readonly("shift",&member::shift);
+  py::class_<seed>(m,"seed")
+    .def(py::init([](std::string l,vector xyz,std::string key,std::optional<matrix> a){
+      return seed{l,xyz,key,a,{}};
+    }),"letter"_a,"xyz"_a=vector::Zero().eval(),"doublet"_a="","axes"_a=py::none())
+    .def_readonly("letter",&seed::letter).def_readonly("xyz",&seed::xyz)
+    .def_readonly("doublet",&seed::doublet).def_readonly("members",&seed::members);
+  py::class_<site>(m,"site")
+    .def_readonly("orbit",&site::orbit).def_readonly("position",&site::position)
+    .def_readonly("offset",&site::offset).def_readonly("axes",&site::axes)
+    .def_readonly("time",&site::time).def_readonly("pseudo",&site::pseudo);
+  py::class_<operation>(m,"operation")
+    .def_readonly("w",&operation::w).def_readonly("t",&operation::t).def_readonly("r",&operation::r)
+    .def_readonly("sites",&operation::sites).def_readonly("spin",&operation::spin);
+  py::class_<bond>(m,"bond")
+    .def(py::init([](int a,int b,vector d){return bond{a,b,shift(d)};}))
+    .def_readonly("i",&bond::a).def_readonly("j",&bond::b)
+    .def_readonly("a",&bond::a).def_readonly("b",&bond::b).def_readonly("shift",&bond::shift)
+    .def("reversed",&bond::reversed);
+  py::class_<tensor_basis>(m,"tensor_basis")
+    .def_readonly("labels",&tensor_basis::labels).def_readonly("tensors",&tensor_basis::tensors)
+    .def("project",&tensor_basis::project)
+    .def("evaluate",[](const tensor_basis &b,py::object v){return b.evaluate(values(b,v));});
+  m.def("spherical",&spherical).def("cartesian",&cartesian);
+  m.def("exchange_basis",[](std::string f,const matrix &l,const matrix &r){
+    return exchange_basis(form(f),l,r);
+  });
+  py::class_<image>(m,"image")
+    .def_readonly("link",&image::link).def_readonly("left",&image::left)
+    .def_readonly("right",&image::right).def("transform",&image::transform);
+  py::class_<bond_orbit>(m,"bond_orbit")
+    .def_readonly("basis",&bond_orbit::basis).def_readonly("members",&bond_orbit::members)
+    .def_readonly("member_index",&bond_orbit::member_index).def_readonly("reversed",&bond_orbit::reversed)
+    .def("evaluate",[](const bond_orbit &b,py::object v){return b.evaluate(values(b.basis,v));});
+  py::class_<crystal>(m,"crystal")
+    .def(py::init([](int d,int n,const parameters &p,matrix r,vector t,bool acute,matrix u) {
+      return crystal(d,n,p,{r,t,acute},u);
+    }))
+    .def_property_readonly("info",&crystal::info,py::return_value_policy::reference)
+    .def_readonly("vectors",&crystal::vectors).def_readonly("conventional",&crystal::conventional)
+    .def_readonly("from_conventional",&crystal::from_conventional).def_readonly("spin_axes",&crystal::spin_axes)
+    .def_readonly("operations",&crystal::operations).def_readonly("sites",&crystal::sites)
+    .def_readonly("orbits",&crystal::orbits)
+    .def_property_readonly("origin",[](const crystal &c){return c.frame.origin;})
+    .def("expand",&crystal::expand).def("set_orbits",&crystal::set_orbits)
+    .def("identify",&crystal::identify)
+    .def("exchange",[](const crystal &c,const bond &b,std::string s,std::optional<std::string> f){
+      return c.exchange(b,axes(s),form(f));
+    },"bond"_a,"spin_basis"_a="solver","form"_a=py::none())
+    .def("moment",[](const crystal &c,int i,std::string s,std::optional<std::string> f){
+      return c.moment(i,axes(s),form(f));
+    },"site"_a,"spin_basis"_a="solver","form"_a=py::none())
+    .def("moments",[](const crystal &c,const std::vector<std::vector<double>> &v){return c.moments(v);});
+  py::class_<mapping>(m,"mapping")
+    .def_readonly("rotation",&mapping::rotation).def_readonly("translation",&mapping::translation)
+    .def_readonly("sites",&mapping::sites).def_readonly("spin",&mapping::spin)
+    .def_readonly("fixed",&mapping::fixed).def_readonly("opposite",&mapping::opposite);
+  py::class_<orbit>(m,"orbit")
+    .def_readonly("operations",&orbit::operations).def_readonly("translations",&orbit::translations)
+    .def_readonly("representatives",&orbit::representatives).def_readonly("zero_field",&orbit::zero_field)
+    .def_readonly("chemical_vectors",&orbit::chemical_vectors);
+  using edges=std::vector<std::tuple<int,int,vector,matrix>>;
+  py::class_<hamiltonian>(m,"hamiltonian")
+    .def(py::init([](int d,matrix a,std::vector<vector> p,std::vector<matrix> f,std::vector<vector> fields,
+                     std::vector<vector> order,const edges &links,std::vector<matrix> time,
+                     std::vector<operation> ops) {
+      hamiltonian h{d,a,p,f,fields,order,{},time,ops};
+      for(auto &[i,j,t,v]:links) h.exchanges.push_back({{i,j,shift(t)},v});
+      return h;
+    }))
+    .def("domain_orbit",&domain_orbit,py::call_guard<py::gil_scoped_release>())
+    .def("preserves",&preserves,py::call_guard<py::gil_scoped_release>())
+    .def("recover",&recover,py::call_guard<py::gil_scoped_release>());
+}

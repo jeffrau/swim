@@ -64,7 +64,7 @@ cell_input make_cell(const matd &axes, const py::object &sites, const py::object
   require(axes.fullPivLu().rank() == dim, "Dependent lattice vectors");
   require(!length || (*length > 0 && std::isfinite(*length)), "Invalid angstrom scale");
   require(!hkl || (hkl->allFinite() && hkl->fullPivLu().rank() == 3),
-          "Use three independent reciprocal vectors for hkl");
+          "Use three independent reciprocal vectors for hkl_basis");
   const vec3 a = axes.row(0).transpose();
   cell_input c;
   if (dim == 1) c.data = unit_cell(a);
@@ -181,18 +181,30 @@ PYBIND11_MODULE(_spinwaves_model, m) {
   py::class_<bond>(m, "bond")
     .def_readonly("i", &bond::site1)
     .def_readonly("j", &bond::site2)
+    .def_property_readonly("shift", [](const bond &b){ return b.index.cast<int>().eval(); })
     .def_property_readonly("index", [](const bond &b){ return b.index.cast<int>().eval(); });
 
-  py::class_<cell_input>(m, "unit_cell")
-    .def(py::init(&cell_from_axes), "a1"_a, "a2"_a=py::none(), "a3"_a=py::none(),
-         py::kw_only(), "sites"_a=py::none(), "frames"_a=py::none(),
-         "angstrom"_a=py::none(), "hkl"_a=py::none())
+  py::class_<cell_input> unit(m, "unit_cell");
+  py::class_<model_input> model(m, "spin_model");
+  model.def(py::init(&make_model), "cell"_a, py::kw_only(), "fields"_a=py::none(), "order"_a=py::none());
+
+  // Register each spelling independently so callers can migrate one keyword at a time.
+  for (auto length : {"angstrom_per_unit", "angstrom"})
+    for (auto basis : {"hkl_basis", "hkl"}) {
+      unit.def(py::init(&cell_from_axes), "a1"_a, "a2"_a=py::none(), "a3"_a=py::none(),
+               py::kw_only(), "sites"_a=py::none(), "frames"_a=py::none(),
+               py::arg(length)=py::none(), py::arg(basis)=py::none())
+          .def(py::init(&make_cell), "vectors"_a, "sites"_a=py::none(), "frames"_a=py::none(),
+               py::kw_only(), py::arg(length)=py::none(), py::arg(basis)=py::none());
+      model.def(py::init([](const matd &a, std::optional<double> scale, std::optional<mat3> hkl) {
+        return make_model(make_cell(a,py::none(),py::none(),scale,hkl),py::none(),py::none());
+      }), "vectors"_a, py::kw_only(), py::arg(length)=py::none(), py::arg(basis)=py::none());
+    }
 #ifdef swim_legacy_names
-    .def(py::init(&cell_from_axes), "A1"_a, "A2"_a=py::none(), "A3"_a=py::none(),
-         py::kw_only(), "sites"_a=py::none(), "frames"_a=py::none(), "angstrom"_a=py::none(), "hkl"_a=py::none())
+  unit.def(py::init(&cell_from_axes), "A1"_a, "A2"_a=py::none(), "A3"_a=py::none(),
+           py::kw_only(), "sites"_a=py::none(), "frames"_a=py::none(), "angstrom"_a=py::none(), "hkl"_a=py::none());
 #endif
-    .def(py::init(&make_cell), "vectors"_a, "sites"_a=py::none(), "frames"_a=py::none(),
-         py::kw_only(), "angstrom"_a=py::none(), "hkl"_a=py::none())
+  unit
     .def_property_readonly("dim", [](const cell_input &c){ return c.data.dim; })
     .def_readonly("angstrom", &cell_input::angstrom)
     .def_property_readonly("a1", [](const cell_input &c){ return c.data.a1; })
@@ -235,6 +247,9 @@ PYBIND11_MODULE(_spinwaves_model, m) {
     });
 
   auto cell = m.attr("unit_cell");
+  cell.attr("cartesian_positions") = cell.attr("sites");
+  cell.attr("angstrom_per_unit") = cell.attr("angstrom");
+  cell.attr("hkl_basis") = cell.attr("hkl");
 #ifdef swim_legacy_names
   cell.attr("A1") = cell.attr("a1");
   cell.attr("A2") = cell.attr("a2");
@@ -254,23 +269,24 @@ PYBIND11_MODULE(_spinwaves_model, m) {
     .def_readonly("max_torque", &classical_minimum::max_torque)
     .def_readonly("converged", &classical_minimum::converged);
 
-  py::class_<model_input>(m, "spin_model")
-    .def(py::init(&make_model), "cell"_a, py::kw_only(), "fields"_a=py::none(), "order"_a=py::none())
-    .def(py::init([](const matd &a, std::optional<double> length, std::optional<mat3> hkl) {
-      return make_model(make_cell(a,py::none(),py::none(),length,hkl),py::none(),py::none());
-    }), "vectors"_a, py::kw_only(), "angstrom"_a=py::none(), "hkl"_a=py::none())
-    .def("energy", &energy, "order"_a=py::none(), py::kw_only(), "spin"_a=.5,
-         "dipolar"_a=false, "ew_lambda"_a=py::none(), "ew_cutoff"_a=8,
-         "Classical energy per supplied cell, using local unit spin directions.")
-    .def("minimize", &minimize, "order"_a=py::none(), py::kw_only(), "spin"_a=.5,
-         "starts"_a=1, "seed"_a=0, "tol"_a=1e-14, "max_iter"_a=10000,
-         "dipolar"_a=false, "ew_lambda"_a=py::none(), "ew_cutoff"_a=8, "full_output"_a=false,
-         "Relax order (default model.order or a random start) without changing the model. "
-         "Return the lowest-energy order, or its diagnostics with full_output=True.")
+  for (auto lambda : {"ewald_lambda", "ew_lambda"})
+    for (auto cutoff : {"ewald_cutoff", "ew_cutoff"}) {
+      model.def("energy", &energy, "order"_a=py::none(), py::kw_only(), "spin"_a=.5,
+                "dipolar"_a=false, py::arg(lambda)=py::none(), py::arg(cutoff)=8,
+                "Classical energy per supplied cell, using local unit spin directions.")
+           .def("minimize", &minimize, "order"_a=py::none(), py::kw_only(), "spin"_a=.5,
+                "starts"_a=1, "seed"_a=0, "tol"_a=1e-14, "max_iter"_a=10000,
+                "dipolar"_a=false, py::arg(lambda)=py::none(), py::arg(cutoff)=8, "full_output"_a=false,
+                "Relax order (default model.order or a random start) without changing the model. "
+                "Return the lowest-energy order, or its diagnostics with full_output=True.");
+    }
+  model
     .def("copy", [](const model_input &m){ return m; })
     .def_property_readonly("cell", [](const model_input &m) {
       return cell_input{m.h.cell, m.angstrom, m.hkl};
     })
+    .def_readonly("angstrom_per_unit", &model_input::angstrom)
+    .def_readonly("hkl_basis", &model_input::hkl)
     .def_readonly("angstrom", &model_input::angstrom)
     .def_readonly("hkl", &model_input::hkl)
     .def_property("fields", [](const model_input &m){ return rows(m.h.fields); },
@@ -287,6 +303,8 @@ PYBIND11_MODULE(_spinwaves_model, m) {
       if (order) m.order.push_back(*order);
       return m.h.cell.sites.size()-1;
     }, "position"_a, py::kw_only(), "order"_a=py::none(), "frame"_a=1., "field"_a=vec3::Zero().eval())
+    .def("add_exchange", &add_exchange, "i"_a, "j"_a, "shift"_a, "exchange"_a,
+         py::kw_only(), "reverse"_a=true)
     .def("add_exchange", &add_exchange, "i"_a, "j"_a, "index"_a, "exchange"_a,
          py::kw_only(), "reverse"_a=true)
     .def("add_exchange", [](model_input &m, const bond &b, py::object value, bool reverse) {

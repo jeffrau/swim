@@ -131,6 +131,25 @@ bubbles::CpuSums &bubbles::Batch::cpu() {
 }
 #endif
 
+void bubbles::Batch::prepare_cut(int k, const vector<double> &ws, double delta) {
+  if (diagrams == diagram_set::vacuum ||
+      (sw.no_decay && diagrams != diagram_set::longitudinal)) return;
+  // Thermal and observation-window responses also make auxiliary sweeps.
+  // Share their moment table, including any static zero-frequency residue.
+  if (temperature == 0. && !sw.observation_window &&
+      delta >= 1e-100 && delta <= 1e100 &&
+      std::all_of(ws.begin(), ws.end(), [](double w) { return std::abs(w) <= 1e100; })) {
+#ifdef SW_CUDA
+    if (device(k).prepare_cut(k, ws, delta)) return;
+#else
+    if (cpu().prepare_cut(k, ws, delta)) return;
+#endif
+  }
+  // A short real-frequency list alone should not trigger separate direct
+  // sums for all the channels. Request the usual shared preparation.
+  prepare_sweep(k, std::max<size_t>(32, ws.size()), delta);
+}
+
 void bubbles::Batch::prepare_sweep(int k, size_t count, double delta) {
   if (diagrams == diagram_set::vacuum) return;
 #ifdef SW_CUDA

@@ -8,7 +8,7 @@ def main():
         a1=[1, 0, 0],
         a2=[0, 1, 0],
         sites=[[0, 0, 0]],
-        angstrom=3.,
+        angstrom_per_unit=3.,
     )
     model = sw.spin_model(cell, fields=[[0, 0, .5]])
     for bond in cell.neighbours(1):
@@ -19,7 +19,7 @@ def main():
                    labels=["Γ", "X", "M", "Γ"])
     cut = calc.run(line)
     print(cut.summary())
-    print(cut.modes().values[:, 0])
+    print(cut.reference_energies().values[:, 0])
 
 
 if __name__ == "__main__":

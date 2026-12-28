@@ -14,3 +14,11 @@ module for the CPU solver. CUDA builds link cuFFT from the CUDA Toolkit.
 Native builds use OpenMP and can use pybind11 and the GNU Scientific
 Library. GSL is a GPL dependency of the optional classical minimizer.
 Check the terms of each dependency before redistributing linked binaries.
+
+## Symmetry catalogue
+
+The standard space and layer group data come from @spglib/moyo-wasm 0.21.0
+under the [Moyo MIT license](licenses/moyo.txt). Site frames and doublet
+matrices use the Vista site representations at e06193c under the
+[Vista MIT license](licenses/vista.txt). The generated data are compiled
+into the standalone symmetry library. Neither package is a runtime dependency.

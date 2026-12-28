@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ._keywords import aliases
 from .native import _array
 
 
@@ -82,11 +83,20 @@ class direct:
     angle: tuple = (0., 180.)
     flux: str | None = None
 
-    def __post_init__(self):
-        lo, hi = self.angle
+    # Keep the dataclass fields used by asdict() in the saved instrument recipe.
+    @aliases(angle="two_theta_range_deg")
+    def __init__(self, ei, two_theta_range_deg=(0., 180.), flux=None):
+        object.__setattr__(self, "ei", ei)
+        object.__setattr__(self, "angle", two_theta_range_deg)
+        object.__setattr__(self, "flux", flux)
+        lo, hi = two_theta_range_deg
         if (not 0 < self.ei < np.inf or not 0 <= lo <= hi <= 180
                 or self.flux not in (None, "kf_ki")):
             raise ValueError("Check incident energy, angle bounds or flux option")
+
+    @property
+    def two_theta_range_deg(self):
+        return self.angle
 
     def weights(self, q, energy):
         ef = self.ei - np.asarray(energy)

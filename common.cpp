@@ -25,9 +25,6 @@ mat3 rot_to_z_axis (vec3 v) {
 }
 
 
-double eq(double x,double y) {
-  return fabs(x-y) < 1e-12;
-}
 double eq(double x,double y,double tol) {
   return fabs(x-y) < tol;
 }

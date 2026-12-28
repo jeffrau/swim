@@ -17,6 +17,8 @@ curvature_method method(bool plaquette) {
   return plaquette ? curvature_method::plaquette : curvature_method::velocity;
 }
 
+using swim::energy_selection;
+
 struct state {
   std::unique_ptr<swim::solver> solver;
   std::mutex mutex;
@@ -132,9 +134,13 @@ struct state {
   }
 
   py::tuple solve(grid q, vec3 approach, double lo, double hi, int nw, int nraw,
-                  double delta, bool diagnostics) {
+                  double delta, bool diagnostics, const energy_selection *selection) {
+    if (selection && diagnostics)
+      throw std::invalid_argument("Diagnostics need the full spectrum.");
     if (nw < 2 || nraw < nw || !(lo < hi && delta > 0) || !approach.allFinite())
       throw std::invalid_argument("Invalid spectrum request");
+    const bool integrate = selection && selection->bands();
+    if (selection) nw = integrate ? selection->bands() : selection->selected();
     const int width = 3*solver->sites().size();
     py::array_t<complex> raw({3,nw,width,width});
     auto data = raw.mutable_data();
@@ -143,14 +149,23 @@ struct state {
       py::gil_scoped_release release;
       std::lock_guard<std::mutex> lock(mutex);
       solver->prepare(approach);
-      response = solver->point(q, lo, hi, nraw, delta, diagnostics ? nw : 0);
+      if (integrate) {
+        auto bands = solver->bands(q, *selection, delta);
+        response.tt = std::move(bands.tt);
+        response.ll = std::move(bands.ll);
+        response.tl = std::move(bands.tl);
+      } else if (selection) {
+        response = solver->sample(q, selection->frequencies(), delta);
+      } else {
+        response = solver->point(q, lo, hi, nraw, delta, diagnostics ? nw : 0);
+      }
       // Both grids span [lo, hi). Map by index so roundoff at an exact
       // boundary cannot move a sample into the preceding bin.
       const size_t stride = size_t(width)*width;
       std::fill_n(data, 3*size_t(nw)*stride, complex{});
       const vector<mat> *channels[] = {&response.tt, &response.ll, &response.tl};
-      for (int i = 0; i < nraw; ++i) {
-        const int w = std::int64_t(i) * nw / nraw;
+      for (size_t i = 0; i < response.tt.size(); ++i) {
+        const int w = integrate ? int(i) : selection ? selection->bin(i) : std::int64_t(i) * nw / nraw;
         for (size_t c = 0; c < 3; ++c) {
           Eigen::Map<row_matrix> out(data+(c*nw+w)*stride,width,width);
           out += (*channels[c])[i];
@@ -176,6 +191,10 @@ struct state {
 } // namespace
 
 PYBIND11_MODULE(SW_MODULE, m) {
+  py::class_<energy_selection>(m,"energy_selection",py::module_local())
+    .def(py::init<double,double,int,int,const vector<int>&>())
+    .def(py::init<double,double,int,int,const vector<int>&,const matd&>())
+    .def_property_readonly("frequencies", &energy_selection::frequencies);
   py::class_<state>(m,"state",py::module_local())
     .def(py::init<model_input,double,grid,int,double,bool,double,int,double,string,bool,
                   string,double,double,double,int,string,string,string>(),
@@ -203,5 +222,7 @@ PYBIND11_MODULE(SW_MODULE, m) {
     .def("chern_number", &state::chern_number)
     .def("thermal_hall_spectrum", &state::thermal_hall_spectrum)
     .def("thermal_hall", &state::thermal_hall)
-    .def("solve", &state::solve);
+    .def("solve", &state::solve, py::arg("q"), py::arg("approach"), py::arg("lo"),
+         py::arg("hi"), py::arg("nw"), py::arg("nraw"), py::arg("delta"),
+         py::arg("diagnostics"), py::arg("selection") = nullptr);
 }
