@@ -15,7 +15,7 @@ const FigureFile=(()=>{
     for (const c of text) {
       const g=glyph(c);
       if (!g) {
-        measure.font=canvas_font(100);
+        measure.font=plot_font(100);
         return measure.measureText(text).width*size/100;
       }
       width+=g.width;
@@ -97,7 +97,7 @@ const FigureFile=(()=>{
         if (kind==='math') draw_tex(ctx,item.key,0,0,size,ink);
         else {
           // Scale from a large nominal font to avoid tiny-size hinting.
-          ctx.scale(size/100,size/100);ctx.font=canvas_font(100);ctx.fillStyle=ink;
+          ctx.scale(size/100,size/100);ctx.font=plot_font(100);ctx.fillStyle=ink;
           ctx.fillText(item.text,0,0);
         }
         ctx.restore();
@@ -108,6 +108,7 @@ const FigureFile=(()=>{
   // Canvas writes a screen density. Supply the chosen physical print size
   // instead, with one pHYs chunk before the image data.
   async function png(page,dpi) {
+    await plot_ready;
     const canvas=document.createElement('canvas');
     const w=Math.round(page.width*dpi/72),h=Math.round(page.height*dpi/72);
     paint(page,canvas,w,h);
@@ -203,13 +204,13 @@ const FigureFile=(()=>{
     return {obj,finish};
   }
 
-  // Identity-H embeds the two regular Inter subsets without depending on
+  // Identity-H embeds STIX Two Math without depending on
   // system fonts. ToUnicode makes numbers and non-Latin labels selectable.
   function embed_font(obj,f) {
     const bytes=Uint8Array.from(atob(f.data),c=>c.charCodeAt(0));
     const file=obj('/Filter /FlateDecode /Length1 '+f.length,bytes);
     const name='/'+f.name;
-    const desc=obj('/Type /FontDescriptor /FontName '+name+' /Flags 32 /FontBBox ['+f.box.join(' ')+
+    const desc=obj('/Type /FontDescriptor /FontName '+name+' /Flags 34 /FontBBox ['+f.box.join(' ')+
       '] /Ascent '+f.ascent+' /Descent '+f.descent+' /CapHeight '+f.cap+' /StemV 85 /ItalicAngle 0 /FontFile2 '+file);
     const system='/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>';
     const ids=new Map(Object.entries(f.chars).map(([cp,[id,w]])=>[id,{cp:+cp,w}]));
@@ -218,7 +219,7 @@ const FigureFile=(()=>{
     const descendant=obj('/Type /Font /Subtype /CIDFontType2 /BaseFont '+name+' '+system+
       ' /FontDescriptor '+desc+' /CIDToGIDMap /Identity /W ['+widths+']');
     const mapping=['/CIDInit /ProcSet findresource begin 12 dict begin begincmap',system+' def',
-      '/CMapName /Inter-UCS def /CMapType 2 def','1 begincodespacerange <0000> <FFFF> endcodespacerange'];
+      '/CMapName /STIX-UCS def /CMapType 2 def','1 begincodespacerange <0000> <FFFF> endcodespacerange'];
     for(let i=0;i<entries.length;i+=100) {
       const part=entries.slice(i,i+100);
       mapping.push(part.length+' beginbfchar',...part.map(([gid,{cp}])=>'<'+hex(gid)+'> <'+hex(cp)+'>'),'endbfchar');
@@ -229,6 +230,7 @@ const FigureFile=(()=>{
       descendant+'] /ToUnicode '+map);
   }
   async function pdf(page) {
+    await plot_ready;
     const opacity=new Map();
     const {obj,finish}=pdf_objects(),fonts=new Map(),images=[],ops=['1 0 0 -1 0 '+num(page.height)+' cm 1 j'];
     async function image(dict,bytes,w,h,matrix) {
@@ -260,13 +262,13 @@ const FigureFile=(()=>{
       else {
         const chars=Array.from(item.text,glyph);
         if (chars.some(c=>!c)) {
-          // User waypoint strings can contain characters beyond Inter.
+          // User waypoint strings can contain characters beyond STIX.
           // Preserve the browser fallback for that label alone.
           const c=document.createElement('canvas'),s=600/72;
           c.width=Math.ceil((item.width+size)*s);c.height=Math.ceil(2*size*s);
           const ctx=c.getContext('2d');
           ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);
-          ctx.font=canvas_font(size*s);ctx.fillStyle=ink;ctx.fillText(item.text,.5*size*s,1.4*size*s);
+          ctx.font=plot_font(size*s);ctx.fillStyle=ink;ctx.fillText(item.text,.5*size*s,1.4*size*s);
           const data=ctx.getImageData(0,0,c.width,c.height).data;
           const gray=Uint8Array.from({length:c.width*c.height},(_,i)=>data[4*i]);
           const w=c.width/s,h=c.height/s;

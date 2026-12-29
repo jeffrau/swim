@@ -31,8 +31,8 @@ function show_order_tools() {
   if (spin) spin.disabled=!!active;
   const can_run=model.groups.length || model.sites.some(s=>norm(s.field)||s.anisotropy);
   const status=active?'<span id="relaxing">Finding minimum…</span>':
-    result?'<span class="minimum-info" title="Local search in the current cell · '+plural(model.sites.length,'spin')+' · S = '+fmt(model.spin)+' · Residual '+result.residual.toExponential(2)+'">'+
-      result.message+'<span class="minimum-energy">'+tex('E = '+quantity(Number(energy_value(result.energy).toPrecision(7))))+' '+Units.energy+'/cell</span></span>':
+    result?'<span class="minimum-info" title="Local search in the current cell · '+plural(model.sites.length,'spin')+' · S = '+fmt(model.spin)+' · Residual '+scientific(result.residual.toExponential(2))+'">'+
+      result.message+'<span class="minimum-energy">'+with_unit('E = '+quantity(Number(energy_value(result.energy).toPrecision(7))),Units.energy)+'/cell</span></span>':
     '';
   pane.classList.toggle('compact-order',compact_order);
   let html='<div class="row order-head"><h2>Magnetic order</h2><div class="inline">'+
@@ -132,7 +132,7 @@ function find_minimum() {
     if (!converged || energy>initial_energy+Math.abs(initial_energy)*1e-12) {
       show_order_tools();
       message(converged?'The converged order had higher energy. Order unchanged.':
-        'Search did not converge. Order unchanged. Residual '+residual.toExponential(2)+
+        'Search did not converge. Order unchanged. Residual '+scientific(residual.toExponential(2))+
         ' after '+result.iteration+' steps in the lowest-energy trial.');
       return;
     }

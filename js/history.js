@@ -186,7 +186,7 @@ const RunHistory=(()=>{
       const temp=decimal(temperature/kb_mev_per_k);
       const field=row.field===null?'Local fields':row.field?.some(Boolean)?field_label(row.field):'';
       const mixture=row.domains?' · '+plural(row.domains,'domain'):'';
-      const details=[name,row.build?.version,row.build?.revision,mixture,row.field&&Model.field_tesla(row.field).map(x=>decimal(x*Units.b)).join(' '),labels[kind],measurement_label(row),method,row.mu,row.mixing,route,date,grid.join('×'),Units.temp==='K'?temp+' K':energy_value(temperature)+' '+Units.energy,energy_value(delta)].join(' ');
+      const details=[name,row.build?.version,row.build?.revision,mixture,row.field&&Model.field_tesla(row.field).map(x=>decimal(x*Units.b)).join(' '),labels[kind],measurement_label(row,undefined,true),method,row.mu,row.mixing,route,date,grid.join('×'),Units.temp==='K'?temp+' K':energy_value(temperature)+' '+Units.energy,energy_value(delta)].join(' ');
       if (!details.toLowerCase().includes(query)) return '';
       count++;
       const uniform=grid.every(n=>n===grid[0]);
@@ -195,12 +195,12 @@ const RunHistory=(()=>{
         '<span class="run-line"><strong>'+math_title(name)+'</strong></span>'+
         '<span class="run-when"><time>'+esc(short_when.format(row.when))+'</time>'+(id===current?' <b>Current</b>':'')+'</span>'+
         '<span>'+labels[kind]+' · '+method+' · '+measurement_label(row)+mixture+'</span>'+
-        '<span class="run-route">'+(route?esc(route)+' · ':'')+count_label+'</span>'+
-        (is_static(row)?'':'<span class="run-settings">'+esc(energy_window(row))+' · '+nw+' energies</span>')+
-        '<span class="run-settings">'+(is_static(row)?'':tex('\\delta = '+quantity(energy_value(delta)))+' '+Units.energy+' · ')+
+        '<span class="run-route">'+(route?route.split(/( → | \| )/).map((v,i)=>i%2?v:math_name(v)).join('')+' · ':'')+count_label+'</span>'+
+        (is_static(row)?'':'<span class="run-settings">'+energy_window(row)+' · '+nw+' energies</span>')+
+        '<span class="run-settings">'+(is_static(row)?'':with_unit('\\delta = '+quantity(energy_value(delta)),Units.energy)+' · ')+
           thermal_label(temperature)+' · '+size+(field?' · '+field:'')+'</span>'+
         (row.iterations?'<span class="run-settings">'+quartic_methods[row.quartic_solver??'mixing']+' · '+(row.quartic_reused?'Reused solution':plural(row.iterations,'iteration'))+' · '+
-          tex('\\mu = '+quantity(energy_value(row.mu)))+' '+Units.energy+' · Mixing '+esc(row.mixing)+'</span>':'')+'</button>'+
+          with_unit('\\mu = '+quantity(energy_value(row.mu)),Units.energy)+' · Mixing '+esc(row.mixing)+'</span>':'')+'</button>'+
         '<details class="run-more"><summary aria-label="Run details for '+esc(name)+'">•••</summary>'+
         '<div><span>'+esc(date)+'</span><span class="run-size">'+size_label(row.bytes)+'</span>'+
         (row.build?'<span>Swim '+esc(row.build.version)+' · '+esc(row.build.revision||'')+'</span>':'')+

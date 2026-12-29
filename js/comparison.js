@@ -81,13 +81,13 @@ const Comparison=(()=>{
     const method=p.self_consistent?'Quartic':p.linear?'LSWT':'NLSWT';
     const meta=[method,measurement_label(p,m),tex('S = '+quantity(fmt(m.spin))),grid_label(m,p.L),
       thermal_label(p.temperature),field,
-      ...(is_static(p)?[]:[tex('\\delta = '+quantity(energy_value(p.delta)))+' '+Units.energy,energy_window(p)]),
+      ...(is_static(p)?[]:[with_unit('\\delta = '+quantity(energy_value(p.delta)),Units.energy),energy_window(p)]),
       p.domains?plural(p.domains.weights.filter(Boolean).length,'domain')+
         (p.domains.weights.every(v=>v===p.domains.weights[0])?'':' · '+p.domains.weights.map(decimal).join(' ∶ ')):'',
-      p.pinning?'Pinning '+tex('\\eta = '+quantity(energy_value(p.pinning)))+' '+Units.energy:''];
+      p.pinning?'Pinning '+with_unit('\\eta = '+quantity(energy_value(p.pinning)),Units.energy):''];
     const basis=p.kind==='path'?path_coordinates(data,label):'';
     if (data.negative&&!contribution) meta.push('Negative intensity '+decimal(data.negative));
-    return '<div class="row"><h2><b>'+label+'</b>'+math_title(m.name)+'</h2>'+
+    return '<div class="row"><h2><b>'+label+'</b>'+math_title(m.name,m)+'</h2>'+
       btn(label==='A'?'end_compare':'open_b','Open '+label,'small','aria-label="Open calculation '+label+' alone"')+
       '</div><div class="run-meta">'+meta.filter(Boolean).map(s=>'<span>'+s+'</span>').join('')+basis+'</div>';
   }

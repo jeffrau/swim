@@ -4,7 +4,7 @@
 const QuarticUI=(()=>{
   let expanded=false,last_attempt;
   const blocked=new WeakMap();
-  const energy=x=>tex(quantity(Number(energy_value(x).toPrecision(3))))+' '+Units.energy;
+  const energy=x=>with_unit(quantity(Number(energy_value(x).toPrecision(3))),Units.energy);
   function conflict(m) {
     if (!blocked.has(m)) blocked.set(m,cubic_bond(m));
     return blocked.get(m);
@@ -47,7 +47,7 @@ const QuarticUI=(()=>{
       (hint.pinning===undefined?'':', pinning '+(hint.pinning?energy_value(hint.pinning)+' '+Units.energy:'off'));
   }
   function quartic_button(hint) {
-    const label=hint.pinning===undefined?'Use '+tex('\\mu='+quantity(energy_value(hint.mu)))+' '+Units.energy+', mixing '+hint.mixing:'Use quartic settings';
+    const label=hint.pinning===undefined?'Use '+with_unit('\\mu='+quantity(energy_value(hint.mu)),Units.energy)+', mixing '+hint.mixing:'Use quartic settings';
     return btn('sc:suggestion',label,'small','title="'+suggestion_title(hint)+'"');
   }
   function disable(linear=false,settings={}) {
@@ -138,7 +138,7 @@ const QuarticUI=(()=>{
     if (!job.plan.self_consistent||job.cancelled||!(/quartic iteration|quartic self-energy/i.test(e.message))) return false;
     const r=job.residuals?.at(-1);
     const error=r!==undefined&&/did not converge/i.test(e.message)?
-      'No convergence after '+plural(job.residuals.length,'iteration')+'. Residual '+energy_value(r).toExponential(3)+' '+Units.energy+'.':
+      'No convergence after '+plural(job.residuals.length,'iteration')+'. Residual '+scientific(energy_value(r).toExponential(3))+' '+Units.energy+'.':
       e.message.replace('initial mu','initial shift');
     expanded=true;
     last_attempt={model:job.source_model,plan:job.source_plan,error};
@@ -150,7 +150,7 @@ const QuarticUI=(()=>{
     const {mu,mixing,mf_iter,mf_tol,quartic_solver}=quartic_options(data.plan);
     const heading='Quartic · '+quartic_methods[quartic_solver]+' · '+(data.quartic_reused?'Reused solution':plural(r.length,'iteration'))+' · Residual '+energy(r.at(-1));
     return '<details class="sc-report" '+($('sc-detail')?.open?'open':'')+' id="sc-detail">'+
-      '<summary>'+heading+'</summary><div>'+(data.quartic_reused?'Original solve · '+plural(r.length,'iteration')+' · ':'')+'Initial '+tex('\\mu = '+quantity(energy_value(mu)))+' '+Units.energy+' · Mixing '+mixing+
+      '<summary>'+heading+'</summary><div>'+(data.quartic_reused?'Original solve · '+plural(r.length,'iteration')+' · ':'')+'Initial '+with_unit('\\mu = '+quantity(energy_value(mu)),Units.energy)+' · Mixing '+mixing+
       ' · Limit '+mf_iter+' · Tolerance '+energy(mf_tol)+'</div></details>';
   }
   function csv() {

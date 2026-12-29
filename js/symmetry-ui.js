@@ -3,7 +3,6 @@
 // The canvas, planning tab and solver consume the expanded primitive model.
 const SymmetryUI=(()=>{
 const S=Symmetry;
-const label=info=>info.hm.replaceAll(' ','').replace(/_(\d)/g,(_,i)=>'₀₁₂₃₄₅₆₇₈₉'[i]);
 const wyLabel=w=>w[0]+w[1];
 const free=w=>[0,1,2].filter(i=>w[2].includes('xyz'[i]));
 const info=()=>S.byModel(model);
@@ -16,7 +15,7 @@ function inspect(i) {
 }
 function start(d,n) {
   const next=S.create(d,n,model.spin),data=S.byModel(next);
-  next.name=label(data)+' model';
+  next.name=plain_crystal(data)+' model';
   const path={F:'fcc',I:'bcc'}[data.centering]||(['Hexagonal','Trigonal'].includes(data.system)&&data.centering==='P'?'hexagonal':'square');
   resetSelection();
   replace(next,true,defaultPlan(path));
@@ -76,7 +75,7 @@ function constrain(k) {
 function cell(reset) {
   const d=model.cell.dimension,g=info(),s=model.symmetry;
   const title=d===3?'Space group':'Layer group';
-  const groups=S.tables[d].slice(1).map(x=>[x.number,x.number+'   ·   '+label(x)]);
+  const groups=S.tables[d].slice(1).map(x=>[x.number,x.number+'   ·   '+plain_crystal(x)]);
   const keys=S.fields(d,g),setting=s.setting;
   const {slots,extra}=setting?.orientation||setting?.acute?{slots:{},extra:keys}:S.parameter_slots(d,g);
   const parameter=k=>num('symmetry.params.'+k,s.params[k],'Conventional '+k);
@@ -153,7 +152,7 @@ function orbits(parameters='') {
     if (!selected) return item;
     return '<div class="orbit-selected"><div class="inline">'+item+
       tool('deleteOrbit','trash','Remove Wyckoff position and its exchanges')+'</div>'+
-      '<p class="hint">Site symmetry '+w[3]+' · '+w[0]+' per conventional cell</p>'+parameters+'</div>';
+      '<p class="hint">Site symmetry '+crystal_label(w[3])+' · '+w[0]+' per conventional cell</p>'+parameters+'</div>';
   }).join('');
   return block('Wyckoff positions',list||'<p class="hint">Add a position to generate its equivalent sites in the primitive cell.</p>',plus('addSite','Add site'));
 }
@@ -179,7 +178,7 @@ function sites() {
   } else points=orbitIndices(i).map(k=>model.sites[k]);
   const parameters=fields?'<div class="parameters">'+fields+'</div>':'';
   const detail=adding?block('New Wyckoff position',
-    selector+'<p class="hint">'+label(g)+' · Site symmetry '+w[3]+' · '+w[0]+' per conventional cell</p>'+
+    selector+'<p class="hint">'+crystal_label(g.hm)+' · Site symmetry '+crystal_label(w[3])+' · '+w[0]+' per conventional cell</p>'+
     parameters+(warning?'<p class="error">'+esc(warning)+'</p>':'')):orbits(parameters);
   const list=points?block(model.symmetry.supercells?'Magnetic cell':'Primitive cell','<div class="generated-sites"><div class="column-head"><span>Site</span>'+[...'abc'].map(x=>'<span>'+tex(x)+'</span>').join('')+'</div>'+
     points.map(s=>{
@@ -284,7 +283,7 @@ function exchanges() {
     const opts=draft.options.map(({ref,shell,members},i)=>[i,'Shell '+shell+'  ·  '+bond(ref,base)+'  ·  '+plural(members.length*copies,'bond')]);
     const option=draft.options[draft.index];
     header=block('New exchange','<div class="orbit-select">'+choose('draft.index',opts,draft.index,'Bond orbit')+'</div>'+
-      '<div class="row"><span class="hint">Distance '+fmt(length_value(option.distance))+' '+Units.length+' · '+plural(draft.analysis.members.length,'equivalent bond')+'</span>'+
+      '<div class="row"><span class="hint">Distance '+with_unit(quantity(fmt(length_value(option.distance))),Units.length)+' · '+plural(draft.analysis.members.length,'equivalent bond')+'</span>'+
         btn('more_shells','More shells','small')+'</div>');
   } else {
     if (!model.sites.length) return orbits();

@@ -204,9 +204,9 @@ function siteList() {
   return (editing?switches('coords',[['fractional','Fractional'],['cartesian','Cartesian ('+Units.length+')']],coordinateMode):'')+table;
 }
 function exchangeValue(j) {
-  if (Number.isFinite(j)) return fmt(energy_value(j))+' '+Units.energy;
+  if (Number.isFinite(j)) return with_unit(quantity(fmt(energy_value(j))),Units.energy);
   if (j.every((r,i)=>r.every((v,k)=>k===i||v===0)))
-    return tex('\\operatorname{diag}'+tuple(j.map((r,i)=>energy_value(r[i]))))+' '+Units.energy;
+    return with_unit('\\operatorname{diag}'+tuple(j.map((r,i)=>energy_value(r[i]))),Units.energy);
   return tex('3\\times3')+' matrix';
 }
 function groupList() {
@@ -287,7 +287,7 @@ function anisotropySection() {
   const s=model.sites[site],title='Single-ion anisotropy';
   if (!s.anisotropy) return block(title,'',plus('add_ion','Add'));
   const {tensor,items}=Coordinates.anisotropy(model,site,local_anisotropy);
-  const body='<div class="row"><span>'+tex('\\mathbf S^{\\mathsf T} K \\mathbf S')+
+  const body='<div class="row"><span>'+tex('\\mathbf S^{\\mathrm T} K \\mathbf S')+
     ' <small>· '+Units.energy+'</small></span>'+switches('ion_axes',[['solver','Spin'],['local','Local']],local_anisotropy?'local':'solver')+'</div>'+
     '<div class="tensor-view matrix">'+tensor.map((row,i)=>row.map((x,j)=>{
       const key='xyz'[i]+'xyz'[j],linked=items?!items.some(t=>t.indices===key):j<i;
@@ -533,7 +533,7 @@ function draftPanel() {
     '<p class="hint">Choose a distance to preview the unassigned bonds in a shell.</p>'+
     (shellError?'<p class="error">'+esc(shellError)+'</p>':shells.map((s,i)=>{
       const count=available(s).length;
-      return btn('shell:'+i,'Shell '+(i+1)+'<span class="info">'+tex('d = '+quantity(fmt(length_value(s.distance))))+' '+Units.length+'</span>'+(count?plural(count,'bond'):'Assigned'),
+      return btn('shell:'+i,'Shell '+(i+1)+'<span class="info">'+distance_label(s.distance)+'</span>'+(count?plural(count,'bond'):'Assigned'),
         'line-item','aria-pressed="'+(shell===i)+'" '+(!count?'disabled':''));
     }).join('')+btn('more_shells','More shells','small')) :
     '<p class="hint">Pick two sites in the view, including neighbouring cells, or enter the translation below.</p>'+
@@ -551,7 +551,7 @@ function exchangesPanel() {
   if (!g) return list;
   return list+block('Edit '+math_name(g.name)+' <small>('+Units.energy+')</small>',exchangeFields(g,'groups.'+group),tool('deleteGroup','trash','Remove exchange'))+
     block('Bonds per cell','<p class="hint">Each offset translates the second site by whole cells along '+tex('a')+', '+tex('b')+' and '+tex('c')+'.</p>'+
-    g.links.map((l,i)=>'<div class="row bond-row'+(pickedBond?.key===Model.key(l)?' picked':'')+'"><span>'+linkTitle(l)+'</span><span class="inline"><span class="muted">'+tex('d = '+quantity(fmt(length_value(Model.distance(model,l)))))+' '+Units.length+'</span>'+
+    g.links.map((l,i)=>'<div class="row bond-row'+(pickedBond?.key===Model.key(l)?' picked':'')+'"><span>'+linkTitle(l)+'</span><span class="inline"><span class="muted">'+distance_label(Model.distance(model,l))+'</span>'+
     (g.links.length>1?btn('split:'+i,'Split','small','title="Move to a separate exchange"'):'')+
     tool('editLink:'+i,'edit','Edit bond')+tool('deleteLink:'+i,'trash','Remove bond')+'</span></div>').join(''),
     btn('flip','Reverse','small'));
@@ -576,7 +576,7 @@ function showModel(reset=false) {
   patch($('foot'),modelFooter());
   const displayed=draft?.preview||model;
   $('field-toggle').hidden=!displayed.sites.some(s=>norm(s.field)>0);
-  $('title').innerHTML=math_title(displayed.name);
+  $('title').innerHTML=math_title(displayed.name,displayed);
   const select={};
   select.show_cuts=tab==='lattice'||!!draft?.preview;
   if (tab==='sites' && !draft) select.site=site;

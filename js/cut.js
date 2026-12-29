@@ -53,7 +53,7 @@ function energy_cut(suffix,options) {
     const q=point?math_coord(frame.axes.map(i=>frame.basis==='cartesian'?q_value(point[i]):point[i]),'Q')+
       (frame.basis==='cartesian'?' '+momentum_units(frame):''):
       tex(magnitude+' = '+quantity(format(q_value(x[selected])))+'\\,'+inverse_unit());
-    const edges=options.continuum&&result.edges?' · '+result.edges.map(edge=>format(energy_value(edge[selected]))).join(' – ')+' '+Units.energy:'';
+    const edges=options.continuum&&result.edges?' · '+with_unit(result.edges.map(edge=>quantity(format(energy_value(edge[selected])))).join('\\,\\text{–}\\,'),Units.energy):'';
     $('cut-position').innerHTML=(name?math_name(name)+' · ':'')+q+edges;
     $('cut-position').title='Column '+(selected+1)+' of '+x.length;
     $('cut-prev').disabled=selected===0;$('cut-next').disabled=selected===x.length-1;
@@ -180,26 +180,26 @@ function energy_cut(suffix,options) {
       if (lo<a) uncomputed(ctx,left,top,X(a)-left,bottom-top);
       if (hi>b) uncomputed(ctx,X(b),top,right-X(b),bottom-top);
     }
-    ctx.textBaseline='middle';ctx.font=canvas_font(13);
+    ctx.textBaseline='middle';ctx.font=plot_font(13);
     function grid(x0,y0,x1,y1,stroke) {
       ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.strokeStyle=stroke;ctx.stroke();
     }
     ctx.fillStyle='#383838';ctx.textAlign='right';
     for (const v of display_ticks(factor,min,max,Math.max(2,Math.floor((bottom-top)/24)))) {
       grid(left,Y(v),right,Y(v),v===0?'#aaa':'#e6e6e6');
-      if (!shared&&Y(v)>top+20&&Y(v)<bottom-20) ctx.fillText(format(v*factor),left-7,Y(v),left-22);
+      if (!shared&&Y(v)>top+20&&Y(v)<bottom-20) ctx.fillText(scientific(format(v*factor)),left-7,Y(v),left-22);
     }
     ctx.textAlign='center';
     for (const v of display_ticks(axis_factor,lo,hi,Math.min(12,Math.max(3,Math.floor((right-left)/64))))) {
-      grid(X(v),top,X(v),bottom,'#ebebeb');ctx.fillText(format(v*axis_factor),X(v),bottom+13,42);
+      grid(X(v),top,X(v),bottom,'#ebebeb');ctx.fillText(scientific(format(v*axis_factor)),X(v),bottom+13,42);
     }
-    ctx.font=canvas_font(15);
+    ctx.font=plot_font(15);
     if (radial()) draw_tex(ctx,'powder',(left+right)/2,h-11,16);
     else ctx.fillText('Energy ('+Units.energy+')',(left+right)/2,h-10);
     ctx.save();ctx.translate(11,(top+bottom)/2);ctx.rotate(-Math.PI/2);
     // Leave room for both editable axis limits and a gap beside the label.
     const label_width=Math.max(10,bottom-top-36);
-    if (radial() && label_width<120) ctx.font=canvas_font(13);
+    if (radial() && label_width<120) ctx.font=plot_font(13);
     if (!shared) ctx.fillText(radial()?'Integrated intensity':'Intensity',0,0,label_width);
     ctx.restore();
     ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
@@ -238,7 +238,8 @@ function energy_cut(suffix,options) {
       if(px<left||px>right||py<top||py>bottom) return '';
       if (!radial()&&(px<X(result.plan.lo)||px>X(result.plan.hi))) return '';
       const k=nearest(y,lo+(px-left)*(hi-lo)/(right-left));
-      return format(y[k]*axis_factor)+' '+(radial()?tex(inverse_unit()):Units.energy)+' · '+contribution_names[contribution]+' '+format(value(k)*factor);
+      return tex(quantity(format(y[k]*axis_factor))+'\\,'+(radial()?inverse_unit():unit_tex(Units.energy)))+
+        ' · '+contribution_names[contribution]+' '+tex(quantity(format(value(k)*factor)));
     };
   }
   canvas.onpointermove=e=>{

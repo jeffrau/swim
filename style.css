@@ -102,10 +102,6 @@ canvas {position:absolute;inset:0;display:block;width:100%;height:100%;touch-act
 #repeat {width:94px;min-height:28px;padding-block:3px}
 #caption {min-height:52px;border-top:1px solid var(--line);padding:12px 0;flex-wrap:wrap;gap:6px}
 #formula {font-size:18px}
-.katex {font-style:normal;white-space:nowrap;line-height:1.1}
-.katex math {font-size:1.12em}
-.reciprocal-unit math {font:inherit}
-.katex mi[mathvariant=bold] {text-transform:none;font-weight:bold;font-style:normal}
 #resize {cursor:col-resize;touch-action:none;display:grid;place-items:center}
 #resize::before {content:"";width:3px;height:48px;border-radius:3px;background:#b5bac1}
 #resize:hover::before {background:#717171}
@@ -432,7 +428,7 @@ dialog::backdrop {background:#1d1d1d40}
 #pin-status {margin-left:auto;text-align:right}
 #panel {container-type:inline-size}
 .energy-grid {display:grid;grid-template-columns:1fr 1fr .64fr 1.16fr;gap:6px}
-.energy-grid label {min-width:0;font-size:14px;color:var(--muted)}
+.energy-grid label {display:flex;flex-direction:column;justify-content:space-between;min-width:0;font-size:14px;color:var(--muted)}
 .energy-grid .num {margin-top:4px;font-size:16px;color:var(--ink)}
 .energy-bound {display:none}
 .block:has([data-set="hi"]:focus) .energy-bound {display:block}
@@ -459,7 +455,7 @@ dialog::backdrop {background:#1d1d1d40}
 .site-row[aria-current=true] {background:var(--selected);box-shadow:inset 3px 0 var(--ink)}
 .site-row .inline {gap:4px;color:var(--muted)}
 .site-row input {width:100%;text-overflow:ellipsis}
-.site-row.column-head span {padding-left:8px}
+.site-row.column-head>span {padding-left:8px}
 #panel .site-row[aria-current=true] input:not(:focus,:disabled,[aria-invalid]) {border-color:#b6bec7;background:white}
 .site-row input:focus {text-overflow:clip}
 .order-name {font-weight:400;font-size:16px;margin-left:6px}
@@ -488,7 +484,7 @@ dialog::backdrop {background:#1d1d1d40}
 .operator-matrix {display:grid;grid-template-columns:30px repeat(3,minmax(max-content,1fr));text-align:center;align-items:center}
 .operator-matrix>* {padding:6px 4px}
 .operator-matrix b {font-weight:400;color:var(--muted)}
-.operator-matrix span:not(:first-child) {background:var(--subtle);border:1px solid white}
+.operator-matrix>span:not(:first-child) {background:var(--subtle);border:1px solid white}
 .parameters:has(+.g-values) {grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));column-gap:12px}
 .parameters:has(+.g-values) .field>input.num {width:calc(100% - 42px);max-width:135px}
 .parameters.tensor-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -564,7 +560,6 @@ dialog::backdrop {background:#1d1d1d40}
 /* Site averages use one row for each distinct set of expectations. */
 .averages {container-type:inline-size;overflow-x:auto}
 .averages table {border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
-.averages td .katex math {font:inherit;font-variant-numeric:tabular-nums}
 .averages th,.averages td {text-align:right;padding:8px 4px;vertical-align:middle}
 .averages th:first-child {text-align:left;padding-left:0;overflow-wrap:anywhere;max-width:16ch}
 .averages tr>:last-child {padding-right:0}
@@ -818,7 +813,7 @@ dialog::backdrop {background:#1d1d1d40}
 #quartic-tools .order-toggle .ico {width:15px;height:15px}
 #quartic-tools>.small,.sc-option>.small {margin-top:9px}
 #solver-settings .cubic-info summary {color:var(--muted)}
-#solver-settings .cubic-info summary span {margin-left:auto}
+#solver-settings .cubic-info summary>span {margin-left:auto}
 #quartic-tools p {margin:6px 0 0;font-size:14px;line-height:1.35}
 .iteration-grid {display:grid;grid-template-columns:1fr 1fr;gap:7px 12px;margin-top:4px}
 .iteration-grid label {min-width:0;color:var(--muted);font-size:14px}
@@ -850,7 +845,7 @@ main.comparing {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(68
 #pair-title-b h2 b {background:var(--error)}
 .pair-heading button {flex:none}
 .pair-heading .run-meta {margin-top:4px;row-gap:3px;align-items:center}
-.pair-heading .run-meta span:last-of-type {padding-right:6px}
+.pair-heading .run-meta>span:last-of-type {padding-right:6px}
 #pair #plot,#plot-b {position:relative;overflow:hidden;min-width:0;min-height:0;height:auto;grid-row:2}
 #pair :is(#cut-panel,#cut-panel-b) {grid-row:3;border:0;border-top:1px solid var(--line);border-radius:0;padding:8px 0}
 #pair #plot-b,#pair #cut-panel-b,#pair-title-b {grid-column:2}
@@ -952,7 +947,7 @@ main.plane-results {display:block;overflow:auto}
 .figure-dims label {position:relative;min-width:0}
 .figure-dims input {padding-right:30px;appearance:textfield}
 .figure-dims input::-webkit-inner-spin-button {appearance:none}
-.figure-dims span {position:absolute;bottom:8px;right:10px;color:var(--muted);font-weight:400;pointer-events:none}
+.figure-dims>span {position:absolute;bottom:8px;right:10px;color:var(--muted);font-weight:400;pointer-events:none}
 .figure-checks {display:flex;flex-wrap:wrap;gap:10px 15px;font-weight:400;font-size:14px}
 .figure-checks:has(label:not([hidden])) {border-top:1px solid var(--line);padding-top:14px}
 .figure-checks:not(:has(label:not([hidden]))) {display:none}
@@ -1122,3 +1117,13 @@ main.empty-results {display:grid;grid-template-columns:minmax(0,480px);place-con
   #project-units {padding-inline:12px}
   #units-form .field {font-size:14px}
 }
+
+/* This is also the embedded print face. All formula layout comes from
+   KaTeX, with the local STIX Two Text alphabets in fonts/math.css. */
+@font-face {font-family:SwimPlot;src:url('fonts/STIXTwoMath.woff2') format('woff2');font-display:block}
+.katex {font-size:1.12em;letter-spacing:normal;line-height:1.2;white-space:nowrap}
+.katex .katex-html {text-indent:0}
+.katex .base {box-sizing:content-box}
+.katex-display {margin:.45em 0;overflow-x:auto;overflow-y:hidden;padding:.12em 0}
+.katex-display>.katex {color:var(--ink);font-size:17px;text-align:center;min-width:max-content}
+.averages td .katex {font-size:1.05em;font-variant-numeric:tabular-nums}

@@ -103,7 +103,7 @@ const PlotExport=(()=>{
     views=[PlotFigure.snapshot(result,Cut,'A')];
     if (Comparison.active) views.push(PlotFigure.snapshot(Comparison.data,Comparison.other,'B'));
     dialog.showModal();dialog.scrollTop=0;init();
-    document.fonts.ready.then(()=>{if (dialog.open) preview();});
+    Promise.all([plot_ready,document.fonts.ready]).then(()=>{if (dialog.open) preview();});
   }
   dialog.onclose=()=>{views=job=null;paper.width=0;};
   dialog.onclick=e=>{

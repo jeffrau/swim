@@ -23,10 +23,10 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false) {
   const options='moments='+bool(p.moments!==false)+(first?', symmetrized='+bool(p.symmetrized):
     equal?', include_bragg='+bool(p.include_bragg):'');
   const part=equal&&!p.include_bragg?'connected':'total';
-  const unit=p.moments===false?'spin²':'moment²';
+  const unit=p.moments===false?'\\mathrm{spin}^2':'\\mu_{\\mathrm{B}}^2';
   const ylabel=integrated?'Integrated intensity':
-    first?(p.symmetrized?'Symmetrized first moment':'First moment')+' (meV · '+unit+')':
-    (chi?'Susceptibility':'Equal time')+' ('+unit+(chi?'/meV':'')+')';
+    '$'+(first?(p.symmetrized?'F':'M_1'):chi?'\\chi':'S')+
+    '\\,('+(first?'\\mathrm{meV}\\,':'')+unit+(chi?'/\\mathrm{meV}':'')+')$';
   const grid=M.grid_lengths(m,p),vectors=M.momentum_cell(m.cell).vectors.slice(0,m.cell.dimension);
   // JSON quotes are valid Python strings. User labels never become identifiers.
   const py=v=>Array.isArray(v)?'['+v.map(py).join(', ')+']':JSON.stringify(v);
@@ -397,6 +397,17 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false) {
   const colour=stat&&['xy','xz','yz'].includes(component.slice(-2))?'cmap="RdBu_r"':
     first?'cmap="cubehelix_r", vmin=min(0, intensity.min())':'cmap="cubehelix_r", vmin=0';
   lines.push('','if __name__ == "__main__":','    import matplotlib.pyplot as plt','',
+    '    plt.rcParams.update({"font.family": "STIXGeneral", "mathtext.fontset": "stix",',
+    '                         "axes.formatter.use_mathtext": True, "text.usetex": False,',
+    '                         "pdf.fonttype": 42, "ps.fonttype": 42})',
+    '    # STIXGeneral needs Mathtext for Unicode subscript digits. Never parse user TeX.',
+    '    import re',
+    '    def literal(text):',
+    '        if "$" in text or "\\\\" in text:',
+    '            return text',
+    '        digits = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")',
+    '        return re.sub("[₀-₉]+", lambda m: "$_{" + m[0].translate(digits) + "}$", text)',
+    '',
     '    fig, ax = plt.subplots(layout="constrained")',
     ...(stat&&split?['    for n in np.unique(segment):',
     '        keep = segment == n',
@@ -404,20 +415,24 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false) {
     '    ax.set_ylabel('+py(ylabel)+')']:(stat||integrated)&&!plane?['    ax.plot(x, intensity, color="#b62321")','    ax.set_ylabel('+py(ylabel)+')']:[
     '    image = ax.pcolormesh(x, y, intensity, '+colour+', shading="nearest")',
     '    fig.colorbar(image, ax=ax, label='+py(stat?ylabel:'Intensity')+')']),
-    '    ax.set_title(name, parse_math=False)');
+    '    title = literal(name)',
+    '    ax.set_title(title, fontsize=12, parse_math=title != name)');
   if (split) lines.push('    for i in np.flatnonzero(np.diff(segment)):',
     '        ax.axvline(x[i], color="0.25", linewidth=0.8)');
-  if (path) lines.push('    ax.set_xticks('+(stat||split?'ticks':'cut.axes["ticks"] / cell.angstrom_per_unit')+', labels, parse_math=False)',
+  if (path) lines.push('    tick_labels = [literal(label) for label in labels]',
+    '    ax.set_xticks('+(stat||split?'ticks':'cut.axes["ticks"] / cell.angstrom_per_unit')+', tick_labels, parse_math=False)',
+    '    for artist, label in zip(ax.get_xticklabels(), labels):',
+    '        artist.set_parse_math(artist.get_text() != label)',
     '    ax.set_xlim(x[0], x[-1])');
   if (plane) {
     // pcolormesh uses the scan parameters, even when the viewer is rotated.
-    const unit=p.plane.basis==='cartesian'?'Å⁻¹':'r.l.u.';
-    const [h,k]=planes.scan_labels(p.plane).map(s=>py('$'+s+'$ ('+unit+')'));
+    const unit=p.plane.basis==='cartesian'?'\\mathrm{Å}^{-1}':'\\mathrm{r.l.u.}';
+    const [h,k]=planes.scan_labels(p.plane).map(s=>py('$'+s+'\\,('+unit+')$'));
     lines.push('    ax.set(xlabel='+h+', ylabel='+k+', xlim=(x[0], x[-1]), ylim=(y[0], y[-1]))',
       '    ax.set_aspect(np.linalg.norm(v) / np.linalg.norm(u))');
   }
   else if (!stat&&!integrated) lines.push('    ax.set_ylabel("Energy (meV)")');
-  if (p.kind==='powder') lines.push('    ax.set_xlabel("|Q| (Å⁻¹)")');
+  if (p.kind==='powder') lines.push('    ax.set_xlabel(r"$|\\mathbf{Q}|\\,(\\mathrm{Å}^{-1})$")');
   lines.push('    plt.show()','');
   return lines.join('\n');
 }

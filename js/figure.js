@@ -3,7 +3,7 @@
 // cursor. Take the viewed component and scales from the existing plot.
 const PlotFigure=(()=>{
   const width=FigureFile.text_width;
-  const fmt=v=>String(Number(v.toPrecision(4))).replace('e+','e');
+  const fmt=v=>scientific(Number(v.toPrecision(4)));
   const span=(a,b,x,y)=>v=>x+(y-x)*(v-a)/(b-a);
   const max_text=(list,size)=>Math.max(0,...list.map(v=>width(fmt(v),size)));
   function snapshot(data,cut,letter) {
@@ -252,11 +252,11 @@ const PlotFigure=(()=>{
     }
     vertical(g,v=>Y(v/factor),l,marks,box.skipY);
     if (!box.skipY) {
-      if (data.plan.observable==='first_moment') {
+      if (is_static(data.plan)) {
         const key=moment_axis(data.plan,box.share);
         g.math(key,x+8,(t+b)/2,Math.min(9,1000*(h-5)/plot_tex.symbols[plot_key(key)].bounds[2]),true);
       } else {
-        const title=line?line_label(data.plan):'Energy ('+Units.energy+')';
+        const title=line?'Integrated intensity':'Energy ('+Units.energy+')';
         g.text(title,x+8,(t+b)/2,Math.min(8.5,(h-5)/width(title,1)),.5,true);
       }
     }

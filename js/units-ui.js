@@ -38,14 +38,15 @@ function input_factor(path) {
       previous=u.length;
     }
     form.elements.temp.options[1].text='Energy · '+u.energy;
-    $('units-momentum').textContent=u.inverse;
-    $('unit-scale-value').textContent=scale.value+' '+u.length;
-    $('unit-energy-name').textContent='1 meV';
-    $('unit-energy-value').textContent=Number(u.e.toPrecision(8))+' '+u.energy;
-    $('field-unit-label').textContent='Field '+u.symbol;
-    $('unit-field-name').textContent=(oe?'μ₀H':'B')+' = 1 T';
-    $('unit-field-value').textContent=u.b.toLocaleString()+' '+u.field;
-    $('unit-convention').textContent=[freq?'Frequency uses E = hν.':'',oe?'Oersted measures H. Swim uses the vacuum equivalent μ₀H.':''].filter(Boolean).join(' ');
+    $('units-momentum').innerHTML=tex(inverse_unit(u.length));
+    $('unit-scale-value').innerHTML=Number.isFinite(physical)?with_unit(quantity(Units.scale(physical,u.l)),u.length):'—';
+    $('unit-energy-name').innerHTML=with_unit('1','meV');
+    $('unit-energy-value').innerHTML=with_unit(quantity(Number(u.e.toPrecision(8))),u.energy);
+    $('field-unit-label').innerHTML='Field '+tex(u.symbol);
+    $('unit-field-name').innerHTML=with_unit((oe?'\\mu_0 H':'B')+' = 1','T');
+    $('unit-field-value').innerHTML=with_unit(quantity(u.b),u.field);
+    $('unit-convention').innerHTML=[freq?'Frequency uses '+tex('E = h\\nu')+'.':'',
+      oe?'Oersted measures '+tex('H')+'. Swim uses the vacuum equivalent '+tex('\\mu_0 H')+'.':''].filter(Boolean).join(' ');
   }
   $('units-button').onclick=()=>{
     for (const [key,value] of Object.entries(Units.snapshot())) form.elements.namedItem(key).value=value;

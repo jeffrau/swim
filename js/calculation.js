@@ -15,33 +15,46 @@ const scale_units=p=>is_static(p)?p.observable+(p.moments===false?'_spin':'_mome
 function ion_label(key) {
   return key[0].toUpperCase()+key.slice(1).replace(/[0-4+]/g,c=>'⁰¹²³⁴⁺'['01234+'.indexOf(c)]);
 }
+function ion_symbol(key) {
+  const label=ion_label(key),parts=/^([a-z]+)(\d\+)$/i.exec(key);
+  if (!parts) return esc(label);
+  return '<span aria-label="'+esc(label)+'">'+tex('\\mathrm{'+label.slice(0,parts[1].length)+'}^{'+parts[2]+'}')+'</span>';
+}
+function component_label(p) {
+  const key=p.component??'perpendicular';
+  if (key==='perpendicular') return 'Transverse to '+tex(bold('Q'));
+  if (key==='trace') return 'Trace';
+  const part=key.startsWith('im_')?'\\operatorname{Im}\\,':off_diagonal(p)?'\\operatorname{Re}\\,':'';
+  const tensor=p.observable==='first_moment'&&!p.symmetrized?'M_{1,'+key.slice(-2)+'}':map_tex(p)+'_{'+key.slice(-2)+'}';
+  return tex(part+tensor);
+}
 function factor_control(p) {
   if (bare_response(p)) return '';
   const key=ion_key(model,p);
   return '<div class="field magnetic-factor"><label class="inline"><input type="checkbox" id="magnetic-factor" '+
     (p.form_factor?'checked':key?'':'disabled')+'>Magnetic form factor</label>'+
-    btn('edit_ion',key?ion_label(key):'Choose ion','small','title="Edit magnetic ion in Sites"')+'</div>';
+    btn('edit_ion',key?ion_symbol(key):'Choose ion','small','title="Edit magnetic ion in Sites"')+'</div>';
 }
-function measurement_label(p,m) {
+function measurement_label(p,m,plain=false) {
   const key=ion_key(m,p);
-  const factor=p.form_factor&&!bare_response(p)&&Object.hasOwn(ion_table,key)?' · '+ion_label(key)+' form factor':'';
+  const factor=p.form_factor&&!bare_response(p)&&Object.hasOwn(ion_table,key)?' · '+(plain?ion_label(key):ion_symbol(key))+' form factor':'';
   if (!is_static(p)) return (powder_integral(p)?'Integrated · ':'')+projections[p.channel]+factor;
   const part=p.observable==='first_moment'?(p.symmetrized?' · Symmetrized':' · Ordered'):
     p.observable==='equal_time'?(p.include_bragg?' + Bragg':' · Bragg excluded'):'';
-  return observables[p.observable]+part+' · '+components[p.component??'perpendicular']+
+  return observables[p.observable]+part+' · '+(plain?components[p.component??'perpendicular']:component_label(p))+
     (p.moments===false?' · Spins':' · Moments')+factor;
 }
 function static_options(p) {
   if (!is_static(p)) return field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection'));
   const chi=p.observable==='susceptibility',first=p.observable==='first_moment';
-  return field('Component',choose('component',Object.entries(components),p.component??'perpendicular','Component'))+
+  return field('Component'+(off_diagonal(p)?' '+component_label(p):''),choose('component',Object.entries(components),p.component??'perpendicular','Component'))+
     '<div class="field"><span>Operators</span>'+switches('operators',[['moments','Moments'],['spins','Spins']],p.moments===false?'spins':'moments')+'</div>'+
     (first?'<div class="field"><span>Form</span>'+switches('moment_form',[['ordered','Ordered'],['symmetrized','Symmetrized']],p.symmetrized?'symmetrized':'ordered')+'</div>':
       chi?'':'<div class="field"><span>Bragg peaks</span>'+switches('bragg',[['off','Exclude'],['on','Include']],p.include_bragg?'on':'off')+'</div>')+
     '<p class="hint">'+(first?
-      (p.symmetrized?tex('F('+bold('Q')+') = [M_1('+bold('Q')+') + M_1^{\\mathsf T}(-'+bold('Q')+')]/2'):
-        tex('M_1 = \\int_{-\\infty}^{\\infty} E\\,S('+bold('Q')+',E)\\,dE'))+
-      '. Includes energy gain and loss before broadening. Requires a positive bare gap. Quartic iteration is unavailable.':
+      (p.symmetrized?tex('F('+bold('Q')+') = \\frac{M_1('+bold('Q')+') + M_1^{\\mathrm T}(-'+bold('Q')+')}{2}',true):
+        tex('M_1 = \\int_{-\\infty}^{\\infty} E\\,S('+bold('Q')+',E)\\,\\mathrm{d}E',true))+
+      'Includes energy gain and loss before broadening. Requires a positive bare gap. Quartic iteration is unavailable.':
       chi?'Isothermal response per '+Units.energy+'. Requires a positive bare gap. Quartic iteration is unavailable.':
       'All energy transfers, including connected weight at zero.'+(p.include_bragg?' The nonlinear Bragg correction can require a second sum over the full grid.':''))+
       (p.moments===false?' Spins omit the site maps. With different local axes the projection need not represent a lab measurement.':'')+
@@ -90,8 +103,8 @@ function set_domains(mode) {
   plan=next;persist();render();
 }
 function thermal_label(t) {
-  return Units.temp==='K'?tex('T = '+quantity(decimal(t/kb_mev_per_k)))+' K':
-    tex('k_{\\mathrm B}T = '+quantity(decimal(energy_value(t))))+' '+Units.energy;
+  return Units.temp==='K'?with_unit('T = '+quantity(decimal(t/kb_mev_per_k)),'K'):
+    with_unit('k_{\\mathrm B}T = '+quantity(decimal(energy_value(t))),Units.energy);
 }
 function measurement_settings(p,domain_error) {
   const kelvin=Units.temp==='K';
@@ -104,7 +117,7 @@ function measurement_settings(p,domain_error) {
     '<div class="field"><span>'+(kelvin?'Temperature (K)':tex('k_{\\mathrm B}T')+' ('+Units.energy+')')+
     '</span><span class="inline">'+num('temperature',p.temperature,'Temperature',false,String)+'</span></div>'+
     domain_choices(model,p,domain_error)+
-    (!is_static(p)&&p.temperature>0?'<p class="hint">Fixed order at '+decimal(p.temperature/kb_mev_per_k)+' K · '+tex('k_{\\mathrm B}T = '+quantity(decimal(energy_value(p.temperature))))+' '+Units.energy+'. Use a negative lower energy for neutron energy gain.</p>':'');
+    (!is_static(p)&&p.temperature>0?'<p class="hint">Fixed order at '+decimal(p.temperature/kb_mev_per_k)+' K · '+with_unit('k_{\\mathrm B}T = '+quantity(decimal(energy_value(p.temperature))),Units.energy)+'. Use a negative lower energy for neutron energy gain.</p>':'');
 }
 function solver_panel(p) {
   const {available,auto}=worker_settings(model,p);
@@ -124,12 +137,12 @@ function pin_status(eta) {
   if (!eta) return 'Pinning off';
   eta=energy_value(eta);
   const value=eta<.001?quantity(decimal(eta).toExponential()).replace(/^1\\times /,''):quantity(decimal(eta));
-  return 'Pinning '+tex(value)+' '+Units.energy;
+  return 'Pinning '+with_unit(value,Units.energy);
 }
 function energy_step({lo,hi,nw}) {
   const step=(hi-lo)/nw;
   return step>0&&Number.isFinite(step)&&Number.isInteger(nw)&&nw>=2?
-    tex('\\Delta E')+' = '+tex(quantity(decimal(energy_value(step))))+' '+Units.energy:'Step —';
+    with_unit('\\Delta E = '+quantity(decimal(energy_value(step))),Units.energy):'Step —';
 }
 function energy_panel(p) {
   const input=(path,name,label)=>'<label><span>'+name+'</span>'+
@@ -894,7 +907,7 @@ function plane_coordinates(plane) {
     '<span class="muted">'+(plane.sampling==='cells'?'Grid cells':'Linear interpolation')+'</span>');
 }
 function energy_window(p) {
-  return '['+energy_value(p.lo)+', '+energy_value(p.hi)+') '+Units.energy;
+  return with_unit('['+quantity(energy_value(p.lo))+',\\,'+quantity(energy_value(p.hi))+')',Units.energy);
 }
 function export_menu(data,second) {
   const kind=data.plan.kind==='plane'?'Plane':line_result(data.plan)?'Curve':'Spectrum';
@@ -929,7 +942,7 @@ function showCalculation() {
     patch(tabs,Object.entries(labels).filter(([k])=>k!=='path'||dim).map(([k,label])=>btn('geometry:'+k,label,'',
       'aria-pressed="'+(plan.kind===k)+'" '+(running?'disabled':''))).join(''));
     $('title').textContent=geometries[plan.kind];
-    $('formula').innerHTML=math_title(model.name);
+    $('formula').innerHTML=math_title(model.name,model);
     let problem,summary,domain_error;
     if (plan.domains) {
       try {members(model,plan);}
@@ -980,7 +993,7 @@ function showCalculation() {
   } else if (!result) {
     $('plot-tools').replaceChildren();
     $('title').textContent='Results';
-    $('formula').innerHTML=math_title(model.name);
+    $('formula').innerHTML=math_title(model.name,model);
     $('counts').textContent='';
     RunHistory.restore();
     panel.innerHTML=block(RunHistory.loading?'Opening results…':'No results yet',
@@ -1030,11 +1043,11 @@ function showCalculation() {
     if (!p.temperature) details.push(temperature);
     if (p.temperature) {
       parameters.push(temperature);
-      if (Units.temp==='K') details.push(tex('k_{\\mathrm B}T = '+quantity(decimal(energy_value(p.temperature))))+' '+Units.energy);
+      if (Units.temp==='K') details.push(with_unit('k_{\\mathrm B}T = '+quantity(decimal(energy_value(p.temperature))),Units.energy));
     }
     if (!stat) {
       parameters.push((plane||powder_integral(p)?'Integrated over ':'')+energy_window(p),
-        tex('\\delta = '+quantity(energy_value(p.delta)))+' '+Units.energy);
+        with_unit('\\delta = '+quantity(energy_value(p.delta)),Units.energy));
       (plane?details:parameters).push(p.nw+' energies');
     }
     if (p.observable==='susceptibility') parameters.push('Response per '+Units.energy);
@@ -1051,7 +1064,7 @@ function showCalculation() {
       const populations=d.weights.map((w,i)=>(axes[i]?axes[i]+' ':'')+decimal(w)).join(' ∶ ');
       parameters.push(kind+' · '+(equal?plural(d.weights.length,'domain')+' · equal weights':populations));
     }
-    const title='<div class="run-name"><h2>'+math_title(result.model.name)+'</h2><span class="muted">'+
+    const title='<div class="run-name"><h2>'+math_title(result.model.name,result.model)+'</h2><span class="muted">'+
       (p.kind==='powder'?'Powder · ':'')+(p.linear?'LSWT':'NLSWT')+' · '+measurement_label(p,result.model)+'</span></div>';
     const meta=items=>'<div class="run-meta">'+items.map(s=>'<span>'+s+'</span>').join('')+'</div>';
     const summary='<div class="run-summary">'+title+'<div class="run-line-info">'+meta(parameters)+
@@ -1061,7 +1074,7 @@ function showCalculation() {
       (result.reuse_reason?'<p class="hint">Solved directly. '+esc(result.reuse_reason)+'</p>':'')+(stale?'<p class="hint">This run uses different inputs from the current draft.</p>':'')+precisionNote(result.model,p)+
       (compare&&!result.linear_modes?'<p class="hint">This saved run predates linear band overlays. Run it again to include them.</p>':'')+
       (result.linear_modes?.some(row=>row.some(Number.isNaN))?'<p class="hint">Linear bands are omitted at momenta where the harmonic spectrum is unstable or unavailable.</p>':'')+
-      (p.pinning?'<p class="hint">Pinning '+tex('\\eta = '+quantity(energy_value(p.pinning)))+' '+Units.energy+' · Check low-energy features against smaller pinning.</p>':'')+
+      (p.pinning?'<p class="hint">Pinning '+with_unit('\\eta = '+quantity(energy_value(p.pinning)),Units.energy)+' · Check low-energy features against smaller pinning.</p>':'')+
       (result.negative&&p.observable==='first_moment'?'':result.negative&&stat&&!contribution?'<p class="error">Negative response ('+decimal(result.negative*Units.response(p))+'). Check the bare gap, pinning and size of the corrections.</p>':
       result.negative && !contribution?'<p class="hint">The total intensity reaches '+decimal(result.negative*Units.response(p))+
         '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':'');
@@ -1149,7 +1162,7 @@ function draw_chart(chart,result,cut,suffix,share) {
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();
   }
   function label(text,x,y,size=15,c='#292929',align='center') {
-    ctx.font=canvas_font(size);ctx.textBaseline='middle';ctx.textAlign=align;ctx.fillStyle=c;ctx.fillText(text,x,y);
+    ctx.font=plot_font(size);ctx.textBaseline='middle';ctx.textAlign=align;ctx.fillStyle=c;ctx.fillText(scientific(text),x,y);
   }
   function marker([x,y],r,color) {
     ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fillStyle=color;ctx.fill();
@@ -1380,7 +1393,7 @@ function tick_rows(ctx,ticks,X,size) {
   if (!ticks) return {rows:[],centres:[]};
   // Compact a crowded path without moving any of its actual momentum ticks.
   // Leave every tick focusable even if neither row can fit its full label.
-  ctx.font=canvas_font(size);
+  ctx.font=plot_font(size);
   const ends=[-Infinity,-Infinity],centres=[];
   const rows=ticks.map(([name,v],i)=>{
     const bounds=plot_tex.symbols['point:'+name]?.bounds;
@@ -1469,14 +1482,10 @@ function moment_units(p) {
 function moment_axis(p,share) {
   return map_symbol(p,share)+(p.moments===false?'_spin':'_moment');
 }
-function line_label(p) {
-  const unit=p.moments===false?'spin²':'moment²';
-  return powder_integral(p)?'Integrated intensity':p.observable==='susceptibility'?'Susceptibility ('+unit+'/'+Units.energy+')':'Equal time ('+unit+')';
-}
 function draw_line_result({result:data,ctx,w,h,label,line,suffix,skipY,share}) {
   const {x,ticks,channels,plan:p}=data,values=channels[contribution];
   const small=w<480?12:14,size=w>500?16:small;
-  ctx.font=canvas_font(size);
+  ctx.font=plot_font(size);
   const last=ticks?.at(-1)[0]||'';
   const right=w-Math.max(23,6+ctx.measureText(last).width/2);
   const left=w<460?72:94,top=25;
@@ -1503,8 +1512,10 @@ function draw_line_result({result:data,ctx,w,h,label,line,suffix,skipY,share}) {
   ctx.strokeStyle='#222';ctx.lineWidth=1;ctx.strokeRect(left,top,right-left,bottom-top);
   ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
   if (!skipY) {
-    if (p.observable==='first_moment') draw_tex(ctx,moment_axis(p,share),0,0,size);
-    else label(line_label(p),0,0,small);
+    if (is_static(p)) {
+      const key=moment_axis(p,share);
+      draw_tex(ctx,key,0,0,Math.min(size,1000*(h-6)/plot_symbol(plot_key(key)).bounds[2]));
+    } else label('Integrated intensity',0,0,small);
   }
   ctx.restore();
   ctx.save();ctx.beginPath();ctx.rect(left-1,top-1,right-left+2,bottom-top+2);ctx.clip();
@@ -1603,9 +1614,9 @@ function drawData(view) {
         if (y[k]<lo || y[k]>=hi) continue;
         if (data[k*x.length+i]>(best<0?0:data[best*x.length+i])) best=k;
       }
-      if (best>=0) peak='\nColumn max at '+decimal(energy_value(y[best]))+' '+Units.energy;
+      if (best>=0) peak='\nColumn max at '+with_unit(quantity(decimal(energy_value(y[best]))),Units.energy);
     }
-    return tex(magnitude+' = '+quantity(decimal(q_value(x[i])))+'\\,'+inverse_unit())+'\n'+decimal(energy_value(y[j]))+' '+Units.energy+' · '+
+    return tex(magnitude+' = '+quantity(decimal(q_value(x[i])))+'\\,'+inverse_unit())+'\n'+with_unit(quantity(decimal(energy_value(y[j]))),Units.energy)+' · '+
       tex('I = '+quantity(decimal(data[j*x.length+i]*Units.response(p))))+peak;
   };
 }
