@@ -1,4 +1,5 @@
 "use strict";
+const reuse_tools=typeof module!=='undefined'?require('./momentum-reuse.js'):MomentumReuse;
 const domain_tools=()=>typeof module!=='undefined'?require('./domains.js'):Domains;
 const members=(m,p)=>domain_tools().resolve(m,p);
 const into_domain=(R,q)=>Model.cartesian({vectors:R},q);
@@ -156,6 +157,7 @@ function validatePlan(p,dimension) {
   if (p.linear===undefined) p.linear=false;
   if (p.domains!=null) domain_tools().validate(p.domains);
   ensure(typeof p.linear==='boolean','Choose linear or nonlinear spin waves.');
+  ensure(p.symmetry_reuse===undefined||typeof p.symmetry_reuse==='boolean','Choose whether to reuse symmetry.');
   ensure(p.observable===undefined||p.observable==='dynamic'||is_static(p),'Choose a measurement observable.');
   ensure(p.component===undefined||static_components.includes(p.component),'Choose a static component.');
   for (const flag of ['include_bragg','moments','symmetrized','resume_quartic'])
@@ -413,7 +415,7 @@ function sampling_bytes(m,p) {
     const n=m.sites.length;
     if (is_static(p)) return 8*count*(10+group.length*9);
     const bands=p.self_consistent==='quartic'?2*n:n;
-    return 8*(count*(6+4*p.nw+group.length*(bands+n*(n+1)/2+(p.domains?3:0)))+p.nw);
+    return 8*(count*(6+4*p.nw+group.length*(bands+n*(n+1)/2+8))+p.nw);
   }
   const samples=check_map(m,p),plane=p.kind==='plane',d=Model.periodic_axes(m.cell).length;
   const pixels=plane?samples:p.powder.n*(line_result(p)?1:p.nw);
@@ -446,7 +448,7 @@ function plane_samplers(m,p,group) {
     return plane_tools.sampler(m,{...p,plane});
   });
 }
-function plane_sampling(m,p,preview_pixels=Infinity) {
+function plane_sampling(m,p,preview_pixels=Infinity,preview_reuse=false) {
   check_grid(m,p);
   const total=check_map(m,p),{min,max,n}=p.plane,L=periodic_lengths(m,p);
   const samplers=plane_samplers(m,p,members(m,p));
@@ -465,7 +467,8 @@ function plane_sampling(m,p,preview_pixels=Infinity) {
   if (total>preview_pixels) return {total,match};
   const seen=new Uint8Array(grid_count(m,p));
   let exact=0,solves=0;
-  const visit=i=>{if (!seen[i]) {seen[i]=1;solves++;}};
+  const ids=preview_reuse&&p.symmetry_reuse!==false&&m.sites.length?[]:null;
+  const visit=i=>{if (!seen[i]) {seen[i]=1;solves++;ids?.push(i);}};
   const axis=spaced(min,max,n);
   for (const y of axis) for (const x of axis) {
     let on_grid=true;
@@ -476,7 +479,15 @@ function plane_sampling(m,p,preview_pixels=Infinity) {
     }
     if (on_grid) exact++;
   }
-  return {exact,total,solves,match};
+  const summary={exact,total,solves,match};
+  if (ids) {
+    // Visit only occupied nodes. Use the same source order as the run.
+    ids.sort((a,b)=>a-b);
+    const work=reuse_tools.plan(m,p,{L,ids,solves});
+    summary.projected=work.count;
+    summary.reason=work.reason;
+  }
+  return summary;
 }
 async function map_layout(m,p,progress) {
   const {dot,mul}=Model,L=periodic_lengths(m,p),d=L.length,axes=Model.periodic_axes(m.cell);
@@ -537,7 +548,7 @@ async function solve_points(workers,count,request,consume,progress) {
     // Observe errors immediately, even if a different worker fails first.
     return request(worker,i).then(point=>({point}),error=>({error}));
   }
-  for (const [i,worker] of workers.entries()) pending.push(submit(worker,i));
+  for (let i=0;i<Math.min(workers.length,count);i++) pending.push(submit(workers[i],i));
   for (let i=0;i<count;i++) {
     const slot=i%workers.length;
     const {point,error}=await pending[slot];
@@ -547,24 +558,26 @@ async function solve_points(workers,count,request,consume,progress) {
     await progress(i+1,count);
   }
 }
-async function map_spectrum(p,layout,workers,progress) {
-  const {x,head,solves}=layout,plane=p.kind==='plane';
+async function map_spectrum(p,layout,workers,progress,work={count:layout.solves}) {
+  const {x}=layout,solves=work.count,plane=p.kind==='plane';
   const band=plane||powder_integral(p);
   const length=x.length*(plane?x.length:band?1:p.nw);
   const channels=Array.from({length:4},()=>new Float64Array(length));
-  let y,expectations,node=-1;
-  function request(worker) {
-    while (head[++node]===-1) {}
-    const {grid,uses,cells}=map_request(layout,p,node);
-    return worker.point(grid,{projection:{uses,plane:band,cells,neutron:p.channel==='neutron'}});
+  let y,expectations;
+  const take=reuse_tools.requests(work,layout,node=>map_request(layout,p,node));
+  function request(worker,i) {
+    const {grid,uses,cells,images}=take(i);
+    return worker.point(grid,{projection:{uses,images,plane:band,cells,neutron:p.channel==='neutron'}});
   }
   await solve_points(workers,solves,request,point=>{
     expectations??=point.expectations;
     if (!band||plane) y??=plane?x:point.ws;
-    const values=point.projected,nw=band?1:p.nw;
-    for (let j=0;j<values.length;) {
-      const index=values[j++];
-      for (let h=1;h<=3;h++) for (let k=0;k<nw;k++) channels[h][index+k*x.length]+=values[j++];
+    const nw=band?1:p.nw;
+    for (const values of [point.projected,...(point.images||[])]) {
+      for (let j=0;j<values.length;) {
+        const index=values[j++];
+        for (let h=1;h<=3;h++) for (let k=0;k<nw;k++) channels[h][index+k*x.length]+=values[j++];
+      }
     }
   },progress);
   for (let i=0;i<length;i++) channels[0][i]=channels[1][i]+channels[2][i]+channels[3][i];
@@ -606,26 +619,33 @@ function static_plan(p,observable) {
   }
   return next;
 }
-function static_path_nodes(m,p,route,path) {
-  const L=Model.grid_lengths(m,p),nodes=new Map();
-  const tasks=path_tasks(m,p,route,path);
-  for (let i=0;i<tasks.length;i++) {
-    const {q,uses}=tasks.at(i);
-    const grid=q.map((v,i)=>((v%(L[i]??1))+(L[i]??1))%(L[i]??1));
-    const key=grid.join(',');
-    if (!nodes.has(key)) nodes.set(key,{grid,uses:[]});
-    const physical=Model.mul(reciprocalPoint(m,Model.grid_rlu(q,L)),2*Math.PI);
-    for (const [arm,pixel] of uses)
-      nodes.get(key).uses.push(pixel,route.group[arm].weight,arm,...physical,...physical);
+function path_nodes(m,p,route,path) {
+  const L=Model.grid_lengths(m,p),nodes=new Map(),stat=is_static(p);
+  for (let arm=0;arm<route.group.length;arm++) {
+    const {points}=p.domains?pathSamples(m,p,{...route,way:route.images[arm]}):path;
+    const {R,weight}=route.group[arm];
+    points.forEach((q,pixel)=>{
+      const grid=q.map((v,i)=>((v%(L[i]??1))+(L[i]??1))%(L[i]??1));
+      const key=grid.join(',');
+      if (!nodes.has(key)) nodes.set(key,{grid,uses:[]});
+      const uses=nodes.get(key).uses;
+      const physical=Model.mul(reciprocalPoint(m,Model.grid_rlu(q,L)),2*Math.PI);
+      if (stat) uses.push(pixel,weight,arm,...physical,...physical);
+      else {
+        // Keep both sides of a break and every domain's overlays distinct.
+        const direction=q.some(Boolean)?physical:R[0];
+        uses.push(pixel*route.group.length+arm,weight,...direction,...physical);
+      }
+    });
   }
   return Array.from(nodes.values());
 }
+function path_request(node) {
+  return {grid:node.grid,uses:Float64Array.from(node.uses)};
+}
 function map_request(layout,p,node) {
   const {L,axes,head,next,weight,sample,group,vector_at,phase_at,sample_at}=layout;
-  const grid=[0,0,0];
-  for (let k=L.length-1,v=node;k>=0;k--) {
-    grid[axes[k]]=v%L[k];v=Math.floor(v/L[k]);
-  }
+  const grid=reuse_tools.grid_at(node,L,axes);
   let count=0;
   for (let link=head[node];link!==-1;link=next[link]) count++;
   const cells=!!phase_at||!!p.domains,stat=is_static(p),size=stat?9:cells?8:5;
@@ -643,26 +663,26 @@ function map_request(layout,p,node) {
   }
   return {grid,uses,cells};
 }
-async function static_response(p,path,layout,nodes,workers,progress) {
+async function static_response(p,path,layout,nodes,workers,progress,work) {
   const plane=p.kind==='plane',x=(path||layout).x;
   const bragg=p.observable==='equal_time'&&p.include_bragg;
   const channels=Array.from({length:bragg?6:4},()=>new Float64Array(plane?x.length*x.length:x.length));
-  const solves=nodes?nodes.length:layout.solves;
-  let expectations,residuals,node=-1;
+  const solves=work.count;
+  let expectations,residuals;
+  const take=reuse_tools.requests(work,layout,i=>nodes?path_request(nodes[i]):map_request(layout,p,i));
   function request(worker,i) {
-    if (nodes) return worker.point(nodes[i].grid,Float64Array.from(nodes[i].uses));
-    while (layout.head[++node]===-1) {}
-    const {grid,uses}=map_request(layout,p,node);
-    return worker.point(grid,uses);
+    const {grid,uses,images}=take(i);
+    return worker.point(grid,uses,images);
   }
   await solve_points(workers,solves,request,point=>{
     expectations??=point.expectations;
     residuals??=point.residuals;
-    const v=point.projected;
-    for (let i=0;i<v.length;) {
-      const pixel=v[i++];
-      for (let h=1;h<=3;h++) channels[h][pixel]+=v[i++];
-      if (bragg) channels[5][pixel]+=v[i++];
+    for (const v of [point.projected,...point.images]) {
+      for (let i=0;i<v.length;) {
+        const pixel=v[i++];
+        for (let h=1;h<=3;h++) channels[h][pixel]+=v[i++];
+        if (bragg) channels[5][pixel]+=v[i++];
+      }
     }
   },progress);
   for (let i=0;i<channels[0].length;i++) {
@@ -686,17 +706,20 @@ const QuarticMemory=(()=>{
   function matches(m,p,custom) {
     return !!saved && p.self_consistent==='quartic' && saved.key===key(m,p,custom);
   }
-  async function prepare(workers,m,p,config,job) {
+  async function prepare(workers,m,p,config,job,checks) {
     const id=key(m,p,config.custom);
     const hit=saved?.key===id?saved:null;
     job.reusing=!!hit;
     // On a cold run only the first worker iterates. Every recipient
     // diagonalizes and checks the full residual before serving any points.
-    const {shifts}=hit||await workers[0].prepare_quartic();
+    const first=hit||await workers[0].prepare_quartic(undefined,checks);
+    const {shifts}=first;
+    if (!hit) job.allowed.push(first.allowed);
     if (!shifts) return; // No room for a snapshot. Others prepare normally.
     if (job.cancelled) throw new DOMException('Calculation stopped.','AbortError');
     try {
-      await Promise.all(workers.slice(hit?0:1).map(w=>w.prepare_quartic(shifts)));
+      const loaded=await Promise.all(workers.slice(hit?0:1).map(w=>w.prepare_quartic(shifts,checks)));
+      for (const w of loaded) job.allowed.push(w.allowed);
     } catch (e) {
       if (job.cancelled) throw e;
       if (hit===saved) saved=null;
@@ -722,8 +745,10 @@ async function spectrumRun(m,p,job,progress) {
   const route=p.kind==='path'?path_layout(m,p):null;
   const path=route?pathSamples(m,p,route):null;
   const layout=path?null:await map_layout(m,p,progress);
-  const tasks=path?(stat?static_path_nodes:path_tasks)(m,p,route,path):null;
-  const count=path?tasks.length:layout.solves;
+  const tasks=path?path_nodes(m,p,route,path):null;
+  let work=reuse_tools.plan(m,p,layout,tasks);
+  const count=work.count;
+  job.requested=work.requested;
   const {available,auto}=worker_settings(m,p);
   // On small jobs avoid spending most of the run starting workers.
   const limit=Math.min(count,available,job.worker_limit||Math.min(auto,Math.ceil(count/4)));
@@ -770,14 +795,30 @@ async function spectrumRun(m,p,job,progress) {
     const sharing=quartic&&!!workers[0]?.prepare_quartic;
     if (sharing) job.reusing=QuarticMemory.matches(m,p,config.custom);
     await progress(0,count);
-    if (sharing&&await QuarticMemory.prepare(workers,m,p,config,job)===false) {
+    job.allowed=[];
+    if (sharing&&await QuarticMemory.prepare(workers,m,p,config,job,work.checks)===false) {
       job.close();workers.length=0;
       job.reusing=false;
+      job.allowed=[];
       job.residuals=[];
       start();
     }
-    const data=stat?await static_response(p,path,layout,tasks,workers,progress):layout?await map_spectrum(p,layout,workers,progress):
-      await path_spectrum(m,p,path,workers,progress,route.group,tasks);
+    if (work.verify) {
+      // A rejected snapshot or insufficient space to transfer it can
+      // leave workers unprepared. Validate their independent cold starts.
+      if (sharing&&job.allowed.length<workers.length) {
+        const cold=await Promise.all(workers.slice(job.allowed.length).map(w=>
+          w.prepare_quartic(undefined,work.checks,false)));
+        for (const w of cold) job.allowed.push(w.allowed);
+      }
+      work=work.verify(job.allowed.length===workers.length?job.allowed:[]);
+      if (work.count!==count) await progress(0,work.count);
+    }
+    const data=stat?await static_response(p,path,layout,tasks,workers,progress,work):layout?await map_spectrum(p,layout,workers,progress,work):
+      await path_spectrum(m,p,path,workers,progress,route.group,tasks,work);
+    data.solves=work.count;
+    data.requested_points=work.requested;
+    if (work.reason) data.reuse_reason=work.reason;
     // Wasm memory grows but cannot shrink. Each worker's last reply
     // therefore records its peak heap capacity, including allocator slack.
     if (quartic) {
@@ -789,67 +830,48 @@ async function spectrumRun(m,p,job,progress) {
     return {...data,worker_count:workers.length,worker_heaps:workers.map(w=>w.heap_bytes)};
   } finally {job.close();}
 }
-// Reuse repeated lifted momenta. A reciprocal translation may change
-// both phases and polarization, so never wrap the key into the first zone.
-function path_tasks(m,p,route,path) {
-  if (!p.domains) return {length:path.points.length,at:i=>({q:path.points[i],uses:[[0,i]]})};
-  const requests=new Map();
-  route.images.forEach((way,j)=>{
-    const {points}=pathSamples(m,p,{...route,way});
-    points.forEach((q,i)=>{
-      const key=q.join(',');
-      if (!requests.has(key)) requests.set(key,{q,uses:[]});
-      requests.get(key).uses.push([j,i]);
-    });
-  });
-  return Array.from(requests.values());
-}
-// At Q=0 use one lab approach direction (+x), so the neutron projector
-// rotates in domain coordinates. Use the map projector with zero phase
-// to preserve the compact LSWT calculation even for a large basis.
-async function path_request(worker,q,p,group) {
-  const point=await worker.point(q);
-  if (!p.domains||p.channel!=='neutron'||q.some(Boolean)) return point;
-  const uses=Float64Array.from(group.flatMap(({R},j)=>[j,1,...R[0],0,0,0]));
-  const {projected}=await worker.point(q,{projection:{uses,plane:false,cells:true,neutron:true}});
-  point.origin=group.map((_,j)=>{
-    const offset=j*(3*p.nw+1)+1,total=new Float64Array(p.nw);
-    const parts=[0,1,2].map(h=>projected.subarray(offset+h*p.nw,offset+(h+1)*p.nw));
-    for (const part of parts) for (let w=0;w<p.nw;w++) total[w]+=part[w];
-    return [total,...parts];
-  });
-  return point;
-}
-async function path_spectrum(m,p,path,workers,progress,group,tasks) {
+// A path keeps one set of overlay rows per domain, even when many
+// columns or arms use the same representative tensor.
+async function path_spectrum(m,p,path,workers,progress,group,tasks,work) {
   const {nw}=p,n=path.x.length;
   const channels=Array.from({length:4},()=>new Float64Array(n*nw));
   const bands=()=>Array.from({length:m.sites.length*group.length},()=>new Float64Array(n));
   const modes=bands(),linear_modes=p.self_consistent==='quartic'?bands():null;
   const edges=[new Float64Array(n).fill(Infinity),new Float64Array(n).fill(-Infinity)];
   let onsets,y,expectations;
-  await solve_points(workers,tasks.length,(worker,k)=>path_request(worker,tasks.at(k).q,p,group),(point,k)=>{
+  const take=reuse_tools.requests(work,null,i=>path_request(tasks[i]));
+  function request(worker,i) {
+    const {grid,uses,images}=take(i);
+    return worker.point(grid,{projection:{uses,images,cells:true,path:true,neutron:p.channel==='neutron'}});
+  }
+  await solve_points(workers,work.count,request,point=>{
     y=point.ws;expectations??=point.expectations;
-    // Sort at each Q without assigning eigenvectors at crossings.
-    const energies=Array.from(point.energies).sort((a,b)=>a-b);
-    if (linear_modes) Model.ensure(point.linear_energies?.length===m.sites.length,
-      'Reload Swim to load the solver with linear comparison bands.');
-    for (const [j,i] of tasks.at(k).uses) {
-      // Only intensities are averaged. Keep individual branches and
-      // the outer edges of the union of the contributing continua.
-      energies.forEach((e,b)=>modes[j*m.sites.length+b][i]=e);
-      // The harmonic eigensolver already returns energies in ascending order.
-      if (linear_modes) point.linear_energies.forEach((e,b)=>linear_modes[j*m.sites.length+b][i]=e);
-      edges[0][i]=Math.min(edges[0][i],point.edges[0]);
-      edges[1][i]=Math.max(edges[1][i],point.edges[1]);
-      if (point.onsets?.length>1) {
-        const skip=group.length===1?1:0,bands=point.onsets.length-skip;
-        onsets??=Array.from({length:group.length*bands},()=>new Float64Array(n));
-        for (let b=0;b<bands;b++) onsets[j*bands+b][i]=point.onsets[b+skip];
+    contract(point.projected,point);
+    point.images.forEach((row,i)=>contract(row,point.image_bands[i]));
+    function contract(row,overlay) {
+      // Sort at each Q without assigning eigenvectors at crossings.
+      const energies=Array.from(overlay.energies).sort((a,b)=>a-b);
+      if (linear_modes) Model.ensure(overlay.linear_energies?.length===m.sites.length,
+        'Reload Swim to load the solver with linear comparison bands.');
+      for (let k=0;k<row.length;) {
+        const slot=row[k++],i=Math.floor(slot/group.length),j=slot%group.length;
+        // Only intensities are averaged. Keep individual branches and
+        // the outer edges of the union of the contributing continua.
+        energies.forEach((e,b)=>modes[j*m.sites.length+b][i]=e);
+        // The harmonic eigensolver already returns energies in ascending order.
+        if (linear_modes) overlay.linear_energies.forEach((e,b)=>linear_modes[j*m.sites.length+b][i]=e);
+        edges[0][i]=Math.min(edges[0][i],point.edges[0]);
+        edges[1][i]=Math.max(edges[1][i],point.edges[1]);
+        if (point.onsets?.length>1) {
+          const skip=group.length===1?1:0,bands=point.onsets.length-skip;
+          onsets??=Array.from({length:group.length*bands},()=>new Float64Array(n));
+          for (let b=0;b<bands;b++) onsets[j*bands+b][i]=point.onsets[b+skip];
+        }
+        for (let h=1;h<=3;h++) for (let w=0;w<nw;w++) channels[h][w*n+i]+=row[k++];
       }
-      const curves=point.origin?.[j]??point[p.channel],weight=group[j].weight;
-      curves.forEach((row,h)=>row.forEach((value,w)=>channels[h][w*n+i]+=weight*value));
     }
   },progress);
+  for (let i=0;i<n*nw;i++) channels[0][i]=channels[1][i]+channels[2][i]+channels[3][i];
   return {...path,channels,y,modes,linear_modes,edges,onsets,expectations};
 }
 // Partial bins carry only their overlap with the visible energy window.

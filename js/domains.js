@@ -276,6 +276,6 @@ const Domains=(()=>{
     }
     return rotations.flatMap((R,index)=>weights[index]?[{R,index,weight:weights[index]/scale/sum}]:[]);
   }
-  return {orbit,cell_orbit,select,change_cell,axis_labels,settings,repeated_domains,validate,resolve,rotation,preserves};
+  return {decorated,orbit,cell_orbit,select,change_cell,axis_labels,settings,repeated_domains,validate,resolve,rotation,preserves};
 })();
 if (typeof module!=='undefined') module.exports=Domains;

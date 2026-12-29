@@ -97,7 +97,9 @@ function measurement_settings(p,domain_error) {
     '<details id="solver-settings" '+($('solver-settings')?.open||pending.get('pinning')?.error?'open':'')+'>'+
     '<summary>Solver settings<span class="muted" id="pin-status">'+pin_status(p.pinning??0)+'</span>'+icon('down')+'</summary>'+
     field('Order pinning '+tex('\\eta')+' (meV)',num('pinning',p.pinning??0,'Order pinning',false,String))+
-    field('Workers',choose('workers',choices,String(worker_limit),'Workers'))+QuarticUI.unavailable(p)+
+    field('Workers',choose('workers',choices,String(worker_limit),'Workers'))+
+    '<div class="field"><span>Symmetry reuse</span>'+switches('reuse',[['off','Off'],['on','On']],p.symmetry_reuse===false?'off':'on')+'</div>'+
+    QuarticUI.unavailable(p)+
     '<p class="hint">Pinning shifts each local field along the ordered spin for this calculation. It can move low-energy features.</p></details>'+
     (!is_static(p)&&p.temperature>0?'<p class="hint">Fixed order at '+decimal(p.temperature/kb_mev_per_k)+' K · '+tex('k_{\\mathrm B}T = '+quantity(decimal(p.temperature)))+' meV. Use a negative lower energy for neutron energy gain.</p>':'');
 }
@@ -284,8 +286,13 @@ function grid_controls(m,p) {
     '<label>'+tex('L')+num('L',p.L,'Grid length',false,String)+'</label>';
   return '<div class="field grid-controls"><div class="inline">Grid'+mode+'</div><div class="grid-lengths">'+lengths+'</div></div>';
 }
-function solver_count(n) {
+function solver_count(n,requested=n,estimate=false) {
+  if (requested>n) return requested.toLocaleString()+' grid points → '+(estimate?'≈ ':'')+
+    n.toLocaleString()+(n===1?' solve':' solves');
   return n.toLocaleString()+(n===1?' solver point':' solver points');
+}
+function preview_count(summary,p) {
+  return solver_count(summary.projected??summary.solves,summary.solves,!!p.self_consistent);
 }
 function grid_note(m,p) {
   const {minimum}=grid_bytes(m,p);
@@ -316,7 +323,7 @@ function plane_panel(p,summary) {
   let counts='';
   if (summary) {
     const {exact,total,solves,match}=summary;
-    counts='<div class="plane-stats"><div class="row"><b>'+(solves===undefined?'Count solver points on run':solver_count(solves))+'</b><span>'+total.toLocaleString()+' pixels</span></div>'+
+    counts='<div class="plane-stats"><div class="row"><b>'+(solves===undefined?'Count solver points on run':preview_count(summary,p))+'</b><span>'+total.toLocaleString()+' pixels</span></div>'+
       '<div class="row">'+(exact===undefined?'':'<span>'+exact.toLocaleString()+' on grid · '+(total-exact).toLocaleString()+(cells?' nearest':' interpolated')+'</span>')+
       (match&&match!==a.n?btn('plane_match:'+match,'Match grid · '+match,'small','title="Use the finest uniform spacing with every pixel on the grid"'):'')+'</div></div>';
   }
@@ -587,6 +594,7 @@ function calculationAction(act,key) {
       return calculationInput('domains.weights',plan.domains.weights.map(()=>1));
     }
     case 'powder_output':return calculationInput('powder_integrated',key==='integral');
+    case 'reuse':return calculationInput('symmetry_reuse',key==='on');
     case 'bragg':return calculationInput('include_bragg',key==='on');
     case 'moment_form':return calculationInput('symmetrized',key==='symmetrized');
     case 'operators':return calculationInput('moments',key==='moments');
@@ -691,7 +699,7 @@ function show_progress(job) {
   bar.max=job.total;bar.value=job.done;
   $('percent').textContent=Math.floor(100*job.done/job.total)+'%';
   $('eta').textContent=job.remaining>0?' · '+remaining_time(job.remaining)+' left':'';
-  const unit=job.plan.kind==='path'?(job.plan.domains?'solver points':'points'):'grid points';
+  const unit=job.requested>job.total?'solves · '+job.requested.toLocaleString()+' grid points':'solver points';
   $('progress-label').textContent=job.done.toLocaleString()+' / '+job.total.toLocaleString()+' '+unit;
 }
 async function run() {
@@ -710,7 +718,7 @@ async function run() {
     const now=performance.now(),workers=job.worker_count;
     if (n===workers) job.first_at=now;
     if (n>=2*workers) job.remaining=(now-job.first_at)*(total-n)/(n-workers);
-    if ((total && (!job.total || n===total || n===2*workers)) || now-last>32) {
+    if ((total && (job.total!==total || n===total || n===2*workers)) || now-last>32) {
       job.done=n;job.total=total;show_progress(job);
       await new Promise(resolve=>setTimeout(resolve,0));
       last=performance.now();
@@ -849,8 +857,8 @@ function showCalculation() {
     } else try {
       $('counts').textContent=samples(model,plan);
       if (plan.kind==='plane') {
-        summary=plane_sampling(model,plan,innerWidth*innerHeight);
-        if (summary.solves!==undefined) $('counts').textContent+=' · '+solver_count(summary.solves);
+        summary=plane_sampling(model,plan,innerWidth*innerHeight,true);
+        if (summary.solves!==undefined) $('counts').textContent+=' · '+preview_count(summary,plan);
       }
       ensure(model.sites.length,'Add a site to the model first.');
     } catch (e) {problem=e;$('counts').textContent='Check inputs';}
@@ -929,8 +937,9 @@ function showCalculation() {
       if (!stat) parameters.splice(4,0,'Integrated over '+p.lo+' – '+p.hi+' meV');
       if (p.observable==='susceptibility') parameters.push('Response per meV');
       if (p.observable==='first_moment') parameters.push(moment_units(p));
-      parameters.push(solver_count(result.solves));
     }
+    if (plane||p.kind==='path'&&result.solves!==undefined)
+      parameters.push(solver_count(result.solves,result.requested_points));
     if (p.domains) {
       const d=p.domains,kind=d.mode==='symmetry'?'Domain average':d.mode+'-fold '+tex(tuple(d.axis));
       const axes=d.mode==='symmetry'?Domains.axis_labels(result.model,d.rotations):[];
@@ -942,7 +951,8 @@ function showCalculation() {
       (p.linear?'LSWT':'NLSWT')+' · '+measurement_label(p)+'</span></div>';
     if (p.kind==='path') parameters.push(path_coordinates(result));
     const metadata='<div class="run-meta">'+parameters.map(s=>'<span>'+s+'</span>').join('')+'</div>';
-    const warnings=QuarticUI.report(result)+RunHistory.notice()+(stale?'<p class="hint">This run uses different inputs from the current draft.</p>':'')+precisionNote(result.model,p)+
+    const warnings=QuarticUI.report(result)+RunHistory.notice()+
+      (result.reuse_reason?'<p class="hint">Solved directly. '+esc(result.reuse_reason)+'</p>':'')+(stale?'<p class="hint">This run uses different inputs from the current draft.</p>':'')+precisionNote(result.model,p)+
       (compare&&!result.linear_modes?'<p class="hint">This saved run predates linear band overlays. Run it again to include them.</p>':'')+
       (result.linear_modes?.some(row=>row.some(Number.isNaN))?'<p class="hint">Linear bands are omitted at momenta where the harmonic spectrum is unstable or unavailable.</p>':'')+
       (p.pinning?'<p class="hint">Pinning '+tex('\\eta = '+quantity(p.pinning))+' meV · Check low-energy features against smaller pinning.</p>':'')+
@@ -960,7 +970,7 @@ function showCalculation() {
       patch(panel,block('Calculation',title+metadata+
         '<p class="hint">'+(stat?(p.observable==='first_moment'?moment_units(p)+' · ':p.observable==='susceptibility'?'Response per meV · ':''):
           'Energy window '+p.lo+' – '+p.hi+' meV · ')+
-        result.solves.toLocaleString()+' grid points</p>'+warnings)+site_results(result)+(details?block('Coordinates',details):''));
+        solver_count(result.solves,result.requested_points)+'</p>'+warnings)+site_results(result)+(details?block('Coordinates',details):''));
     }
     patch(foot,RunHistory.button()+btn('back','Model')+
       (stale?btn('load_inputs','Load inputs '+icon('arrow'),'primary','title="Replace the draft with this run’s model and plan. Undo restores your draft."'):

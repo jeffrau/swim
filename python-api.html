@@ -2762,11 +2762,14 @@ the mask before integration. An interval with no accepted bins gives NaN.</p>
 the source. To try different windows later, keep a full spectrum and
 use <a href="#api-plots-and-images"><code>cut.integrate</code></a>.</p>
 <h2 id="api-symmetry-reuse">Symmetry reuse</h2>
-<p>By default (<code>symmetry_reuse=False</code>) Swim solves each distinct requested
-momentum directly. Set <code>symmetry_reuse=True</code> on <code>calc.plan</code> or <code>calc.run</code> to reuse site
-responses related by symmetry. Choose <code>energy_bin_at</code>, <code>energy_window</code>
-or <code>energy_windows</code>. This works for points, paths, planes, volumes
-and powder, including momentum windows and domain averages.</p>
+<p>Python solves each distinct requested momentum directly by default
+(<code>symmetry_reuse=False</code>). To share site responses, pass
+<code>symmetry_reuse=True</code> to <code>calc.plan</code> or <code>calc.run</code> with <code>energy_bin_at</code>,
+<code>energy_window</code> or <code>energy_windows</code>. This works for points, paths,
+planes, volumes and powder, including momentum windows and domain
+averages. The option applies only to these energy cuts. Full spectra
+and the <a href="#api-elastic-scattering-and-static-observables">static observables</a>
+keep their usual evaluation.</p>
 <p>Compare the two maps above with the same calculation using symmetry.</p>
 <pre><code class="language-python"><span class="n">reuse_job</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">plan</span><span class="p">(</span><span class="n">plane</span><span class="p">,</span> <span class="na">energy_windows</span><span class="o">=</span><span class="n">windows</span><span class="p">,</span> <span class="na">energy_sigma</span><span class="o">=</span><span class="mf">.05</span><span class="p">,</span>
                       <span class="na">symmetry_reuse</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
@@ -2805,23 +2808,25 @@ directions. After a run with reuse requested, <code>shared.reuse</code> and
 </tr>
 </tbody>
 </table>
-<p><strong>Which points can share a response?</strong> A unitary operation must preserve
-the Hamiltonian, prepared order, magnetic cell and entire finite grid.
-The native symmetry module checks the mappings at tolerance <code>2e-12</code>.
+<p><strong>Which points can share a response?</strong> The <a href="#symmetry-plan-equivalent-momenta">C++ planner</a>
+checks unitary operations at tolerance <code>2e-12</code>. Each must preserve the
+Hamiltonian, prepared order, magnetic cell and entire finite grid.
+For example, a quarter turn of a square lattice preserves an 8 × 8
+grid. On an 8 × 12 grid it would send some points off the grid.
 Quartic iteration also requires
 the <a href="#solver-checking-a-quartic-symmetry">converged correction</a> to
 respect the operation. Antiunitary operations are excluded. Opposite
 momenta share a solve only if an accepted operation relates them.</p>
-<p>Swim transforms the full site response, including spin rotations, site
-permutations and translation phases. Each physical Q keeps its original
-basis phases, neutron projection, form factor and instrument weights.
+<p>Swim starts from a directly evaluated site response and applies the
+rotation, site permutation and translation phases once. Each physical Q
+keeps its basis phases, neutron projection, form factor and instrument weights.
 Averages use the original accumulation order. <a href="#api-domains">Domain averaging</a>
 is a separate choice.</p>
 <p>To test a small difference between symmetry-related points, leave
 <code>symmetry_reuse=False</code>. The mapping tolerance checks the inputs. It
 does not bound the difference between independently computed spectra
 near a <a href="#solver-soft-modes-and-numerical-precision">soft mode</a>.</p>
-<p><strong>When does Swim solve directly?</strong> Full spectra, dipolar calculations,
+<p><strong>When does Python solve an energy cut directly?</strong> Dipolar calculations,
 fewer than two distinct keys, missing native symmetry, ambiguous moment
 frames or no equivalent requests all use direct evaluation. The cache
 holds up to 128 MiB of representative site responses per run. When it is
@@ -3322,6 +3327,10 @@ samples in <code>spectrum.intensity</code> unchanged.</p>
 use a WebAssembly build of the CPU solver.
 When comparing results, use the same Swim revision and allow for
 floating-point rounding.</p>
+<p>The website enables <a href="#solver-symmetry-reuse-on-the-website">symmetry reuse</a>
+by default. Exported scripts keep Python's direct evaluation, so the
+number of solves can differ. In Python you can opt in to
+<a href="#api-symmetry-reuse">symmetry reuse for energy cuts</a>.</p>
 <p>For a static run, <code>intensity</code> contains the selected tensor component,
 summed over TT, LL and TL. For equal time this is the connected response
 by default. <strong>Bragg peaks → Include</strong> adds the Bragg weight. The script
@@ -5336,8 +5345,10 @@ zones includes both reciprocal copies and symmetry-related points.</p>
                            <span class="na">rtol</span><span class="o">=</span><span class="mf">2.e-10</span><span class="p">,</span> <span class="na">atol</span><span class="o">=</span><span class="mf">2.e-11</span><span class="p">)</span>
 </code></pre>
 <p>With the native symmetry module, this cut needs 7 direct solves for
-16 distinct grid momenta. <a href="#api-symmetry-reuse">Symmetry reuse</a>
-is optional. Full spectra always use direct evaluation.</p>
+16 distinct grid momenta. Python uses the <a href="#symmetry-plan-equivalent-momenta">shared planner</a>
+when you request <a href="#api-symmetry-reuse">symmetry reuse</a> on
+an energy cut. Omit the option for a direct check. Full spectra in
+Python always use direct evaluation.</p>
 <h2 id="guide-grid-order-and-coordinates">Grid, order and coordinates</h2>
 <p>A scalar grid repeats along active dimensions. A 2D cell gets (32, 32, 1) from <code>grid=32</code>. Use <code>grid=(32, 24)</code> in 2D or <code>grid=(32, 24, 8)</code> in 3D. The C++ cell constructors use x for 1D and xy for 2D.</p>
 <p>Pass a direction array directly with <code>order=order</code>, or set <code>model.order</code> and use the default <code>order="ansatz"</code>. Choose <code>order="minimize"</code> to relax the model's initial directions automatically. With no stored order this uses one random start with seed 0. Inspect the prepared order with <code>calc.order</code>.</p>
@@ -6566,6 +6577,10 @@ and link your target to <code>swim::symmetry</code>.</p>
 <td><code>little_group(h, q)</code> with q in primitive reciprocal coordinates</td>
 </tr>
 <tr>
+<td><a href="#symmetry-plan-equivalent-momenta">Share solves on a finite grid</a></td>
+<td><code>reuse_operations(h, grid)</code> and <code>map_reuse(grid, keys, operations)</code></td>
+</tr>
+<tr>
 <td>Recover the parent crystal</td>
 <td><code>recover(h)</code></td>
 </tr>
@@ -6639,6 +6654,87 @@ An ambiguous assignment raises <code>swim::symmetry::error</code> with
 <p>A <code>swim::symmetry::error</code> carries the offending <code>field</code> and <code>item</code>
 when available. See the <a href="#solver-standalone-crystal-symmetry">C++ example with ordinary spins</a>
 for an alternative starting point.</p>
+<h3 id="symmetry-plan-equivalent-momenta">Plan equivalent momenta</h3>
+<p>Use <code>swim::symmetry</code> to decide which momenta need separate solves.
+The input is the magnetic cell with the <strong>prepared</strong> unit spin
+directions, including any changes from minimization. Supply the fields,
+moment frames and all interactions. This planner covers periodic,
+finite-range models. Keep Ewald calculations direct.</p>
+<p>For example, a square ferromagnet in a z field has a fourfold axis.
+On an 8 × 8 grid the first two keys below share a solve. On an 8 × 12
+grid a quarter turn fails the full-grid check.</p>
+<pre><code class="language-cpp"><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;swim/symmetry.hpp&gt;</span>
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;iostream&gt;</span>
+
+<span class="k">namespace</span><span class="w"> </span><span class="nn">sy</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nn">swim</span><span class="o">::</span><span class="nn">symmetry</span><span class="p">;</span>
+
+<span class="kt">int</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">sy</span><span class="o">::</span><span class="n">hamiltonian</span><span class="w"> </span><span class="n">square</span><span class="p">{</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">sy</span><span class="o">::</span><span class="n">matrix</span><span class="o">::</span><span class="n">Identity</span><span class="p">()};</span>
+<span class="w">    </span><span class="n">square</span><span class="p">.</span><span class="n">positions</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{{</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">}};</span>
+<span class="w">    </span><span class="n">square</span><span class="p">.</span><span class="n">frames</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="n">sy</span><span class="o">::</span><span class="n">matrix</span><span class="o">::</span><span class="n">Identity</span><span class="p">()};</span>
+<span class="w">    </span><span class="n">square</span><span class="p">.</span><span class="n">fields</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{{</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mf">.5</span><span class="p">}};</span>
+<span class="w">    </span><span class="n">square</span><span class="p">.</span><span class="n">order</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{{</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">}};</span>
+<span class="w">    </span><span class="n">square</span><span class="p">.</span><span class="n">add_exchange</span><span class="p">({</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">}},</span><span class="w"> </span><span class="o">-</span><span class="n">sy</span><span class="o">::</span><span class="n">matrix</span><span class="o">::</span><span class="n">Identity</span><span class="p">());</span>
+<span class="w">    </span><span class="n">square</span><span class="p">.</span><span class="n">add_exchange</span><span class="p">({</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">}},</span><span class="w"> </span><span class="o">-</span><span class="n">sy</span><span class="o">::</span><span class="n">matrix</span><span class="o">::</span><span class="n">Identity</span><span class="p">());</span>
+
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="n">sy</span><span class="o">::</span><span class="n">index</span><span class="w"> </span><span class="n">grid</span><span class="p">{</span><span class="mi">8</span><span class="p">,</span><span class="w"> </span><span class="mi">8</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">};</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="n">sy</span><span class="o">::</span><span class="n">index</span><span class="o">&gt;</span><span class="w"> </span><span class="n">keys</span><span class="p">{{</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">},</span><span class="w"> </span><span class="p">{</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">},</span><span class="w"> </span><span class="p">{</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">}};</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="k">auto</span><span class="w"> </span><span class="n">ops</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sy</span><span class="o">::</span><span class="n">reuse_operations</span><span class="p">(</span><span class="n">square</span><span class="p">,</span><span class="w"> </span><span class="n">grid</span><span class="p">);</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="k">auto</span><span class="w"> </span><span class="n">rows</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sy</span><span class="o">::</span><span class="n">map_reuse</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span><span class="w"> </span><span class="n">keys</span><span class="p">,</span><span class="w"> </span><span class="n">ops</span><span class="p">);</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">source</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="n">rows</span><span class="p">.</span><span class="n">source</span><span class="p">)</span><span class="w"> </span><span class="n">std</span><span class="o">::</span><span class="n">cout</span><span class="w"> </span><span class="o">&lt;&lt;</span><span class="w"> </span><span class="n">source</span><span class="w"> </span><span class="o">&lt;&lt;</span><span class="w"> </span><span class="sc">' '</span><span class="p">;</span><span class="w">  </span><span class="c1">// 0 0 2</span>
+<span class="p">}</span>
+</code></pre>
+<p>Supply one row per distinct periodic solver key, in the order you
+want to visit them. Each index starts at zero and must be below its
+grid length. Inactive lengths are one. Keep the original physical
+momenta separately for basis phases and neutron projections.</p>
+<p><code>reuse_operations</code> checks the Hamiltonian, order and entire grid at
+<code>sy::reuse_tolerance</code> (2 × 10⁻¹²). Only unitary operations with a
+nontrivial grid action qualify. Opposite momenta can share a solve
+only when such an operation relates them.</p>
+<p>Different site translations can give the same grid action. For
+quartic iteration, check each candidate separately. Keep the indices
+passing the <a href="#solver-checking-a-quartic-symmetry">converged symmetry check</a>.
+Pass that <code>std::vector&lt;int&gt;</code> as the fourth argument to <code>map_reuse</code>.
+Omit it to allow all operations. An empty vector forces direct solves.</p>
+<p>For request i, <code>rows.transform[i] == -1</code> means solve it directly.
+Otherwise take the direct response at <code>keys[rows.source[i]]</code> and apply
+<code>ops[rows.transform[i]]</code> once. Both arrays use zero-based indices.
+The planner returns the mapping. The caller evaluates the responses.</p>
+<table>
+<thead>
+<tr>
+<th>Operation field</th>
+<th>Convention</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>action</code></td>
+<td>Multiply the source grid row on the right and reduce each component modulo the target grid length.</td>
+</tr>
+<tr>
+<td><code>sites[j]</code>, <code>offsets[j]</code></td>
+<td>Target site and integer cell shift of <strong>source</strong> site j.</td>
+</tr>
+<tr>
+<td><code>spin[j]</code></td>
+<td>Rotation on spin components at source site j in solver axes.</td>
+</tr>
+<tr>
+<td><code>rotation</code></td>
+<td>Axial rotation det(R) R for laboratory moments under the spatial operation R.</td>
+</tr>
+</tbody>
+</table>
+<p>For a site tensor before basis phases, send block (i, j) to
+(<code>sites[i]</code>, <code>sites[j]</code>). Rotate its two indices and multiply by
+exp[−2πi k′ · (<code>offsets[i]</code> − <code>offsets[j]</code>)], where k′ is the <strong>target</strong>
+grid row divided componentwise by the grid lengths. Use <code>rotation</code> on
+both indices for moments, or <code>spin[i]</code> and <code>spin[j]</code> for bare spins.
+Apply the basis phases and projection at the full requested Q.
+The <a href="#symmetry-plan-solver-points-in-the-browser">browser request</a> uses the
+same convention.</p>
 <h2 id="symmetry-browser-requests">Browser requests</h2>
 <p>The website uses the same C++ library through a synchronous WebAssembly
 module. Build it with <code>make -C web -f symmetry.mk</code> from the repository
@@ -6841,6 +6937,38 @@ site images. Without an order the value is <code>null</code>.</li>
 <p>The browser uses <code>tolerance=1.e-7</code> by default for these checks.
 The earlier <code>domain_orbit</code> request gives the same result as <code>detect</code>.
 Only the browser's fixed-basis <code>recover</code> accepts <code>skip</code>.</p>
+<h3 id="symmetry-plan-solver-points-in-the-browser">Plan solver points in the browser</h3>
+<p>Use the version 1 <code>reuse_plan</code> request with the <a href="#symmetry-fit-a-cell-and-check-operations">explicit model</a>
+and the unit spin directions actually used in the solve. List each bond
+once. Put the periodic axes first and set unused grid lengths to one.
+The keys are distinct integer rows with <code>0 &lt;= keys[i][j] &lt; grid[j]</code>.
+Use the same <a href="#symmetry-plan-equivalent-momenta">grid and operation conventions</a>
+as in C++, including the restriction to finite-range interactions.</p>
+<p>On this square ferromagnet a quarter turn relates the first two
+momenta. The diagonal point needs a separate solve.</p>
+<pre><code class="language-javascript"><span class="kd">const</span><span class="w"> </span><span class="nx">identity</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[[</span><span class="mf">1</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">1</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">1</span><span class="p">]];</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">exchange</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[[</span><span class="o">-</span><span class="mf">1</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="o">-</span><span class="mf">1</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="o">-</span><span class="mf">1</span><span class="p">]];</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">square</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">dimension</span><span class="o">:</span><span class="w"> </span><span class="mf">2</span><span class="p">,</span><span class="w"> </span><span class="nx">vectors</span><span class="o">:</span><span class="w"> </span><span class="nx">identity</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">sites</span><span class="o">:</span><span class="w"> </span><span class="p">[{</span><span class="nx">position</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">],</span><span class="w"> </span><span class="nx">frame</span><span class="o">:</span><span class="w"> </span><span class="nx">identity</span><span class="p">,</span>
+<span class="w">           </span><span class="nx">field</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0.5</span><span class="p">],</span><span class="w"> </span><span class="nx">order</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">1</span><span class="p">]}],</span>
+<span class="w">  </span><span class="nx">bonds</span><span class="o">:</span><span class="w"> </span><span class="p">[{</span><span class="nx">a</span><span class="o">:</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="nx">b</span><span class="o">:</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="nx">shift</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="mf">1</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">],</span><span class="w"> </span><span class="nx">tensor</span><span class="o">:</span><span class="w"> </span><span class="nx">exchange</span><span class="p">},</span>
+<span class="w">          </span><span class="p">{</span><span class="nx">a</span><span class="o">:</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="nx">b</span><span class="o">:</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="nx">shift</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">1</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">],</span><span class="w"> </span><span class="nx">tensor</span><span class="o">:</span><span class="w"> </span><span class="nx">exchange</span><span class="p">}],</span>
+<span class="w">  </span><span class="nx">grid</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="mf">8</span><span class="p">,</span><span class="w"> </span><span class="mf">8</span><span class="p">,</span><span class="w"> </span><span class="mf">1</span><span class="p">],</span>
+<span class="w">  </span><span class="nx">keys</span><span class="o">:</span><span class="w"> </span><span class="p">[[</span><span class="mf">1</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">1</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mf">1</span><span class="p">,</span><span class="w"> </span><span class="mf">1</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">]]</span>
+<span class="p">};</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">plan</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"reuse_plan"</span><span class="p">,</span><span class="w"> </span><span class="nx">square</span><span class="p">);</span>
+<span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">plan</span><span class="p">.</span><span class="nx">source</span><span class="p">);</span><span class="w">  </span><span class="c1">// [0, 0, 2]</span>
+</code></pre>
+<p><code>source[i]</code> indexes a directly solved row of <code>keys</code>. A <code>transform[i]</code>
+of −1 means solve row i directly. Otherwise use
+<code>operations[transform[i]]</code> to map the source response to row i.
+The indices are zero-based. No row depends on another transformed row.</p>
+<p>For quartic iteration, check the operations against the
+<a href="#solver-checking-a-quartic-symmetry">converged correction</a>. Repeat
+the request with <code>allowed</code> set to the indices that passed. This keeps
+the original operation numbers. For example, <code>allowed: []</code> gives
+<code>source</code> equal to <code>[0, 1, 2]</code> here. The planner does not run the solver.</p>
 <h3 id="symmetry-restore-the-input-site-order">Restore the input site order</h3>
 <p>Use <code>recover_parent</code> with <code>layout: true</code> when you want to expand the
 parent and recover the original site numbers and periodic images.
@@ -7558,9 +7686,11 @@ original quadratic Hamiltonian. Continuous <code>modes</code>, <code>harmonic_st
 with self-consistency off.
 See the <a href="#api-quartic-self-consistency">Python example</a>.</p>
 <h3 id="solver-checking-a-quartic-symmetry">Checking a quartic symmetry</h3>
-<p><a href="#api-symmetry-reuse">Python symmetry reuse</a> can avoid equivalent
-momentum solves in selected energy cuts. A self-consistent calculation
-also checks the converged quartic correction on the entire internal grid.</p>
+<p>The <a href="#symmetry-plan-equivalent-momenta">symmetry planner</a> finds
+equivalent momentum requests for <a href="#api-symmetry-reuse">Python energy cuts</a>.
+For a self-consistent calculation, check each candidate operation against
+the converged quartic correction on the entire internal grid before
+sharing a response.</p>
 <p>For the square ferromagnet above, a quarter turn about z maps the only
 site to itself with zero cell shift. The grid indices are rows and the
 spins are columns.</p>
@@ -8375,6 +8505,8 @@ points fall on the preset 12³ grid. Run the calculation. The centre
 (001) gives <strong>6.911683 μB²</strong> per magnetic cell, as in the
 <a href="#symmetry-type-iii-order-on-the-fcc-lattice">Python example</a>.</li>
 </ol>
+<p>The <a href="#solver-symmetry-reuse-on-the-website">solver counts</a> can be much smaller
+than the 169 pixels in this plane.</p>
 <p>If you chose <strong>Conventional</strong> at setup, the map opens in that basis.
 Otherwise it opens in <strong>Cartesian</strong>. In <strong>Results</strong>, use the switch
 above the map to change coordinates without recalculating. For a tilted
@@ -8625,6 +8757,63 @@ outer bounds across all active domains. Site averages describe the
 reference order. Projects and run history retain the domain settings.
 For Python, see
 <a href="#api-domains">selecting rotations and weights</a>.</p>
+<h3 id="solver-symmetry-reuse-on-the-website">Symmetry reuse on the website</h3>
+<p>Open <strong>Calculation → Measurement → Solver settings</strong>. <strong>Symmetry reuse</strong>
+starts <strong>On</strong>. It works for <a href="#solver-choose-an-observable">every observable</a>
+and component on paths, planes and powder scans, including full spectra
+and integrated intensities. The internal momentum sums stay unchanged.</p>
+<p>For example, open <strong>Kagome antiferromagnet</strong> with DM and switch to
+<strong>Plane</strong>. The 257 × 257 preview reads <strong>4,976 grid points → 1,281 solves</strong>.
+The first number counts distinct periodic grid points for all 66,049
+pixels. The second counts the responses Swim needs to calculate after
+symmetry checks. Progress counts solves. <strong>Results</strong> shows the actual
+reduction. Large planes may defer counting until the run.</p>
+<p>For <strong>Quartic</strong>, the preview marks the estimate with <strong>≈</strong>. Each worker
+must check that the converged correction preserves each operation.
+The final count can increase if a check fails. This applies even when
+Swim <a href="#solver-reuse-a-quartic-solution">reuses a quartic solution</a> from an
+earlier run. Try the <a href="#solver-momentum-planes-on-the-website">13 × 13 K₂IrCl₆ plane</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Domains</th>
+<th style="text-align:right">Pixels</th>
+<th style="text-align:right">Distinct grid points</th>
+<th style="text-align:right">Direct solves with reuse</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Single Z domain</td>
+<td style="text-align:right">169</td>
+<td style="text-align:right">72</td>
+<td style="text-align:right">16</td>
+</tr>
+<tr>
+<td>Domain average, equal populations</td>
+<td style="text-align:right">169</td>
+<td style="text-align:right">116</td>
+<td style="text-align:right">23</td>
+</tr>
+</tbody>
+</table>
+<p>Choose <strong>Off</strong> (<code>"symmetry_reuse": false</code> in a saved plan) to check
+small intensity differences near a <a href="#solver-soft-modes-and-numerical-precision">soft mode</a>.
+Swim still groups periodic copies, giving 72 or 116 direct solves here.</p>
+<p>On a path, Swim reads the <a href="#solver-bands-and-the-two-magnon-continuum">harmonic and dressed band energies</a>
+at each requested momentum, even when it reuses a symmetry-related response.
+Both settings keep every pixel, every powder direction and both
+endpoints of a <a href="#solver-edit-a-momentum-path">path break</a>. Each sample keeps
+its full Q for the neutron projection and its own basis phases under
+the selected <a href="#solver-choose-an-observable">sampling rule</a>.</p>
+<p>An operation must preserve the Hamiltonian, prepared spin order,
+magnetic cell and whole finite grid. Opposite momenta share a solve
+only if an accepted unitary symmetry relates them.
+<a href="#solver-magnetic-domains-on-the-website">Domain averaging</a> still uses the
+populations you selected. If Swim cannot verify a mapping, it evaluates
+that point directly.</p>
+<p>The <a href="#api-python-scripts-from-the-website">exported Python script</a>
+uses direct evaluation.</p>
 <h3 id="solver-quartic-iteration-on-the-website">Quartic iteration on the website</h3>
 <p>In <a href="index.html">Swim</a>, open <strong>Calculation → Measurement</strong>.
 Choose <strong>Inelastic spectrum</strong> or <strong>Equal-time structure factor</strong>, then
