@@ -1405,6 +1405,35 @@ values even when the lower plot shows a window integral. The
 [Python export](python.md#python-scripts-from-the-website) also follows
 the output chosen before the run.
 
+### Ordering vectors and waypoints
+
+Choose coordinates under **Lattice → Supercell → Ordering vector**
+when setting a magnetic period, or under **Waypoints** when entering a
+path. **Primitive** becomes **Supercell** after enlarging a symmetry
+model. **Conventional** stays tied to the parent space or layer group
+and is available in **Symmetry** mode.
+
+| Website coordinates | What to enter | Python path `frame` |
+| --- | --- | --- |
+| **Primitive** or **Supercell** | h, k, l in the reciprocal basis of the current cell | `"primitive"` |
+| **Conventional** | H, K, L in the parent group's conventional basis | `"hkl"` for a model built from that crystal |
+| **Cartesian** in Å⁻¹ | Laboratory Q components in Å⁻¹ | `"inverse_angstrom"` |
+| **Cartesian** in 2π per model length unit | Laboratory Q components in units of 2π/ℓ, where ℓ is one model unit in Å | Multiply each entry by 2π for `"cartesian"` |
+
+For example, open [K₂IrCl₆](#compare-notebook-07) and find the (010)
+waypoint. Switch from **Conventional** to **Supercell**. The numbers
+change from `[0 1 0]` to `[0 -1 -1/2]`. In **Cartesian** the same point
+is `[0 0.650231… 0]` Å⁻¹, since ℓ = 9.663 Å.
+
+Swim stores wavevectors in the current cell's reciprocal basis.
+Switching coordinates preserves the physical momenta, grid and exact
+path samples. In **Results**, use **Path coordinates** to change the
+momentum readout and the first three columns of the CSV without
+rerunning the calculation. The path distance stays in Å⁻¹. The
+[Python export](python.md#python-scripts-from-the-website) specifies
+its own frame. [Planes](#momentum-planes-on-the-website) have separate
+controls.
+
 ### Momentum planes on the website
 
 A new plane starts in Cartesian XY through Q = 0. Both axes run from
@@ -1451,8 +1480,8 @@ Open **Lattice → Supercell** to preview the cell and initial spins.
 - **Matrix** in two or three dimensions takes integer rows in the
   current direct basis. The square-lattice rows (1, 1) and (−1, 1)
   give two copies with the original spin directions.
-- **Ordering vector** takes k in primitive reciprocal units. With one
-  vector of period two the editor reverses the entire translated spin.
+- **Ordering vector** takes k in the [selected coordinates](#ordering-vectors-and-waypoints).
+  With one vector of period two the editor reverses the entire translated spin.
   For longer periods it converts the laboratory axis (initially +y)
   to solver spin coordinates and rotates each copy by 2π k·T.
   These directions are starting values for editing or minimization.
@@ -1490,6 +1519,28 @@ See the version 1 browser requests for the
 [parent operations](symmetry.md#parent-operations-in-a-magnetic-cell).
 The [Python export](python.md#python-scripts-from-the-website) uses
 [`model.supercell`](python.md#magnetic-supercells) to repeat the parent.
+
+### Edit a supercell
+
+Open **Model → Lattice → Edit supercell** to see the parent cell and
+settings for the last step. **Update supercell** replaces that step.
+**Remove** returns to the previous cell using the first copy's spins
+and fields. To enlarge the current cell again, choose **+ Supercell**.
+
+Open [K₂IrCl₆](#compare-notebook-07) and choose **Edit supercell**.
+The **Conventional** ordering vector is `[1 0 1/2]`.
+Leave **Spin directions → Keep** selected to preserve the four edited
+spins (+,+,−,−) and their local fields. To try a two-site cell, enter
+`[1 0 0]` and choose **Update supercell**. **Undo** restores the four sites.
+
+With a single ordering vector, **Regenerate** sets the spin directions
+again even if the vector is unchanged. Regenerating or changing the
+construction rebuilds the cell from the first copy's spins and fields.
+You lose spin and field edits specific to later copies.
+
+You can edit existing **Symmetry** supercells and new **Unconstrained**
+supercells whose repeated sites and bonds still match. Older explicit
+models without a saved construction have no step to reopen.
 
 ### Relax the order on the website
 
@@ -1605,8 +1656,8 @@ space group 225, one Ir orbit (4a) and one nearest-neighbour exchange.
 The ordering vector (¼, ¾, ½) in the primitive basis is (1, 0, ½) in
 cubic coordinates. It gives four magnetic sites and 24 nearest-neighbour
 bonds. Saved models built in the tetragonal setting keep their original
-sites and exchange parameters. Open a fresh example to edit the cubic
-parent.
+sites and exchange parameters. Open a fresh example and choose
+[**Edit supercell**](#edit-a-supercell) to inspect the cubic ordering vector.
 
 To build the same magnetic order by hand, start with **New**.
 
@@ -1618,8 +1669,9 @@ To build the same magnetic order by hand, start with **New**.
 3. Under **Exchanges**, use the [nearest-neighbour orbit](symmetry.md#type-iii-order-on-the-fcc-lattice)
    with J = 0.79, Γxx = 0.10 and Γyz = 0 meV on the reference bond
    parallel to the first primitive translation.
-4. Under **Lattice → Supercell → Ordering vector**, enter
-   `[1/4 3/4 1/2]` and the Cartesian axis `[0 0 1]`. Choose
+4. Under **Lattice → Supercell → Ordering vector**, choose **Conventional**
+   and enter `[1 0 1/2]`. Switch to **Primitive** to check that the same
+   vector reads `[1/4 3/4 1/2]`. Set the Cartesian axis to `[0 0 1]`. Choose
    **Apply supercell**. Rotation about z leaves all four spins along z.
    In **Sites**, choose **Flip spin** for A₃ and A₄ to obtain +,+,−,−.
 

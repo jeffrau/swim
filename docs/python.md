@@ -560,6 +560,11 @@ Swim checks commensurability at the supplied precision, independently
 of the calculation grid. Use `1/3` for a third instead of a short
 decimal approximation. An unresolved period raises `ValueError`.
 
+In the [FCC example](symmetry.md#type-iii-order-on-the-fcc-lattice),
+`chemical.supercell(q=[1, 0, .5])` uses cubic coordinates. These match
+**Conventional** on the website. Swim passes the equivalent **Primitive**
+values `[1/4 3/4 1/2]` to the native symmetry library.
+
 **Choose the spin directions.** In `neel`, a half turn about x takes
 the second spin from +z to −z. With `axis=None`, the default, each copy
 inherits the parent's order. All four spins in `both` therefore point
@@ -1386,7 +1391,7 @@ Every momentum has three components. Multiply a row vector by
 | `frame` | Meaning of the three numbers |
 | --- | --- |
 | `"hkl"` | Conventional reciprocal coefficients. The default basis is 2π times the identity. Set `hkl_basis` on the unit cell to override it. |
-| `"primitive"` | Coefficients of the reciprocal primitive vectors, the rows of `calc.basis`. |
+| `"primitive"` | Coefficients in the reciprocal basis of the current cell, the rows of `calc.basis`. After enlargement these are the supercell coordinates. |
 | `"grid"` | Signed grid indices. Each row of `calc.step` is a primitive reciprocal vector divided by its grid length. |
 | `"cartesian"` | Cartesian components in radians per model length. |
 | `"inverse_angstrom"` | Cartesian components in Å⁻¹. Requires `angstrom_per_unit`. |
@@ -1395,6 +1400,11 @@ Every momentum has three components. Multiply a row vector by
 `ValueError` if the scale is missing. For the example above, X is
 `(0.5, 0, 0)` in `"hkl"`, `(4, 0, 0)` in `"grid"` and `(π, 0, 0)` in
 `"cartesian"`.
+
+When copying [website waypoints](solver.md#ordering-vectors-and-waypoints)
+to `sw.path`, use `frame="inverse_angstrom"` for Cartesian values in Å⁻¹.
+For values displayed in 2π per model length unit, multiply the entries by
+`2*np.pi` and use `frame="cartesian"`.
 
 Individual spectra, `calc.static_structure_factor`,
 `calc.static_susceptibility`, `calc.stability`, quasiparticles and
@@ -2191,10 +2201,11 @@ For inelastic spectra, the script also matches these sampling choices.
   `energy_window=(lo, hi)` sums the sampled density over `[lo, hi)`
   with the bin widths included. The script sets `lo` and `hi` from
   **Integration window**.
-- **Paths.** Periodic symmetry supercells use the parent crystal's
-  conventional `hkl` coordinates for ordering vectors and waypoints.
-  Other paths use primitive coordinates. The script keeps
-  one copy of each junction and uses the laboratory x direction for
+- **Paths.** The script writes periodic symmetry supercells in the parent
+  crystal's conventional `hkl` coordinates, including ordering vectors
+  and waypoints. Other paths use `primitive` coordinates. Check `frame`
+  in `sw.path` when comparing the script with a CSV in another basis.
+  The script keeps one copy of each junction and uses the laboratory x direction for
   neutron projection at zero momentum. Domain averages use the same
   [symmetry checks](#domains) as other paths.
 - **Planes and powder.** The script calls `calc.run` with `sw.point` and

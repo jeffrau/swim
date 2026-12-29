@@ -817,13 +817,18 @@ is the trace divided by three, J + K/3. The traceless part adds
 (0.10, −0.05, −0.05) meV to the diagonal. Both forms give
 (0.89, 0.74, 0.74) meV on the reference bond.
 
-The type-III wavevector (1, 0, ½) is in conventional cubic coordinates.
-The phase on a parent translation is its dot product with the Cartesian
-wavevector divided by 2π, in cycles. The four distinct phases give a
-four-site cell.
+On the [website](solver.md#ordering-vectors-and-waypoints), select
+**Conventional** and enter the type-III wavevector `[1 0 1/2]`. To check the
+**Primitive** reading, take the phase advance in cycles along each
+FCC translation. Python's `chemical.supercell` takes the original cubic
+coordinates and performs this conversion internally.
 
 ```python
-layout = chemical.supercell(q=[1, 0, .5], full_output=True)
+hkl = np.array([1., 0., .5])
+q = hkl @ chemical.cell.hkl_basis
+print(chemical.cell.vectors @ q / (2*np.pi))  # [0.25 0.75 0.5 ]
+
+layout = chemical.supercell(q=hkl, full_output=True)
 print(layout.phases[:, 0])  # [0.   0.25 0.5  0.75]
 type_iii = layout.model
 print(len(type_iii.exchanges))  # 48 directed exchanges
@@ -1160,9 +1165,10 @@ gives the translation phase in cycles. An explicit transform has no waves.
 
 Use `supercell_operations` to find the operations of a declared space or
 layer group that preserve the enlarged translations. For the
-[K₂IrCl₆ cell](#type-iii-order-on-the-fcc-lattice), the browser request
-takes (¼, ¾, ½) in primitive coordinates. The equivalent Python call is
-`chemical.supercell(q=[1, 0, .5])` in cubic coordinates.
+[K₂IrCl₆ cell](#type-iii-order-on-the-fcc-lattice), the website converts
+**Conventional** (1, 0, ½) to **Primitive** (¼, ¾, ½) before calling
+`supercell`. Pass the primitive values directly in a version 1 request.
+The equivalent Python call is `chemical.supercell(q=[1, 0, .5])`.
 
 ```javascript
 const fcc = {dimension: 3, group_number: 225, params: {a: 1},
