@@ -213,7 +213,7 @@ aside.energy-below .energy-jump {display:flex}
 .overlays {gap:4px 12px;flex-wrap:wrap}
 .overlays .overlay-choice {flex:none}
 .dressed-key,.linear-key {width:18px;border-top:2px dashed #131313}
-.linear-key {border-top:2px solid #1958ad}
+.linear-key {border-top:2px solid #131313}
 .colour-tools {grid-column:-3;grid-row:1;justify-self:end}
 .colour-tools select,#export-plot,.colour-tools [data-act=auto_colour] {font-size:14px;padding:4px 9px}
 .colour-tools [data-act=auto_colour] {gap:3px}
@@ -241,7 +241,7 @@ aside.energy-below .energy-jump {display:flex}
   .colour-tools [data-act=auto_colour] {padding-inline:5px}
 }
 
-/* The PNG keeps the canvas tick labels behind editable endpoints. */
+/* Endpoint fields sit over the corresponding canvas tick labels. */
 .axis-window input {position:absolute;left:calc(var(--left) - 6px);transform:translate(-100%,-50%);width:clamp(46px,9cqw,64px);min-height:25px;height:25px;padding:2px 4px;background:#fafafa;text-align:right;font-size:14px;color:var(--ink);border:1px solid var(--line)}
 .axis-window input:first-child {top:var(--top)}
 .axis-window input:nth-child(2) {top:var(--bottom)}

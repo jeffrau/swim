@@ -890,11 +890,11 @@ function showCalculation() {
         switches('channel',parts.map((name,i)=>[i,name]),contribution)+'</div>';
     const compare=path&&(p.self_consistent==='quartic'||second?.plan.self_consistent==='quartic');
     const overlay=path?'<div class="inline overlays"><label class="inline overlay-choice" title="Show '+(compare?'self-consistent':'linear')+' spin-wave energies on the spectrum and cut">'+
-      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'>'+(compare?'<span class="dressed-key"></span>'+(second&&!([p,second.plan].every(v=>v.self_consistent))?'Bands':'Dressed bands'):p.linear?' Bands':' LSWT')+'</label>'+
+      '<input type="checkbox" id="show-modes" '+(Cut.overlay?'checked':'')+'>'+(compare?'<span class="dressed-key"></span>'+(second&&!([p,second.plan].every(v=>v.self_consistent))?'Bands':'Dressed bands'):'<span class="linear-key"></span>'+(p.linear?'Bands':'LSWT'))+'</label>'+
       (compare?'<label class="inline overlay-choice" title="Show the original harmonic energies on the spectrum and cut">'+
         '<input type="checkbox" id="show-linear-modes" '+(!result.linear_modes&&!second?.linear_modes?'disabled':Cut.linear?'checked':'')+'>'+
         '<span class="linear-key"></span>Linear spin-wave bands</label>':'')+
-      '<label class="inline overlay-choice" title="Lower and upper edges of the two-magnon continuum">'+
+      '<label class="inline overlay-choice" title="Shade the region between the lowest and highest two-magnon energies">'+
       '<input type="checkbox" id="show-continuum" aria-label="Two-magnon continuum" '+(Cut.continuum?'checked':'')+'> Continuum</label>'+
       (result.onsets||second?.onsets?'<label class="inline overlay-choice" title="Dashed thresholds for individual band pairs" '+(Cut.continuum?'':'hidden')+'>'+
         '<input type="checkbox" id="show-onsets" '+(Cut.onsets?'checked':'')+'> Onsets</label>':'')+'</div>':'';
@@ -1008,10 +1008,12 @@ new ResizeObserver(drawPlot).observe(chart);
 document.fonts.ready.then(drawPlot);
 function drawPlot() {
   if (workspace==='model') return;
-  draw_chart(chart,result,Cut,'');
-  if (Comparison.active) draw_chart($('chart-b'),Comparison.data,Comparison.other,'-b');
+  const horizontal=workspace==='results'&&Comparison.active&&getComputedStyle($('pair')).display==='grid';
+  const share=horizontal?PlotStyle.comparison(result,Comparison.data):null;
+  draw_chart(chart,result,Cut,'',share);
+  if (Comparison.active) draw_chart($('chart-b'),Comparison.data,Comparison.other,'-b',share);
 }
-function draw_chart(chart,result,cut,suffix) {
+function draw_chart(chart,result,cut,suffix,share) {
   const w=chart.clientWidth,h=chart.clientHeight;
   if (!w||!h) return;
   const ratio=Math.max(1,window.devicePixelRatio);
@@ -1037,7 +1039,10 @@ function draw_chart(chart,result,cut,suffix) {
     return preview({ctx,w,h,label,marker,line});
   }
   if (!result) {label('Run a calculation to see its result here.',w/2,h/2,18,'#6d6d6d');return;}
-  drawData({ctx,w,h,label,line,chart,result,cut,suffix});
+  const skipBar=share?.bar&&!suffix,skipY=share?.axis&&!!suffix;
+  $('colour-window'+suffix).hidden=!result.y||skipBar;
+  $('axis-window'+suffix).hidden=result.plan.kind==='plane'||line_result(result.plan)||skipY;
+  drawData({ctx,w,h,label,line,chart,result,cut,suffix,skipBar,skipY,share});
   if (!line_result(result.plan)) cut.draw();
 }
 
@@ -1089,20 +1094,21 @@ function nearest(axis,value) {
   return value-axis[i]<axis[j]-value?i:j;
 }
 const map_top=27;
-function colour_bar({ctx,w,label,suffix,result},left,right,top,bottom,scale,signed) {
+function colour_bar({ctx,w,label,suffix,result,skipBar},left,right,top,bottom,scale,signed) {
   const tick=v=>v!==0&&(Math.abs(v)<.01||Math.abs(v)>=1e4)?v.toExponential(1).replace('e+','e'):String(Number(v.toPrecision(3)));
   const bar=Math.round(right)+(w<460?7:15),width=11;
   top=Math.round(top);bottom=Math.round(bottom);
   const height=bottom-top;
   const plot=$('plot'+suffix).style;
   for (const [k,v] of Object.entries({left,bar,top,bottom})) plot.setProperty('--'+k,v+'px');
+  if (skipBar) return;
   // One continuous fill avoids seams between rows at fractional display scales.
   const gradient=ctx.createLinearGradient(0,bottom,0,top),stops=active_stops(signed);
   stops.forEach((rgb,i)=>gradient.addColorStop(i/(stops.length-1),'rgb('+rgb.join(',')+')'));
   ctx.fillStyle=gradient;
   ctx.fillRect(bar,top,width,height);
   draw_tex(ctx,is_static(result.plan)?result.plan.observable:'I',bar+width/2,top-14,14);
-  // Keep the frame and ticks on the canvas so they also appear in PNGs.
+  // Draw the frame and ticks on top of the gradient.
   ctx.strokeStyle='#000';ctx.lineWidth=1;
   ctx.strokeRect(bar+.5,top+.5,width-1,height-1);
   ctx.beginPath();
@@ -1126,7 +1132,8 @@ function draw_plane(view,planning) {
   const {min,max,n}=plane;
   const [x0,y0]=[0,1].map(k=>Math.min(...corners.map(q=>q[k])));
   const [x1,y1]=[0,1].map(k=>Math.max(...corners.map(q=>q[k])));
-  const pad=w<460?56:78,room=w-pad-(planning?30:w<460?79:103);
+  const pad=view.skipY?28:w<460?56:78;
+  const room=w-(planning?pad+30:map_margins(view));
   // In the stacked layout reserve only the height this affine map needs.
   if (!planning && !Comparison.active) {
     const height=map_top+62+room*(y1-y0)/(x1-x0);
@@ -1209,11 +1216,14 @@ function draw_plane(view,planning) {
     line([X(v),bottom],[X(v),bottom+4],'#333');label(String(v),X(v),bottom+16,14);
   }
   for (const v of axis_ticks(y0,y1,Math.max(2,Math.min(8,Math.floor(height/45))))) {
-    line([left-4,Y(v)],[left,Y(v)],'#333');label(String(v),left-8,Y(v),14,'#333','right');
+    line([left-4,Y(v)],[left,Y(v)],'#333');
+    if (!view.skipY) label(String(v),left-8,Y(v),14,'#333','right');
   }
   draw_plane_axis(ctx,labels[0],(left+right)/2,bottom+41);
-  ctx.save();ctx.translate(left-pad+13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
-  draw_plane_axis(ctx,labels[1],0,0);ctx.restore();
+  if (!view.skipY) {
+    ctx.save();ctx.translate(left-pad+13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
+    draw_plane_axis(ctx,labels[1],0,0);ctx.restore();
+  }
   if (planning) return;
   view.chart.probe=(px,py)=>{
     const [s,t]=inverse(x0+(px-left)/size,y0+(bottom-py)/size);
@@ -1247,7 +1257,7 @@ function tick_rows(ctx,ticks,X,size) {
     const bounds=plot_tex.symbols['point:'+name]?.bounds;
     const half=(bounds?bounds[2]*size/1000:ctx.measureText(name).width)/2;
     const side=ticks[i+1]?.[1]===v?-1:ticks[i-1]?.[1]===v?1:0;
-    const x=X(v)+side*(half+5);
+    const x=Math.min(ctx.canvas.clientWidth-half-2,Math.max(half+2,X(v)+side*(half+5)));
     centres.push(x);
     const row=ends.findIndex(right=>x-half>=right+5);
     if (row>=0) ends[row]=x+half;
@@ -1321,7 +1331,7 @@ function line_label(p) {
   const unit=p.moments===false?'spin²':'moment²';
   return powder_integral(p)?'Integrated intensity':p.observable==='susceptibility'?'Susceptibility ('+unit+'/meV)':'Equal time ('+unit+')';
 }
-function draw_line_result({result:data,ctx,w,h,label,line,suffix}) {
+function draw_line_result({result:data,ctx,w,h,label,line,suffix,skipY,share}) {
   const {x,ticks,channels,plan:p}=data,values=channels[contribution];
   const small=w<480?12:14,size=w>500?16:small;
   ctx.font=canvas_font(size);
@@ -1329,14 +1339,14 @@ function draw_line_result({result:data,ctx,w,h,label,line,suffix}) {
   const right=w-Math.max(23,6+ctx.measureText(last).width/2);
   const left=w<460?72:94,top=25;
   const X=v=>left+(right-left)*(v-x[0])/(x.at(-1)-x[0]);
-  const {rows,centres}=tick_rows(ctx,ticks,X,size),bottom=h-(ticks?(rows.includes(1)?54:35):62);
+  const {rows,centres}=tick_rows(ctx,ticks,X,size),bottom=h-(ticks?(share||rows.includes(1)?54:35):62);
   if (right<=left||bottom<=top) return;
   const [lo,hi]=line_limits(p);
   const Y=v=>bottom-(v-lo)/(hi-lo)*(bottom-top);
   for (const v of axis_ticks(lo,hi,Math.max(2,Math.min(8,Math.floor(h/55))))) {
     line([left,Y(v)],[right,Y(v)],v===0?'#777':'#e6e6e6');
     const text=String(v).length>7?v.toExponential(1):String(v);
-    label(text,left-8,Y(v),small,'#333','right');
+    if (!skipY) label(text,left-8,Y(v),small,'#333','right');
   }
   const marks=ticks??axis_ticks(x[0],x.at(-1),w<480?3:6).map(v=>[decimal(v),v]);
   for (const [i,[name,v]] of marks.entries()) {
@@ -1349,7 +1359,7 @@ function draw_line_result({result:data,ctx,w,h,label,line,suffix}) {
   }
   ctx.strokeStyle='#222';ctx.lineWidth=1;ctx.strokeRect(left,top,right-left,bottom-top);
   ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
-  label(line_label(p),0,0,small);
+  if (!skipY) label(line_label(p),0,0,small);
   ctx.restore();
   ctx.save();ctx.beginPath();ctx.rect(left-1,top-1,right-left+2,bottom-top+2);ctx.clip();
   ctx.strokeStyle=ctx.fillStyle='#b62321';ctx.lineWidth=1.9;ctx.lineJoin='round';ctx.beginPath();
@@ -1363,6 +1373,13 @@ function draw_line_result({result:data,ctx,w,h,label,line,suffix}) {
   else draw_tex(ctx,'powder',(left+right)/2,bottom+42,16);
 }
 
+// Reserve equal data widths when one colour bar sits to the right of B.
+// Keep both canvases aligned with their headings and linked cuts.
+function map_margins({w,share}) {
+  const left=w<460?57:78,right=w<460?79:103;
+  if (!share?.bar) return left+right;
+  return Math.max(left+24,(share.axis?28:left)+right);
+}
 function drawData(view) {
   const {result,cut,suffix}=view;
   if (line_result(result.plan)) return draw_line_result(view);
@@ -1371,15 +1388,15 @@ function drawData(view) {
   const {x,y,ticks,plan:p}=result;
   const data=result.channels[contribution];
   const signed=signed_scale();
-  const [low,high]=current_limits();
+  const [low,high]=current_limits(result);
   const scale=intensity_scale(low,high,logarithmic,signed);
   const {position}=scale;
-  const left=w<460?57:78,right=w-(w<460?79:103);
+  const left=view.skipY?28:w<460?57:78,right=left+w-map_margins(view);
   const width=right-left;
   const X=v=>left+width*(v-x[0])/(x.at(-1)-x[0]);
   const small=w<450?12:14,size=ticks&&w>500?16:small;
   const {rows,centres}=tick_rows(ctx,ticks,X,size);
-  const top=map_top,bottom=h-(ticks?(rows.includes(1)?53:35):61);
+  const top=map_top,bottom=h-(ticks?(view.share||rows.includes(1)?53:35):61);
   const height=bottom-top;
   if (width<5 || height<5) return;
   const [lo,hi]=energy_limits;
@@ -1414,7 +1431,6 @@ function drawData(view) {
     ctx.drawImage(img,left,top,width,height);
     if (hi>p.hi) uncomputed(ctx,left,top,width,Y(p.hi)-top);
     if (lo<p.lo) uncomputed(ctx,left,Y(p.lo),width,bottom-Y(p.lo));
-    if (result.modes) cut.draw_modes(ctx,X,Y,left,top,width,height);
     colour_bar(view,left,right,top,bottom,scale,signed);
   }
   const marks=ticks||spaced(x[0],x.at(-1),w<480?3:5).map(v=>[decimal(v),v]);
@@ -1431,12 +1447,16 @@ function drawData(view) {
   const values=axis_ticks(lo,hi,Math.min(7,Math.max(2,Math.floor(height/44))));
   values.splice(0,values.length,lo,...values.filter(v=>Y(v)-top>23&&bottom-Y(v)>23),hi);
   for (const v of values) {
-    line([left-4,Y(v)],[left,Y(v)],'#282828');label(String(v),left-8,Y(v),small,'#333','right');
+    line([left-4,Y(v)],[left,Y(v)],'#282828');
+    if (!view.skipY) label(String(v),left-8,Y(v),small,'#333','right');
   }
   ctx.strokeStyle='#303030';ctx.lineWidth=1;ctx.strokeRect(left,top,width,height);
+  // The frame should not conceal a mode along the zero-energy axis.
+  if (result.modes) cut.draw_modes(ctx,X,Y,left,top,width,height,scale,signed);
   if (!ticks) draw_tex(ctx,'powder',(left+right)/2,bottom+42,16);
   ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
-  label('Energy (meV)',0,0,16);ctx.restore();
+  if (!view.skipY) label('Energy (meV)',0,0,16);
+  ctx.restore();
   if (ticks) return waypoint_labels(centres,bottom,result,suffix,rows);
   view.chart.probe=(px,py)=>{
     if (px<left||px>right||py<top||py>bottom) return '';

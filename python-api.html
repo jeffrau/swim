@@ -314,7 +314,7 @@ aside.energy-below .energy-jump {display:flex}
 .overlays {gap:4px 12px;flex-wrap:wrap}
 .overlays .overlay-choice {flex:none}
 .dressed-key,.linear-key {width:18px;border-top:2px dashed #131313}
-.linear-key {border-top:2px solid #1958ad}
+.linear-key {border-top:2px solid #131313}
 .colour-tools {grid-column:-3;grid-row:1;justify-self:end}
 .colour-tools select,#export-plot,.colour-tools [data-act=auto_colour] {font-size:14px;padding:4px 9px}
 .colour-tools [data-act=auto_colour] {gap:3px}
@@ -342,7 +342,7 @@ aside.energy-below .energy-jump {display:flex}
   .colour-tools [data-act=auto_colour] {padding-inline:5px}
 }
 
-/* The PNG keeps the canvas tick labels behind editable endpoints. */
+/* Endpoint fields sit over the corresponding canvas tick labels. */
 .axis-window input {position:absolute;left:calc(var(--left) - 6px);transform:translate(-100%,-50%);width:clamp(46px,9cqw,64px);min-height:25px;height:25px;padding:2px 4px;background:#fafafa;text-align:right;font-size:14px;color:var(--ink);border:1px solid var(--line)}
 .axis-window input:first-child {top:var(--top)}
 .axis-window input:nth-child(2) {top:var(--bottom)}
@@ -3310,6 +3310,10 @@ Both colour maps come with Matplotlib. To keep the browser palette, use
 <a href="#solver-export-a-plot"><strong>Results → Export → Export plot…</strong></a> for a PDF
 or PNG. To change the script's colours, edit <code>cmap</code> in <code>ax.pcolormesh</code>.
 The colour limits only affect the plot. Negative values remain in <code>intensity</code>.</p>
+<p>The website's <strong>Smooth spectrum</strong> option affects only the PDF or PNG.
+To compare a path or powder spectrum with the individual cells drawn by
+<code>shading="nearest"</code> above, turn it off. The Python arrays keep the same
+samples either way.</p>
 <p>On the website, both spectra and <a href="#solver-choose-an-observable">static observables</a>
 use a WebAssembly build of the CPU solver.
 When comparing results, use the same Swim revision and allow for
@@ -8218,21 +8222,51 @@ keep the current colours. The <a href="#api-python-scripts-from-the-website">Pyt
 uses Matplotlib's <code>cubehelix_r</code> for intensity maps and <code>RdBu_r</code> for
 off-diagonal static components. Changing the palette leaves the values
 in the CSV and Python arrays unchanged.</p>
+<h3 id="solver-bands-and-the-two-magnon-continuum">Bands and the two-magnon continuum</h3>
+<p>On an inelastic momentum path, <strong>solid lines</strong> mark harmonic energies
+and <strong>dashed lines</strong> mark dressed energies. A band can have zero neutron
+intensity. To show the harmonic bands, choose <strong>Bands</strong> in a linear run
+or <strong>LSWT</strong> in an ordinary nonlinear run. With
+<a href="#solver-quartic-iteration-on-the-website">quartic iteration</a> you can show
+both sets of bands together.</p>
+<p><strong>Continuum</strong> shades the region between the lowest and highest energies
+for creating two magnons at each Q. Swim takes the extrema of
+εᵢ(q) + εⱼ(Q − q) over all band pairs and internal grid momenta.
+This outer envelope can contain gaps and regions of zero intensity.
+At finite temperature, scattering can also occur outside it. When
+available, <strong>Onsets</strong> adds short dashes at the lower thresholds for
+individual band pairs.</p>
+<p>Swim uses light lines and a translucent light fill on mostly dark maps.
+On mostly light maps and white linked cuts, it uses dark lines and a
+translucent grey fill.
+The shaded region has no outline. <a href="#solver-export-a-plot">PDF and PNG exports</a>
+use the same conventions. These overlays leave the calculated intensity
+unchanged.</p>
 <h3 id="solver-export-a-plot">Export a plot</h3>
 <p>On the <a href="#solver-compare-notebook-07">K₂IrCl₆ path</a>, select (001) in the
 spectrum. Open <strong>Results → Export → Export plot…</strong> and choose
 <strong>Spectrum + energy cut</strong> to show the gap in both views.
+Turn on both <a href="#solver-bands-and-the-two-magnon-continuum">band overlays</a> to
+compare the dashed dressed bands with the solid harmonic bands.
 The figure uses the selected contribution, colour scale and energy
 range. <strong>Spectrum CSV</strong> keeps all sampled energies even if you crop
 the plot.</p>
 <ul>
 <li><strong>PDF</strong> (default) embeds Inter and keeps axes, curves and bands as
-vectors. The intensity map is a raster image. If a custom label
+vectors. The intensity map is an RGB raster image. If a custom label
 contains characters outside the embedded font, Swim saves that label
 as an image.</li>
 <li><strong>PNG</strong> renders the entire figure at <strong>600 dpi</strong> (default) or <strong>300 dpi</strong>.
 A single-column figure at 600 dpi is 2025 pixels wide.</li>
 </ul>
+<p><strong>Smooth spectrum</strong> is on by default for path and powder spectrum
+exports. It interpolates positions on the colour scale between adjacent
+momentum and energy samples. At a <a href="#solver-edit-a-momentum-path">path break</a>, the two endpoints
+keep their own colours even though they share a distance. Turn smoothing
+off to see the original cells. Interactive maps and exported planes
+always keep their cells. Smoothing leaves the calculated samples,
+curves, bands and CSV data unchanged. The checkbox is hidden when
+you export just the cut.</p>
 <p>Choose <strong>APS single column</strong> (3.375 in), <strong>APS two columns</strong> (7 in) or
 <strong>Custom</strong> to enter a width in inches. You can edit the height for any
 width. The preview updates as you change the size, colour bar or
@@ -8251,6 +8285,7 @@ as one plot.</p>
 puts A above B for a single column and A to the left of B for two
 columns. For <strong>Custom</strong> widths, the panels sit side by side at 6.75 in
 or wider and stack below that width, regardless of screen size.
+The <strong>Colour bar</strong> option follows the <a href="#solver-compare-saved-calculations">comparison layout</a>.
 Choose <strong>A</strong> or <strong>B</strong> to export one run alone. For the data or a
 <a href="#api-python-scripts-from-the-website">Python script</a>, choose
 the corresponding entry directly from <strong>Export</strong>.</p>
@@ -8375,9 +8410,11 @@ is along laboratory x. An exact path contains only momenta on every
 active domain's grid. Each waypoint must lie on all those grids.
 For planes and powder, Swim rotates each sample before grid lookup.</p>
 <p>The spectrum and its CSV export contain the weighted intensity.
-Band overlays show each active domain, and continuum edges mark the
-outer bounds. Site averages describe the reference order. Projects
-and run history retain the domain settings. For Python, see
+Band overlays show each active domain. The
+<a href="#solver-bands-and-the-two-magnon-continuum">shaded continuum</a> spans the
+outer bounds across all active domains. Site averages describe the
+reference order. Projects and run history retain the domain settings.
+For Python, see
 <a href="#api-domains">selecting rotations and weights</a>.</p>
 <h3 id="solver-quartic-iteration-on-the-website">Quartic iteration on the website</h3>
 <p>In <a href="index.html">Swim</a>, open <strong>Calculation → Measurement</strong>.
@@ -8457,12 +8494,14 @@ An invalid trial caught before diagonalization adds no iteration.
 For a Python run, <a href="#api-quartic-self-consistency"><code>calc.convergence()</code></a>
 also reports <code>rejected</code>, <code>backtracks</code> and <code>restarts</code>. Restarting the
 accelerator leaves the residual record intact.</p>
-<p>On an inelastic momentum path, select <strong>Dressed bands</strong> (black dashed lines),
-<strong>Linear spin-wave bands</strong> (solid blue lines) or both. The first shows
-the converged energies. The second shows the original harmonic energies
-with the same order and pinning, excluding the initial shift μ. Both
-mark the linked energy cut. Neither changes the intensity or the
-continuum. Linear curves break where the harmonic state is unstable.</p>
+<p>On an inelastic momentum path, select either or both
+<a href="#solver-bands-and-the-two-magnon-continuum">band overlays</a>.</p>
+<ul>
+<li><strong>Dressed bands</strong> (dashed) show the converged energies.</li>
+<li><strong>Linear spin-wave bands</strong> (solid) show the original harmonic
+energies at the same order and pinning, excluding the initial shift μ.
+The lines break where the harmonic state is unstable.</li>
+</ul>
 <h3 id="solver-reuse-a-quartic-solution">Reuse a quartic solution</h3>
 <p>Run the default <a href="#solver-compare-notebook-07">K₂IrCl₆ path</a>, then switch to
 <strong>Plane</strong> and run again on the same 12³ grid. Swim automatically reuses
@@ -8685,8 +8724,12 @@ susceptibility, check the units on each plot.</p>
 <p>For an inelastic example, compare the linear and quartic paths in
 <a href="#solver-compare-notebook-07">notebook 07</a>. The spectra share a colour scale.
 Paths and powder spectra also share an energy range. Hatching marks
-energies outside a run's window.
-If either run is linear, both panels show total intensity.</p>
+energies outside a run's window. If either run is linear, both panels
+show total intensity.</p>
+<p>On screen and in exported figures, side-by-side maps with the same
+units and colour limits share one colour bar on the right. Where the
+vertical axes align, read their labels on the left. Stacked maps each
+show a colour bar.</p>
 <p>For inelastic spectra, matching paths or powder radius ranges link
 the cursors to the nearest samples, even when grid spacings differ.
 At a <a href="#solver-edit-a-momentum-path">path break</a>, the two endpoints share a

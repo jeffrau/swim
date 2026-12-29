@@ -1,6 +1,6 @@
 "use strict";
 // A print drawing in points, with the origin at the top left. Keep each
-// scientific image as an indexed raster. Curves, labels and marks stay vector.
+// scientific image as an RGB raster. Curves, labels and marks stay vector.
 const FigureFile=(()=>{
   const ink='#191a1c',measure=document.createElement('canvas').getContext('2d');
   function glyph(c) {
@@ -24,8 +24,11 @@ const FigureFile=(()=>{
   }
   class Page {
     constructor(width,height) {this.width=width;this.height=height;this.items=[];}
-    path(points,colour=ink,weight=.55,dash=[],fill=false) {
-      if (points.length) this.items.push({kind:'path',points,colour,weight,dash,fill});
+    path(points,colour=ink,weight=.55,dash=[],fill=false,phase=0,round=false) {
+      if (points.length) this.items.push({kind:'path',points,colour,weight,dash,fill,phase,round});
+    }
+    shade(points,colour,alpha) {
+      this.items.push({kind:'path',points,colour,weight:0,dash:[],phase:0,fill:true,alpha});
     }
     line(x,y,X,Y,...options) {this.path([[x,y],[X,Y]],...options);}
     box(x,y,X,Y) {this.path([[x,y],[X,y],[X,Y],[x,Y],[x,y]]);}
@@ -42,8 +45,8 @@ const FigureFile=(()=>{
       this.items.push({kind:'math',key,x,y,size,rotate});
     }
     // [a,b] and [c,d] are the two edges from [x,y]. A plane can be oblique.
-    image([x,y],[a,b],[c,d],palette,render) {
-      this.items.push({kind:'image',matrix:[a,b,c,d,x,y],palette,render});
+    image([x,y],[a,b],[c,d],render) {
+      this.items.push({kind:'image',matrix:[a,b,c,d,x,y],render});
     }
   }
   function raster(item,scale) {
@@ -66,21 +69,25 @@ const FigureFile=(()=>{
         ctx.save();ctx.beginPath();ctx.rect(x,y,item.w,item.h);ctx.clip();
       } else if (kind==='end') ctx.restore();
       else if (kind==='image') {
-        const {w,h,indices}=raster(item,scale);
+        const {w,h,rgb}=raster(item,scale);
         const image=document.createElement('canvas');
         image.width=w;image.height=h;
         const context=image.getContext('2d'),pixels=context.createImageData(w,h);
-        const rgba=item.palette.map(c=>[...c,255]);
-        for (let i=0;i<indices.length;i++) pixels.data.set(rgba[indices[i]],4*i);
+        for (let i=0,j=0;i<rgb.length;i+=3,j+=4) {
+          pixels.data[j]=rgb[i];pixels.data[j+1]=rgb[i+1];pixels.data[j+2]=rgb[i+2];pixels.data[j+3]=255;
+        }
         context.putImageData(pixels,0,0);
         ctx.save();ctx.imageSmoothingEnabled=false;
         ctx.transform(...item.matrix);ctx.drawImage(image,0,0,1,1);ctx.restore();
         image.width=0;
       } else if (kind==='path') {
         ctx.strokeStyle=ctx.fillStyle=item.colour;
-        ctx.lineWidth=item.weight;ctx.setLineDash(item.dash);ctx.beginPath();
+        ctx.lineWidth=item.weight;ctx.setLineDash(item.dash);ctx.lineDashOffset=item.phase;
+        ctx.lineCap=item.round?'round':'butt';ctx.beginPath();
         for(const [px,py] of item.points) ctx.lineTo(px,py);
-        if (item.fill) ctx.fill();else ctx.stroke();
+        if (item.fill) {
+          ctx.globalAlpha=item.alpha??1;ctx.fill();ctx.globalAlpha=1;
+        } else ctx.stroke();
       } else {
         ctx.save();ctx.translate(x,y);
         if (rotate) ctx.rotate(-Math.PI/2);
@@ -219,6 +226,7 @@ const FigureFile=(()=>{
       descendant+'] /ToUnicode '+map);
   }
   async function pdf(page) {
+    const opacity=new Map();
     const {obj,finish}=pdf_objects(),fonts=new Map(),images=[],ops=['1 0 0 -1 0 '+num(page.height)+' cm 1 j'];
     async function image(dict,bytes,w,h,matrix) {
       const data=await pack(bytes);
@@ -234,13 +242,17 @@ const FigureFile=(()=>{
       else if (kind==='end') ops.push('Q');
       else if (kind==='image') {
         const [a,b,c,d,x0,y0]=item.matrix;
-        const {indices,w,h}=raster(item,600/72);
-        const palette=item.palette.map(row=>row.map(n=>hex(n,2)).join('')).join('');
-        await image('[/Indexed /DeviceRGB 255 <'+palette+'>]',indices,w,h,[a,b,-c,-d,x0+c,y0+d]);
+        const {rgb,w,h}=raster(item,600/72);
+        await image('/DeviceRGB',rgb,w,h,[a,b,-c,-d,x0+c,y0+d]);
       } else if (kind==='path') {
+        if (item.alpha) {
+          if (!opacity.has(item.alpha)) opacity.set(item.alpha,'/GS'+opacity.size);
+          ops.push('q '+opacity.get(item.alpha)+' gs');
+        }
         const op=item.fill?'rg':'RG';
-        ops.push(colour(item.colour)+' '+op+' '+num(item.weight)+' w ['+item.dash.join(' ')+'] 0 d');
+        ops.push(colour(item.colour)+' '+op+' '+num(item.weight)+' w '+(item.round?1:0)+' J ['+numbers(item.dash)+'] '+num(item.phase)+' d');
         ops.push(item.points.map((p,i)=>numbers(p)+(i?' l':' m')).join(' ')+(item.fill?' f':' S'));
+        if (item.alpha) ops.push('Q');
       } else if (kind==='math') ops.push(math_ops(item));
       else {
         const chars=Array.from(item.text,glyph);
@@ -275,7 +287,8 @@ const FigureFile=(()=>{
     const content=await pack(ascii(ops.join('\n')));
     const contents=obj(content.filter,content.bytes);
     const face=[...fonts].map(([font,key])=>key+' '+embed_font(obj,font)).join(' ');
-    return finish(page,'/Font << '+face+' >> /XObject << '+images.join(' ')+' >>',contents);
+    const states=[...opacity].map(([a,key])=>key+' << /Type /ExtGState /ca '+num(a)+' >>').join(' ');
+    return finish(page,'/Font << '+face+' >> /XObject << '+images.join(' ')+' >> /ExtGState << '+states+' >>',contents);
   }
   return {Page,text_width,paint,png,pdf};
 })();

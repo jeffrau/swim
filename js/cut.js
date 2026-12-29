@@ -93,30 +93,12 @@ function energy_cut(suffix,options) {
   $('cut-next').onclick=()=>select(selected+1);
   // Trace only the physical edges. The shaded spectrum can have gaps
   // between different band pairs, so leave the intensities untouched.
-  function draw_modes(ctx,X,Y,left,top,width,height) {
-    const {overlay,linear,continuum,onsets}=options;
-    if (!overlay&&!continuum&&!(linear&&result.linear_modes)) return;
+  function draw_modes(ctx,X,Y,left,top,width,height,scale,signed) {
+    if (!(options.overlay||options.linear||options.continuum)) return;
+    const colour=PlotStyle.ink(result,result.channels[contribution],scale,energy_limits,active_stops(signed));
     ctx.save();
-    ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();
-    ctx.lineJoin='round';
-    function curves(rows,dash,thickness,ink,halo) {
-      ctx.setLineDash(dash);ctx.beginPath();
-      for (const row of rows) {
-        let start=true;
-        for (let i=0;i<row.length;i++) {
-          if (!Number.isFinite(row[i])) {start=true;continue;}
-          if (start||result.x[i]===result.x[i-1]) ctx.moveTo(X(result.x[i]),Y(row[i]));
-          else ctx.lineTo(X(result.x[i]),Y(row[i]));
-          start=false;
-        }
-      }
-      ctx.lineWidth=thickness+1.6;ctx.strokeStyle=halo;ctx.stroke();
-      ctx.lineWidth=thickness;ctx.strokeStyle=ink;ctx.stroke();
-    }
-    if (continuum&&onsets&&result.onsets) curves(result.onsets,[2,4],1.1,'#222222aa','#ffffff80');
-    if (linear&&result.linear_modes) curves(result.linear_modes,[],1.4,'#1958ad','#ffffffe0');
-    if (overlay) curves(result.modes,[5,4],1.4,'#131313','#ffffffcb');
-    if (continuum) curves(result.edges,[],1.65,'#212121','#ffffffdd');
+    ctx.beginPath();ctx.rect(left,top-.5,width,height+1);ctx.clip();
+    PlotStyle.canvas(ctx,result,options,selected,X,Y,colour);
     ctx.restore();
   }
   function sampling() {
@@ -155,8 +137,12 @@ function energy_cut(suffix,options) {
     ensure(b>a && Number.isFinite(b-a),'Choose increasing cut intensity limits.');
     manual[contribution]=[a,b];
   }
-  function fit() {manual[contribution]=bounds(sampling(),selected);draw();}
-  function auto() {manual[contribution]=null;draw();}
+  function redraw() {
+    draw();
+    if (!suffix&&Comparison.active) Comparison.other.draw();
+  }
+  function fit() {manual[contribution]=bounds(sampling(),selected);redraw();}
+  function auto() {manual[contribution]=null;redraw();}
   function draw() {
     if (!active() || $('cut-panel').hidden) return;
     const w=canvas.clientWidth,h=canvas.clientHeight;
@@ -169,6 +155,8 @@ function energy_cut(suffix,options) {
     const {lo,hi,first,end,data,axis:y,columns}=sample;
     const value=k=>data[k*columns+(columns===1?0:selected)];
     const [min,max]=range(sample);
+    const shared=suffix&&Comparison.active&&getComputedStyle(document.getElementById('pair')).display==='grid'&&
+      Cut.radial()===radial()&&Cut.snapshot().limits.every((v,i)=>v===[min,max][i]);
     const left=w<460?57:78,right=w-22,top=15,bottom=h-43;
     const axis=$('cut-window');
     axis.style.setProperty('--left',left+'px');
@@ -197,7 +185,7 @@ function energy_cut(suffix,options) {
     ctx.fillStyle='#383838';ctx.textAlign='right';
     for (const v of axis_ticks(min,max,Math.max(2,Math.floor((bottom-top)/24)))) {
       grid(left,Y(v),right,Y(v),v===0?'#aaa':'#e6e6e6');
-      if (Y(v)>top+20&&Y(v)<bottom-20) ctx.fillText(format(v),left-7,Y(v),left-22);
+      if (!shared&&Y(v)>top+20&&Y(v)<bottom-20) ctx.fillText(format(v),left-7,Y(v),left-22);
     }
     ctx.textAlign='center';
     for (const v of axis_ticks(lo,hi,Math.min(12,Math.max(3,Math.floor((right-left)/64))))) {
@@ -210,30 +198,14 @@ function energy_cut(suffix,options) {
     // Leave room for both editable axis limits and a gap beside the label.
     const label_width=Math.max(10,bottom-top-36);
     if (radial() && label_width<120) ctx.font=canvas_font(13);
-    ctx.fillText(radial()?'Integrated intensity':'Intensity',0,0,label_width);ctx.restore();
+    if (!shared) ctx.fillText(radial()?'Integrated intensity':'Intensity',0,0,label_width);
+    ctx.restore();
     ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
     if (radial()) {
       const at=X(y[selected]);
       grid(at,top,at,bottom,'#c72828');
     }
-    const {overlay,linear,continuum,onsets}=options;
-    if (result.edges&&continuum) {
-      if (onsets&&result.onsets) {
-        ctx.setLineDash([2,4]);
-        for (const row of result.onsets) grid(X(row[selected]),top,X(row[selected]),bottom,'#5558');
-      }
-      ctx.setLineDash([]);
-      for (const edge of result.edges) grid(X(edge[selected]),top,X(edge[selected]),bottom,'#333');
-    }
-    if (linear&&result.linear_modes) {
-      ctx.setLineDash([]);
-      for (const row of result.linear_modes) if (Number.isFinite(row[selected]))
-        grid(X(row[selected]),top,X(row[selected]),bottom,'#1958adbb');
-    }
-    if (result.modes&&overlay) {
-      ctx.setLineDash([3,4]);
-      for(const mode of result.modes) grid(X(mode[selected]),top,X(mode[selected]),bottom,'#2229');
-    }
+    PlotStyle.canvas(ctx,result,options,selected,X,null,'#222222',[top,bottom]);
     ctx.lineJoin='round';
     const tolerance=1e-10*(max-min);
     let highest=max+tolerance,lowest=min-tolerance,over,under;
