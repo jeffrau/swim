@@ -648,6 +648,7 @@ Reuse the square lattice and `options` from the [C++ example](#c).
 
 ```cpp
 options.self_consistent = "quartic";
+options.quartic_solver = "anderson";
 options.quartic_sum = "auto";
 options.temperature = .5;
 options.mu = .1;
@@ -665,10 +666,27 @@ the current modes and occupations. It subtracts the current shift and
 records the maximum absolute matrix element of the difference over the
 grid in `history.residuals`. This residual has energy units.
 
-The solver stops when the residual is at most `mf_tol` (default `1e-8`).
-Otherwise it adds `mixing` times the difference to the shift. The default
-is `0.5` and the allowed interval is (0, 1]. An unstable Hamiltonian or
-failure to converge in `mf_iter` solves (default 1000) raises
+`swim::settings::quartic_solver` chooses the update rule.
+
+- `"mixing"` (default) adds `mixing` times the difference to the shift.
+  The default fraction is `0.5` and the allowed interval is (0, 1].
+- `"anderson"` uses type-II Anderson acceleration.
+- `"broyden"` uses Broyden's second method to update the inverse Jacobian.
+
+Both accelerated methods start from ordinary mixing and keep up to six
+updates. Swim falls back to mixing if the proposed step has no positive
+component along the mixed step, or if the extrapolation increases the
+residual. For an unstable trial Hamiltonian, Swim can retry mixing and
+halve the step. These checks do not guarantee a unique solution.
+Different methods can reach different roots at the same tolerance.
+
+All methods test the unmixed residual against `mf_tol` (default `1e-8`).
+`history.iterations()` counts complete grid solves, including
+`history.rejected` discarded extrapolations. `history.backtracks` counts
+invalid trials caught before a solve. `history.restarts` counts resets
+of the acceleration history, including capacity and rank resets.
+If the starting Hamiltonian is unstable, recovery fails or the iteration
+limit `mf_iter` (default 1000 solves) is exhausted, Swim throws
 `std::runtime_error`. For dipoles call `sc.prepare(approach)` with a
 nonzero Cartesian direction before inspecting convergence.
 
@@ -1679,6 +1697,30 @@ with the same order and pinning, excluding the initial shift μ. Both
 mark the linked energy cut. Neither changes the intensity or the
 continuum. Linear curves break where the harmonic state is unstable.
 
+### Reuse a quartic solution
+
+Run the default [K₂IrCl₆ path](#compare-notebook-07), then switch to
+**Plane** and run again on the same 12³ grid. Swim automatically reuses
+the converged quartic solution and calculates the new map. **Results**
+and **History** mark the second run as reused. Its 50 iterations and
+residuals describe the original solve.
+
+Each open page keeps the most recent converged solution in memory.
+
+- The same solution works for paths, planes and powder, across inelastic
+  and equal-time measurements. You can change domain averaging,
+  projection, energy window, bins, broadening or worker count.
+- Swim solves again if you change the model, including moment frames,
+  fields or spin directions. The spin length S, effective grid,
+  temperature, pinning and [four quartic controls](#quartic-iteration-on-the-website)
+  must also match. Each open direction counts as one grid point.
+
+Before reuse, Swim checks that the quadratic Hamiltonian is positive
+and that the residual satisfies the tolerance. If either check fails,
+Swim repeats the iteration. If the browser lacks memory to keep the
+solution, the next quartic run solves again. Linear spin waves and
+static susceptibility do not use the quartic solution.
+
 ### Compare notebook 07
 
 Open **Examples → Spin-wave models → K₂IrCl₆** and run the supplied path.
@@ -1818,6 +1860,11 @@ divide by four to compare per Yb or by two to compare per formula unit.
 **Results → History** automatically keeps completed path, plane and powder
 calculations. Select a run to inspect it without recalculating or changing
 your draft. After a reload, **Results** reopens the last run you viewed.
+For a [reused quartic solution](#reuse-a-quartic-solution), History
+retains the original convergence record. The solution itself lives
+only in the open page. Reloading clears it, so the next quartic run
+solves again even if you load the same inputs.
+
 An offline preview with an embedded project keeps its own draft and last
 viewed result. On first opening it, **Results** stays empty until you
 run the project or select a saved calculation from **History**.

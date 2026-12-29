@@ -43,8 +43,11 @@ struct settings {
   string broadening = "legacy";  // window projects onto positive energies before broadening at T=0
 #ifdef SWIM_STUDIO
   void (*iteration)(int, double) = nullptr;
+  // The browser can seed the grid from a previous converged calculation.
+  void (*initial_shifts)(vector<mat> &) = nullptr;
 #endif
   bool refine_green = false;     // repeat sensitive cubic sums in host extended precision
+  string quartic_solver = "mixing";  // mixing, anderson, broyden
 };
 
 // Unshifted grid, last axis fastest. The rows k*bands+b of eigenvectors
@@ -176,6 +179,9 @@ struct mode_data {
 
 struct convergence_data {
   vector<double> residuals;       // maximum unmixed matrix element at each solve
+  size_t rejected = 0;     // evaluated trials discarded after residual growth
+  size_t backtracks = 0;   // inadmissible trial Hamiltonians, before a grid solve
+  size_t restarts = 0;     // history discarded for a return to ordinary mixing
   size_t iterations() const { return residuals.size(); }
   double residual() const { return residuals.at(residuals.size()-1); }
 };

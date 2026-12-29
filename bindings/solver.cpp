@@ -28,12 +28,12 @@ struct state {
         string diagrams = "auto", bool linear = false, string self_consistent = "",
         double mu = 0., double mixing = .5, double mf_tol = 1.e-8, int mf_iter = 1000,
         string quartic_sum = "auto", string statistics = "quantum",
-        string broadening = "legacy", bool refine_green = false) {
+        string broadening = "legacy", bool refine_green = false, string quartic_solver = "mixing") {
     py::gil_scoped_release release;
     validate_exchanges(model.h);
     swim::settings options{l, spin, threads, pinning, dipolar, ew_lambda, ew_cutoff,
                              temperature, diagrams, linear, self_consistent, mu, mixing, mf_tol,
-                             mf_iter, quartic_sum, statistics, broadening, refine_green};
+                             mf_iter, quartic_sum, statistics, broadening, refine_green, quartic_solver};
     solver = std::make_unique<swim::solver>(model.h, model.order, options);
   }
 
@@ -63,10 +63,11 @@ struct state {
   }
 
   auto convergence(vec3 approach) {
-    return locked([&](auto &s) {
+    const auto h = locked([&](auto &s) {
       s.prepare(approach);
-      return s.convergence().residuals;
+      return s.convergence();
     });
+    return py::make_tuple(h.residuals, h.rejected, h.backtracks, h.restarts);
   }
 
   auto site_averages(vec3 approach) {
@@ -233,13 +234,14 @@ PYBIND11_MODULE(SW_MODULE, m) {
     .def_property_readonly("frequencies", &energy_selection::frequencies);
   py::class_<state>(m,"state",py::module_local())
     .def(py::init<model_input,double,grid,int,double,bool,double,int,double,string,bool,
-                  string,double,double,double,int,string,string,string,bool>(),
+                  string,double,double,double,int,string,string,string,bool,string>(),
          py::arg("model"), py::arg("spin"), py::arg("grid"), py::arg("threads"),
          py::arg("pinning"), py::arg("dipolar"), py::arg("ew_lambda"), py::arg("ew_cutoff"),
          py::arg("temperature") = 0., py::arg("diagrams") = "auto", py::arg("linear") = false,
          py::arg("self_consistent") = "", py::arg("mu") = 0., py::arg("mixing") = .5,
          py::arg("mf_tol") = 1.e-8, py::arg("mf_iter") = 1000, py::arg("quartic_sum") = "auto",
-         py::arg("statistics") = "quantum", py::arg("broadening") = "legacy", py::arg("refine_green") = false)
+         py::arg("statistics") = "quantum", py::arg("broadening") = "legacy", py::arg("refine_green") = false,
+         py::arg("quartic_solver") = "mixing")
     .def_property_readonly("diagram_path", [](state &s) {
       return s.locked([](auto &solver) { return solver.diagram_path(); });
     })

@@ -587,8 +587,15 @@ scales linearly with that count. With Ewald dipoles, Swim uses FFTs by default.
 
 If the initial Hamiltonian is unstable, check the order. A starting
 shift such as `solver=dict(initial_shift=.1)` can stabilize the first iteration.
-It leaves the target Hamiltonian unchanged. See the
-[iteration settings and convergence checks](../docs/python.md#quartic-self-consistency).
+It leaves the target Hamiltonian unchanged.
+
+If ordinary mixing takes many grid solves, try
+`solver=dict(initial_shift=.1, quartic_solver="anderson")` or
+`"broyden"` with the same starting shift. The default is `"mixing"`.
+Compare the energies as well as `history.iterations` and the final
+residual. Different methods can reach different roots at the same tolerance.
+See the [K₂IrCl₆ comparison](../docs/symmetry.md#type-iii-order-on-the-fcc-lattice)
+and [convergence diagnostics](../docs/python.md#quartic-self-consistency).
 
 ### Checking a dipolar calculation
 
@@ -1221,7 +1228,7 @@ A scalar grid repeats along active dimensions. A 2D cell gets (32, 32, 1) from `
 
 Pass a direction array directly with `order=order`, or set `model.order` and use the default `order="ansatz"`. Choose `order="minimize"` to relax the model's initial directions automatically. With no stored order this uses one random start with seed 0. Inspect the prepared order with `calc.order`.
 
-The optional `solver` dictionary accepts `order_max_iter`, `order_tol`, `ewald_lambda` and `ewald_cutoff`. [Quartic self-consistency](#quartic-self-consistency) adds `initial_shift`, `mixing`, `quartic_tol`, `quartic_max_iter` and `quartic_sum`. Use `dipolar=True` to enable Ewald interactions. The linewidth `delta` enters the solve. The display width `energy_sigma` is an energy standard deviation.
+The optional `solver` dictionary accepts `order_max_iter`, `order_tol`, `ewald_lambda` and `ewald_cutoff`. [Quartic self-consistency](#quartic-self-consistency) adds `initial_shift`, `quartic_solver`, `mixing`, `quartic_tol`, `quartic_max_iter` and `quartic_sum`. Use `dipolar=True` to enable Ewald interactions. The linewidth `delta` enters the solve. The display width `energy_sigma` is an energy standard deviation.
 
 All frames use three components.
 

@@ -1335,18 +1335,46 @@ mode. For dipoles pass a nonzero Cartesian `approach`.
 | `solver` key | Default | Meaning |
 | --- | --- | --- |
 | `initial_shift` | `0.0` | Initial diagonal shift in energy units. A positive value can stabilize the first solve. Only `pinning` adds a persistent pinning field. |
-| `mixing` | `0.5` | Fraction of the proposed correction applied at each step, greater than zero and at most one. |
+| `quartic_solver` | `"mixing"` | How to update the correction. Choose `"mixing"`, `"anderson"` or `"broyden"`. |
+| `mixing` | `0.5` | Fraction of the residual used for ordinary mixing and the starting step of the accelerated methods. Must be greater than zero and at most one. |
 | `quartic_tol` | `1e-8` | Positive absolute tolerance in energy units. |
 | `quartic_max_iter` | `1000` | Maximum number of grid solves, a positive integer. |
 | `quartic_sum` | `"auto"` | How to evaluate the static quartic correction. Choose `"auto"`, `"fft"` or `"direct"`. |
 
-`history.residuals` contains one number per solve, the largest absolute
+**Choosing the solver.** Ordinary mixing adds `mixing` times the residual
+to the current correction. To accelerate a slow iteration, try
+`solver=dict(initial_shift=.1, quartic_solver="anderson")` or use
+`"broyden"`. Type-II Anderson and Broyden's second method use up to
+six previous updates. All three methods solve the same equations. Keep
+the grid, starting shift and tolerance fixed when
+[comparing them](symmetry.md#type-iii-order-on-the-fcc-lattice).
+
+**Reading convergence.** `history.residuals` records the largest absolute
 element of the proposed change across all momenta and both normal and
-anomalous matrices, **before mixing**. `iterations` counts the solves and
-`residual` is the final value. The solver stops at `residual <= quartic_tol`.
-An unstable iterate or failure to converge within `quartic_max_iter` raises
-`RuntimeError`. Check the order and `initial_shift` for an unstable first
-step. Smaller `mixing` can help if subsequent steps oscillate.
+anomalous matrices, **before mixing or extrapolation**. This has energy
+units. The solver stops when `history.residual <= quartic_tol`.
+
+| Field on `history` | What it counts |
+| --- | --- |
+| `iterations` | Completed grid solves, including rejected trials. This is the length of `residuals`. |
+| `rejected` | Extrapolations discarded because the residual grew. These solves count toward `quartic_max_iter`. |
+| `backtracks` | Invalid trial Hamiltonians discarded before diagonalization. These add no residual or iteration. |
+| `restarts` | Resets of the acceleration history, including when it fills up or loses rank. The residual record stays intact. |
+
+An accelerated step must have a positive component along the ordinary
+mixed step. Otherwise Swim clears the update history and uses mixing.
+After a rejected extrapolation it retries mixing from the last accepted
+point. If a trial Hamiltonian is invalid, the accelerated methods can
+reduce the step. An unstable starting point, failed recovery or exhausted
+solve budget raises `RuntimeError`. Check the order and `initial_shift`
+if the first solve fails.
+
+**Check which solution you found.** Different methods can reach
+different roots even at the same tolerance. For a classical unit spin
+along z with `H = −0.4 S_z − 0.1 S_z²` and `k_B T = 0.15`, the quartic
+gap equation `E = 0.6 − 0.06/E` has two positive roots, approximately
+0.127 and 0.473. Compare the converged energies and site averages
+when changing methods.
 
 **Choosing the sum.** With `self_consistent="quartic"` the default uses
 double-precision complex FFTs for Ewald dipoles (`dipolar=True`) and
@@ -2194,6 +2222,9 @@ and rerun the construction.
 The script preserves the order, grid, temperature, pinning,
 linear or nonlinear treatment, quartic iteration settings and active
 domain populations. Python chooses the backend and thread count.
+Project files and Python scripts omit the converged quartic solution.
+The script solves the equations in Python even when the website
+[reused an earlier solution](solver.md#reuse-a-quartic-solution).
 
 For inelastic spectra, the script also matches these sampling choices.
 

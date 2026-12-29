@@ -759,7 +759,8 @@ void bubbles::quartic_grid::residual(const Batch &state, vector<mat> &normal,
                     - std::real(conj(e.reverse_pp) * p);
     e.onsite_anomalous = -.5 * (e.pm * p + e.reverse_pp * ab);
   }
-  vec onsite = vec::Zero(n), onsite_pair = vec::Zero(n);
+  onsite.setZero(n);
+  onsite_pair.setZero(n);
   if (state.ion.normal.size()) {
     onsite = state.ion.normal;
     onsite_pair = state.ion.pairing;
@@ -783,6 +784,81 @@ void bubbles::quartic_grid::residual(const Batch &state, vector<mat> &normal,
     }
     a -= sw.tdM[k].topLeftCorner(n,n);
     b -= sw.tdM[k].topRightCorner(n,n);
+  }
+}
+
+// One normal and one anomalous coefficient per directed Fourier character.
+// The two lower Nambu blocks are determined by the upper ones. For compact
+// iterates this is an isometry up to sqrt(nk) by discrete Parseval.
+vec bubbles::quartic_grid::initial_shift(const spin_waves &sw, double mu) const {
+  const Eigen::Index n = sw.ns;
+  if (uses_bonds()) {
+    vec x = vec::Zero(2*(n+links.size()));
+    x.head(n).setConstant(mu);
+    return x;
+  }
+  vec x = vec::Zero(2*n*n*sw.nk);
+  for (int k = 0; k < sw.nk; ++k)
+    Eigen::Map<mat>(x.data()+2*n*n*k,n,n).diagonal().setConstant(mu);
+  return x;
+}
+
+vec bubbles::quartic_grid::pack_residual(const vec &shift, const vector<mat> &normal,
+                                         const vector<mat> &anomalous) const {
+  vec r(shift.size());
+  const Eigen::Index n = normal.front().rows();
+  if (!uses_bonds()) {
+    for (size_t k = 0; k < normal.size(); ++k) {
+      auto *p = r.data()+2*k*n*n;
+      Eigen::Map<mat>(p,n,n) = normal[k];
+      Eigen::Map<mat>(p+n*n,n,n) = anomalous[k];
+    }
+    return r;
+  }
+  r.head(n) = onsite;
+  r.segment(n,n) = onsite_pair;
+  Eigen::Index i = 2*n;
+  for (const auto &e : links) {
+    // An onsite interaction (or an aliased bond) shares its constant
+    // character with the diagonal terms. Do not fit a null direction.
+    if (e.a == e.b && e.step == std::array<int,3>{}) {
+      r[e.a] += e.normal;
+      r[n+e.a] += e.anomalous;
+      r[i] = r[i+1] = 0.;
+    } else {
+      r[i] = e.normal;
+      r[i+1] = e.anomalous;
+    }
+    i += 2;
+  }
+  r -= shift;
+  return r;
+}
+
+void bubbles::quartic_grid::install(spin_waves &sw, const vec &x) const {
+  const Eigen::Index n = sw.ns;
+#pragma omp parallel for num_threads(sw.num_threads) if (sw.num_threads > 1)
+  for (int k = 0; k < sw.nk; ++k) {
+    auto a = sw.tdM[k].topLeftCorner(n,n);
+    auto b = sw.tdM[k].topRightCorner(n,n);
+    if (uses_bonds()) {
+      a = x.head(n).asDiagonal();
+      b = x.segment(n,n).asDiagonal();
+      const int ij = k / sw.l3;
+      Eigen::Index i = 2*n;
+      for (const auto &e : links) {
+        const auto z = phase(e, ij / sw.l2, ij % sw.l2, k % sw.l3);
+        a(e.a,e.b) += z * x[i++];
+        b(e.a,e.b) += z * x[i++];
+      }
+    } else {
+      const auto *p = x.data()+2*n*n*k;
+      a = Eigen::Map<const mat>(p,n,n);
+      b = Eigen::Map<const mat>(p+n*n,n,n);
+    }
+    // Each block has one writer, including at self-inverse momenta.
+    sw.tdM[sw.ineg(k)].bottomRightCorner(n,n) = a.transpose();
+    sw.tdM[k].bottomLeftCorner(n,n) = b.adjoint();
   }
 }
 

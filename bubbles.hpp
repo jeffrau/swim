@@ -112,7 +112,15 @@ struct quartic_grid {
   bool uses_fft() const { return bool(fft); }
   void residual(const Batch &state, vector<mat> &normal, vector<mat> &anomalous);
 
+  // For finite exchange the iterates live on the distinct bond characters.
+  // Direct sums and Ewald retain the top two blocks on the grid instead.
+  vec initial_shift(const spin_waves &sw, double mu) const;
+  vec pack_residual(const vec &shift, const vector<mat> &normal,
+                    const vector<mat> &anomalous) const;
+  void install(spin_waves &sw, const vec &shift) const;
+
 private:
+  vec onsite, onsite_pair;
   std::unique_ptr<quartic_fft> fft;
   vector<complex> y, x;
   void fft_residual(const Batch &state, vector<mat> &normal, vector<mat> &anomalous);

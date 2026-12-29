@@ -1,6 +1,7 @@
 #include <swim/solver.hpp>
 #include <bubbles.hpp>
 #include "thermal.hpp"
+#include "quartic.hpp"
 #include <cstdint>
 #include <limits>
 #include <sstream>
@@ -36,6 +37,10 @@ void validate(const heisenberg_model &model, const vector<vec3> &order,
     throw std::invalid_argument("Use quantum or classical statistics.");
   if (options.statistics == "classical" && options.temperature == 0.)
     throw std::invalid_argument("Classical spin waves require a positive temperature.");
+  if (options.quartic_solver != "mixing" &&
+      (options.self_consistent != "quartic" ||
+       (options.quartic_solver != "anderson" && options.quartic_solver != "broyden")))
+    throw std::invalid_argument("Use quartic_solver mixing, anderson or broyden with quartic self-consistency.");
   if (options.quartic_sum != "auto" &&
       (options.self_consistent != "quartic" ||
        (options.quartic_sum != "direct" && options.quartic_sum != "fft")))
@@ -130,7 +135,8 @@ struct solver::state {
       h += options.pinning * vec3(0, 1, 0);
   }
 
-  void diagonalize(bool dressed) {
+  void diagonalize(bool dressed, detail::quartic_steps *steps = nullptr,
+                   const bubbles::quartic_grid *grid = nullptr) {
     Eigen::LLT<mat> chol;
     mat shifted;
     for (int k = 0; k < sw.nk; ++k) {
@@ -138,6 +144,11 @@ struct solver::state {
       const mat &h = dressed ? shifted : sw.tM[k];
       if (!h.allFinite() || !h.isApprox(h.adjoint(), 1e-10) ||
           chol.compute(h).info() != Eigen::Success) {
+        if (steps && steps->backtrack(history)) {
+          grid->install(sw,steps->x);
+          k = -1;
+          continue;
+        }
         std::ostringstream message;
         message << "Hamiltonian is not positive definite or Hermitian at grid index " << k;
         if (dressed)
@@ -164,13 +175,22 @@ struct solver::state {
     // Keep the unreduced implementation available for numerical comparisons.
     const auto response = diagrams == "full" ? bubbles::diagram_set::full
                                              : bubbles::diagram_set::longitudinal;
-    history.residuals.clear();
+    history = {};
     // A stabilizing initial guess. No chemical potential enters the target.
     for (auto &shift : sw.tdM) shift.diagonal().setConstant(options.mu);
+#ifdef SWIM_STUDIO
+    // Restored shifts go through the same positivity and residual checks.
+    if (options.initial_shifts) {
+      if (options.mf_iter != 1)
+        throw std::invalid_argument("A restored shift must be verified in a single solve.");
+      options.initial_shifts(sw.tdM);
+    }
+#endif
     bubbles::quartic_grid grid(sw, options.quartic_sum);
+    std::unique_ptr<detail::quartic_steps> steps;
     vector<mat> normal, anomalous;
     for (int step = 0; step < options.mf_iter; ++step) {
-      diagonalize(true);
+      diagonalize(true,steps.get(),&grid);
       auto trial = std::make_unique<bubbles::Batch>(sw, temperature, response, false);
       grid.residual(*trial, normal, anomalous);
       double residual = 0.;
@@ -189,6 +209,14 @@ struct solver::state {
         trial->dressed = true;
         batch = std::move(trial);
         return;
+      }
+      if (step+1 == options.mf_iter) break;
+      if (options.quartic_solver != "mixing") {
+        if (!steps)
+          steps = std::make_unique<detail::quartic_steps>(options,grid.initial_shift(sw,options.mu));
+        steps->next(grid.pack_residual(steps->x,normal,anomalous),residual,history);
+        grid.install(sw,steps->x);
+        continue;
       }
       for (int k = 0; k < sw.nk; ++k) {
         mat &shift = sw.tdM[k];

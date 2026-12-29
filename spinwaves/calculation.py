@@ -77,6 +77,9 @@ class self_energies(NamedTuple):
 
 class convergence_data(NamedTuple):
     residuals: np.ndarray
+    rejected: int = 0
+    backtracks: int = 0
+    restarts: int = 0
 
     @property
     def iterations(self):
@@ -264,7 +267,8 @@ class calculation:
         opts = dict(order_iter=1000000, order_tol=1e-14, ew_cutoff=8,
                     ew_lambda=math.sqrt(np.pi / volume))
         if self_consistent:
-            opts.update(mu=0., mixing=.5, mf_tol=1.e-8, mf_iter=1000, quartic_sum="auto")
+            opts.update(mu=0., mixing=.5, mf_tol=1.e-8, mf_iter=1000, quartic_sum="auto",
+                        quartic_solver="mixing")
         for name, value in (solver or {}).items():
             key = _solver_keys.get(name, name)
             if key != name and key in solver:
@@ -274,6 +278,9 @@ class calculation:
             if key == "quartic_sum":
                 if value not in ("auto", "fft", "direct"):
                     raise ValueError("Use quartic_sum='auto', 'fft' or 'direct'")
+            elif key == "quartic_solver":
+                if value not in ("mixing", "anderson", "broyden"):
+                    raise ValueError("Use quartic_solver='mixing', 'anderson' or 'broyden'")
             elif type(opts[key]) is int:
                 if type(value) is not int or not 0 < value < 2**31:
                     raise ValueError(f"Invalid {name}")
@@ -331,6 +338,8 @@ class calculation:
                     iteration = (s["self_consistent"], opts["mu"], opts["mixing"],
                                  opts["mf_tol"], opts["mf_iter"], opts["quartic_sum"])
                 options = {key: s[key] for key in ("statistics", "broadening", "refine_green") if key in s}
+                if opts.get("quartic_solver", "mixing") != "mixing":
+                    options["quartic_solver"] = opts["quartic_solver"]
                 if options.get("broadening") == "legacy":
                     del options["broadening"]  # Older native modules only support this convention.
                 self._state = self._backend.state(
@@ -354,13 +363,17 @@ class calculation:
         """Solve the quartic fixed point and return the unmixed residuals in energy units.
 
         Set initial_shift, mixing, quartic_tol and quartic_max_iter in solver.
+        Choose quartic_solver='mixing' (default), 'anderson' or 'broyden'.
         quartic_sum='auto' chooses FFT for Ewald and bonds for finite exchange.
         Use 'direct' for the reference momentum sum or 'fft' to force FFTs.
         An unstable iterate or exhausted iteration budget raises RuntimeError.
         """
         if "self_consistent" not in self.settings:
             raise ValueError("Convergence requires self_consistent='quartic'")
-        return convergence_data(np.asarray(self._get_state().convergence(self._berry_direction(approach))))
+        history = self._get_state().convergence(self._berry_direction(approach))
+        if isinstance(history, tuple):
+            return convergence_data(np.asarray(history[0]), *history[1:])
+        return convergence_data(np.asarray(history))  # Older native modules.
 
     def site_averages(self, *, approach=None):
         """Boson averages, ordered spin and frame-weighted moment per site on the internal grid."""
