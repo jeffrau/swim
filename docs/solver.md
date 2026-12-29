@@ -1537,10 +1537,10 @@ selected. This skips the sum and keeps the
 
 For a quick check, open **Yb₂Ti₂O₇**, keep its nonlinear path and set
 the grid length L to 4. Choose **Equal-time structure factor** and
-**Bragg peaks → Include**. Run once, then enable the
+**Bragg peaks → Include**. Run once, then turn off the
 [Yb³⁺ form factor](#magnetic-form-factor) and run again. Look for
 **Bragg sum reused** under **Results → Run details**. Swim recalculates
-the connected response and applies the new weight to both contributions.
+the connected response and removes the form factor from both contributions.
 
 Each page keeps only the most recent completed Bragg sum in memory.
 Reloading the page clears it.
@@ -1553,11 +1553,25 @@ Reloading the page clears it.
 
 ### Magnetic form factor
 
+The five material examples start with **Magnetic form factor** on.
+Their preview plots use the same setting.
+
+| Example | Magnetic ion |
+| --- | --- |
+| Kagome antiferromagnet (iron jarosite layer) | Fe³⁺ |
+| K₂IrCl₆ | Ir⁴⁺ |
+| Lu₂V₂O₇ | V⁴⁺ |
+| Yb₂Ti₂O₇ | Yb³⁺ |
+| Er₂Ti₂O₇ | Er³⁺ |
+
+Blank projects, starting lattices and the other examples start with the
+factor off. Opening a saved project keeps its original setting.
+
 1. In **Model → Sites → Magnetic ion**, choose one ion for all sites.
    This sets the radial form factor. The spin length, doublet and g
    tensor stay unchanged.
 2. Under **Calculation → Measurement**, check **Magnetic form factor**
-   to apply it. The box starts unchecked. Click the ion name or
+   to apply it or clear the box for unweighted results. Click the ion name or
    **Choose ion** beside the checkbox to go directly to **Sites**.
 
 This option applies to **Inelastic spectrum** and **Equal-time
@@ -1565,8 +1579,7 @@ structure factor** on paths, planes and powder scans. **Static
 susceptibility** and **First moment** hide the control and keep
 your choice for when you switch back.
 
-The titanate presets select Yb³⁺ or Er³⁺, Lu₂V₂O₇ selects V⁴⁺
-and K₂IrCl₆ selects Ir⁴⁺. In any project you can choose from the
+In any project you can choose from the
 [80 Python entries](python.md#form-factors-and-kinematics) and the
 four-Gaussian Ir⁴⁺ fit from [notebook 07](../notebooks/07_k2ircl6.ipynb).
 
@@ -1579,9 +1592,10 @@ the same.
 
 Try the [K₂IrCl₆ equal-time calculation](#compare-notebook-07) in the
 Z domain. The path starts at (001). The distance along the path is
-zero there, but |Q| is 0.650231 Å⁻¹. Enabling the Ir⁴⁺ factor changes the
-connected intensity from **6.911683** to **6.265958 μB²** per magnetic
-cell. The [Python example](symmetry.md#iridium-form-factor) compares
+zero there, but |Q| is 0.650231 Å⁻¹. The connected intensity is
+**6.265958 μB²** per magnetic cell with the preset Ir⁴⁺ factor and
+**6.911683 μB²** with the box cleared.
+The [Python example](symmetry.md#iridium-form-factor) compares
 (001) and (003) in two different zones.
 
 For this run, **Results** and **History** show **Ir⁴⁺ form factor**
@@ -1718,8 +1732,8 @@ axes and keep the origin. Try the cubic (H, K, 1) plane in
 2. Select **Conventional** and click **HK**. Set O to `[0 0 1]`.
 3. Keep **Linked**, set the range from −1 to 1 and **Pixels per axis**
    to 13. All 169 points fall on the preset 12³ grid. Run the calculation.
-   The centre (001) gives **6.911683 μB²** per magnetic cell, as in the
-   [Python example](symmetry.md#type-iii-order-on-the-fcc-lattice).
+   The centre (001) gives **6.265958 μB²** per magnetic cell with the
+   [Ir⁴⁺ form factor](symmetry.md#iridium-form-factor).
 
 The [solver counts](#symmetry-reuse-on-the-website) can be much smaller
 than the 169 pixels in this plane.
@@ -2189,12 +2203,12 @@ Measurement → Iteration settings** and choose **Use linear settings**.
 This applies 10⁻⁹ meV pinning.
 Select **Quartic** to return to the example settings.
 
-For an equal-time check in the initial Z domain, keep **Magnetic form
-factor** off and set **Observable** to **Equal-time structure factor**.
-With **Moments**, **Transverse to Q** and Bragg peaks excluded,
-the first of 43 points
-is (001) with a connected weight of **6.911683 μB²** per magnetic cell.
-Select **Spins** instead for **1.727921** in spin units. The factor
+For an equal-time check in the initial Z domain, set **Observable** to
+**Equal-time structure factor**. Keep **Moments**, **Transverse to Q**
+and Bragg peaks excluded. The first of 43 points is (001), with a
+connected weight of **6.265958 μB²** per magnetic cell. Turn off
+**Magnetic form factor** to get **6.911683 μB²**. With the factor
+still off, select **Spins** for **1.727921** in spin units. The factor
 of four comes from g = 2.
 
 Return to **Inelastic spectrum**. Under **Calculation → Measurement →
@@ -2217,8 +2231,8 @@ count each junction once.
 The intensities are averaged with the chosen populations. The energies
 remain distinct. For a comparison with the notebook, start with the band
 energies. The website uses g = 2 and 0.07 meV Lorentzian broadening.
-The preset already selects Ir⁴⁺ in **Sites**. Enable
-[Magnetic form factor](#magnetic-form-factor) to use the notebook's fit.
+The preset uses the notebook's [Ir⁴⁺ form factor](#magnetic-form-factor).
+If you turned it off for the check above, turn it back on for this comparison.
 The notebook uses unit moment frames and reports weight per Ir.
 It uses a 0.005 meV Lorentzian width and a Gaussian resolution with
 σ = 0.07 meV and averages over finite momentum windows.

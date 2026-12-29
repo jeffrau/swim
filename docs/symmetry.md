@@ -851,9 +851,12 @@ weight = ir.static_structure_factor([0, 0, 1], include_bragg=False).intensity()
 print(f"{weight:.6f}")  # 6.911683 μB² per magnetic cell
 ```
 
-This reproduces the [website preset](solver.md#compare-notebook-07)
-at (001) with the default Anderson iteration, a 0.1 meV initial shift
-and zero pinning. **Use linear settings** on the website switches to a
+The [website preset](solver.md#compare-notebook-07) uses the same
+Anderson iteration, 0.1 meV initial shift and zero pinning. It also
+applies the [Ir⁴⁺ form factor](#iridium-form-factor), giving
+**6.265958 μB²** at (001). Clear **Magnetic form factor** on the
+website to compare the unweighted intensities here and in the plane below.
+**Use linear settings** on the website switches to a
 separate harmonic reference with 10⁻⁹ meV pinning.
 
 The enlarged model keeps the cubic `hkl_basis`, so (0, 0, 1) still

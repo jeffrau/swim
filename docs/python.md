@@ -2205,15 +2205,15 @@ by default. Exported scripts keep Python's direct evaluation, so the
 number of solves can differ. In Python you can opt in to
 [symmetry reuse for energy cuts](#symmetry-reuse).
 
-If you enabled [Magnetic form factor](solver.md#magnetic-form-factor)
+The five [material examples](solver.md#magnetic-form-factor) enable
+**Magnetic form factor** by default. Whenever this option is on
 for an inelastic or equal-time run, the exported `intensity` already
 includes |F(Q)|² once per sample. The script uses `sw.ion` for the
 80 tabulated entries. Notebook 07's Ir⁴⁺ fit is outside `sw.ions`,
 so the script supplies its coefficients to `sw.form_factor`.
 
-For example, choosing Yb³⁺ in **Model → Sites** sets `model.ion` to
-`"yb3+"` in the project JSON. Checking **Magnetic form factor** sets
-`plan.form_factor` to `true`. The script then uses `ion = sw.ion("yb3+")`.
+For example, the Yb₂Ti₂O₇ project has `model.ion` set to `"yb3+"`
+and `plan.form_factor` set to `true`. The script uses `ion = sw.ion("yb3+")`.
 For a direct inelastic scan, use `calc.run(line, form_factor="yb3+")`.
 For equal time, see [how to weight the static intensity](#form-factors-and-kinematics).
 
@@ -2250,8 +2250,9 @@ For a plane, `x` samples the H range and `y` samples the K range.
 Both have **Pixels per axis** entries. In the
 [K₂IrCl₆ example with separate ranges](solver.md#momentum-planes-on-the-website),
 `x` runs from −1 to 1 and `y` from −0.5 to 0.5. The last column of
-the first row, `intensity[0, -1]`, gives **1.930398 μB²** per magnetic
-cell at (1, 1, 0.5) in conventional HKL.
+the first row, `intensity[0, -1]`, gives **1.547937 μB²** per magnetic
+cell at (1, 1, 0.5) in conventional HKL. Turning off the Ir⁴⁺ form
+factor gives **1.930398 μB²**.
 
 The script stores `origin`, `u` and `v` in Cartesian Å⁻¹ even for HKL
 input. The momentum at `intensity[j, i]` is `origin + x[i]*u + y[j]*v`.
