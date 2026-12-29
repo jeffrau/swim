@@ -1962,8 +1962,9 @@ For the square lattice above, two bonds give four directed terms.
 To check which symmetry constraints fit a cell and its exchanges in the
 browser, see <a href="#solver-edit-a-model-and-restore-symmetry">Edit a model and restore symmetry</a>.</p>
 <h3 id="api-magnetic-fields">Magnetic fields</h3>
-<p>The <a href="#solver-set-a-magnetic-field">website</a> takes magnetic fields in
-tesla. In Python, supply the laboratory vector μB B in the same
+<p>The <a href="#solver-set-a-magnetic-field">website</a> defaults to tesla.
+Choose <a href="#solver-project-units">Units</a> to change the display. In Python,
+supply the laboratory vector μB B in the same
 energy units as the exchange. At site <code>i</code> the solver uses
 <code>F.T @ model.fields[i]</code>, where <code>F = model.cell.frames[i]</code> maps the
 spin to a laboratory moment.
@@ -1980,9 +1981,9 @@ isolated spin with isotropic g = 2.</p>
 <span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">pole</span><span class="o">.</span><span class="n">energies</span><span class="p">,</span> <span class="p">[</span><span class="mf">0.5788382</span><span class="p">])</span>
 </code></pre>
 <p>The project JSON stores the converted field energies. Divide
-<code>model.fields</code> by <code>mu_b</code> to recover the displayed fields in tesla.
+<code>model.fields</code> by <code>mu_b</code> to recover the applied fields in tesla.
 For an isotropic ion at fixed Zeeman energy h, enter <code>h / (g * mu_b)</code>
-in the website's field control.</p>
+when the website's field unit is T.</p>
 <h2 id="api-single-ion-anisotropy">Single-ion anisotropy</h2>
 <p><code>model.add_single_ion(i, tensor)</code> adds Sᵢᵀ K Sᵢ at site <code>i</code>. Supply K as
 a finite real symmetric 3 × 3 matrix in the site's input spin axes.
@@ -2797,10 +2798,11 @@ site averages use the converged modes and <code>boson_mean</code> is zero.
 <code>ValueError</code> if the scale is missing. For the example above, X is
 <code>(0.5, 0, 0)</code> in <code>"hkl"</code>, <code>(4, 0, 0)</code> in <code>"grid"</code> and <code>(π, 0, 0)</code> in
 <code>"cartesian"</code>.</p>
-<p>The website's <strong>Cartesian</strong> coordinates always give laboratory Q in Å⁻¹.
-Copy <a href="#solver-ordering-vectors-and-waypoints">waypoints</a> directly into
-<code>sw.path(points, frame="inverse_angstrom")</code>. Python's <code>frame="cartesian"</code>
-uses radians per model length unit.</p>
+<p>The website's <strong>Cartesian</strong> coordinates give laboratory Q in Å⁻¹ or
+nm⁻¹. For <code>sw.path(points, frame="inverse_angstrom")</code>, copy
+<a href="#solver-ordering-vectors-and-waypoints">waypoints</a> in Å⁻¹ directly.
+Divide values in nm⁻¹ by 10 first. Python's <code>frame="cartesian"</code> uses
+radians per model length unit.</p>
 <p>Individual spectra, <code>calc.static_structure_factor</code>,
 <code>calc.static_susceptibility</code>, <code>calc.first_moment</code>, <code>calc.stability</code>,
 quasiparticles and self-energies require grid points.
@@ -3448,11 +3450,18 @@ An inelastic plane or <a href="#solver-integrate-a-plane-or-powder-scan"><strong
 gives the integral over its energy window. Divide by the window width
 in meV to compare with a mean density.</p>
 <p>On the <a href="index.html">Swim website</a>, choose <strong>Save →
-Python script (.py)</strong> for the current draft. To reproduce a completed
-calculation, open it in <strong>Results</strong> and choose <strong>Export → Python script
-(.py)</strong>. This uses the inputs saved with the run, even if you have since
+Python script</strong> for the current draft. To reproduce a completed
+calculation, open it in <strong>Results</strong> and choose <strong>Export → Python script</strong>.
+This uses the inputs saved with the run, even if you have since
 edited the model. During a <a href="#solver-compare-saved-calculations">comparison</a>,
 choose A or B in the export menu.</p>
+<p><strong>Check the units before comparing arrays.</strong> CSV files and figures use
+the <a href="#solver-project-units">project units</a> selected in the header.
+The Python script uses meV for energies and <code>kbt</code>, tesla for
+<code>field_tesla</code> and Å⁻¹ for Cartesian momenta. To compare directly,
+select <strong>Å</strong> and <strong>meV</strong> before exporting the CSV. You can change
+units in Results without running the calculation again. See
+<a href="#solver-units-in-plots-and-exports">how to convert densities and integrated weights</a>.</p>
 <p>The comments at the top of the script identify the browser build.
 <strong>Save</strong> records the current build. <strong>Results → Export</strong> records the
 build that produced the selected result, even after a website update.
@@ -3561,7 +3570,7 @@ at <code>intensity[j, i]</code> is <code>origin + x[i]*u + y[j]*v</code>. Switch
 <a href="#solver-momentum-planes-on-the-website">plane view</a> changes the
 axes, cursor and CSV coordinates. The Python arrays keep the same
 sampling order. To compare the momentum components directly, export
-the CSV in <strong>Cartesian</strong>.</p>
+the CSV in <strong>Cartesian</strong> with <strong>Length</strong> set to Å.</p>
 <p>See <a href="#api-match-a-static-website-result">matching a static website result</a>
 for Bragg peaks, tensor components and sampling.</p>
 <p>For <strong>Symmetry</strong> models, the script creates a crystal with <code>sw.space_group</code>
@@ -3686,8 +3695,8 @@ same grid and spin. Keep g = 2 and enter <code>0.25 / 0.05788382</code> T
 along z (about 4.319 T). Choose <strong>Spins</strong> for the numbers above.
 With <strong>Moments</strong>, the connected intensity is 1 μB² per cell,
 the total including Bragg is 65 μB² and the transverse susceptibility
-is 4 μB²/meV. The field control uses tesla while the susceptibility
-is still a response to a field in energy units.</p>
+is 4 μB²/meV. The susceptibility is a response to a field in energy
+units, independent of the unit chosen for the field control.</p>
 <p>To see what <strong>Form</strong> changes, choose <strong>First moment</strong> and <strong>Im xy</strong>.
 At Γ the spin has a single pole with energy 0.5 meV and imaginary xy
 weight 0.25. Reversing the operator order changes the sign of that
@@ -4793,7 +4802,8 @@ with one laboratory vector per site in a NumPy array. Swim applies
 <code>model.cell.frames[i].T @ model.fields[i]</code> once. For a 5 T field
 along z and g = 2 the stored z component is 0.2894191 meV and the
 Zeeman energy is 0.5788382 meV. The <a href="#solver-set-a-magnetic-field">website</a>
-accepts tesla and its Python export includes the conversion.</p>
+defaults to tesla. Its Python export converts <code>field_tesla</code> to meV
+regardless of the <a href="#solver-project-units">project units</a>.</p>
 <p><strong>Neighbours.</strong> <code>cell.neighbours()</code> gives the nearest shell. Pass 2 for the next distinct distance, 3 for the third, and so on. You can also call <code>sw.neighbours(cell, 2)</code> as in C++. Both forms accept the spelling <code>neighbors</code>. On the square lattice the second shell contains the diagonals.</p>
 <pre><code class="language-python"><span class="k">for</span> <span class="n">bond</span> <span class="ow">in</span> <span class="n">sw</span><span class="o">.</span><span class="nf">neighbours</span><span class="p">(</span><span class="n">cell</span><span class="p">,</span> <span class="mi">2</span><span class="p">):</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">bond</span><span class="o">.</span><span class="n">i</span><span class="p">,</span> <span class="n">bond</span><span class="o">.</span><span class="n">j</span><span class="p">,</span> <span class="n">bond</span><span class="o">.</span><span class="n">shift</span><span class="p">)</span>
@@ -8398,10 +8408,62 @@ Bragg peak. See <a href="https://github.com/jeffrau/swim/blob/main/docs/classica
 and the compass-model gap. For standard command-line spectra, use
 <code>-statistics classical -temperature 0.016</code>.</p>
 <h2 id="solver-swim-website">Swim website</h2>
+<h3 id="solver-project-units">Project units</h3>
+<p>Choose <strong>Units</strong> in the header, set the units and select <strong>Apply</strong>.
+You can do this while viewing a result. Swim redraws the plots and
+converts the readouts without running the solver again. The examples
+below use the defaults in the middle column.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Other choices</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Length</td>
+<td>Å</td>
+<td>nm. Cartesian momentum, path distance and powder radius then use nm⁻¹. Fractional positions and reciprocal lattice units stay the same.</td>
+</tr>
+<tr>
+<td>Energy</td>
+<td>meV</td>
+<td>μeV, eV, THz or GHz. Frequencies use E = hν, so 1 THz corresponds to about 4.135668 meV.</td>
+</tr>
+<tr>
+<td>Temperature</td>
+<td>K</td>
+<td><strong>Energy</strong> lets you enter k_B T in the selected energy unit.</td>
+</tr>
+<tr>
+<td>Field</td>
+<td>T</td>
+<td>mT, μT, G or kG for B. Oe and kOe specify H using the vacuum equivalent μ₀H. For example, 5 kOe corresponds to 0.5 T.</td>
+</tr>
+<tr>
+<td>Angles</td>
+<td>Degrees</td>
+<td>Radians for cell angles.</td>
+</tr>
+</tbody>
+</table>
+<p>Changing <strong>Length</strong> preserves the physical lattice. To change the lattice
+scale itself, go to <strong>Model → Units → Model scale</strong> and edit <strong>One model
+length</strong>. This changes the physical size of the draft and its reciprocal
+lattice.</p>
+<p>The project JSON stores your choices in <code>displayUnits</code>. Older project
+files without these choices open with the defaults. Plots and CSV
+files use the displayed units. The solver and <a href="#api-python-scripts-from-the-website">exported Python script</a>
+keep their original units. See <a href="#solver-units-in-plots-and-exports">how the response scales</a>.</p>
 <h3 id="solver-start-a-model">Start a model</h3>
 <p>Choose <strong>New</strong> in the header for an empty 2D cell and a fresh
 calculation plan. <strong>Undo</strong> returns to the previous draft. Saved runs
 stay in <a href="#solver-reopen-a-calculation"><strong>Results → History</strong></a>.</p>
+<p>On a phone, drag or tap the drawer handle to change its height.
+Tap the active tab to close or reopen the editor. Scroll inside the
+drawer for more settings. <strong>Layers</strong> controls what the model view shows.</p>
 <p>Under <strong>Model → Lattice</strong>, choose 2D or 3D and switch to <strong>Symmetry</strong>
 before adding sites. Swim starts with a group that fits the empty
 lattice. Choose the layer or space group you want. You can also stay
@@ -8417,8 +8479,9 @@ it projects the g tensor, single-ion anisotropy and reference exchanges
 onto the allowed components and leaves the shared spin length unchanged.
 <strong>Find minimum</strong> and <strong>Domains</strong> are under <strong>Model → Magnetic order</strong>.</p>
 <h3 id="solver-set-a-magnetic-field">Set a magnetic field</h3>
-<p>Under <strong>Lattice</strong> or <strong>Sites</strong>, enter <strong>Field</strong> in tesla (T) along
-the laboratory x, y and z axes. <strong>Global</strong> applies the vector to
+<p>Under <strong>Lattice</strong> or <strong>Sites</strong>, enter <strong>Field</strong> along the laboratory
+x, y and z axes in the <a href="#solver-project-units">selected field unit</a> (T by
+default). <strong>Global</strong> applies the vector to
 every site. <strong>Local</strong> lets you vary the field from site to site.
 Both use the same laboratory axes, even
 when the site's local spin axes are rotated. Returning to <strong>Global</strong>
@@ -8541,7 +8604,7 @@ Q for the projection. Interpolated planes and powder scans combine
 neighbouring site tensors. Powder averages over directions at each
 radius. With Bragg peaks included, the sampling can spread a peak
 across several pixels. Use an exact grid point to check its weight.</p>
-<p>Choose <strong>Results → Export → Curve CSV</strong> or <strong>Plane CSV</strong> for numerical
+<p>Choose <strong>Results → Export → Curve data</strong> or <strong>Plane data</strong> for numerical
 values. The CSV includes <strong>TT</strong>, <strong>LL</strong> and <strong>TL</strong>, plus separate
 connected and Bragg columns when Bragg peaks are included. For the first
 moment, the total column names the operators, component and form.
@@ -8573,7 +8636,7 @@ window. For <strong>Powder</strong>, choose <strong>Output</strong> based on wha
 </tr>
 </tbody>
 </table>
-<p>For example, set <strong>From</strong> to 0.1 meV, <strong>To</strong> to 0.4 meV and <strong>Points</strong>
+<p>For example, set <strong>Min (incl.)</strong> to 0.1 meV, <strong>Max (excl.)</strong> to 0.4 meV and <strong>Points</strong>
 to 30. Swim sums the densities sampled at 0.10, 0.11, …, 0.39 meV
 and multiplies by 0.01 meV. The interval includes the lower edge and
 excludes the upper edge.
@@ -8590,9 +8653,9 @@ grid node. Linear calculations sum the sampled pole contributions.
 For neutron intensity, both apply the projection at each requested
 momentum before averaging over powder directions. Static observables
 have no energy window.</p>
-<p>For integrated powder, <strong>Results → Export → Curve CSV</strong> writes
+<p>For integrated powder, <strong>Results → Export → Curve data</strong> writes
 <code>Q_A^-1,lo_meV,hi_meV,total,TT,LL,TL</code>. At positive temperature,
-<code>kBT_meV</code> follows <code>hi_meV</code>. <strong>Spectrum CSV</strong> keeps the energy-resolved
+<code>kBT_meV</code> follows <code>hi_meV</code>. <strong>Spectrum data</strong> keeps the energy-resolved
 values even when the lower plot shows a window integral. The
 <a href="#api-python-scripts-from-the-website">Python export</a> also follows
 the output chosen before the run.</p>
@@ -8623,27 +8686,29 @@ and is available in <strong>Symmetry</strong> mode.</p>
 </tr>
 <tr>
 <td><strong>Cartesian</strong></td>
-<td>Laboratory Q components in Å⁻¹</td>
-<td><code>"inverse_angstrom"</code></td>
+<td>Laboratory Q in Å⁻¹ or nm⁻¹</td>
+<td><code>"inverse_angstrom"</code> after converting to Å⁻¹</td>
 </tr>
 </tbody>
 </table>
 <p>For example, open <a href="#solver-compare-notebook-07">K₂IrCl₆</a> and find the (010)
 waypoint. Switch from <strong>Conventional</strong> to <strong>Supercell</strong>. The numbers
 change from <code>[0 1 0]</code> to <code>[0 -1 -1/2]</code>. In <strong>Cartesian</strong> the same point
-is <code>[0 0.650231… 0]</code> Å⁻¹ for the cubic lattice constant of 9.663 Å.</p>
+is <code>[0 0.650231… 0]</code> Å⁻¹ for the cubic lattice constant of 9.663 Å.
+Choose <strong>Units → Length → nm</strong> to read <code>[0 6.50231… 0]</code> nm⁻¹.</p>
 <p>Swim stores wavevectors in the current cell's reciprocal basis.
 Switching coordinates preserves the physical momenta, grid and exact
 path samples. In <strong>Results</strong>, use <strong>Path coordinates</strong> to change the
 waypoint labels, linked cut readout and momentum columns of the CSV
-without rerunning the calculation. The path distance stays in Å⁻¹. The
+without rerunning the calculation. Path distances use the reciprocal
+<a href="#solver-project-units">length unit</a> in every coordinate view. The
 <a href="#api-python-scripts-from-the-website">Python export</a> specifies
 its own frame. <a href="#solver-momentum-planes-on-the-website">Planes</a> have separate
 controls.</p>
 <h3 id="solver-edit-a-momentum-path">Edit a momentum path</h3>
-<p>Under <strong>Waypoints</strong>, drag a row by its handle, click its up or down
-button, or focus the handle and press ↑ or ↓. This works for both
-waypoints and breaks.</p>
+<p>Under <strong>Waypoints</strong>, drag a row by its handle or focus the handle and
+press ↑ or ↓. The <strong>•••</strong> menu offers <strong>Move up</strong>, <strong>Move down</strong> and
+<strong>Remove</strong> for waypoints and breaks.</p>
 <p><strong>Add break</strong> appends a divider. Add new points below it or move it
 between existing points to skip the line connecting them. Each segment
 needs at least two waypoints. Delete the divider to reconnect the path.</p>
@@ -8666,7 +8731,7 @@ keep their chosen geometry.</p>
 <p>The <strong>Plane coordinates</strong> panel offers the same choices as
 <a href="#solver-ordering-vectors-and-waypoints">waypoints</a>. <strong>Primitive</strong> or
 <strong>Supercell</strong> uses the current cell. <strong>Conventional</strong> uses the parent
-space or layer group's HKL. <strong>Cartesian</strong> uses laboratory Q in Å⁻¹.
+space or layer group's HKL. <strong>Cartesian</strong> uses laboratory Q in Å⁻¹ or nm⁻¹.
 Changing the basis converts the origin O and both directions u and v.
 The sampled momenta Q = O + s u + t v stay the same.</p>
 <p>To set new directions, choose a shortcut. In <strong>Conventional</strong>, <strong>HK</strong>,
@@ -8689,15 +8754,15 @@ Otherwise it opens in <strong>Cartesian</strong>. In <strong>Results</strong>, u
 above the map to change coordinates without recalculating. For a tilted
 cut, <strong>Cartesian</strong> preserves distances and angles. <strong>Conventional</strong>
 shows the pair of indices with the largest
-projected area. On narrow screens, <strong>Site averages</strong> and <strong>Plane
-coordinates</strong> appear below the map.</p>
+projected area. On phones, pull up the drawer for <strong>Site averages</strong> and
+the plane coordinates.</p>
 <p>Hover over a pixel to read its full Q in the selected basis. With
 <strong>Grid cells</strong>, an off-grid pixel also shows the nearest solver point
 as <strong>Grid</strong> in that basis. The solver grid always follows the current
 cell's reciprocal vectors.</p>
-<p><strong>Export → Plane CSV</strong> writes the displayed coordinates in the first
-three columns. For an inelastic plane, <code>lo_meV</code> and <code>hi_meV</code> give the
-integration limits.</p>
+<p><strong>Export → Plane data</strong> writes the displayed coordinates in the first
+three CSV columns. In the default units, <code>lo_meV</code> and <code>hi_meV</code> give the
+integration limits for an inelastic plane.</p>
 <table>
 <thead>
 <tr>
@@ -8730,7 +8795,10 @@ run the Cartesian XY plane. In <strong>Results → Colour scale</strong>, the de
 scale in black. Select <strong>Cubehelix</strong> to reverse the direction. <strong>Batlow</strong>
 and <strong>Batlow (rev.)</strong> give two more choices. All four work offline.</p>
 <p>Signed maps such as <strong>TL</strong> and <strong>Re xy</strong> start with <strong>Blue–red</strong>.
-Swim remembers their colour scale separately. <a href="#solver-export-a-plot">PDF and PNG plots</a>
+Swim remembers their colour scale separately. Edit the limits beside
+the colour bar or choose <strong>Auto</strong> to reset them. <strong>Log</strong> uses a
+symmetric logarithmic scale for signed data.</p>
+<p><a href="#solver-export-a-plot">PDF and PNG plots</a>
 keep the current colours. The <a href="#api-python-scripts-from-the-website">Python script</a>
 uses Matplotlib's <code>cubehelix_r</code> for intensity maps and <code>RdBu_r</code> for
 off-diagonal static components. Changing the palette leaves the values
@@ -8763,7 +8831,7 @@ triangle above the spectrum points down at the selected momentum.
 Turn on both <a href="#solver-bands-and-the-two-magnon-continuum">band overlays</a> to
 compare the dashed dressed bands with the solid harmonic bands.
 The figure uses the selected contribution, colour scale and energy
-range. <strong>Spectrum CSV</strong> keeps all sampled energies even if you crop
+range. <strong>Spectrum data</strong> keeps all sampled energies even if you crop
 the plot.</p>
 <ul>
 <li><strong>PDF</strong> (default) embeds Inter and keeps axes, curves and bands as
@@ -8791,7 +8859,7 @@ the defaults, including PDF and single-column width.</p>
 current cut or both. The triangle appears only above a spectrum paired
 with its energy cut. For powder it marks the selected radius |Q|.
 Cut captions use <strong>r.l.u.</strong> for reciprocal lattice coordinates and
-<strong>Å⁻¹</strong> for Cartesian coordinates and powder radii.</p>
+<strong>Å⁻¹</strong> or <strong>nm⁻¹</strong> for Cartesian coordinates and powder radii.</p>
 <p>To export a powder integral as the cut, select <strong>Window integral</strong>
 below the map and set the energy range before opening the dialog.
 <strong>Spectrum + integral</strong> has no triangle because the curve covers all
@@ -8935,16 +9003,18 @@ reference order. Projects and run history retain the domain settings.
 For Python, see
 <a href="#api-domains">selecting rotations and weights</a>.</p>
 <h3 id="solver-symmetry-reuse-on-the-website">Symmetry reuse on the website</h3>
-<p>Open <strong>Calculation → Measurement → Solver settings</strong>. <strong>Symmetry reuse</strong>
-starts <strong>On</strong>. It works for <a href="#solver-choose-an-observable">every observable</a>
+<p>Under <strong>Calculation → Solver settings</strong>, <strong>Symmetry reuse</strong> starts
+<strong>On</strong>. It works for <a href="#solver-choose-an-observable">every observable</a>
 and component on paths, planes and powder scans, including full spectra
 and integrated intensities. The internal momentum sums stay unchanged.</p>
 <p>For example, open <strong>Kagome antiferromagnet</strong> with DM and switch to
 <strong>Plane</strong>. The 257 × 257 preview reads <strong>4,976 grid points → 1,281 solves</strong>.
 The first number counts distinct periodic grid points for all 66,049
 pixels. The second counts the responses Swim needs to calculate after
-symmetry checks. Progress counts solves. <strong>Results</strong> shows the actual
-reduction. Large planes may defer counting until the run.</p>
+symmetry checks. Open <strong>Grid details</strong> for the spacing, memory estimate
+and number of pixels on the grid. Large planes may defer counting until
+the run. Progress counts solves. Open <strong>Results → Run details</strong> to see
+the actual reduction and worker count.</p>
 <p>For <strong>Quartic</strong>, the preview marks the estimate with <strong>≈</strong>. Each worker
 must check that the converged correction preserves each operation.
 The final count can increase if a check fails. This applies even when
@@ -8997,7 +9067,8 @@ Choose <strong>Inelastic spectrum</strong> or <strong>Equal-time structure facto
 <strong>Nonlinear</strong> under <strong>Spin waves</strong>. For eligible models, the
 <strong>Self-consistency</strong> switch appears directly below. It starts at <strong>Off</strong>
 except in the <a href="#solver-compare-notebook-07">K₂IrCl₆ example</a>.
-Select <strong>Quartic</strong> and open <strong>Iteration settings → Solver</strong>. Choose
+Select <strong>Quartic</strong> to reveal the iteration controls. If they are
+collapsed, open <strong>Iteration settings</strong>. Under <strong>Solver</strong>, choose
 <strong>Anderson</strong> (default), <strong>Broyden</strong> or <strong>Linear mixing</strong>. Linear mixing
 is an update rule for the nonlinear calculation. Switching <strong>Spin waves</strong>
 to <strong>Linear</strong> turns iteration off. Paths, planes and powder averages
@@ -9052,7 +9123,7 @@ Jᵢⱼᵀ nᵢ parallel to nⱼ, allowing a zero vector. For
 <a href="#solver-set-single-ion-anisotropy">single-ion anisotropy</a>, Kᵢ nᵢ must also
 be parallel to nᵢ or zero. A stationary order can still fail this check
 because torques from different interactions can cancel.
-Open <strong>Solver settings → Self-consistency (H₃ ≠ 0)</strong> to find the first
+Open <strong>Calculation → Solver settings → Self-consistency (H₃ ≠ 0)</strong> to find the first
 conflicting site or bond. If an edit invalidates an active quartic
 calculation, the switch shows the conflict. Choose <strong>Off</strong> to resume ordinary nonlinear
 calculations. The <a href="#solver-quartic-self-consistency">Python and C++
@@ -9062,7 +9133,7 @@ and omits them from the calculation.</p>
 square Néel and stripe examples offer optional starting values after
 you select Quartic. <strong>Run</strong> keeps the spin directions fixed. In
 <strong>Results</strong>, expand the convergence summary or choose <strong>Export →
-Convergence CSV</strong> for the residual at each iteration.</p>
+Convergence</strong> for a CSV with the residual at each iteration.</p>
 <p>The iteration count includes every completed grid solve, even when
 Anderson or Broyden rejects the result because the residual grew.
 An invalid trial caught before diagonalization adds no iteration.
@@ -9132,8 +9203,9 @@ shift of 0.1 meV and mixing of 0.5. At zero temperature on the supplied
 <strong>Linear mixing</strong> reproduces the earlier 50 iterations. <strong>Broyden</strong>
 takes 15. All three give the same gap to the precision shown.</p>
 <p>Check <strong>Linear spin-wave bands</strong> to see the gapless branch at the same
-point. For a separate harmonic calculation, choose <strong>Use linear settings</strong>
-under <strong>Calculation → Measurement</strong>. This applies 10⁻⁹ meV pinning.
+point. For a separate harmonic calculation, open <strong>Calculation →
+Measurement → Iteration settings</strong> and choose <strong>Use linear settings</strong>.
+This applies 10⁻⁹ meV pinning.
 Select <strong>Quartic</strong> to return to the example settings.</p>
 <p>For an equal-time check in the initial Z domain, change only
 <strong>Observable</strong> to <strong>Equal-time structure factor</strong>. With <strong>Moments</strong>,
@@ -9249,6 +9321,16 @@ already includes the normalized populations.</p>
 </tr>
 </tbody>
 </table>
+<p>Changing <a href="#solver-project-units">project units</a> rescales plots and CSV values.
+For example, a peak at 0.5 meV with height 2 μB²/meV appears at
+500 μeV with height 0.002 μB²/μeV. Its integrated weight stays the same.
+Switching from meV to μeV divides susceptibility by 1,000 and
+multiplies the first moment by 1,000.</p>
+<p>Read the column names before comparing CSV files. With <strong>nm</strong> and
+<strong>μeV</strong>, a spectrum along a path has <code>distance_nm^-1</code> and <code>energy_ueV</code>.
+At positive temperature the CSV gives <code>kBT_ueV</code> even when the temperature
+control uses kelvin. The <a href="#api-python-scripts-from-the-website">Python export</a>
+always uses Å⁻¹ and meV for these quantities.</p>
 <p>For bare spins, replace μB² by spin². The website omits the ionic
 form factor and the absolute cross-section prefactor.
 For the <a href="https://github.com/jeffrau/swim/blob/main/docs/normalization.md#example-with-four-yb-ions">Thompson example</a>,
@@ -9264,14 +9346,15 @@ solves again even if you load the same inputs.</p>
 <p>An offline preview with an embedded project keeps its own draft and last
 viewed result. On first opening it, <strong>Results</strong> stays empty until you
 run the project or select a saved calculation from <strong>History</strong>.</p>
-<p>The number under <strong>Swim</strong> is the package version currently loaded in
+<p>The number by <strong>Swim</strong> is the package version currently loaded in
 the browser. Hover over it to see the source revision when available.
 Each new run records these details and the SHA-256 hashes of the four
 worker bundles. Search <strong>History</strong> by version or revision to find runs
 from a particular build. Reopening a result preserves its original
 record. Runs saved without build information remain unversioned.</p>
-<p>Each entry shows an estimate of the saved data size, including the
-spectra and inputs. Browser storage overhead and compression can change
+<p>Open <strong>•••</strong> on a History row to see the timestamp, build and estimated
+size of the saved spectra and inputs, or to remove that run.
+Browser storage overhead and compression can change
 the actual disk usage. Runs saved before the linear comparison was
 added need a new calculation to include those bands.</p>
 <ul>
@@ -9280,11 +9363,11 @@ displayed run. <strong>Undo</strong> brings back the previous draft.</li>
 <li><strong>Export → Model and plan</strong> downloads the displayed run’s inputs as
 JSON. The main <strong>Save</strong> menu uses the current draft. Use <strong>Open</strong> to
 edit either JSON project in Swim.</li>
-<li>To keep the numerical data as well, export <strong>Spectrum CSV</strong>, <strong>Curve CSV</strong>
-or <strong>Plane CSV</strong>.</li>
+<li>To keep the numerical data as CSV, choose <strong>Spectrum data</strong>, <strong>Curve
+data</strong> or <strong>Plane data</strong> under <strong>Export</strong>.</li>
 <li>To save a figure, choose <a href="#solver-export-a-plot"><strong>Export → Export plot…</strong></a>.</li>
-<li>To repeat the calculation in Python, choose <strong>Export → Python script
-(.py)</strong>. <strong>Save → Python script (.py)</strong> uses the current draft. See
+<li>To repeat the calculation in Python, choose <strong>Export → Python script</strong>.
+<strong>Save → Python script</strong> uses the current draft. See
 <a href="#api-python-scripts-from-the-website">which build the script records</a>.</li>
 </ul>
 <p><strong>Clear all</strong> removes every saved run, including runs hidden by a search.
