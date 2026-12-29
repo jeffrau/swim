@@ -265,7 +265,7 @@ function measurePanel(summary,domain_error) {
       (markers?'<div class="zone-points">'+markers+'</div>':'')+
       (rows?'<div class="path-row muted"'+layout+'><span>Label</span>'+axes.map(i=>'<span>'+tex(component(cols[i]))+'</span>').join('')+'</div>'+rows:
         '<p class="hint">Click points in the Brillouin zone or enter coordinates below.</p>')+
-      '<div class="row">'+plus('waypoint','Add point')+'<span class="muted">'+frame.label+' · '+momentum_units(model,frame)+'</span></div>'+
+      '<div class="row">'+plus('waypoint','Add point')+'<span class="muted">'+frame.label+' · '+momentum_units(frame)+'</span></div>'+
       grid_controls(model,p)+
       (L?btn('fit_grid','Use compatible grid '+grid_label(model,L),'small'):'')+grid_note(model,p),
       '<div class="inline">'+(model.cell.open&&axes.length===2?
@@ -400,7 +400,7 @@ function path_coordinates(data,label='') {
   const frame=result_frame(data),m=data.model;
   const items=[['primitive',frame.current+' hkl']];
   if (m.symmetry) items.push(['conventional','Conventional HKL']);
-  items.push(['scaled','Cartesian (2π / '+fmt(m.units)+' Å)'],['cartesian','Cartesian (Å⁻¹)']);
+  items.push(['cartesian','Cartesian (Å⁻¹)']);
   return choose(label==='B'?'b_path_view':'path_view',items,frame.basis,'Path coordinates'+(label?' '+label:''));
 }
 document.addEventListener('change',e=>{
@@ -522,7 +522,7 @@ function calculationAction(act,key) {
     case 'fit_cut':return (key==='b'?Comparison.other:Cut).fit();
     case 'reset_cut':return (key==='b'?Comparison.other:Cut).auto();
     case 'path_basis':
-      return calculationInput('path_basis',key==='lab'?(cartesian_basis(plan.path_basis)?plan.path_basis:'scaled'):key);
+      return calculationInput('path_basis',key);
     case 'clear_path':plan={...plan,path:[]};persist();return render();
     case 'slab_path':return calculationInput('path',slab_path(model.cell,plan));
     case 'zone_reset':ZoneView.reset();return drawPlot();
@@ -1157,7 +1157,7 @@ function waypoint_labels(X,bottom,result,suffix,rows) {
   };
   const coords=momentum_headers(frame,'Q');
   const coordinates=axes.map(i=>component(coords[i])).join(',');
-  const units=frame.basis==='cartesian'?'Å⁻¹':frame.basis==='scaled'?'2π / '+fmt(result.model.units)+' Å':'r.l.u.';
+  const units=frame.basis==='cartesian'?'Å⁻¹':'r.l.u.';
   const labels=ticks.map(([name,v],i)=>{
     const x=X(v),q=at(i);
     const half=Math.max(1,Math.min(20,i?(x-X(ticks[i-1][1]))/2:Infinity,
@@ -1171,7 +1171,7 @@ function waypoint_labels(X,bottom,result,suffix,rows) {
   function show(button) {
     const q=at(+button.dataset.tick);
     const i=+button.dataset.tick;
-    info.innerHTML=(rows[i]<0?math_name(ticks[i][0])+' · ':'')+math_coord(q,'Q')+' <span>'+basis+' '+tex('('+coordinates+')')+' · '+momentum_units(result.model,frame)+'</span>';
+    info.innerHTML=(rows[i]<0?math_name(ticks[i][0])+' · ':'')+math_coord(q,'Q')+' <span>'+basis+' '+tex('('+coordinates+')')+' · '+momentum_units(frame)+'</span>';
     info.hidden=false;
     const x=parseFloat(button.style.left),left=Math.max(2,Math.min(x-info.offsetWidth/2,bar.clientWidth-info.offsetWidth-2));
     info.style.left=left+'px';info.style.top=bottom-info.offsetHeight-5+'px';

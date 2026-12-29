@@ -12,6 +12,9 @@ const Coordinates=(()=>{
   // phase in cycles along one such row. Pass through the lab frame without
   // folding Q, including for lifted points and repeated magnetic cells.
   function reciprocal(m,requested='primitive',path=false) {
+    // Early plans only used this flag for display. The vectors themselves
+    // are already stored in the correct reciprocal cell, including History.
+    if (requested==='scaled') requested='cartesian';
     const cell=path?M.momentum_cell(m.cell):m.cell;
     const basis=requested==='conventional'&&!m.symmetry?'primitive':requested;
     const current=m.symmetry?.supercells?'Supercell':path&&m.cell.open?'Periodic':'Primitive';
@@ -27,11 +30,11 @@ const Coordinates=(()=>{
       label='Conventional';
       columns='H_conventional,K_conventional,L_conventional';
     } else {
-      M.ensure(basis==='scaled'||basis==='cartesian','Choose a reciprocal coordinate system.');
-      const scale=basis==='scaled'?1:2*Math.PI/m.units;
+      M.ensure(basis==='cartesian','Choose a reciprocal coordinate system.');
+      const scale=2*Math.PI/m.units;
       target=identity.map(r=>mul(r,scale));
       label='Cartesian';
-      columns=['x','y','z'].map(k=>'Q'+k+(basis==='scaled'?'_2pi_per_unit':'_A^-1')).join(',');
+      columns='Qx_A^-1,Qy_A^-1,Qz_A^-1';
     }
     const forward=product(target,transpose(M.reciprocal(cell)));
     const backward=product(cell.vectors,transpose(M.reciprocal({vectors:target})));

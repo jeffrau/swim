@@ -161,7 +161,8 @@ function validatePlan(p,dimension) {
   for (const w of Object.values(p.windows||{}))
     ensure(w && Number.isFinite(w.lo)&&Number.isFinite(w.hi)&&Number.isFinite(w.hi-w.lo)&&w.hi>w.lo&&bounded(w.nw,2,0x7fffffff),'Invalid saved energy window.');
   ensure(p.powder_integrated===undefined||typeof p.powder_integrated==='boolean','Choose a powder output.');
-  ensure(p.path_basis===undefined||['primitive','conventional','scaled','cartesian'].includes(p.path_basis),
+  if (p.path_basis==='scaled') p.path_basis='cartesian';
+  ensure(p.path_basis===undefined||['primitive','conventional','cartesian'].includes(p.path_basis),
     'Choose a reciprocal coordinate system for the path.');
   const valid_path=path=>Array.isArray(path) &&
     path.every(v=>Array.isArray(v)&&typeof v[0]==='string'&&triple(v.slice(1)));

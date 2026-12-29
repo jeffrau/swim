@@ -361,11 +361,9 @@ aside.energy-below .energy-jump {display:flex}
 .supercell-grid :is(.axis-labels,.vector) {grid-template-columns:24px repeat(var(--dim),minmax(0,1fr)) var(--action,0px);gap:6px}
 .supercell-grid.waves {--action:var(--target)}
 .momentum-switch {margin:8px 0}
-.momentum-switch>.switch {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.momentum-switch>.switch {display:flex}
 .momentum-switch>.switch button {padding-inline:3px;min-width:0}
-.momentum-switch>.row {margin-top:6px;font-size:14px}
 @media (max-width:400px) {
-  .momentum-switch>.switch {display:flex}
   .momentum-switch>.switch button {font-size:13px;padding-inline:2px}
 }
 .primitive {display:flex;flex-wrap:wrap;gap:6px 16px}
@@ -2501,10 +2499,10 @@ HDF5 recipes preserve <code>self_consistent</code> and the iteration settings.</
 <code>ValueError</code> if the scale is missing. For the example above, X is
 <code>(0.5, 0, 0)</code> in <code>"hkl"</code>, <code>(4, 0, 0)</code> in <code>"grid"</code> and <code>(π, 0, 0)</code> in
 <code>"cartesian"</code>.</p>
-<p>When copying <a href="#solver-ordering-vectors-and-waypoints">website waypoints</a>
-to <code>sw.path</code>, use <code>frame="inverse_angstrom"</code> for Cartesian values in Å⁻¹.
-For values displayed in 2π per model length unit, multiply the entries by
-<code>2*np.pi</code> and use <code>frame="cartesian"</code>.</p>
+<p>The website's <strong>Cartesian</strong> coordinates always give laboratory Q in Å⁻¹.
+Copy <a href="#solver-ordering-vectors-and-waypoints">waypoints</a> directly into
+<code>sw.path(points, frame="inverse_angstrom")</code>. Python's <code>frame="cartesian"</code>
+uses radians per model length unit.</p>
 <p>Individual spectra, <code>calc.static_structure_factor</code>,
 <code>calc.static_susceptibility</code>, <code>calc.stability</code>, quasiparticles and
 self-energies require grid points.
@@ -7904,26 +7902,21 @@ and is available in <strong>Symmetry</strong> mode.</p>
 <td><code>"hkl"</code> for a model built from that crystal</td>
 </tr>
 <tr>
-<td><strong>Cartesian</strong> in Å⁻¹</td>
+<td><strong>Cartesian</strong></td>
 <td>Laboratory Q components in Å⁻¹</td>
 <td><code>"inverse_angstrom"</code></td>
-</tr>
-<tr>
-<td><strong>Cartesian</strong> in 2π per model length unit</td>
-<td>Laboratory Q components in units of 2π/ℓ, where ℓ is one model unit in Å</td>
-<td>Multiply each entry by 2π for <code>"cartesian"</code></td>
 </tr>
 </tbody>
 </table>
 <p>For example, open <a href="#solver-compare-notebook-07">K₂IrCl₆</a> and find the (010)
 waypoint. Switch from <strong>Conventional</strong> to <strong>Supercell</strong>. The numbers
 change from <code>[0 1 0]</code> to <code>[0 -1 -1/2]</code>. In <strong>Cartesian</strong> the same point
-is <code>[0 0.650231… 0]</code> Å⁻¹, since ℓ = 9.663 Å.</p>
+is <code>[0 0.650231… 0]</code> Å⁻¹ for the cubic lattice constant of 9.663 Å.</p>
 <p>Swim stores wavevectors in the current cell's reciprocal basis.
 Switching coordinates preserves the physical momenta, grid and exact
 path samples. In <strong>Results</strong>, use <strong>Path coordinates</strong> to change the
-momentum readout and the first three columns of the CSV without
-rerunning the calculation. The path distance stays in Å⁻¹. The
+waypoint labels, linked cut readout and first three columns of the CSV
+without rerunning the calculation. The path distance stays in Å⁻¹. The
 <a href="#api-python-scripts-from-the-website">Python export</a> specifies
 its own frame. <a href="#solver-momentum-planes-on-the-website">Planes</a> have separate
 controls.</p>

@@ -330,24 +330,16 @@ function orderSection() {
 }
 // Only the view changes. Store every order vector and waypoint in the
 // reciprocal basis of the cell that will be passed to the solver.
-const cartesian_basis=b=>b==='cartesian'||b==='scaled';
 function momentum_headers(frame,symbol) {
-  if (cartesian_basis(frame.basis)) return [...'xyz'].map(k=>symbol+k);
+  if (frame.basis==='cartesian') return [...'xyz'].map(k=>symbol+k);
   return [...(frame.basis==='conventional'?'HKL':'hkl')];
 }
-function momentum_units(m,frame) {
-  if (frame.basis==='cartesian') return reciprocal_unit;
-  if (frame.basis==='scaled') return tex('2\\pi/('+quantity(fmt(m.units))+'\\,\\mathrm{\\char"00C5})');
-  return 'r.l.u.';
-}
+const momentum_units=frame=>frame.basis==='cartesian'?reciprocal_unit:'r.l.u.';
 function momentum_switch(action,m,frame) {
   const items=[['primitive',frame.current]];
   if (m.symmetry) items.push(['conventional','Conventional']);
-  items.push(['lab','Cartesian']);
-  const cart=cartesian_basis(frame.basis);
-  return '<div class="momentum-switch">'+switches(action,items,cart?'lab':frame.basis)+
-    (cart?'<div class="row"><span>Units</span>'+switches(action,[
-      ['cartesian',reciprocal_unit],['scaled',momentum_units(m,{basis:'scaled'})]],frame.basis)+'</div>':'')+'</div>';
+  items.push(['cartesian','<span>Cartesian ('+reciprocal_unit+')</span>']);
+  return '<div class="momentum-switch">'+switches(action,items,frame.basis)+'</div>';
 }
 function edit_momentum(frame,q,values,offset) {
   const display=frame.show(q);
@@ -842,7 +834,7 @@ function handleAction(action) {
     case 'reseed':draft.reseed=k==='seed';render();view.fit();return;
     case 'cellMethod':draft.method=k;render();view.fit();return;
     case 'wave_basis':
-      draft.wave_basis=k==='lab'?(cartesian_basis(draft.wave_basis)?draft.wave_basis:'scaled'):k;
+      draft.wave_basis=k;
       return render();
     case 'addWave':
       draft.extra.push([0,0,0]);render();view.fit();

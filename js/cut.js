@@ -47,7 +47,7 @@ function energy_cut(suffix,options) {
     const frame=ticks&&result_frame(result);
     const point=frame&&frame.show(Model.grid_rlu(result.points[selected],p.L));
     const q=point?math_coord(frame.axes.map(i=>point[i]),'Q')+
-      (cartesian_basis(frame.basis)?' '+momentum_units(result.model,frame):''):
+      (frame.basis==='cartesian'?' '+momentum_units(frame):''):
       tex(magnitude+' = '+quantity(format(x[selected]))+'\\,'+inverse_angstrom);
     const edges=options.continuum&&result.edges?' · '+result.edges.map(edge=>format(edge[selected])).join(' – ')+' meV':'';
     $('cut-position').innerHTML=(name?math_name(name)+' · ':'')+q+edges;

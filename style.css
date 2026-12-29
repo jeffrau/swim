@@ -260,11 +260,9 @@ aside.energy-below .energy-jump {display:flex}
 .supercell-grid :is(.axis-labels,.vector) {grid-template-columns:24px repeat(var(--dim),minmax(0,1fr)) var(--action,0px);gap:6px}
 .supercell-grid.waves {--action:var(--target)}
 .momentum-switch {margin:8px 0}
-.momentum-switch>.switch {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.momentum-switch>.switch {display:flex}
 .momentum-switch>.switch button {padding-inline:3px;min-width:0}
-.momentum-switch>.row {margin-top:6px;font-size:14px}
 @media (max-width:400px) {
-  .momentum-switch>.switch {display:flex}
   .momentum-switch>.switch button {font-size:13px;padding-inline:2px}
 }
 .primitive {display:flex;flex-wrap:wrap;gap:6px 16px}

@@ -150,7 +150,7 @@ const ZoneView=(()=>{
       if (!hit) $('readout').textContent='';
       else {
         const frame=Coordinates.reciprocal(model,plan.path_basis,true),q=frame.show(hit.row.slice(1));
-        $('readout').innerHTML=math_name(hit.row[0])+'  '+math_coord(frame.axes.map(j=>q[j]),'Q')+' '+momentum_units(model,frame);
+        $('readout').innerHTML=math_name(hit.row[0])+'  '+math_coord(frame.axes.map(j=>q[j]),'Q')+' '+momentum_units(frame);
       }
     }
     // Zoom around the pointer (or the midpoint of a pinch), so even an
