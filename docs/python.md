@@ -679,8 +679,9 @@ browser, see [Edit a model and restore symmetry](solver.md#edit-a-model-and-rest
 
 ### Magnetic fields
 
-The [website](solver.md#set-a-magnetic-field) takes magnetic fields in
-tesla. In Python, supply the laboratory vector μB B in the same
+The [website](solver.md#set-a-magnetic-field) defaults to tesla.
+Choose [Units](solver.md#project-units) to change the display. In Python,
+supply the laboratory vector μB B in the same
 energy units as the exchange. At site `i` the solver uses
 `F.T @ model.fields[i]`, where `F = model.cell.frames[i]` maps the
 spin to a laboratory moment.
@@ -701,9 +702,9 @@ np.testing.assert_allclose(pole.energies, [0.5788382])
 ```
 
 The project JSON stores the converted field energies. Divide
-`model.fields` by `mu_b` to recover the displayed fields in tesla.
+`model.fields` by `mu_b` to recover the applied fields in tesla.
 For an isotropic ion at fixed Zeeman energy h, enter `h / (g * mu_b)`
-in the website's field control.
+when the website's field unit is T.
 
 ## Single-ion anisotropy
 
@@ -1436,10 +1437,11 @@ Every momentum has three components. Multiply a row vector by
 `(0.5, 0, 0)` in `"hkl"`, `(4, 0, 0)` in `"grid"` and `(π, 0, 0)` in
 `"cartesian"`.
 
-The website's **Cartesian** coordinates always give laboratory Q in Å⁻¹.
-Copy [waypoints](solver.md#ordering-vectors-and-waypoints) directly into
-`sw.path(points, frame="inverse_angstrom")`. Python's `frame="cartesian"`
-uses radians per model length unit.
+The website's **Cartesian** coordinates give laboratory Q in Å⁻¹ or
+nm⁻¹. For `sw.path(points, frame="inverse_angstrom")`, copy
+[waypoints](solver.md#ordering-vectors-and-waypoints) in Å⁻¹ directly.
+Divide values in nm⁻¹ by 10 first. Python's `frame="cartesian"` uses
+radians per model length unit.
 
 Individual spectra, `calc.static_structure_factor`,
 `calc.static_susceptibility`, `calc.first_moment`, `calc.stability`,
@@ -2117,11 +2119,19 @@ gives the integral over its energy window. Divide by the window width
 in meV to compare with a mean density.
 
 On the [Swim website](https://jeffrau.github.io/swim/), choose **Save →
-Python script (.py)** for the current draft. To reproduce a completed
-calculation, open it in **Results** and choose **Export → Python script
-(.py)**. This uses the inputs saved with the run, even if you have since
+Python script** for the current draft. To reproduce a completed
+calculation, open it in **Results** and choose **Export → Python script**.
+This uses the inputs saved with the run, even if you have since
 edited the model. During a [comparison](solver.md#compare-saved-calculations),
 choose A or B in the export menu.
+
+**Check the units before comparing arrays.** CSV files and figures use
+the [project units](solver.md#project-units) selected in the header.
+The Python script uses meV for energies and `kbt`, tesla for
+`field_tesla` and Å⁻¹ for Cartesian momenta. To compare directly,
+select **Å** and **meV** before exporting the CSV. You can change
+units in Results without running the calculation again. See
+[how to convert densities and integrated weights](solver.md#units-in-plots-and-exports).
 
 The comments at the top of the script identify the browser build.
 **Save** records the current build. **Results → Export** records the
@@ -2223,7 +2233,7 @@ at `intensity[j, i]` is `origin + x[i]*u + y[j]*v`. Switching the
 [plane view](solver.md#momentum-planes-on-the-website) changes the
 axes, cursor and CSV coordinates. The Python arrays keep the same
 sampling order. To compare the momentum components directly, export
-the CSV in **Cartesian**.
+the CSV in **Cartesian** with **Length** set to Å.
 
 See [matching a static website result](#match-a-static-website-result)
 for Bragg peaks, tensor components and sampling.
@@ -2341,8 +2351,8 @@ same grid and spin. Keep g = 2 and enter `0.25 / 0.05788382` T
 along z (about 4.319 T). Choose **Spins** for the numbers above.
 With **Moments**, the connected intensity is 1 μB² per cell,
 the total including Bragg is 65 μB² and the transverse susceptibility
-is 4 μB²/meV. The field control uses tesla while the susceptibility
-is still a response to a field in energy units.
+is 4 μB²/meV. The susceptibility is a response to a field in energy
+units, independent of the unit chosen for the field control.
 
 To see what **Form** changes, choose **First moment** and **Im xy**.
 At Γ the spin has a single pole with energy 0.5 meV and imaginary xy

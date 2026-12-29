@@ -1296,11 +1296,40 @@ and the compass-model gap. For standard command-line spectra, use
 
 ## Swim website
 
+### Project units
+
+Choose **Units** in the header, set the units and select **Apply**.
+You can do this while viewing a result. Swim redraws the plots and
+converts the readouts without running the solver again. The examples
+below use the defaults in the middle column.
+
+| Setting | Default | Other choices |
+| --- | --- | --- |
+| Length | Å | nm. Cartesian momentum, path distance and powder radius then use nm⁻¹. Fractional positions and reciprocal lattice units stay the same. |
+| Energy | meV | μeV, eV, THz or GHz. Frequencies use E = hν, so 1 THz corresponds to about 4.135668 meV. |
+| Temperature | K | **Energy** lets you enter k_B T in the selected energy unit. |
+| Field | T | mT, μT, G or kG for B. Oe and kOe specify H using the vacuum equivalent μ₀H. For example, 5 kOe corresponds to 0.5 T. |
+| Angles | Degrees | Radians for cell angles. |
+
+Changing **Length** preserves the physical lattice. To change the lattice
+scale itself, go to **Model → Units → Model scale** and edit **One model
+length**. This changes the physical size of the draft and its reciprocal
+lattice.
+
+The project JSON stores your choices in `displayUnits`. Older project
+files without these choices open with the defaults. Plots and CSV
+files use the displayed units. The solver and [exported Python script](python.md#python-scripts-from-the-website)
+keep their original units. See [how the response scales](#units-in-plots-and-exports).
+
 ### Start a model
 
 Choose **New** in the header for an empty 2D cell and a fresh
 calculation plan. **Undo** returns to the previous draft. Saved runs
 stay in [**Results → History**](#reopen-a-calculation).
+
+On a phone, drag or tap the drawer handle to change its height.
+Tap the active tab to close or reopen the editor. Scroll inside the
+drawer for more settings. **Layers** controls what the model view shows.
 
 Under **Model → Lattice**, choose 2D or 3D and switch to **Symmetry**
 before adding sites. Swim starts with a group that fits the empty
@@ -1322,8 +1351,9 @@ onto the allowed components and leaves the shared spin length unchanged.
 
 ### Set a magnetic field
 
-Under **Lattice** or **Sites**, enter **Field** in tesla (T) along
-the laboratory x, y and z axes. **Global** applies the vector to
+Under **Lattice** or **Sites**, enter **Field** along the laboratory
+x, y and z axes in the [selected field unit](#project-units) (T by
+default). **Global** applies the vector to
 every site. **Local** lets you vary the field from site to site.
 Both use the same laboratory axes, even
 when the site's local spin axes are rotated. Returning to **Global**
@@ -1442,7 +1472,7 @@ neighbouring site tensors. Powder averages over directions at each
 radius. With Bragg peaks included, the sampling can spread a peak
 across several pixels. Use an exact grid point to check its weight.
 
-Choose **Results → Export → Curve CSV** or **Plane CSV** for numerical
+Choose **Results → Export → Curve data** or **Plane data** for numerical
 values. The CSV includes **TT**, **LL** and **TL**, plus separate
 connected and Bragg columns when Bragg peaks are included. For the first
 moment, the total column names the operators, component and form.
@@ -1461,7 +1491,7 @@ window. For **Powder**, choose **Output** based on what you want to keep.
 | **Spectrum** (default) | Energy versus momentum magnitude | Select **Window integral** below the map and crop the energy range. The full spectrum stays available. |
 | **Integrated** | One intensity per momentum magnitude | Set **Integration window** before running. Run again to change it. |
 
-For example, set **From** to 0.1 meV, **To** to 0.4 meV and **Points**
+For example, set **Min (incl.)** to 0.1 meV, **Max (excl.)** to 0.4 meV and **Points**
 to 30. Swim sums the densities sampled at 0.10, 0.11, …, 0.39 meV
 and multiplies by 0.01 meV. The interval includes the lower edge and
 excludes the upper edge.
@@ -1481,9 +1511,9 @@ For neutron intensity, both apply the projection at each requested
 momentum before averaging over powder directions. Static observables
 have no energy window.
 
-For integrated powder, **Results → Export → Curve CSV** writes
+For integrated powder, **Results → Export → Curve data** writes
 `Q_A^-1,lo_meV,hi_meV,total,TT,LL,TL`. At positive temperature,
-`kBT_meV` follows `hi_meV`. **Spectrum CSV** keeps the energy-resolved
+`kBT_meV` follows `hi_meV`. **Spectrum data** keeps the energy-resolved
 values even when the lower plot shows a window integral. The
 [Python export](python.md#python-scripts-from-the-website) also follows
 the output chosen before the run.
@@ -1500,27 +1530,29 @@ and is available in **Symmetry** mode.
 | --- | --- | --- |
 | **Primitive** or **Supercell** | h, k, l in the reciprocal basis of the current cell | `"primitive"` |
 | **Conventional** | H, K, L in the parent group's conventional basis | `"hkl"` for a model built from that crystal |
-| **Cartesian** | Laboratory Q components in Å⁻¹ | `"inverse_angstrom"` |
+| **Cartesian** | Laboratory Q in Å⁻¹ or nm⁻¹ | `"inverse_angstrom"` after converting to Å⁻¹ |
 
 For example, open [K₂IrCl₆](#compare-notebook-07) and find the (010)
 waypoint. Switch from **Conventional** to **Supercell**. The numbers
 change from `[0 1 0]` to `[0 -1 -1/2]`. In **Cartesian** the same point
 is `[0 0.650231… 0]` Å⁻¹ for the cubic lattice constant of 9.663 Å.
+Choose **Units → Length → nm** to read `[0 6.50231… 0]` nm⁻¹.
 
 Swim stores wavevectors in the current cell's reciprocal basis.
 Switching coordinates preserves the physical momenta, grid and exact
 path samples. In **Results**, use **Path coordinates** to change the
 waypoint labels, linked cut readout and momentum columns of the CSV
-without rerunning the calculation. The path distance stays in Å⁻¹. The
+without rerunning the calculation. Path distances use the reciprocal
+[length unit](#project-units) in every coordinate view. The
 [Python export](python.md#python-scripts-from-the-website) specifies
 its own frame. [Planes](#momentum-planes-on-the-website) have separate
 controls.
 
 ### Edit a momentum path
 
-Under **Waypoints**, drag a row by its handle, click its up or down
-button, or focus the handle and press ↑ or ↓. This works for both
-waypoints and breaks.
+Under **Waypoints**, drag a row by its handle or focus the handle and
+press ↑ or ↓. The **•••** menu offers **Move up**, **Move down** and
+**Remove** for waypoints and breaks.
 
 **Add break** appends a divider. Add new points below it or move it
 between existing points to skip the line connecting them. Each segment
@@ -1549,7 +1581,7 @@ keep their chosen geometry.
 The **Plane coordinates** panel offers the same choices as
 [waypoints](#ordering-vectors-and-waypoints). **Primitive** or
 **Supercell** uses the current cell. **Conventional** uses the parent
-space or layer group's HKL. **Cartesian** uses laboratory Q in Å⁻¹.
+space or layer group's HKL. **Cartesian** uses laboratory Q in Å⁻¹ or nm⁻¹.
 Changing the basis converts the origin O and both directions u and v.
 The sampled momenta Q = O + s u + t v stay the same.
 
@@ -1574,17 +1606,17 @@ Otherwise it opens in **Cartesian**. In **Results**, use the switch
 above the map to change coordinates without recalculating. For a tilted
 cut, **Cartesian** preserves distances and angles. **Conventional**
 shows the pair of indices with the largest
-projected area. On narrow screens, **Site averages** and **Plane
-coordinates** appear below the map.
+projected area. On phones, pull up the drawer for **Site averages** and
+the plane coordinates.
 
 Hover over a pixel to read its full Q in the selected basis. With
 **Grid cells**, an off-grid pixel also shows the nearest solver point
 as **Grid** in that basis. The solver grid always follows the current
 cell's reciprocal vectors.
 
-**Export → Plane CSV** writes the displayed coordinates in the first
-three columns. For an inelastic plane, `lo_meV` and `hi_meV` give the
-integration limits.
+**Export → Plane data** writes the displayed coordinates in the first
+three CSV columns. In the default units, `lo_meV` and `hi_meV` give the
+integration limits for an inelastic plane.
 
 | View | CSV columns |
 | --- | --- |
@@ -1605,7 +1637,11 @@ scale in black. Select **Cubehelix** to reverse the direction. **Batlow**
 and **Batlow (rev.)** give two more choices. All four work offline.
 
 Signed maps such as **TL** and **Re xy** start with **Blue–red**.
-Swim remembers their colour scale separately. [PDF and PNG plots](#export-a-plot)
+Swim remembers their colour scale separately. Edit the limits beside
+the colour bar or choose **Auto** to reset them. **Log** uses a
+symmetric logarithmic scale for signed data.
+
+[PDF and PNG plots](#export-a-plot)
 keep the current colours. The [Python script](python.md#python-scripts-from-the-website)
 uses Matplotlib's `cubehelix_r` for intensity maps and `RdBu_r` for
 off-diagonal static components. Changing the palette leaves the values
@@ -1644,7 +1680,7 @@ triangle above the spectrum points down at the selected momentum.
 Turn on both [band overlays](#bands-and-the-two-magnon-continuum) to
 compare the dashed dressed bands with the solid harmonic bands.
 The figure uses the selected contribution, colour scale and energy
-range. **Spectrum CSV** keeps all sampled energies even if you crop
+range. **Spectrum data** keeps all sampled energies even if you crop
 the plot.
 
 - **PDF** (default) embeds Inter and keeps axes, curves and bands as
@@ -1674,7 +1710,7 @@ For an inelastic path or powder spectrum, choose the spectrum, the
 current cut or both. The triangle appears only above a spectrum paired
 with its energy cut. For powder it marks the selected radius |Q|.
 Cut captions use **r.l.u.** for reciprocal lattice coordinates and
-**Å⁻¹** for Cartesian coordinates and powder radii.
+**Å⁻¹** or **nm⁻¹** for Cartesian coordinates and powder radii.
 
 To export a powder integral as the cut, select **Window integral**
 below the map and set the energy range before opening the dialog.
@@ -1827,8 +1863,8 @@ For Python, see
 
 ### Symmetry reuse on the website
 
-Open **Calculation → Measurement → Solver settings**. **Symmetry reuse**
-starts **On**. It works for [every observable](#choose-an-observable)
+Under **Calculation → Solver settings**, **Symmetry reuse** starts
+**On**. It works for [every observable](#choose-an-observable)
 and component on paths, planes and powder scans, including full spectra
 and integrated intensities. The internal momentum sums stay unchanged.
 
@@ -1836,8 +1872,10 @@ For example, open **Kagome antiferromagnet** with DM and switch to
 **Plane**. The 257 × 257 preview reads **4,976 grid points → 1,281 solves**.
 The first number counts distinct periodic grid points for all 66,049
 pixels. The second counts the responses Swim needs to calculate after
-symmetry checks. Progress counts solves. **Results** shows the actual
-reduction. Large planes may defer counting until the run.
+symmetry checks. Open **Grid details** for the spacing, memory estimate
+and number of pixels on the grid. Large planes may defer counting until
+the run. Progress counts solves. Open **Results → Run details** to see
+the actual reduction and worker count.
 
 For **Quartic**, the preview marks the estimate with **≈**. Each worker
 must check that the converged correction preserves each operation.
@@ -1878,7 +1916,8 @@ Choose **Inelastic spectrum** or **Equal-time structure factor**, then
 **Nonlinear** under **Spin waves**. For eligible models, the
 **Self-consistency** switch appears directly below. It starts at **Off**
 except in the [K₂IrCl₆ example](#compare-notebook-07).
-Select **Quartic** and open **Iteration settings → Solver**. Choose
+Select **Quartic** to reveal the iteration controls. If they are
+collapsed, open **Iteration settings**. Under **Solver**, choose
 **Anderson** (default), **Broyden** or **Linear mixing**. Linear mixing
 is an update rule for the nonlinear calculation. Switching **Spin waves**
 to **Linear** turns iteration off. Paths, planes and powder averages
@@ -1908,7 +1947,7 @@ Jᵢⱼᵀ nᵢ parallel to nⱼ, allowing a zero vector. For
 [single-ion anisotropy](#set-single-ion-anisotropy), Kᵢ nᵢ must also
 be parallel to nᵢ or zero. A stationary order can still fail this check
 because torques from different interactions can cancel.
-Open **Solver settings → Self-consistency (H₃ ≠ 0)** to find the first
+Open **Calculation → Solver settings → Self-consistency (H₃ ≠ 0)** to find the first
 conflicting site or bond. If an edit invalidates an active quartic
 calculation, the switch shows the conflict. Choose **Off** to resume ordinary nonlinear
 calculations. The [Python and C++
@@ -1919,7 +1958,7 @@ Passing the bond check does not guarantee convergence. The zero-field
 square Néel and stripe examples offer optional starting values after
 you select Quartic. **Run** keeps the spin directions fixed. In
 **Results**, expand the convergence summary or choose **Export →
-Convergence CSV** for the residual at each iteration.
+Convergence** for a CSV with the residual at each iteration.
 
 The iteration count includes every completed grid solve, even when
 Anderson or Broyden rejects the result because the residual grew.
@@ -1997,8 +2036,9 @@ shift of 0.1 meV and mixing of 0.5. At zero temperature on the supplied
 takes 15. All three give the same gap to the precision shown.
 
 Check **Linear spin-wave bands** to see the gapless branch at the same
-point. For a separate harmonic calculation, choose **Use linear settings**
-under **Calculation → Measurement**. This applies 10⁻⁹ meV pinning.
+point. For a separate harmonic calculation, open **Calculation →
+Measurement → Iteration settings** and choose **Use linear settings**.
+This applies 10⁻⁹ meV pinning.
 Select **Quartic** to return to the example settings.
 
 For an equal-time check in the initial Z domain, change only
@@ -2092,6 +2132,18 @@ With moment maps in μB and energy in meV, use these units.
 | Static susceptibility curve or plane | μB²/meV |
 | First moment curve or plane, either form | meV μB² |
 
+Changing [project units](#project-units) rescales plots and CSV values.
+For example, a peak at 0.5 meV with height 2 μB²/meV appears at
+500 μeV with height 0.002 μB²/μeV. Its integrated weight stays the same.
+Switching from meV to μeV divides susceptibility by 1,000 and
+multiplies the first moment by 1,000.
+
+Read the column names before comparing CSV files. With **nm** and
+**μeV**, a spectrum along a path has `distance_nm^-1` and `energy_ueV`.
+At positive temperature the CSV gives `kBT_ueV` even when the temperature
+control uses kelvin. The [Python export](python.md#python-scripts-from-the-website)
+always uses Å⁻¹ and meV for these quantities.
+
 For bare spins, replace μB² by spin². The website omits the ionic
 form factor and the absolute cross-section prefactor.
 For the [Thompson example](normalization.md#example-with-four-yb-ions),
@@ -2111,15 +2163,16 @@ An offline preview with an embedded project keeps its own draft and last
 viewed result. On first opening it, **Results** stays empty until you
 run the project or select a saved calculation from **History**.
 
-The number under **Swim** is the package version currently loaded in
+The number by **Swim** is the package version currently loaded in
 the browser. Hover over it to see the source revision when available.
 Each new run records these details and the SHA-256 hashes of the four
 worker bundles. Search **History** by version or revision to find runs
 from a particular build. Reopening a result preserves its original
 record. Runs saved without build information remain unversioned.
 
-Each entry shows an estimate of the saved data size, including the
-spectra and inputs. Browser storage overhead and compression can change
+Open **•••** on a History row to see the timestamp, build and estimated
+size of the saved spectra and inputs, or to remove that run.
+Browser storage overhead and compression can change
 the actual disk usage. Runs saved before the linear comparison was
 added need a new calculation to include those bands.
 
@@ -2128,11 +2181,11 @@ added need a new calculation to include those bands.
 - **Export → Model and plan** downloads the displayed run’s inputs as
   JSON. The main **Save** menu uses the current draft. Use **Open** to
   edit either JSON project in Swim.
-- To keep the numerical data as well, export **Spectrum CSV**, **Curve CSV**
-  or **Plane CSV**.
+- To keep the numerical data as CSV, choose **Spectrum data**, **Curve
+  data** or **Plane data** under **Export**.
 - To save a figure, choose [**Export → Export plot…**](#export-a-plot).
-- To repeat the calculation in Python, choose **Export → Python script
-  (.py)**. **Save → Python script (.py)** uses the current draft. See
+- To repeat the calculation in Python, choose **Export → Python script**.
+  **Save → Python script** uses the current draft. See
   [which build the script records](python.md#python-scripts-from-the-website).
 
 **Clear all** removes every saved run, including runs hidden by a search.

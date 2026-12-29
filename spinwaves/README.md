@@ -390,7 +390,8 @@ with one laboratory vector per site in a NumPy array. Swim applies
 `model.cell.frames[i].T @ model.fields[i]` once. For a 5 T field
 along z and g = 2 the stored z component is 0.2894191 meV and the
 Zeeman energy is 0.5788382 meV. The [website](../docs/solver.md#set-a-magnetic-field)
-accepts tesla and its Python export includes the conversion.
+defaults to tesla. Its Python export converts `field_tesla` to meV
+regardless of the [project units](../docs/solver.md#project-units).
 
 **Neighbours.** `cell.neighbours()` gives the nearest shell. Pass 2 for the next distinct distance, 3 for the third, and so on. You can also call `sw.neighbours(cell, 2)` as in C++. Both forms accept the spelling `neighbors`. On the square lattice the second shell contains the diagonals.
 
