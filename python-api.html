@@ -1581,8 +1581,10 @@ per family of equivalent bonds. Call <code>c.model()</code> to pass the expanded
 model to <code>sw.calculation</code>. To check parameters from a paper, start with
 <a href="#symmetry-check-an-exchange-matrix-from-a-paper">an exchange matrix</a>
 or <a href="#symmetry-check-a-g-tensor">a g tensor</a>. See the
-<a href="#symmetry">symmetry guide</a> for doublets, fitting, recovery and magnetic domains.
-Rebuild <code>spinwaves_python</code> when updating the Python code and native bindings together.</p>
+<a href="#symmetry">symmetry guide</a> for doublets, fitting, recovery and magnetic domains.</p>
+<p>The <a href="#guide-installation">standard build</a> includes
+<code>crystal-symmetry</code>. Use <code>sw.symmetry</code> through the usual <code>import swim as sw</code>.
+Rebuild <code>spinwaves_python</code> when updating the native bindings.</p>
 <h3 id="api-choose-a-setting">Choose a setting</h3>
 <pre><code class="language-text"><span class="n">sw</span><span class="o">.</span><span class="n">symmetry</span><span class="o">.</span><span class="nf">catalogue</span><span class="p">(</span><span class="n">number</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">dimension</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
 <span class="n">sw</span><span class="o">.</span><span class="nf">space_group</span><span class="p">(</span><span class="n">number</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
@@ -5021,9 +5023,12 @@ cmake<span class="w"> </span>--build<span class="w"> </span>build/cpu<span class
 <span class="w">    </span>--target<span class="w"> </span>spinwaves_python
 python3<span class="w"> </span>-m<span class="w"> </span>examples.square
 </code></pre>
-<p>The <code>spinwaves_python</code> target builds the native symmetry module by default.
-Its space and layer group tables are included. If you configure with
-<code>-Dswim_symmetry=OFF</code>, install <code>spglib</code> with <code>pip install -e '.[native,symmetry]'</code>
+<p>The <code>spinwaves_python</code> target builds <code>_swim_symmetry</code> by default from
+the bundled <code>vendor/crystal-symmetry</code> sources and tables. No separate
+symmetry package is needed. If you update Swim, rerun the CMake configure
+and build commands above, then restart any open notebook kernels.
+Keep using <code>import swim as sw</code> and <a href="#api-crystal-symmetry"><code>sw.space_group</code> or <code>sw.layer_group</code></a>.</p>
+<p>If you configure with <code>-Dswim_symmetry=OFF</code>, install <code>spglib</code> with <code>pip install -e '.[native,symmetry]'</code>
 to keep domain discovery for explicit models. Constructing a model from
 a group and recovering a group require the native module.</p>
 <p>The CPU build uses the FFT module shipped with Eigen (<code>unsupported/Eigen/FFT</code>).
@@ -7261,13 +7266,18 @@ c++<span class="w"> </span>-std<span class="o">=</span>c++17<span class="w"> </s
 <p>The program reports 4 sites, 24 directed bonds, 48 operations and
 2 orientations. For a CMake consumer, add the <code>symmetry</code> subdirectory
 and link your target to <code>swim::symmetry</code>.</p>
-<p>Swim bundles a snapshot in <code>vendor/crystal-symmetry</code> for offline builds. The C++ target, Python interface and browser module use
-the same source. Rebuild existing binaries when updating the library.
-To try an upstream checkout locally, pass
+<p>The C++ target, Python extension and browser module share the offline
+snapshot in <code>vendor/crystal-symmetry</code>. Keep <code>#include &lt;swim/symmetry.hpp&gt;</code>
+and <code>swim::symmetry</code> in your C++ code. Recompile and relink existing
+clients when updating the library.</p>
+<p>To try an upstream checkout locally, pass
 <code>-DCRYSTAL_SYMMETRY_SOURCE_DIR=/absolute/path/to/crystal-symmetry</code>
-to CMake and <code>CRYSTAL_SYMMETRY_SOURCE_DIR=/absolute/path/to/crystal-symmetry</code>
-to Make for the browser build. Omit the override on a fresh build for
-the pinned version.</p>
+to CMake. Linking <code>swim::symmetry</code> supplies the matching headers.
+For a manual compile, put that checkout's <code>include</code> directory first
+on the compiler's include path. For the browser build, pass
+<code>CRYSTAL_SYMMETRY_SOURCE_DIR=/absolute/path/to/crystal-symmetry</code> to Make.
+To return to the bundled version, omit the override and configure
+in a fresh CMake build directory.</p>
 <div class="table-scroll"><table>
 <thead>
 <tr>
