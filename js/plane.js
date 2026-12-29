@@ -54,7 +54,7 @@ const Plane=(()=>{
   // Fold the residual into the Wigner-Seitz cell of the finite grid.
   // Its reciprocal translations are b_i/L_i for each periodic direction.
   // Independent rounding alone fails even on a triangular lattice.
-  function nearest_node(cell,sides=bisectors(cell)) {
+  function nearest_node(cell,sides=bisectors(cell),legacy=false) {
     const d=cell.dimension;
     return grid=>{
       const node=grid.map(t=>Math.floor(t+.5+1e-12));
@@ -63,8 +63,12 @@ const Plane=(()=>{
         for (const {normal,offset} of sides) {
           let projection=0;
           for (let k=0;k<d;k++) projection+=(grid[k]-node[k])*normal[k];
-          if (projection<=1+1e-11) continue;
-          const hops=Math.round(projection/2);
+          // An entire plane patch can be equidistant from two nodes.
+          // Use half-open faces, preferring the larger lifted index tuple.
+          // This also resolves multi-way ties independently of the seed.
+          const tie=projection<=1+1e-11;
+          if (tie&&(legacy||projection<1-1e-11||offset.find(x=>x)<0)) continue;
+          const hops=tie?1:Math.round(projection/2);
           for (let k=0;k<d;k++) node[k]+=hops*offset[k];
           moved=true;
         }
@@ -123,14 +127,14 @@ const Plane=(()=>{
     }
     return edges;
   }
-  function sampler(m,p) {
+  function sampler(m,p,legacy=false) {
     const cell=M.reduced_cell(m.cell),axes=M.periodic_axes(m.cell);
     const lengths=M.grid_lengths(m,p),L=axes.map(i=>lengths[i]),d=L.length;
     const a=convert(m,p.plane,'primitive'),dual={vectors:reciprocal(m.cell)};
     const basis=reciprocal(cell);
     const nearest=a.sampling!=='cells'?null:!d?()=>[]:nearest_node({
       dimension:d,vectors:cell.vectors.map((v,i)=>mul(v,L[i]??1))
-    });
+    },undefined,legacy);
     function grid(x,y) {
       const q=[];
       for (let k=0;k<d;k++) {

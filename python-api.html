@@ -3631,9 +3631,14 @@ use the same <a href="#api-domains">symmetry checks</a> as other paths.</li>
 momentum sampling, phases and projection to the site tensors.
 Powder averages use equally weighted Fibonacci directions at each
 radius, including the two endpoints of the radial range.
-For a <strong>Grid cells</strong> plane, export again after changing the lattice
-or grid so the cell boundaries are up to date.</li>
+New <strong>Grid cells</strong> planes and their scripts use the same
+<a href="#solver-choose-an-observable">nearest-point rule for ties</a>.
+Export again after changing the lattice or grid to update the cell
+boundaries.</li>
 </ul>
+<p>For an older plane in <strong>History</strong>, the grid readout and <strong>Results →
+Export → Python script</strong> preserve the original tie rule. To apply the
+current rule, choose <strong>Load inputs</strong> and run the plane again.</p>
 <h3 id="api-match-a-static-website-result">Match a static website result</h3>
 <p>Choose the Python call that matches the website's
 <a href="#solver-choose-an-observable">Observable</a>. Both interfaces default
@@ -8600,10 +8605,14 @@ to <strong>Total</strong> and see <strong>Connected</strong> and <strong>Bragg</
 <p>Paths use exact grid points. For a plane, <strong>Match grid</strong> puts every
 sample on the grid when possible. <strong>Grid cells</strong> uses the nearest
 grid point for the tensor and basis phases while keeping the requested
-Q for the projection. Interpolated planes and powder scans combine
-neighbouring site tensors. Powder averages over directions at each
-radius. With Bragg peaks included, the sampling can spread a peak
-across several pixels. Use an exact grid point to check its weight.</p>
+Q for the projection. On an exact tie, Swim compares the primitive grid
+indices from left to right before periodic wrapping. It chooses the
+larger value at the first difference, consistently selecting one point
+across the shared face without interpolation.</p>
+<p>Interpolated planes and powder scans combine neighbouring site tensors.
+Powder averages over directions at each radius. With Bragg peaks included,
+the sampling can spread a peak across several pixels. Use an exact grid
+point to check its weight.</p>
 <p>Choose <strong>Results → Export → Curve data</strong> or <strong>Plane data</strong> for numerical
 values. The CSV includes <strong>TT</strong>, <strong>LL</strong> and <strong>TL</strong>, plus separate
 connected and Bragg columns when Bragg peaks are included. For the first

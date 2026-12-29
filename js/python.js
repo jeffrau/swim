@@ -1,7 +1,7 @@
 "use strict";
 // Keep the editable model representation in a standalone Python script.
 // Both draft and Results exports use the supplied snapshot, never the open editor.
-function python_script(m,input,build=globalThis.swim_build) {
+function python_script(m,input,build=globalThis.swim_build,legacy_cells=false) {
   const node=typeof module!=='undefined';
   const M=node?require('./model.js'):Model;
   const planes=node?require('./plane.js'):Plane;
@@ -333,6 +333,10 @@ function python_script(m,input,build=globalThis.swim_build) {
         '    for _ in range(256):','        moved = False','        for normal, offset in faces:',
         '            d = (g - node) @ normal','            if d > 1 + 1e-11:',
         '                node += int(np.floor(d/2 + 0.5)) * np.array(offset)','                moved = True',
+        ...(legacy_cells?[]:[
+          '            # Half-open faces prefer the larger lifted primitive index tuple.',
+          '            elif d >= 1 - 1e-11 and next(x for x in offset if x) > 0:',
+          '                node += np.array(offset)','                moved = True']),
         '        if not moved:','            yield node, 1.0','            return',
         '    raise ValueError("Cannot locate the nearest momentum for this cell.")');
     } else lines.push('','# Interpolate the periodic site tensor before phase and projection.',
@@ -411,8 +415,8 @@ function python_build(build,stat) {
   lines.push('# '+worker+' SHA256 '+digest);
   return lines;
 }
-function save_python(m,p,build=globalThis.swim_build) {
-  try {download(slug(m.name)+'.py',python_script(m,p,build),'text/x-python;charset=utf-8');}
+function save_python(m,p,build=globalThis.swim_build,legacy_cells=false) {
+  try {download(slug(m.name)+'.py',python_script(m,p,build,legacy_cells),'text/x-python;charset=utf-8');}
   catch(e) {message(e);}
 }
 if (typeof module!=='undefined') module.exports=python_script;

@@ -818,6 +818,7 @@ async function spectrumRun(m,p,job,progress) {
       await path_spectrum(m,p,path,workers,progress,route.group,tasks,work);
     data.solves=work.count;
     data.requested_points=work.requested;
+    if (p.kind==='plane'&&p.plane.sampling==='cells') data.cell_ties='lexicographic';
     if (work.reason) data.reuse_reason=work.reason;
     // Wasm memory grows but cannot shrink. Each worker's last reply
     // therefore records its peak heap capacity, including allocator slack.

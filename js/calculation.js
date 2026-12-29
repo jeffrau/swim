@@ -700,7 +700,7 @@ function calculationAction(act,key) {
     }
     case 'run_python': {
       const data=key==='b'?Comparison.data:result;
-      return save_python(data.model,data.plan,data.build??null);
+      return save_python(data.model,data.plan,data.build??null,!data.cell_ties);
     }
     case 'run_inputs':return download(slug(result.model.name)+'.json',
       JSON.stringify({version:3,model:result.model,plan:result.plan,displayUnits:Units.snapshot()},null,2),'application/json');
@@ -1225,7 +1225,8 @@ function draw_plane(view,planning) {
   const points=corners.map(([x,y])=>[X(x),Y(y)]);
   const [o,a,,b]=points;
   const img=document.createElement('canvas');
-  const sampler=Plane.sampler(m,p);
+  // Keep the original node readout when inspecting an older saved map.
+  const sampler=Plane.sampler(m,p,!planning&&!result.cell_ties);
   // In the preview, trace changes of finite grid cell, not lines at
   // independently rounded h, k and l. Show sparse sample centres as dots.
   const lookup=planning?null:Plane.pixel_lookup(m,p.plane);
