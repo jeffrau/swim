@@ -1537,8 +1537,9 @@ Reloading the page clears it.
 Under **Calculation → Measurement**, check **Magnetic form factor**
 and choose an ion beside it. The box starts unchecked. This option
 applies to **Inelastic spectrum** and **Equal-time structure factor**
-on paths, planes and powder scans. **Static susceptibility** and
-**First moment** ignore it.
+on paths, planes and powder scans. If you see **Choose ion**, select
+an ion to enable **Run**. **Static susceptibility** and **First moment**
+hide the control and keep your choice for when you switch back.
 
 The titanate examples suggest Yb³⁺ or Er³⁺, Lu₂V₂O₇ suggests V⁴⁺
 and K₂IrCl₆ suggests Ir⁴⁺. In any project you can choose from the
@@ -1546,8 +1547,8 @@ and K₂IrCl₆ suggests Ir⁴⁺. In any project you can choose from the
 four-Gaussian Ir⁴⁺ fit from [notebook 07](../notebooks/07_k2ircl6.ipynb).
 One ion applies to all sites.
 
-Swim evaluates the amplitude at the requested |Q| in Å⁻¹ before
-folding Q into the solver grid. Each sample gets one factor of
+Swim uses the full requested |Q| in Å⁻¹, including the reciprocal
+lattice translation. Each sample gets one factor of
 |F(Q)|² for every projection and channel, including any Bragg weight.
 With **Grid cells**, the requested Q sets the factor even when two
 pixels share a solver point. Band energies and ordered moments stay
@@ -1559,6 +1560,11 @@ zero there, but |Q| is 0.650231 Å⁻¹. Selecting Ir⁴⁺ changes the
 connected intensity from **6.911683** to **6.265958 μB²** per magnetic
 cell. The [Python example](symmetry.md#iridium-form-factor) compares
 (001) and (003) in two different zones.
+
+For this run, **Results** and **History** show **Ir⁴⁺ form factor**
+and the CSV filename includes `ir4+`. In the saved project, `plan.ion`
+can contain `"ir4+"` even with the box unchecked. If `plan.form_factor`
+is `false` or absent, the factor is off.
 
 ### Integrate a plane or powder scan
 

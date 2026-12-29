@@ -2208,8 +2208,13 @@ number of solves can differ. In Python you can opt in to
 If you enabled [Magnetic form factor](solver.md#magnetic-form-factor)
 for an inelastic or equal-time run, the exported `intensity` already
 includes |F(Q)|² once per sample. The script uses `sw.ion` for the
-80 tabulated entries and `sw.form_factor` for notebook 07's Ir⁴⁺ fit.
-Ir⁴⁺ is a custom fit outside `sw.ions`.
+80 tabulated entries. Notebook 07's Ir⁴⁺ fit is outside `sw.ions`,
+so the script supplies its coefficients to `sw.form_factor`.
+
+A saved website plan with `"form_factor": true` and
+`"ion": "yb3+"` exports `ion = sw.ion("yb3+")`. For a direct inelastic
+scan, use `calc.run(line, form_factor="yb3+")`. For equal time, see
+[how to weight the static intensity](#form-factors-and-kinematics).
 
 For a static run, `intensity` contains the selected tensor component,
 summed over TT, LL and TL. For equal time this is the connected response
