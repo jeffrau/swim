@@ -1082,7 +1082,7 @@ main.plane-results {display:block;overflow:auto}
 .energy-grid input,.solver-fields input,.run-meta,.run-settings {font-variant-numeric:tabular-nums}
 /* Keep all measurement controls on the same column. In narrow editors,
    allow the long observable names their own line. */
-.block:has([data-set=observable]) {--choice:max(55%,220px)}
+.block:has([data-set=observable]) {--choice:max(55%,234px)}
 #panel .block:has([data-set=observable])>.field>:where(select,.switch,.inline:has([data-set=temperature])) {flex:none;width:var(--choice)}
 #panel .field .inline:has([data-set=temperature]) .num {flex:1;min-width:0}
 .sc-option:has(#quartic-tools:not([hidden])) {background:var(--shelf);margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:6px}
@@ -3528,8 +3528,12 @@ number of solves can differ. In Python you can opt in to
 <p>If you enabled <a href="#solver-magnetic-form-factor">Magnetic form factor</a>
 for an inelastic or equal-time run, the exported <code>intensity</code> already
 includes |F(Q)|² once per sample. The script uses <code>sw.ion</code> for the
-80 tabulated entries and <code>sw.form_factor</code> for notebook 07's Ir⁴⁺ fit.
-Ir⁴⁺ is a custom fit outside <code>sw.ions</code>.</p>
+80 tabulated entries. Notebook 07's Ir⁴⁺ fit is outside <code>sw.ions</code>,
+so the script supplies its coefficients to <code>sw.form_factor</code>.</p>
+<p>A saved website plan with <code>"form_factor": true</code> and
+<code>"ion": "yb3+"</code> exports <code>ion = sw.ion("yb3+")</code>. For a direct inelastic
+scan, use <code>calc.run(line, form_factor="yb3+")</code>. For equal time, see
+<a href="#api-form-factors-and-kinematics">how to weight the static intensity</a>.</p>
 <p>For a static run, <code>intensity</code> contains the selected tensor component,
 summed over TT, LL and TL. For equal time this is the connected response
 by default. <strong>Bragg peaks → Include</strong> adds the Bragg weight. The script
@@ -8702,15 +8706,16 @@ each axis.</li>
 <p>Under <strong>Calculation → Measurement</strong>, check <strong>Magnetic form factor</strong>
 and choose an ion beside it. The box starts unchecked. This option
 applies to <strong>Inelastic spectrum</strong> and <strong>Equal-time structure factor</strong>
-on paths, planes and powder scans. <strong>Static susceptibility</strong> and
-<strong>First moment</strong> ignore it.</p>
+on paths, planes and powder scans. If you see <strong>Choose ion</strong>, select
+an ion to enable <strong>Run</strong>. <strong>Static susceptibility</strong> and <strong>First moment</strong>
+hide the control and keep your choice for when you switch back.</p>
 <p>The titanate examples suggest Yb³⁺ or Er³⁺, Lu₂V₂O₇ suggests V⁴⁺
 and K₂IrCl₆ suggests Ir⁴⁺. In any project you can choose from the
 <a href="#api-form-factors-and-kinematics">80 Python entries</a> and the
 four-Gaussian Ir⁴⁺ fit from <a href="https://github.com/jeffrau/swim/blob/main/notebooks/07_k2ircl6.ipynb">notebook 07</a>.
 One ion applies to all sites.</p>
-<p>Swim evaluates the amplitude at the requested |Q| in Å⁻¹ before
-folding Q into the solver grid. Each sample gets one factor of
+<p>Swim uses the full requested |Q| in Å⁻¹, including the reciprocal
+lattice translation. Each sample gets one factor of
 |F(Q)|² for every projection and channel, including any Bragg weight.
 With <strong>Grid cells</strong>, the requested Q sets the factor even when two
 pixels share a solver point. Band energies and ordered moments stay
@@ -8721,6 +8726,10 @@ zero there, but |Q| is 0.650231 Å⁻¹. Selecting Ir⁴⁺ changes the
 connected intensity from <strong>6.911683</strong> to <strong>6.265958 μB²</strong> per magnetic
 cell. The <a href="#symmetry-iridium-form-factor">Python example</a> compares
 (001) and (003) in two different zones.</p>
+<p>For this run, <strong>Results</strong> and <strong>History</strong> show <strong>Ir⁴⁺ form factor</strong>
+and the CSV filename includes <code>ir4+</code>. In the saved project, <code>plan.ion</code>
+can contain <code>"ir4+"</code> even with the box unchecked. If <code>plan.form_factor</code>
+is <code>false</code> or absent, the factor is off.</p>
 <h3 id="solver-integrate-a-plane-or-powder-scan">Integrate a plane or powder scan</h3>
 <p>Under <strong>Calculation → Measurement</strong>, choose <strong>Inelastic spectrum</strong>.
 A <strong>Plane</strong> always gives a map integrated over the selected energy

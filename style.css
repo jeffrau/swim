@@ -981,7 +981,7 @@ main.plane-results {display:block;overflow:auto}
 .energy-grid input,.solver-fields input,.run-meta,.run-settings {font-variant-numeric:tabular-nums}
 /* Keep all measurement controls on the same column. In narrow editors,
    allow the long observable names their own line. */
-.block:has([data-set=observable]) {--choice:max(55%,220px)}
+.block:has([data-set=observable]) {--choice:max(55%,234px)}
 #panel .block:has([data-set=observable])>.field>:where(select,.switch,.inline:has([data-set=temperature])) {flex:none;width:var(--choice)}
 #panel .field .inline:has([data-set=temperature]) .num {flex:1;min-width:0}
 .sc-option:has(#quartic-tools:not([hidden])) {background:var(--shelf);margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:6px}
