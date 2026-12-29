@@ -1978,7 +1978,7 @@ per_spin = area / len(cut.model["sites"])
 This gives the connected weight inside the saved range. A finite range
 can miss tails and energy-gain scattering. For masked data use
 `cut.integrate`, which skips unavailable bins and returns NaN where
-none contribute. See [equal time and susceptibility](#elastic-scattering-and-static-observables)
+none contribute. See [equal time, susceptibility and the first moment](#elastic-scattering-and-static-observables)
 for calculations without an energy grid.
 
 - `coverage()` gives the accepted fraction of draws, weighted by energy
@@ -2123,8 +2123,9 @@ The comments at the top of the script identify the browser build.
 build that produced the selected result, even after a website update.
 Look for the package version, source revision when available, and the
 SHA-256 hash of `spin-waves.js` for inelastic calculations or
-`swim-static.js` for equal time and susceptibility. If the saved run
-predates these records, the header says `Solver revision not recorded.`
+`swim-static.js` for equal time, susceptibility and the first moment.
+If the saved run predates these records, the header says
+`Solver revision not recorded.`
 Running the script uses your installed Swim library.
 
 The [spin length](solver.md#set-the-spin-length) under **Model → Sites → Spin**
@@ -2283,13 +2284,27 @@ For inelastic spectra, the script also matches these sampling choices.
 
 ### Match a static website result
 
-Use a Python build with `calc.static_structure_factor` and
-`calc.static_susceptibility`. Under [Observable](solver.md#choose-an-observable),
-**Equal-time structure factor** starts with **Bragg peaks → Exclude**.
-In Python, pass
-`include_bragg=False` to match. Omitting this argument includes Bragg
-weight. **Static susceptibility** always uses the connected response.
-Both interfaces default to **Moments**. For **Spins**, pass `moments=False`.
+Choose the Python call that matches the website's
+[Observable](solver.md#choose-an-observable). Both interfaces default
+to **Moments**. For **Spins**, pass `moments=False`.
+
+| Website selection | Python tensor |
+| --- | --- |
+| Equal-time structure factor, **Exclude** Bragg peaks (default) | `calc.static_structure_factor(q, include_bragg=False).connected` |
+| Equal-time structure factor, **Include** Bragg peaks | `calc.static_structure_factor(q).total` |
+| Static susceptibility | `calc.static_susceptibility(q).total` |
+| First moment, **Ordered** (default) | `calc.first_moment(q).total` |
+| First moment, **Symmetrized** | `calc.first_moment(q, symmetrized=True).total` |
+
+Python includes Bragg peaks by default for equal time. The website
+starts with them excluded. Susceptibility always uses the connected
+response.
+
+For the [first moment](#first-energy-moment), the script passes
+`symmetrized=False` for **Ordered** and `True` for **Symmetrized**.
+The array `intensity` holds the selected component in meV μB² per cell
+for moments in μB. Paths and powder scans give one value per `x`.
+A plane gives `intensity[j, i]` at `x[i]`, `y[j]`.
 
 At Q = 0 the website uses +x for **Transverse to Q**.
 This leaves the yy and zz entries. The [first Python example](#first-calculation)
@@ -2317,8 +2332,23 @@ the total including Bragg is 65 μB² and the transverse susceptibility
 is 4 μB²/meV. The field control uses tesla while the susceptibility
 is still a response to a field in energy units.
 
-Both Python static calls require exact grid points. The exported
-script handles the website's sampling for you.
+To see what **Form** changes, choose **First moment** and **Im xy**.
+At Γ the spin has a single pole with energy 0.5 meV and imaginary xy
+weight 0.25. Reversing the operator order changes the sign of that
+weight, so the symmetrized result vanishes.
+
+```python
+ordered = calc.first_moment(origin)
+fsum = calc.first_moment(origin, symmetrized=True)
+print(ordered.total[0, 1].imag)  # 0.125
+print(fsum.total[0, 1].imag)     # 0.0
+```
+
+These values match **Spins**. With g = 2, **Moments** gives 0.5 meV μB²
+for **Ordered** and zero for **Symmetrized**.
+
+All three Python calls require exact grid points. The exported script
+handles the website's sampling for you.
 
 - **Path.** The script converts magnetic primitive waypoints to Cartesian
   Q and visits each junction once within a segment. A direct `sw.path`
@@ -2676,6 +2706,9 @@ a positive sign and gain with a negative sign. The factor E removes both
 Bragg peaks and connected fluctuations at zero transfer. With energies
 in meV and moments in μB, the units are meV μB² per magnetic cell.
 There is no form factor, bin width or extra factor of 2π.
+On the website, choose [**First moment**](solver.md#choose-an-observable).
+The [Python export](#match-a-static-website-result) keeps the selected
+**Form**.
 
 For the [polarized spin above](#static-susceptibility), the ordered
 tensor has an imaginary xy component. Use `symmetrized=True` for the

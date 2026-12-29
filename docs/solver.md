@@ -1385,15 +1385,28 @@ grid and scan to compare different quantities.
 | **Inelastic spectrum** (default) | Energy-resolved scattering on a path, an energy integral on a plane, or either output for powder. All three give connected scattering. |
 | **Equal-time structure factor** | Connected fluctuations summed over all energy transfers, including zero. Choose **Bragg peaks → Include** to add the product of the ordered moments. |
 | **Static susceptibility** | Equilibrium response to a weak field at fixed temperature, in squared moments per meV with the default operators. This includes the variance of conserved components and excludes Bragg peaks. |
+| **First moment** | Each transition contributes its signed energy times its weight. Neutron energy loss counts positively, gain negatively. Zero transfer, including Bragg scattering, contributes zero. |
 
-Both static choices give a curve for **Path** or **Powder** and a map
-for **Plane**. They use no energy range, bin count or linewidth.
-Selecting **Static susceptibility** suspends
-[quartic iteration](#quartic-iteration-on-the-website). Switching back
-to the spectrum or equal-time calculation restores the previous
-quartic setting if **Nonlinear** is still selected.
-The [susceptibility](#static-susceptibility) requires positive bare
-modes. A gap opened by quartic iteration cannot stabilize that calculation.
+Equal time, susceptibility and the first moment give a curve for
+**Path** or **Powder** and a map for **Plane**. Swim evaluates these
+directly, without an energy range, bin count or linewidth.
+
+For **First moment**, choose **Form** before running.
+
+- **Ordered** (default) keeps the order of the two operators. It gives
+  M₁(Q) = ∫ dE E S(Q, E) over both signs of energy before broadening.
+- **Symmetrized** gives F(Q), the average of M₁(Q) and the transpose
+  of M₁(−Q). For quantum spins this equals half the expectation of the
+  [double commutator](first_moment.md).
+  To see the difference, compare **Im xy** in the
+  [square ferromagnet](python.md#match-a-static-website-result).
+
+[**Static susceptibility**](#static-susceptibility) and
+[**First moment**](#first-energy-moment) require positive bare modes
+and suspend [quartic iteration](#quartic-iteration-on-the-website).
+A gap opened by quartic iteration cannot stabilize either calculation.
+Switching back to the spectrum or equal-time calculation restores the
+previous quartic setting if **Nonlinear** is still selected.
 
 To integrate the connected spectrum only within an
 [energy window around zero](python.md#elastic-scattering-and-static-observables),
@@ -1429,7 +1442,10 @@ across several pixels. Use an exact grid point to check its weight.
 
 Choose **Results → Export → Curve CSV** or **Plane CSV** for numerical
 values. The CSV includes **TT**, **LL** and **TL**, plus separate
-connected and Bragg columns when Bragg peaks are included.
+connected and Bragg columns when Bragg peaks are included. For the first
+moment, the total column names the operators, component and form.
+For example, `first_moment_moment_perpendicular_ordered_meV` uses
+**Moments**, **Transverse to Q** and **Ordered**.
 See [matching a static result in Python](python.md#match-a-static-website-result).
 
 ### Integrate a plane or powder scan
@@ -1596,8 +1612,8 @@ On an inelastic momentum path, **solid lines** mark harmonic energies
 and **dashed lines** mark dressed energies. A band can have zero neutron
 intensity. To show the harmonic bands, choose **Bands** in a linear run
 or **LSWT** in an ordinary nonlinear run. With
-[quartic iteration](#quartic-iteration-on-the-website) you can show
-both sets of bands together.
+[quartic iteration](#quartic-iteration-on-the-website), Swim uses
+thinner lines when you show both sets of bands together.
 
 **Continuum** shades the region between the lowest and highest energies
 for creating two magnons at each Q. Swim takes the extrema of
@@ -1616,9 +1632,10 @@ These overlays leave the calculated intensity unchanged.
 
 ### Export a plot
 
-On the [K₂IrCl₆ path](#compare-notebook-07), select (001) in the
-spectrum. Open **Results → Export → Export plot…** and choose
-**Spectrum + energy cut** to show the gap in both views.
+On the [K₂IrCl₆ path](#compare-notebook-07), set **Path coordinates**
+to **Conventional** and select (001). Open **Results → Export →
+Export plot…** and choose **Spectrum + energy cut**. A small red
+triangle above the spectrum points down at the selected momentum.
 Turn on both [band overlays](#bands-and-the-two-magnon-continuum) to
 compare the dashed dressed bands with the solid harmonic bands.
 The figure uses the selected contribution, colour scale and energy
@@ -1636,7 +1653,9 @@ PDF and PNG preserve the original cells of the displayed spectrum or
 plane. Each cell uses the RGB colour of its sample, with no interpolation
 between samples. At a [path break](#edit-a-momentum-path), the two
 endpoints keep their own colours even though they share a distance.
-Increasing the export resolution leaves the sampling grid unchanged.
+The triangle points to the shared distance from the selected side of
+the break. Increasing the export resolution leaves the sampling grid
+unchanged.
 
 Choose **APS single column** (3.375 in), **APS two columns** (7 in) or
 **Custom** to enter a width in inches. You can edit the height for any
@@ -1647,16 +1666,23 @@ the figure and remembers your choices in this browser. **Reset** restores
 the defaults, including PDF and single-column width.
 
 For an inelastic path or powder spectrum, choose the spectrum, the
-current cut or both. To export a powder integral as the cut, select
-**Window integral** below the map and set the energy range before
-opening the dialog. A powder run with
+current cut or both. The triangle appears only above a spectrum paired
+with its energy cut. For powder it marks the selected radius |Q|.
+Cut captions use **r.l.u.** for reciprocal lattice coordinates and
+**Å⁻¹** for Cartesian coordinates and powder radii.
+
+To export a powder integral as the cut, select **Window integral**
+below the map and set the energy range before opening the dialog.
+**Spectrum + integral** has no triangle because the curve covers all
+radii. A powder run with
 [**Output → Integrated**](#integrate-a-plane-or-powder-scan) already
 gives a single curve. Static curves and momentum planes each export
 as one plot.
 
 In [**Compare**](#compare-saved-calculations), **Both** (default)
-puts A above B for a single column and A to the left of B for two
-columns. For **Custom** widths, the panels sit side by side at 6.75 in
+places **(a)** and **(b)** next to the plot frames. Swim puts A above B
+for a single column and A to the left of B for two columns.
+For **Custom** widths, the panels sit side by side at 6.75 in
 or wider and stack below that width, regardless of screen size.
 The **Colour bar** option follows the [comparison layout](#compare-saved-calculations).
 Choose **A** or **B** to export one run alone. For the data or a
@@ -1766,8 +1792,7 @@ minima. At zero effective field, **Include time reversal** adds distinct
 reversed orders to this viewer only.
 
 To average over domains, open **Calculation → Measurement → Domains**.
-The same controls apply to all three observables on paths, planes and
-powder scans.
+The same controls apply to every observable on paths, planes and powder scans.
 
 | Choice | What contributes |
 | --- | --- |
@@ -1881,8 +1906,8 @@ Each open page keeps the most recent converged solution in memory.
 Before reuse, Swim checks that the quadratic Hamiltonian is positive
 and that the residual satisfies the tolerance. If either check fails,
 Swim repeats the iteration. If the browser lacks memory to keep the
-solution, the next quartic run solves again. Linear spin waves and
-static susceptibility do not use the quartic solution.
+solution, the next quartic run solves again. Linear spin waves, static
+susceptibility and the first moment do not use the quartic solution.
 
 ### Compare notebook 07
 
@@ -2014,6 +2039,7 @@ With moment maps in μB and energy in meV, use these units.
 | Inelastic plane, integrated powder curve or window integral | μB² |
 | Equal-time curve or plane | μB² |
 | Static susceptibility curve or plane | μB²/meV |
+| First moment curve or plane, either form | meV μB² |
 
 For bare spins, replace μB² by spin². The website omits the ionic
 form factor and the absolute cross-section prefactor.
@@ -2072,8 +2098,9 @@ free space and choose **Save result** to try again.
 Choose **Results → Compare**. The displayed run stays in A. Choose
 another run with the same geometry type for B. Both runs must be
 static or both inelastic. For inelastic powder runs, compare two
-spectra or two integrated curves. When comparing equal time with
-susceptibility, check the units on each plot.
+spectra or two integrated curves. For static results, compare the two
+forms of the first moment or check the [units](#units-in-plots-and-exports)
+when comparing different observables.
 
 For an inelastic example, compare the linear and quartic paths in
 [notebook 07](#compare-notebook-07). The spectra share a colour scale.
@@ -2166,7 +2193,7 @@ has its own WebAssembly memory.
 | File in `web/studio` | Calculation |
 | --- | --- |
 | `spin-waves.js` | Inelastic spectra, including quartic iteration and comparison bands |
-| `swim-static.js` | [Equal-time structure factor and static susceptibility](#choose-an-observable) |
+| `swim-static.js` | [Equal-time structure factor, static susceptibility and first moment](#choose-an-observable) |
 
 For the full editor, run `make -C web/studio -j4`. This also builds the
 symmetry and minimization modules and the offline reference. In addition
