@@ -17,10 +17,10 @@ const PlotFigure=(()=>{
     view.scale=intensity_scale(...current_limits(data),logarithmic,signed);
     view.palette=active_stops(signed);
     if (p.kind==='plane') {
-      const {corners,labels}=Plane.axes(m,p.plane,plane_view);
+      const {corners,labels,aspect}=Plane.axes(m,p.plane,plane_view);
       const [x0,y0]=[0,1].map(i=>Math.min(...corners.map(q=>q[i])));
       const [x1,y1]=[0,1].map(i=>Math.max(...corners.map(q=>q[i])));
-      view.map={corners,labels,x0,y0,x1,y1,lookup:Plane.pixel_lookup(m,p.plane)};
+      view.map={corners,labels,aspect,x0,y0,x1,y1,lookup:Plane.pixel_lookup(m,p.plane)};
     } else {
       view.limits=energy_limits.slice();
       view.cut=cut.snapshot();
@@ -52,7 +52,7 @@ const PlotFigure=(()=>{
     const share=side?PlotStyle.comparison(views[0].data,views[1].data):null;
     if (views[0].map) {
       const margin=share?.axis?(options.bar?44:32):(options.bar?74:46);
-      ph=Math.max(...views.map(({map:m})=>Math.max(136,44+(pw-margin)*(m.y1-m.y0)/(m.x1-m.x0))));
+      ph=Math.max(...views.map(({map:m})=>Math.max(136,44+(pw-margin)*m.aspect*(m.y1-m.y0)/(m.x1-m.x0))));
     }
     if (pair) ph+=18;
     const rows=pair&&!side?2:1,gap=rows===2?9:0;
@@ -103,6 +103,7 @@ const PlotFigure=(()=>{
     });
   }
   function plane_axis(g,label,x,y,space,rotate=false) {
+    if (label.startsWith('[')) return g.math(label,x,y,Math.min(9,space*1000/plot_symbol(label).bounds[2]),rotate);
     const key=label.split(' ')[0];
     if (key!=='Q') return g.math(key,x,y,9,rotate);
     const text=label.slice('Q · '.length,-' (Å⁻¹)'.length);
@@ -120,7 +121,7 @@ const PlotFigure=(()=>{
   }
   function plane(g,view,opts,box) {
     const {x,y,w,h,skipBar,skipY}=box;
-    const {x0,x1,y0,y1,corners,labels,lookup}=view.map;
+    const {x0,x1,y0,y1,corners,labels,lookup,aspect}=view.map;
     const n=view.data.plan.plane.n;
     const marks=bar_marks(view,h-44);
     const q=plane_view==='cartesian'?Units.q:1;
@@ -128,9 +129,9 @@ const PlotFigure=(()=>{
     const pad=Math.max(32,max_text(yt,8)+21);
     const [l,r]=extent(box,pad,Math.max(max_text(xt,8)/2+4,opts.bar?23+max_text(marks,7.5):10));
     const room=r-l;
-    const factor=Math.min(room/(x1-x0),(h-44)/(y1-y0));
+    const factor=Math.min(room/(x1-x0),(h-44)/(aspect*(y1-y0)));
     if (!(factor>0)) throw Error('Increase the figure size to fit the plane axes.');
-    const W=factor*(x1-x0),H=factor*(y1-y0);
+    const W=factor*(x1-x0),H=factor*aspect*(y1-y0);
     const left=l+(room-W)/2,top=y+14+(h-44-H)/2,right=left+W,bottom=top+H;
     const X=span(x0,x1,left,right),Y=span(y0,y1,bottom,top);
     const points=corners.map(([a,b])=>[X(a),Y(b)]),[o,u,,v]=points;

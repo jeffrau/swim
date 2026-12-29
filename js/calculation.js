@@ -352,7 +352,9 @@ function plane_panel(p,summary) {
   const frame=Plane.frame(model,a.basis);
   const slab=model.cell.open&&Model.periodic_axes(model.cell).length===2;
   const axes=cart?['XY','XZ','YZ']:['HK','HL','KL'];
-  const unit=cart?Units.inverse:'r.l.u.';
+  const unit=cart?Units.inverse:'r.l.u.',separate=a.min2!==undefined;
+  const bounds=(key,suffix='')=>rangeFields(key+' ('+unit+')','plane.min'+suffix,'plane.max'+suffix,
+    a['min'+suffix],a['max'+suffix],tex(key)+' ('+(cart?reciprocal_unit():unit)+')');
   const presets=axes.map((name,i)=>btn('plane_axes:'+i,tex(name),'small','title="Set unit directions along '+name+' and keep the origin"')).join('');
   let counts='',details='';
   if (summary) {
@@ -366,9 +368,10 @@ function plane_panel(p,summary) {
     ' r.l.u. More pixels '+(cells?'trace cell boundaries more finely.':'sample the same interpolated response.')+'</p>';
   return block('Plane coordinates',
     momentum_switch('plane_basis',model,frame)+
-    '<div class="row"><span>'+tex('\\mathbf{Q} = \\mathbf{O} + s\\,\\mathbf{u} + t\\,\\mathbf{v}')+'</span><div class="inline">'+presets+'</div></div>'+
+    '<div class="row"><span>'+tex('\\mathbf{Q} = \\mathbf{O} + H\\,\\mathbf{u} + K\\,\\mathbf{v}')+'</span><div class="inline">'+presets+'</div></div>'+
     axisLabels(momentum_headers(frame,'Q'))+['origin','u','v'].map((k,i)=>vector('plane.'+k,a[k],['O','u','v'][i])).join('')+
-    rangeFields('s, t ('+unit+')','plane.min','plane.max',a.min,a.max,tex('s,t')+' ('+(cart?reciprocal_unit():unit)+')'),
+    '<div class="row"><span>Ranges</span>'+switches('plane_ranges',[['linked','Linked'],['separate','Separate']],separate?'separate':'linked')+'</div>'+
+    (separate?bounds('H')+bounds('K','2'):bounds('H,K')),
     slab?btn('plane_axes:slab','Slab plane','small','title="Centre the cut on Γ in the plane of the two periodic translations"'):'')+
     block('Sampling',switches('plane_sampling',[['cells','Grid cells'],['linear','Linear interpolation']],a.sampling)+
     grid_controls(model,p)+
@@ -644,6 +647,7 @@ function calculationAction(act,key) {
       const [i,j]=[[0,1],[0,2],[1,2]][key];
       return calculationInput('plane',{...plan.plane,u:[...Model.identity[i]],v:[...Model.identity[j]]});
     }
+    case 'plane_ranges':return calculationInput('plane',Plane.ranges(plan.plane,key==='separate'));
     case 'plane_sampling':return calculationInput('plane.sampling',key);
     case 'plane_match':return calculationInput('plane.n',Number(key));
     case 'plane_view':plane_view=key;return render();
@@ -1203,25 +1207,25 @@ function draw_plane(view,planning) {
   const m=planning?model:result.model,p=planning?plan:result.plan;
   const basis=planning?p.plane.basis:plane_view;
   const factor=basis==='cartesian'?Units.q:1;
-  const {plane,labels,corners,inverse}=Plane.axes(m,p.plane,basis);
+  const {plane,labels,corners,inverse,aspect}=Plane.axes(m,p.plane,basis);
   const frame=Plane.frame(m,basis);
-  const {min,max,n}=plane;
+  const {min,max,min2,max2}=Plane.limits(plane),n=plane.n;
   const [x0,y0]=[0,1].map(k=>Math.min(...corners.map(q=>q[k])));
   const [x1,y1]=[0,1].map(k=>Math.max(...corners.map(q=>q[k])));
   const pad=view.skipY?28:w<460?56:78;
   const room=w-(planning?pad+30:map_margins(view));
   // In the stacked layout reserve only the height this affine map needs.
   if (!planning && !Comparison.active) {
-    const height=map_top+62+room*(y1-y0)/(x1-x0);
+    const height=map_top+62+room*aspect*(y1-y0)/(x1-x0);
     $('plot').style.setProperty('--map-height',Math.ceil(height)+'px');
   }
   const available=h-map_top-62;
-  const size=Math.min(room/(x1-x0),available/(y1-y0));
+  const size=Math.min(room/(x1-x0),available/(aspect*(y1-y0)));
   if (!Number.isFinite(size)||size<=0) return;
-  const width=size*(x1-x0),height=size*(y1-y0);
+  const width=size*(x1-x0),height=size*aspect*(y1-y0);
   const left=pad+(room-width)/2,top=map_top+(available-height)/2;
   const right=left+width,bottom=top+height;
-  const X=x=>left+size*(x-x0),Y=y=>bottom-size*(y-y0);
+  const X=x=>left+size*(x-x0),Y=y=>bottom-size*aspect*(y-y0);
   const points=corners.map(([x,y])=>[X(x),Y(y)]);
   const [o,a,,b]=points;
   const img=document.createElement('canvas');
@@ -1237,13 +1241,13 @@ function draw_plane(view,planning) {
   img.width=img.height=r;
   const c=img.getContext('2d'),pixels=c.createImageData(r,r);
   if (planning) {
-    const row=new Array(r),axis=spaced(min,max,r);
+    const row=new Array(r),xs=spaced(min,max,r),ys=spaced(min2,max2,r);
     const same=(a,b)=>a&&a.every((x,i)=>x===b[i]);
     const zone_at=zones===null?Plane.nearest_node(Model.reduced_cell(m.cell)):null;
     const lengths=periodic_lengths(m,p);
     const zone_row=[];
     for (let j=0;j<r;j++) for (let i=0;i<r;i++) {
-      const q=sampler.grid(axis[i],axis[j]);
+      const q=sampler.grid(xs[i],ys[j]);
       const node=sampler.nearest?sampler.nearest(q):q.map(Math.floor);
       const edge=(i&&!same(row[i-1],node))||(j&&!same(row[i],node));
       const shade=edge?145:246;
@@ -1296,17 +1300,16 @@ function draw_plane(view,planning) {
     line([left-4,Y(v)],[left,Y(v)],'#333');
     if (!view.skipY) label(String(Units.scale(v,factor)),left-8,Y(v),14,'#333','right');
   }
-  draw_plane_axis(ctx,labels[0],(left+right)/2,bottom+41);
+  draw_plane_axis(ctx,labels[0],(left+right)/2,bottom+41,room+36);
   if (!view.skipY) {
     ctx.save();ctx.translate(left-pad+13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
-    draw_plane_axis(ctx,labels[1],0,0);ctx.restore();
+    draw_plane_axis(ctx,labels[1],0,0,h-14);ctx.restore();
   }
   if (planning) return;
   view.chart.probe=(px,py)=>{
-    const [s,t]=inverse(x0+(px-left)/size,y0+(bottom-py)/size);
-    if (s<min||s>max||t<min||t>max) return '';
-    const to_index=(n-1)/(max-min);
-    const index=lookup?lookup((s-min)*to_index,(t-min)*to_index):nearest(result.y,t)*n+nearest(result.x,s);
+    const [s,t]=inverse(x0+(px-left)/size,y0+(bottom-py)/(size*aspect));
+    if (s<min||s>max||t<min2||t>max2) return '';
+    const index=lookup?lookup((s-min)*(n-1)/(max-min),(t-min2)*(n-1)/(max2-min2)):nearest(result.y,t)*n+nearest(result.x,s);
     const x=result.x[index%n],y=result.y[Math.floor(index/n)];
     const q=Plane.point(plane,x,y),grid=sampler.grid(x,y);
     const unit=basis==='cartesian'?' '+reciprocal_unit():' r.l.u.';

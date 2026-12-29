@@ -165,7 +165,7 @@ const FigureFile=(()=>{
     return paths.get(id);
   }
   function math_ops({key,x,y,size,rotate}) {
-    const {bounds:[l,t,w,h],paths}=plot_tex.symbols[key],s=size/1000;
+    const {bounds:[l,t,w,h],paths}=plot_symbol(key),s=size/1000;
     const matrix=rotate?[0,-s,s,0,x,y]:[s,0,0,s,x,y];
     const ops=['q '+colour(ink)+' rg '+numbers(matrix)+' cm'];
     for(const [id,sx,sy,tx,ty] of paths)

@@ -15,7 +15,7 @@ const PlotStyle=(()=>{
     // displayed vertical coordinate has the same name and endpoints.
     const bounds=p=>[0,1].map(i=>p.corners.map(q=>q[i])).map(x=>[Math.min(...x),Math.max(...x)]);
     const [[x0,x1],[y0,y1]]=bounds(u),[[s0,s1],[t0,t1]]=bounds(v);
-    return {bar,both_forms:bar&&both_forms,axis:bar&&u.labels[1]===v.labels[1]&&close(y0,t0)&&close(y1,t1)&&close(x1-x0,s1-s0)};
+    return {bar,both_forms:bar&&both_forms,axis:bar&&u.labels[1]===v.labels[1]&&close(u.aspect,v.aspect)&&close(y0,t0)&&close(y1,t1)&&close(x1-x0,s1-s0)};
   }
   // Map one sample to RGB. Interpolation here is only within the palette.
   function colour(rgb,i,stops,value,stride=3) {

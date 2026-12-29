@@ -55,19 +55,34 @@ function plot_key(key) {
   if (Units.energy!=='meV'&&/^(first_moment|symmetrized|both_forms)_(spin|moment)$/.test(key)) return key+':'+Units.energy;
   return key;
 }
+// Compose the editable HKL expression on a common TeX baseline. Use the
+// same outlines in the preview, on the canvas and in vector PDF figures.
+function plot_symbol(key) {
+  if (!key.startsWith('[')) return plot_tex.symbols[key];
+  const paths=[];
+  let width=0;
+  for (const token of [...key,' ','unit']) {
+    if (token===' ') {width+=175;continue;}
+    const part=plot_tex.symbols['plane:'+token];
+    for (const [id,sx,sy,x,y] of part.paths) paths.push([id,sx,sy,x+width,y]);
+    width+=part.bounds[2];
+  }
+  return {paths,bounds:[0,-716,width,932]};
+}
 const draw_tex=(()=>{
   const cache=new Map();
   return function(ctx,key,x,y,size,colour='#292929',outline=false) {
     key=plot_key(key);
-    const symbol=plot_tex.symbols[key];
+    const symbol=plot_symbol(key);
     if (!symbol) return false;
-    if (!cache.has(key)) {
-      const path=new Path2D();
+    let path=cache.get(key);
+    if (!path) {
+      path=new Path2D();
       for (const [id,sx,sy,tx,ty] of symbol.paths)
         path.addPath(new Path2D(plot_tex.glyphs[id]),new DOMMatrix([sx,0,0,sy,tx,ty]));
-      cache.set(key,path);
+      if (!key.startsWith('[')) cache.set(key,path);
     }
-    const [l,t,w,h]=symbol.bounds,path=cache.get(key);
+    const [l,t,w,h]=symbol.bounds;
     ctx.save();ctx.translate(x,y);ctx.scale(size/1000,size/1000);ctx.translate(-l-w/2,-t-h/2);
     if (outline) {
       ctx.lineWidth=4000/size;ctx.strokeStyle='white';ctx.lineJoin='round';ctx.stroke(path);
@@ -76,7 +91,8 @@ const draw_tex=(()=>{
     return true;
   };
 })();
-function draw_plane_axis(ctx,label,x,y) {
+function draw_plane_axis(ctx,label,x,y,room) {
+  if (label.startsWith('[')) return draw_tex(ctx,label,x,y,Math.min(16,room*1000/plot_symbol(label).bounds[2]));
   const key=label.split(' ')[0];
   if (key!=='Q') return draw_tex(ctx,key,x,y,16);
   // Oblique Cartesian slabs use a direction projected onto the plane.

@@ -306,8 +306,10 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false) {
   } else {
     const a=plane?p.plane:p.powder,axes=M.periodic_axes(m.cell);
     const cells=plane&&a.sampling==='cells';
-    lines.push('x = np.linspace('+[a.min,a.max,a.n].join(', ')+')',
-      ...((stat||integrated)&&!plane?[]:['y = '+(plane?'x':'omega')]),'active = np.array('+py(axes)+', dtype=int)',
+    const interval=(lo,hi)=>'np.linspace('+[lo,hi,a.n].join(', ')+')';
+    const vertical=plane&&a.min2!==undefined?interval(a.min2,a.max2):'x';
+    lines.push('x = '+interval(a.min,a.max),
+      ...((stat||integrated)&&!plane?[]:['y = '+(plane?vertical:'omega')]),'active = np.array('+py(axes)+', dtype=int)',
       'step = calc.step[active]', 'lengths = np.asarray(calc.grid)[active]',
       'direct = np.asarray(vectors)[active]','');
     if (plane) {
@@ -397,7 +399,13 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false) {
     '        ax.axvline(x[i], color="0.25", linewidth=0.8)');
   if (path) lines.push('    ax.set_xticks('+(stat||split?'ticks':'cut.axes["ticks"] / cell.angstrom_per_unit')+', labels, parse_math=False)',
     '    ax.set_xlim(x[0], x[-1])');
-  if (plane) lines.push('    ax.set(xlabel="Plane coordinate along u", ylabel="Plane coordinate along v")');
+  if (plane) {
+    // pcolormesh uses the scan parameters, even when the viewer is rotated.
+    const unit=p.plane.basis==='cartesian'?'Å⁻¹':'r.l.u.';
+    const [h,k]=planes.scan_labels(p.plane).map(s=>py('$'+s+'$ ('+unit+')'));
+    lines.push('    ax.set(xlabel='+h+', ylabel='+k+', xlim=(x[0], x[-1]), ylim=(y[0], y[-1]))',
+      '    ax.set_aspect(np.linalg.norm(v) / np.linalg.norm(u))');
+  }
   else if (!stat&&!integrated) lines.push('    ax.set_ylabel("Energy (meV)")');
   if (p.kind==='powder') lines.push('    ax.set_xlabel("|Q| (Å⁻¹)")');
   lines.push('    plt.show()','');

@@ -719,6 +719,7 @@ function handleAction(action) {
   if (act==='resetCell') for (const key of ['cell.vectors','symmetry.params','units']) pending.delete(key);
   if (act==='plane_axes') pending.delete('plane.axes');
   if (act==='plane_basis'&&pending.has('plane.axes')) return guard_inputs();
+  if ((act==='plane_basis'||act==='plane_ranges')&&(pending.has('plane.range')||pending.has('plane.range2'))) return guard_inputs();
   if (act==='path_basis'&&[...pending.keys()].some(g=>/^path\.\d+$/.test(g))) return guard_inputs();
   if (act==='wave_basis'&&[...pending.keys()].some(g=>/^draft\.(vector|extra)/.test(g))) return guard_inputs();
   if (act==='coords'&&pending.has('position')) return guard_inputs();
@@ -1019,7 +1020,7 @@ function input_group(path) {
   if (/^groups\.\d+\.J\./.test(path)) return path.split('.').slice(0,3).join('.');
   if (/^draft\.(repeat|vector|extra|matrix|axis|link\.shift)\./.test(path)) return path.slice(0,-2);
   if (path==='lo'||path==='hi') return 'energy';
-  return path.replace(/([._])(min|max)$/,'$1range');
+  return path.replace(/([._])(min|max)(2?)$/,'$1range$3');
 }
 function guard_inputs() {
   const error=[...pending.values()].find(p=>p.error)?.error;

@@ -196,9 +196,12 @@ function validatePlan(p,dimension) {
     plane.sampling??='linear';
     ensure(['primitive','conventional','cartesian'].includes(plane.basis),'Choose a reciprocal coordinate system for the plane.');
     ensure(['cells','linear'].includes(plane.sampling),'Choose grid cells or linear interpolation.');
-    const {origin,u,v,min,max,n}=plane;
+    const {origin,u,v,n}=plane;
+    const {min,max,min2,max2}=plane_tools.limits(plane);
     ensure([origin,u,v].every(triple) && norm(cross(u,v))>1e-12*norm(u)*norm(v),'Choose independent plane directions.');
-    ensure(Number.isFinite(max-min) && max>min && bounded(n,2),'Choose increasing plane limits and at least two points per axis.');
+    ensure((plane.min2===undefined)===(plane.max2===undefined)&&[min,max,min2,max2].every(Number.isFinite)&&
+      Number.isFinite(max-min)&&max>min&&Number.isFinite(max2-min2)&&max2>min2&&bounded(n,2),
+      'Choose increasing plane limits and at least two points per axis.');
   }
   const powder=p.powder;
   ensure(Number.isFinite(powder.max-powder.min) && powder.max>powder.min && powder.min>=0 &&
@@ -420,7 +423,7 @@ function sampling_bytes(m,p) {
   const samples=check_map(m,p),plane=p.kind==='plane',d=Model.periodic_axes(m.cell).length;
   const pixels=plane?samples:p.powder.n*(line_result(p)?1:p.nw);
   const per_sample=plane&&p.plane.sampling==='cells'?2+d:2*2**d;
-  return 8*((p.observable==='equal_time'&&p.include_bragg?6:4)*pixels+samples*multiplicity(p)*per_sample+(plane?p.plane.n:p.powder.n+(is_static(p)?0:p.nw)))+4*grid_count(m,p);
+  return 8*((p.observable==='equal_time'&&p.include_bragg?6:4)*pixels+samples*multiplicity(p)*per_sample+(plane?2*p.plane.n:p.powder.n+(is_static(p)?0:p.nw)))+4*grid_count(m,p);
 }
 // Enumerate distinct tensor contributions, wrapping only the solver index.
 function grid_uses(grid,L,weight,emit) {
@@ -450,9 +453,10 @@ function plane_samplers(m,p,group) {
 }
 function plane_sampling(m,p,preview_pixels=Infinity,preview_reuse=false) {
   check_grid(m,p);
-  const total=check_map(m,p),{min,max,n}=p.plane,L=periodic_lengths(m,p);
+  const total=check_map(m,p),{n}=p.plane,L=periodic_lengths(m,p);
+  const {min,max,min2,max2}=plane_tools.limits(p.plane);
   const samplers=plane_samplers(m,p,members(m,p));
-  const corners=samplers.map(({grid})=>[grid(min,min),grid(max,min),grid(min,max),grid(max,max)]);
+  const corners=samplers.map(({grid})=>[grid(min,min2),grid(max,min2),grid(min,max2),grid(max,max2)]);
   let match;
   if (corners.flat(2).every(Number.isInteger)) {
     const intervals=corners.flatMap(c=>c.slice(1,3).flatMap(q=>Model.sub(q,c[0]))).reduce(gcd,0);
@@ -469,8 +473,8 @@ function plane_sampling(m,p,preview_pixels=Infinity,preview_reuse=false) {
   let exact=0,solves=0;
   const ids=preview_reuse&&p.symmetry_reuse!==false&&m.sites.length?[]:null;
   const visit=i=>{if (!seen[i]) {seen[i]=1;solves++;ids?.push(i);}};
-  const axis=spaced(min,max,n);
-  for (const y of axis) for (const x of axis) {
+  const xs=spaced(min,max,n),ys=spaced(min2,max2,n);
+  for (const y of ys) for (const x of xs) {
     let on_grid=true;
     for (const {grid,nearest} of samplers) {
       const q=grid(x,y);
@@ -494,6 +498,7 @@ async function map_layout(m,p,progress) {
   const plane=p.kind==='plane',a=plane?p.plane:p.powder;
   const group=members(m,p),arms=group.length;
   const count=check_map(m,p)*arms,x=spaced(a.min,a.max,a.n);
+  const y=plane?spaced(a.min2??a.min,a.max2??a.max,a.n):null;
   const samplers=plane?plane_samplers(m,p,group):null;
   const nodes=samplers?.[0].nearest?new Float64Array(count*d):null;
   // Interleave orientations so uses of a pixel/radius remain consecutive
@@ -502,14 +507,14 @@ async function map_layout(m,p,progress) {
   // Q is in inverse model length units, matching the worker's site positions.
   function vector_at(i) {
     const t=sample_at(i);
-    if (plane) return samplers[i%arms].vector(x[t%a.n],x[Math.floor(t/a.n)]);
+    if (plane) return samplers[i%arms].vector(x[t%a.n],y[Math.floor(t/a.n)]);
     const j=t%a.angles,z=1-2*(j+.5)/a.angles,r=Math.sqrt(1-z*z),phi=j*Math.PI*(3-Math.sqrt(5));
     const q=mul([r*Math.cos(phi),r*Math.sin(phi),z],x[Math.floor(t/a.angles)]*m.units);
     return p.domains?into_domain(group[i%arms].R,q):q;
   }
   function phase_at(i) {
     const t=sample_at(i);
-    return samplers[i%arms].vector(x[t%a.n],x[Math.floor(t/a.n)],nodes.subarray(i*d,(i+1)*d));
+    return samplers[i%arms].vector(x[t%a.n],y[Math.floor(t/a.n)],nodes.subarray(i*d,(i+1)*d));
   }
   // Group uses by grid node, in descending sample order within each node.
   const head=new Int32Array(grid_count(m,p)).fill(-1),size=nodes?count:count*2**d;
@@ -519,7 +524,7 @@ async function map_layout(m,p,progress) {
     let grid;
     if (plane) {
       const sampler=samplers[i%arms],t=sample_at(i);
-      grid=sampler.grid(x[t%a.n],x[Math.floor(t/a.n)]);
+      grid=sampler.grid(x[t%a.n],y[Math.floor(t/a.n)]);
       if (nodes) {
         grid=sampler.nearest(grid);
         nodes.set(grid,i*d);
@@ -538,7 +543,7 @@ async function map_layout(m,p,progress) {
     });
     if ((i+1)%2048===0) await progress(0,0);
   }
-  return {x,group,sample_at,vector_at,phase_at:nodes?phase_at:null,head,next,sample,weight,solves,L,axes};
+  return {x,y,group,sample_at,vector_at,phase_at:nodes?phase_at:null,head,next,sample,weight,solves,L,axes};
 }
 // Keep one request per worker in flight, including any replies waiting for
 // earlier nodes. Merge in grid order so sums do not depend on scheduling.
@@ -571,7 +576,7 @@ async function map_spectrum(p,layout,workers,progress,work={count:layout.solves}
   }
   await solve_points(workers,solves,request,point=>{
     expectations??=point.expectations;
-    if (!band||plane) y??=plane?x:point.ws;
+    if (!band||plane) y??=plane?layout.y:point.ws;
     const nw=band?1:p.nw;
     for (const values of [point.projected,...(point.images||[])]) {
       for (let j=0;j<values.length;) {
@@ -691,7 +696,7 @@ async function static_response(p,path,layout,nodes,workers,progress,work) {
     channels[0][i]=connected+(bragg?channels[5][i]:0);
     Model.ensure(Number.isFinite(channels[0][i]),'Non-finite static response. Check the model and grid.');
   }
-  return {...path,x,y:plane?x:null,channels,expectations,residuals,solves};
+  return {...path,x,y:plane?layout.y:null,channels,expectations,residuals,solves};
 }
 
 // Keep one accepted mean field in this page. The native text captures all

@@ -34,12 +34,25 @@ const Plane=(()=>{
   function point(p,x,y) {
     return p.origin.map((q,i)=>q+x*p.u[i]+y*p.v[i]);
   }
+  // Legacy projects and linked ranges store a single interval.
+  function limits(p) {
+    const {min,max,min2=min,max2=max}=p;
+    return {min,max,min2,max2};
+  }
+  function ranges(p,separate) {
+    const {min2,max2,...common}=p;
+    return separate?{...common,...limits(p)}:common;
+  }
+  function patch(p) {
+    const {min,max,min2,max2}=limits(p);
+    return [[min,min2],[max,min2],[max,max2],[min,max2]];
+  }
   // The two dual vectors of a slab lie in its physical plane. Express
   // them in full cell HKL so a tilted surface has the right basis phases.
   function slab(cell,p) {
     const axes=M.periodic_axes(cell),dual=reciprocal(M.momentum_cell(cell));
     const [u,v]=axes.map(i=>cell.vectors.map((a,k)=>cell.open[k]?dot(a,dual[i]):+(i===k)));
-    return {...p,basis:'primitive',origin:[0,0,0],u,v,min:-1,max:1};
+    return {...ranges(p,false),basis:'primitive',origin:[0,0,0],u,v,min:-1,max:1};
   }
   function bisectors(cell) {
     const zone=typeof module!=='undefined'?require('./zone.js'):Zone;
@@ -84,12 +97,12 @@ const Plane=(()=>{
     const cell=M.reduced_cell(m.cell),axes=M.periodic_axes(m.cell);
     if (!axes.length) return [];
     const a=convert(m,p,'primitive'),sides=bisectors(cell);
-    const {min,max}=a,mid=(min+max)/2,project=v=>axes.map(i=>v[i]);
-    const start=project(point(a,min,min));
-    const seed=nearest_node(cell,sides)(project(point(a,mid,mid)));
+    const {min,max,min2,max2}=limits(a),project=v=>axes.map(i=>v[i]);
+    const start=project(point(a,min,min2));
+    const seed=nearest_node(cell,sides)(project(point(a,(min+max)/2,(min2+max2)/2)));
     const queue=[seed],seen=new Set([seed.join()]),edges=[];
     const cuts=sides.map(({normal,offset})=>({normal,offset,
-      u:dot(normal,project(a.u))*(max-min),v:dot(normal,project(a.v))*(max-min)}));
+      u:dot(normal,project(a.u))*(max-min),v:dot(normal,project(a.v))*(max2-min2)}));
     const eps=1e-10;
     for (const centre of queue) {
       const origin=M.sub(start,centre);
@@ -165,7 +178,9 @@ const Plane=(()=>{
   // wrong cell on an oblique mesh. Use the in-plane metric for both the
   // image and the cursor. Coordinates here are continuous pixel indices.
   function pixel_lookup(m,p) {
-    const {u,v,n}=convert(m,p,'cartesian');
+    const {min,max,min2,max2}=limits(p);
+    const a=convert(m,p,'cartesian'),n=p.n;
+    const u=a.u,v=mul(a.v,(max2-min2)/(max-min));
     const uu=dot(u,u),vv=dot(v,v),uv=dot(u,v);
     if (p.sampling!=='cells'||Math.abs(uv)<1e-12*Math.sqrt(uu*vv)) return null;
     const b=[[Math.sqrt(uu),0,0],[uv/Math.sqrt(uu),norm(cross(unit(u),v)),0],[0,0,1]];
@@ -189,10 +204,42 @@ const Plane=(()=>{
     };
   }
 
+  // As in the structure-factor plots, set the other scan variable to zero.
+  // Simplify only the printed coefficients, never the sampled momentum.
+  function scan_labels({origin,u,v}) {
+    function term(x,letter='') {
+      if (Math.abs(x)<1e-12) return '';
+      const a=Math.abs(x);
+      let number=String(Number(a.toPrecision(4)));
+      for (let d=1;d<=24;d++) {
+        const n=Math.round(a*d);
+        if (n && Math.abs(n/d-a)<1e-12) {
+          number=(n===1&&letter?'':String(n))+letter+(d>1?'/'+d:'');
+          letter='';
+          break;
+        }
+      }
+      return (x<0?'-':'')+number+letter;
+    }
+    return [u,v].map((direction,i)=>{
+      const parts=direction.map((value,j)=>{
+        const start=term(origin[j]),step=term(value,'HK'[i]);
+        return start+(start&&step&&!step.startsWith('-')?'+':'')+step||'0';
+      });
+      return '['+parts.join(', ')+']';
+    });
+  }
   // Map an arbitrary sample parallelogram to two physical plot coordinates.
   // The largest minor gives a nonsingular pair even for vertical planes.
   function axes(m,p,basis) {
     const a=convert(m,p,basis),cart=basis==='cartesian',normal=unit(cross(a.u,a.v));
+    // In the input HKL frame the ticks are the two actual scan parameters.
+    // Their reciprocal lengths need not match, even in a cubic cell (HHL).
+    if (!cart && basis===(p.basis??'primitive')) {
+      const lab=convert(m,a,'cartesian');
+      return {plane:a,labels:scan_labels(a),aspect:norm(lab.v)/norm(lab.u),
+        corners:patch(a),inverse:(h,k)=>[h,k]};
+    }
     // For ties in a conventional HHL plane, prefer H and L to K and L.
     const magnitude=normal.map(Math.abs),largest=Math.max(...magnitude);
     const omitted=basis==='conventional'?magnitude.findLastIndex(x=>largest-x<1e-12):magnitude.indexOf(largest);
@@ -213,14 +260,22 @@ const Plane=(()=>{
     }
     const project=v=>directions.map(row=>dot(row,v));
     const origin=project(a.origin),u=project(a.u),v=project(a.v);
-    const corners=[[a.min,a.min],[a.max,a.min],[a.max,a.max],[a.min,a.max]].map(([x,y])=>point({origin,u,v},x,y));
+    const corners=patch(a).map(([x,y])=>point({origin,u,v},x,y));
     const det=u[0]*v[1]-u[1]*v[0];
     function inverse(h,k) {
       h-=origin[0];k-=origin[1];
       return [(v[1]*h-v[0]*k)/det,(u[0]*k-u[1]*h)/det];
     }
-    return {plane:a,labels,corners,inverse};
+    if (!cart) {
+      // In a different HKL frame the ticks are projected components. Derive
+      // the third component, including its intercept, in that same frame.
+      const offset=point(a,...inverse(0,0));
+      labels=scan_labels({origin:offset,
+        u:mul(M.sub(mul(a.u,v[1]),mul(a.v,u[1])),1/det),
+        v:mul(M.sub(mul(a.v,u[0]),mul(a.u,v[0])),1/det)});
+    }
+    return {plane:a,labels,corners,inverse,aspect:1};
   }
-  return {frame,convert,change_parent,point,slab,bisectors,nearest_node,sampler,pixel_lookup,axes,zone_edges};
+  return {frame,convert,change_parent,point,limits,ranges,patch,scan_labels,slab,bisectors,nearest_node,sampler,pixel_lookup,axes,zone_edges};
 })();
 if (typeof module!=='undefined') module.exports=Plane;
