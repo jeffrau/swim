@@ -205,6 +205,7 @@ canvas {position:absolute;inset:0;display:block;width:100%;height:100%;touch-act
 #formula {font-size:18px}
 .katex {font-style:normal;white-space:nowrap;line-height:1.1}
 .katex math {font-size:1.12em}
+.reciprocal-unit math {font:inherit}
 .katex mi[mathvariant=bold] {text-transform:none;font-weight:bold;font-style:normal}
 #resize {cursor:col-resize;touch-action:none;display:grid;place-items:center}
 #resize::before {content:"";width:3px;height:48px;border-radius:3px;background:#b5bac1}
@@ -255,13 +256,13 @@ aside.above #tabs {box-shadow:0 6px 12px -8px #1323324d}
 .axis-labels,.column-head {font-size:14px;color:var(--muted);margin:0 0 4px}
 .axis-labels {font-style:italic;margin:6px 0 2px}
 .metrics {display:flex;gap:16px;color:var(--muted);font-size:14px;margin-top:8px;flex-wrap:wrap}
-.list,.column-head {grid-template-columns:minmax(70px,1.25fr) repeat(3,minmax(0,1fr)) 17px}
+.generated-sites :is(.list,.column-head) {grid-template-columns:minmax(70px,1.25fr) repeat(3,minmax(0,1fr));padding-inline:10px 6px}
 .list,.line-item {width:100%;margin:0;padding:8px 6px;white-space:normal;border-radius:4px;border:none}
 .list+.list,.line-item+.line-item {border-top:1px solid #eee}
 .list>:first-child,.column-head>:first-child {text-align:left}
-.column-head {padding-inline:7px}
-.list[aria-pressed=true],.line-item[aria-pressed=true],.bond-row.picked {background:var(--selected);box-shadow:inset 3px 0 var(--ink);padding-left:11px}
-.line-item {display:flex;align-items:center;justify-content:space-between;text-align:left;gap:10px}
+.generated-sites .column-head {position:sticky;top:0;background:white;z-index:1;padding-bottom:4px;margin:0}
+.list[aria-pressed=true],.line-item[aria-pressed=true],.bond-row.picked {background:var(--selected);box-shadow:inset 3px 0 var(--ink)}
+.line-item {display:flex;align-items:center;justify-content:space-between;text-align:left;gap:10px;padding-left:10px}
 .line-item .info {flex:1;color:var(--muted);font-size:14px}
 .line-item .math {font-size:17px}
 .chevron {color:var(--muted);margin-left:3px}
@@ -500,6 +501,7 @@ dialog::backdrop {background:#1d1d1d40}
 .site-table {--tools:var(--target);margin-top:8px}
 .site-table.editing {margin-top:6px}
 .site-table.editing,.generated-sites {max-height:clamp(132px,25dvh,270px);overflow-y:auto;scrollbar-width:thin}
+.generated-sites {max-height:clamp(158px,calc(25dvh + 26px),296px);scroll-padding-top:26px}
 .site-table.editing:has([data-act^="place:"]) {--tools:calc(2 * var(--target) + 4px)}
 .site-row {display:grid;grid-template-columns:minmax(52px,1.15fr) repeat(3,minmax(0,1fr)) var(--tools);gap:6px;align-items:center;cursor:pointer;border-radius:4px;padding:2px 0}
 .site-row.column-head {cursor:default;margin:0;position:sticky;top:0;z-index:1;padding-top:0;background:white}
@@ -569,7 +571,7 @@ dialog::backdrop {background:#1d1d1d40}
   .exchange-kind .switch button {padding-inline:3px;font-size:14px}
   .component-grid {column-gap:6px}
 }
-.bond-row {padding:2px 5px;border-radius:4px;flex-wrap:wrap}
+.bond-row {padding:2px 5px 2px 10px;border-radius:4px;flex-wrap:wrap}
 .block .bond-row+.bond-row {margin-top:6px}
 
 /* Spin-space inset and direction legend */
@@ -643,7 +645,7 @@ dialog::backdrop {background:#1d1d1d40}
   nav {gap:20px}
   #camera .muted,#tabs .ico {display:none}
 }
-@media(min-width:851px) and (max-width:1000px) {
+@media(min-width:851px) and (max-width:1080px) {
   header:has(.resources) {gap:16px}
   header:has(.resources) button {padding-inline:7px}
   header:has(.resources) .files .ico {display:none}
@@ -722,6 +724,10 @@ dialog::backdrop {background:#1d1d1d40}
   #panel .site-table.editing input {padding-inline:1px}
   .exchange-kind {gap:4px}
   .exchange-kind .switch button {padding-inline:4px}
+}
+@media(max-width:400px) {
+  .files {gap:3px}
+  header .files button {padding-inline:5px;font-size:14px}
 }
 @media(max-width:370px) {
   .brand {gap:4px;font-size:21px}
@@ -1666,8 +1672,8 @@ integer translations or by one or more ordering wavevectors.</p>
 The second starts with an empty cell. When adding sites individually,
 supply an order for every site or assign the full array afterwards.</p>
 <ul>
-<li><code>model.fields</code> contains one Cartesian field per site in energy units
-before applying the moment frame. The default is zero.</li>
+<li><code>model.fields</code> contains one <a href="#api-magnetic-fields">laboratory field</a> per
+site in energy units before applying the moment frame. The default is zero.</li>
 <li><code>model.order</code> contains one <strong>unit vector in local spin coordinates</strong> per
 site. The spin length is a separate calculation setting.</li>
 <li>Both arrays have shape <code>(n, 3)</code> when supplied. Assign the complete array
@@ -1686,6 +1692,28 @@ components must be zero.</p>
 For the square lattice above, two bonds give four directed terms.
 To check which symmetry constraints fit a cell and its exchanges in the
 browser, see <a href="#solver-edit-a-model-and-restore-symmetry">Edit a model and restore symmetry</a>.</p>
+<h3 id="api-magnetic-fields">Magnetic fields</h3>
+<p>The <a href="#solver-set-a-magnetic-field">website</a> takes magnetic fields in
+tesla. In Python, supply the laboratory vector μB B in the same
+energy units as the exchange. At site <code>i</code> the solver uses
+<code>F.T @ model.fields[i]</code>, where <code>F = model.cell.frames[i]</code> maps the
+spin to a laboratory moment.
+Put the g tensor in the frame. Keep the field in laboratory axes even
+when you use <code>spin_basis="local"</code>.</p>
+<p>For example, a 5 T field along z gives a 0.5788382 meV gap for an
+isolated spin with isotropic g = 2.</p>
+<pre><code class="language-python"><span class="n">mu_b</span> <span class="o">=</span> <span class="mf">0.05788382</span>  <span class="c1"># meV/T</span>
+<span class="n">field_tesla</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="nf">array</span><span class="p">([[</span><span class="mf">0.</span><span class="p">,</span> <span class="mf">0.</span><span class="p">,</span> <span class="mf">5.</span><span class="p">]])</span>
+<span class="n">chain</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">unit_cell</span><span class="p">(</span><span class="na">a1</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">sites</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]],</span> <span class="na">frames</span><span class="o">=</span><span class="p">[</span><span class="mi">2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="nf">eye</span><span class="p">(</span><span class="mi">3</span><span class="p">)])</span>
+<span class="n">polarized</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">spin_model</span><span class="p">(</span><span class="n">chain</span><span class="p">,</span> <span class="na">fields</span><span class="o">=</span><span class="n">mu_b</span> <span class="o">*</span> <span class="n">field_tesla</span><span class="p">,</span> <span class="na">order</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]])</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">polarized</span><span class="o">.</span><span class="n">fields</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">]</span><span class="si">:</span><span class="s2">.7f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>  <span class="c1"># 0.2894191 meV</span>
+<span class="n">pole</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">calculation</span><span class="p">(</span><span class="n">polarized</span><span class="p">,</span> <span class="na">grid</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="nf">harmonic_modes</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">pole</span><span class="o">.</span><span class="n">energies</span><span class="p">,</span> <span class="p">[</span><span class="mf">0.5788382</span><span class="p">])</span>
+</code></pre>
+<p>The project JSON stores the converted field energies. Divide
+<code>model.fields</code> by <code>mu_b</code> to recover the displayed fields in tesla.
+For an isotropic ion at fixed Zeeman energy h, enter <code>h / (g * mu_b)</code>
+in the website's field control.</p>
 <h2 id="api-single-ion-anisotropy">Single-ion anisotropy</h2>
 <p><code>model.add_single_ion(i, tensor)</code> adds Sᵢᵀ K Sᵢ at site <code>i</code>. Supply K as
 a finite real symmetric 3 × 3 matrix in the site's input spin axes.
@@ -3106,6 +3134,11 @@ Running the script uses your installed Swim library.</p>
 becomes the <code>spin</code> argument of <code>sw.calculation</code>. For example, entering
 <code>5/2</code> exports <code>spin=2.5</code>. The same length applies to every site. The rows
 of <code>order</code> give unit directions.</p>
+<p>To change the applied field in the exported script, edit <code>field_tesla</code>.
+Each row is a laboratory vector in tesla. The script multiplies it by
+<code>0.05788382</code> to set <a href="#api-magnetic-fields"><code>model.fields</code> in meV</a>. The <strong>Square
+in a field</strong> preset gives a stored z component of 3.6 meV. Its g = 2
+then gives h = 7.2 meV.</p>
 <p>Save the file as <code>spectrum.py</code> beside your notebook. With the
 <a href="#guide-installation">Python interface</a> installed, run
 <code>python3 spectrum.py</code> to calculate and plot the result. Importing the
@@ -3234,8 +3267,8 @@ In Python, pass
 weight. <strong>Static susceptibility</strong> always uses the connected response.
 Both interfaces default to <strong>Moments</strong>. For <strong>Spins</strong>, pass <code>moments=False</code>.</p>
 <p>At Q = 0 the website uses +x for <strong>Transverse to Q</strong>.
-This leaves the yy and zz entries. Try the <a href="#api-first-calculation">square ferromagnet</a>
-with its 8 × 8 grid, field of 0.5 meV and spin ½.</p>
+This leaves the yy and zz entries. The <a href="#api-first-calculation">first Python example</a>
+uses an 8 × 8 grid, h = 0.5 meV, spin ½ and an identity frame.</p>
 <pre><code class="language-python"><span class="n">origin</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">point</span><span class="p">((</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="na">frame</span><span class="o">=</span><span class="s2">"cartesian"</span><span class="p">,</span> <span class="na">approach</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">))</span>
 <span class="n">corr</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">static_structure_factor</span><span class="p">(</span><span class="n">origin</span><span class="p">,</span> <span class="na">include_bragg</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">response</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">static_susceptibility</span><span class="p">(</span><span class="n">origin</span><span class="p">)</span><span class="o">.</span><span class="n">total</span>
@@ -3246,6 +3279,14 @@ with its 8 × 8 grid, field of 0.5 meV and spin ½.</p>
 value sums responses to two perpendicular fields. Choose <strong>zz</strong> for
 the response to a field along z alone, here zero. For <strong>Im xy</strong>, use
 <code>corr.connected[0, 1].imag</code>, here +0.25.</p>
+<p>To compare with <strong>Starting lattices → Square ferromagnet</strong>, set
+the exchange to −1 meV on all three diagonal entries and use the
+same grid and spin. Keep g = 2 and enter <code>0.25 / 0.05788382</code> T
+along z (about 4.319 T). Choose <strong>Spins</strong> for the numbers above.
+With <strong>Moments</strong>, the connected intensity is 1 μB² per cell,
+the total including Bragg is 65 μB² and the transverse susceptibility
+is 4 μB²/meV. The field control uses tesla while the susceptibility
+is still a response to a field in energy units.</p>
 <p>Both Python static calls require exact grid points. The exported
 script handles the website's sampling for you.</p>
 <ul>
@@ -4264,7 +4305,13 @@ when testing real and imaginary parts separately. Full spectra always
 evaluate each distinct momentum directly.</p>
 <h2 id="guide-conventions-and-reuse">Conventions and reuse</h2>
 <p><strong>Geometry.</strong> Specify <code>a1</code> for a chain, add <code>a2</code> for a layer and <code>a3</code> for a 3D cell. Each primitive translation and site position has three Cartesian components. One length unit equals <code>angstrom_per_unit</code> Å. Inspect <code>cell.a1</code>, <code>cell.a2</code> and <code>cell.a3</code> directly. Unused axes are <code>None</code>. The solver includes perpendicular padding in the reciprocal basis for low-dimensional cells.</p>
-<p><strong>Moments.</strong> Give one 3 × 3 frame per site. Its columns map local spin components into the Cartesian magnetic moment, including the g tensor. Frames default to the identity. Fields are Cartesian vectors in energy units before applying the frame. Convert a laboratory field in tesla to an energy first. The order consists of unit vectors in the local spin basis.</p>
+<p><strong>Moments.</strong> Give one 3 × 3 frame per site. Its columns map local spin components into the Cartesian magnetic moment, including the g tensor. Frames default to the identity. The order consists of unit vectors in the local spin basis.</p>
+<p><strong>Fields.</strong> For energies in meV, set <code>fields = 0.05788382 * field_tesla</code>
+with one laboratory vector per site in a NumPy array. Swim applies
+<code>model.cell.frames[i].T @ model.fields[i]</code> once. For a 5 T field
+along z and g = 2 the stored z component is 0.2894191 meV and the
+Zeeman energy is 0.5788382 meV. The <a href="#solver-set-a-magnetic-field">website</a>
+accepts tesla and its Python export includes the conversion.</p>
 <p><strong>Neighbours.</strong> <code>cell.neighbours()</code> gives the nearest shell. Pass 2 for the next distinct distance, 3 for the third, and so on. You can also call <code>sw.neighbours(cell, 2)</code> as in C++. Both forms accept the spelling <code>neighbors</code>. On the square lattice the second shell contains the diagonals.</p>
 <pre><code class="language-python"><span class="k">for</span> <span class="n">bond</span> <span class="ow">in</span> <span class="n">sw</span><span class="o">.</span><span class="nf">neighbours</span><span class="p">(</span><span class="n">cell</span><span class="p">,</span> <span class="mi">2</span><span class="p">):</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">bond</span><span class="o">.</span><span class="n">i</span><span class="p">,</span> <span class="n">bond</span><span class="o">.</span><span class="n">j</span><span class="p">,</span> <span class="n">bond</span><span class="o">.</span><span class="n">shift</span><span class="p">)</span>
@@ -5721,9 +5768,9 @@ the excitation, so all four bands are flat. This calculation uses the
 default nonlinear solver.</p>
 <p><code>c.unit_cell()</code> exports just the cell. <code>c.model(fields=..., order=...)</code>
 exports a new explicit model with the cell, frames and exchanges.
-Fields are Cartesian vectors in energy units. Orders are unit vectors
-in solver coordinates. Both arrays have shape <code>(number of sites, 3)</code>.
-Re-export after editing the crystal.</p>
+Fields are <a href="#api-magnetic-fields">laboratory vectors in energy units</a>.
+Orders are unit vectors in solver coordinates. Both arrays have shape
+<code>(number of sites, 3)</code>. Re-export after editing the crystal.</p>
 <p>In the titanate notebooks, <code>c.model(spin_basis="local")</code> rotates the generated
 exchanges and moment frames into the local triads. The order can then
 be written directly in local coordinates. <code>c.model()</code> uses the conventional
@@ -5933,14 +5980,16 @@ Its first translation lies in the yz plane. The exchange on that bond
 has diagonal entries (J + K, J, J) in cubic axes. Space group 225
 generates the other nearest neighbours.</p>
 <pre><code class="language-python"><span class="n">fcc</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">space_group</span><span class="p">(</span><span class="mi">225</span><span class="p">,</span> <span class="na">a</span><span class="o">=</span><span class="mf">1.</span><span class="p">,</span> <span class="na">angstrom_per_unit</span><span class="o">=</span><span class="mf">9.663</span><span class="p">)</span>
-<span class="n">fcc</span><span class="o">.</span><span class="nf">add_orbit</span><span class="p">(</span><span class="s2">"a"</span><span class="p">)</span>
+<span class="n">fcc</span><span class="o">.</span><span class="nf">add_orbit</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="na">g</span><span class="o">=</span><span class="p">{</span><span class="s2">"gxx"</span><span class="p">:</span> <span class="mf">2.</span><span class="p">})</span>
 <span class="n">j</span><span class="p">,</span> <span class="n">k</span> <span class="o">=</span> <span class="mf">.74</span><span class="p">,</span> <span class="mf">.15</span>  <span class="c1"># meV</span>
 <span class="n">fcc</span><span class="o">.</span><span class="nf">add_exchange</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">form</span><span class="o">=</span><span class="s2">"cartesian"</span><span class="p">,</span>
                  <span class="na">coefficients</span><span class="o">=</span><span class="p">{</span><span class="s2">"xx"</span><span class="p">:</span> <span class="n">j</span><span class="o">+</span><span class="n">k</span><span class="p">,</span> <span class="s2">"yy"</span><span class="p">:</span> <span class="n">j</span><span class="p">})</span>
 <span class="n">chemical</span> <span class="o">=</span> <span class="n">fcc</span><span class="o">.</span><span class="nf">model</span><span class="p">()</span>
 </code></pre>
-<p><a href="https://github.com/jeffrau/swim/blob/main/notebooks/07_k2ircl6.ipynb">Notebook 07</a> supplies the same exchange
-as <code>tensor=np.diag([j+k, j, j])</code>.
+<p>The cubic 4a site has one independent g component. Setting <code>gxx</code> to 2
+gives 2 on all three diagonal entries, as in the <a href="#solver-compare-notebook-07">website example</a>.
+<a href="https://github.com/jeffrau/swim/blob/main/notebooks/07_k2ircl6.ipynb">Notebook 07</a> uses unit moment frames
+and supplies the same exchange as <code>tensor=np.diag([j+k, j, j])</code>.
 The <a href="#api-python-scripts-from-the-website">website export</a> writes this
 same bond as <code>coefficients={"J": 0.79, "Γxx": 0.1, "Γyz": 0}</code>. Here <code>"J"</code>
 is the trace divided by three, J + K/3. The traceless part adds
@@ -5966,6 +6015,8 @@ cell had no order, so this step supplies all four spin directions.</p>
 <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">ir</span><span class="o">.</span><span class="nf">symmetries</span><span class="p">()),</span> <span class="nb">len</span><span class="p">(</span><span class="n">ir</span><span class="o">.</span><span class="nf">domains</span><span class="p">()))</span>  <span class="c1"># 48 3</span>
 <span class="n">gap</span> <span class="o">=</span> <span class="n">ir</span><span class="o">.</span><span class="nf">quasiparticles</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span><span class="o">.</span><span class="n">energies</span><span class="o">.</span><span class="nf">min</span><span class="p">()</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">gap</span><span class="p">),</span> <span class="mi">6</span><span class="p">))</span>  <span class="c1"># 0.655303 meV</span>
+<span class="n">weight</span> <span class="o">=</span> <span class="n">ir</span><span class="o">.</span><span class="nf">static_structure_factor</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="na">include_bragg</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="nf">intensity</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">weight</span><span class="si">:</span><span class="s2">.6f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>  <span class="c1"># 6.911683 μB² per magnetic cell</span>
 </code></pre>
 <p>This reproduces the <a href="#solver-compare-notebook-07">website preset</a>
 at (001) with a 0.1 meV initial shift, the default mixing of 0.5 and
@@ -6532,6 +6583,10 @@ of each bond between distinct spins. The reverse uses the transposed
 matrix. Add <a href="#solver-single-ion-anisotropy">single-ion anisotropy</a> once per site.
 <code>swim::solver</code> keeps the order fixed. To relax the spin directions in
 Python before calculating spectra, use <a href="#api-minimization"><code>model.minimize</code></a>.</p>
+<p><code>model.fields[i]</code> is a laboratory vector in energy units. For a
+<a href="#solver-set-a-magnetic-field">website field in tesla</a> and energies in meV,
+store <code>0.05788382 * B</code>. The solver applies the transpose of the site
+moment frame once to obtain the field in spin coordinates.</p>
 <p>The solver copies the model and builds grid tables as needed. Reuse the instance
 for successive points. Make one call at a time
 on an instance. The returned spectra own their arrays.</p>
@@ -7607,6 +7662,15 @@ Bragg peak. See <a href="https://github.com/jeffrau/swim/blob/main/docs/classica
 and the compass-model gap. For standard command-line spectra, use
 <code>-statistics classical -temperature 0.016</code>.</p>
 <h2 id="solver-swim-website">Swim website</h2>
+<h3 id="solver-start-a-model">Start a model</h3>
+<p>Choose <strong>New</strong> in the header for an empty 2D cell and a fresh
+calculation plan. <strong>Undo</strong> returns to the previous draft. Saved runs
+stay in <a href="#solver-reopen-a-calculation"><strong>Results → History</strong></a>.</p>
+<p>Under <strong>Model → Lattice</strong>, choose 2D or 3D and switch to <strong>Symmetry</strong>
+before adding sites. Swim starts with a group that fits the empty
+lattice. Choose the layer or space group you want. You can also stay
+in <strong>Unconstrained</strong> mode to enter sites and bonds individually.
+For a worked example, see <a href="#solver-compare-notebook-07">the K₂IrCl₆ parent</a>.</p>
 <h3 id="solver-set-the-spin-length">Set the spin length</h3>
 <p>Open <strong>Model → Sites → Spin</strong>, directly below the site list. Enter a
 positive number or a fraction such as <code>5/2</code> in <strong>Spin S · All sites</strong>.
@@ -7616,6 +7680,29 @@ by symmetry. <strong>Spin direction</strong> changes the selected site's unit ve
 it projects the g tensor, single-ion anisotropy and reference exchanges
 onto the allowed components and leaves the shared spin length unchanged.
 <strong>Find minimum</strong> and <strong>Domains</strong> are under <strong>Model → Magnetic order</strong>.</p>
+<h3 id="solver-set-a-magnetic-field">Set a magnetic field</h3>
+<p>Under <strong>Lattice</strong> or <strong>Sites</strong>, enter <strong>Field</strong> in tesla (T) along
+the laboratory x, y and z axes. <strong>Global</strong> applies the vector to
+every site. <strong>Local</strong> lets you vary the field from site to site.
+Both use the same laboratory axes, even
+when the site's local spin axes are rotated. Returning to <strong>Global</strong>
+copies the selected site's field to all sites.</p>
+<p>The saved project stores μB B in meV, with μB = 0.05788382 meV/T.
+The <a href="#api-magnetic-fields">Python export</a> makes this conversion
+explicit in <code>0.05788382 * field_tesla</code>. For isotropic g the Zeeman
+energy is h = g μB B. For example, <strong>Square in a field</strong> has g = 2.
+Its 62.19355 T field along z gives a stored field of 3.6 meV and
+h = 7.2 meV, 90% of saturation. Use the unrounded value
+<code>3.6 / 0.05788382</code> to reproduce the field.</p>
+<p>Newly loaded <strong>Starting lattices</strong> and spin-only <strong>Spin-wave models</strong>
+use g = 2, including K₂IrCl₆ and Lu₂V₂O₇. Yb₂Ti₂O₇ and Er₂Ti₂O₇
+use their material g tensors. Sites you add to a blank model start
+with an identity moment frame. Opening a saved project keeps its frames
+and field energies.</p>
+<p>At fixed h, replacing an identity frame by g = 2 keeps the spin
+directions and excitation energies unchanged. Each moment contributes
+one factor of g, so the <a href="#solver-units-in-plots-and-exports">moment intensity</a>
+is four times as large. Spin correlations are unchanged.</p>
 <h3 id="solver-set-single-ion-anisotropy">Set single-ion anisotropy</h3>
 <p>Select a site under <strong>Model → Sites</strong> and choose <strong>Single-ion anisotropy
 → Add</strong>. Enter the symmetric matrix K in Sᵢᵀ K Sᵢ, in meV. <strong>Spin</strong>
@@ -7633,9 +7720,10 @@ to the entire Wyckoff orbit and every magnetic copy. See the
 open <strong>Examples → Starting lattices → Chain ferromagnet</strong>.</p>
 <ol>
 <li>Under <strong>Exchanges</strong>, remove J1 to leave independent ions.</li>
-<li>In <strong>Sites</strong>, set <strong>Spin S</strong> to <code>3/2</code>. Keep the spin along +z and set
-<strong>Field</strong> to (0, 0, 1.6) meV. Add the anisotropy in <strong>Spin</strong> axes
-and set only Kzz to −0.18 meV.</li>
+<li>In <strong>Sites</strong>, set <strong>Spin S</strong> to <code>3/2</code>. Keep the spin along +z and the
+preset g = 2. Set the z component of <strong>Field</strong> to <code>0.8 / 0.05788382</code> T
+(about 13.82079 T) for h = 1.6 meV. Add the anisotropy in <strong>Spin</strong>
+axes and set only Kzz to −0.18 meV.</li>
 <li>Run the inelastic path at zero temperature with pinning off.
 <strong>Linear</strong> gives a flat band at 2.14 meV. <strong>Nonlinear</strong> with
 <strong>Self-consistency → Off</strong> shifts the peak to 1.96 meV.</li>
@@ -7802,7 +7890,8 @@ cell. For example, (½, 0) and (0, ⅓) give six copies. The editor copies
 the original order. Set the desired directions in <strong>Sites</strong>.</li>
 </ul>
 <p><strong>Apply supercell</strong> remaps bonds and copies the frames, fields and
-single-ion tensors.
+single-ion tensors. Subscripts distinguish copies of a site. For
+example, two copies of A are labelled A₁ and A₂.
 In <strong>Symmetry</strong> mode the <strong>Parent cell</strong> retains the space or layer
 group, Wyckoff positions and independent exchanges. Edit a coefficient
 once to update all its images. <strong>Magnetic cell</strong> shows the enlarged
@@ -7965,8 +8054,25 @@ cubic coordinates. It gives four magnetic sites and 24 nearest-neighbour
 bonds. Saved models built in the tetragonal setting keep their original
 sites and exchange parameters. Open a fresh example to edit the cubic
 parent.</p>
-<p>The example starts in <strong>Nonlinear</strong> with <strong>Quartic</strong> enabled, pinning off,
-an initial shift of 0.1 meV and mixing of 0.5.
+<p>To build the same magnetic order by hand, start with <strong>New</strong>.</p>
+<ol>
+<li>Under <strong>Lattice</strong>, choose 3D and <strong>Symmetry</strong>. Select space group
+225, set a = 1 and the length unit to 9.663 Å. Add the 4a orbit.</li>
+<li>Under <strong>Sites</strong>, set <strong>Spin S</strong> to <code>1/2</code> and the spin direction to
+<code>[0 0 1]</code>. Under <strong>g tensor</strong>, set gₓₓ to 2. Cubic symmetry fixes
+the other diagonal entries. The manually added site starts with g = 1.</li>
+<li>Under <strong>Exchanges</strong>, use the <a href="#symmetry-type-iii-order-on-the-fcc-lattice">nearest-neighbour orbit</a>
+with J = 0.79, Γxx = 0.10 and Γyz = 0 meV on the reference bond
+parallel to the first primitive translation.</li>
+<li>Under <strong>Lattice → Supercell → Ordering vector</strong>, enter
+<code>[1/4 3/4 1/2]</code> and the Cartesian axis <code>[0 0 1]</code>. Choose
+<strong>Apply supercell</strong>. Rotation about z leaves all four spins along z.
+In <strong>Sites</strong>, choose <strong>Flip spin</strong> for A₃ and A₄ to obtain +,+,−,−.</li>
+</ol>
+<p>These steps build the model. To use the supplied path and calculation
+plan, open the <strong>K₂IrCl₆</strong> preset. It starts in <strong>Nonlinear</strong> with
+<strong>Quartic</strong> enabled, pinning off, an initial shift of 0.1 meV and
+mixing of 0.5.
 At zero temperature on the supplied 12³ grid, look for
 <strong>50 iterations</strong>, a <strong>0.655303 meV</strong> gap in <strong>Dressed bands</strong> at (001)
 and a spin reduction of <strong>0.09224</strong> per site. Check <strong>Linear spin-wave
@@ -7977,7 +8083,9 @@ return to the example settings.</p>
 <p>For an equal-time check in the initial Z domain, change only
 <strong>Observable</strong> to <strong>Equal-time structure factor</strong>. With <strong>Moments</strong>,
 <strong>Transverse to Q</strong> and Bragg peaks excluded, the first of 43 points
-is (001) with a connected weight of <strong>1.727921</strong>.</p>
+is (001) with a connected weight of <strong>6.911683 μB²</strong> per magnetic cell.
+Select <strong>Spins</strong> instead for <strong>1.727921</strong> in spin units. The factor
+of four comes from g = 2.</p>
 <p>Return to <strong>Inelastic spectrum</strong>. Under <strong>Calculation → Measurement →
 Domains</strong>, select <strong>Domain average</strong> and run again. The 48 spatial
 operations give three orientations after grouping translated orders.
@@ -8011,10 +8119,11 @@ the four interior waypoints. The website and its exported Python script
 count each junction once.</p>
 <p>The intensities are averaged with the chosen populations. The energies
 remain distinct. For a comparison with the notebook, start with the band
-energies. The website uses 0.07 meV Lorentzian broadening. The notebook
-uses a 0.005 meV Lorentzian width and a Gaussian resolution with
-σ = 0.07 meV, averages over finite momentum windows and includes the
-Ir⁴⁺ form factor.</p>
+energies. The website uses g = 2 and 0.07 meV Lorentzian broadening.
+The notebook uses unit moment frames and reports weight per Ir.
+It uses a 0.005 meV Lorentzian width and a Gaussian resolution with
+σ = 0.07 meV, averages over finite momentum windows and includes
+the Ir⁴⁺ form factor.</p>
 <h3 id="solver-edit-a-model-and-restore-symmetry">Edit a model and restore symmetry</h3>
 <p>In <a href="index.html">Swim</a>, open <strong>Examples → Spin-wave
 models → Er₂Ti₂O₇</strong>. Choose <strong>Lattice → Unconstrained</strong> to edit individual

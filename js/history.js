@@ -118,12 +118,22 @@ const RunHistory=(()=>{
   function refresh() {
     if (workspace==='results') render();
   }
+  function clear_active() {
+    // New clears the workspace only. A pending IndexedDB write still belongs
+    // in History, but must not select its result over the fresh project.
+    ++generation;started=true;loading=false;current=null;issue='';
+    try {localStorage.setItem(last_key,'0');} catch {}
+  }
   async function restore() {
     if (started) return;
     started=loading=true;
     const token=++generation;
     let id;
-    try {id=Number(localStorage.getItem(last_key));} catch {}
+    try {
+      const saved=localStorage.getItem(last_key);
+      if (saved==='0') {loading=false;return;}
+      id=Number(saved);
+    } catch {}
     if (!Number.isSafeInteger(id)||id<=0) id=null;
     try {
       // A new project preview has no result yet. An unrelated saved run is
@@ -168,9 +178,9 @@ const RunHistory=(()=>{
       const date=when.format(row.when),method=linear?'LSWT':row.iterations?'Quartic':'NLSWT';
       const count_label=kind==='plane'?width+' × '+height+' pixels':kind==='path'?plural(width,'point'):width.toLocaleString()+' radii';
       const temp=decimal(temperature/kb_mev_per_k);
-      const field=row.field===null?'Local fields':row.field?.some(Boolean)?math_coord(row.field,'B')+' meV':'';
+      const field=row.field===null?'Local fields':row.field?.some(Boolean)?field_label(row.field):'';
       const mixture=row.domains?' · '+plural(row.domains,'domain'):'';
-      const details=[name,row.build?.version,row.build?.revision,mixture,row.field?.join(' '),labels[kind],measurement_label(row),method,row.mu,row.mixing,route,date,grid.join('×'),temp+' K',delta].join(' ');
+      const details=[name,row.build?.version,row.build?.revision,mixture,row.field&&Model.field_tesla(row.field).map(decimal).join(' '),labels[kind],measurement_label(row),method,row.mu,row.mixing,route,date,grid.join('×'),temp+' K',delta].join(' ');
       if (!details.toLowerCase().includes(query)) return '';
       count++;
       return '<div class="run-row"><button class="open-run" data-run="'+id+'" aria-current="'+(id===current)+'">'+
@@ -273,6 +283,6 @@ const RunHistory=(()=>{
   };
   filter.oninput=draw_list;
   modal.onclose=()=>{removed=null;entries=[];list.replaceChildren();};
-  return {button,notice,show,restore,save,activate,get loading(){return loading;},
+  return {button,notice,show,restore,save,activate,clear_active,get loading(){return loading;},
     async retry(){if (!writing) {await save(result);refresh();}}};
 })();

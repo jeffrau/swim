@@ -71,7 +71,7 @@ const Comparison=(()=>{
   }
   function heading(data,label) {
     const {model:m,plan:p}=data;
-    const field=Model.local_fields(m)?'Local fields':m.sites[0].field.some(Boolean)?math_coord(m.sites[0].field,'B')+' meV':'';
+    const field=Model.local_fields(m)?'Local fields':m.sites[0].field.some(Boolean)?field_label(m.sites[0].field):'';
     const method=p.self_consistent?'Quartic':p.linear?'LSWT':'NLSWT';
     const meta=[method,measurement_label(p),tex('S = '+quantity(fmt(m.spin))),grid_label(m,p.L),
       tex('T = '+quantity(decimal(p.temperature/kb_mev_per_k)))+' K',field,

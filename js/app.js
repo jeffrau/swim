@@ -103,7 +103,7 @@ const slug=name=>name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,
 const initial_project=$('initial-project');
 const storage='spinwaves.studio.1'+(initial_project?'.preview.'+location.pathname:'');
 const historyBack=[],historyNext=[];
-let model=Model.template('honeycomb'), workspace='model', tab='lattice', site=0, group=0;
+let model=Examples.lattice('honeycomb'), workspace='model', tab='lattice', site=0, group=0;
 let coordinateMode='fractional', draft=null, first=null, saved=false, plan=null, result=null;
 let pickedBond=null;
 let shells=[],shellError='';
@@ -284,8 +284,8 @@ function fieldSection() {
   const s=model.sites[site],local=Model.local_fields(model);
   if (!s) return '';
   const toggle=switches('field_scope',[['global','Global'],['local','Local']],local?'local':'global');
-  const row=axisLabels()+vector('sites.'+site+'.field',s.field,'B');
-  return block('Field <small>(meV)</small>',row+
+  const row=axisLabels()+vector('sites.'+site+'.field',Model.field_tesla(s.field),'B');
+  return block('Field <small>(T)</small>',row+
     (local||norm(s.field)?'<div class="row field-actions">'+
       (local?'<span class="muted">'+esc(s.name)+' · laboratory axes</span>':'<span class="muted">All sites</span>')+
       (norm(s.field)?btn('resetField','Zero','small'):'')+'</div>':''),toggle);
@@ -620,7 +620,7 @@ function hover(hit,p) {
   if (hit.n) {
     const s=(draft?.preview||model).sites[hit.n.i];
     if (!s) {tip.hidden=true;return;}
-    tip.innerHTML=esc(s.name)+' · '+(hit.field?math_coord(s.field,'B')+' meV':
+    tip.innerHTML=esc(s.name)+' · '+(hit.field?field_label(s.field):
       hit.axis!=null?tex('\\hat{'+bold('xyz'[hit.axis])+'} = '+tuple(Model.site_axes(s)[hit.axis])):
       math_coord(add(s.position,hit.n.t)));
   } else {
@@ -871,7 +871,7 @@ function inputChanged(el,values) {
   });
   if (/^sites\.\d+\.field\./.test(path)) return edit(m=>{
     const i=+path.split('.')[1],v=[...m.sites[i].field];
-    for (const [key,x] of Object.entries(values)) v[+key.split('.').pop()]=x;
+    for (const [key,x] of Object.entries(values)) v[+key.split('.').pop()]=x*Model.tesla_to_mev;
     Model.set_field(m,i,v);
   });
   if (path.startsWith('anisotropy.')) return edit(m=>Coordinates.set_anisotropy(m,site,local_anisotropy,path.split('.')[1],value));
@@ -1169,7 +1169,7 @@ $('lattices-tab').onclick=()=>library_tab(true);
 $('examples').onclick=()=>{
   if (!$('example-list').childElementCount) {
     $('templates').innerHTML=Object.keys(Model.lattices).map(id=>{
-      const m=Model.template(id);
+      const m=Examples.lattice(id);
       return '<button data-model="'+id+'">'+thumbnail(id,m)+esc(m.name)+'</button>';
     }).join('');
     $('example-list').innerHTML=Examples.entries.map(e=>
@@ -1177,7 +1177,7 @@ $('examples').onclick=()=>{
       '<span><b>'+math_title(e.name)+'</b><span class="example-meta">'+math_title(e.subtitle)+' · '+tex('S = '+quantity(fmt(e.spin)))+'</span>'+
       '<span class="example-cue">'+example_text(e.cue)+'</span></span></button>').join('');
     $('sources').insertAdjacentHTML('beforeend',
-      '<p>Each model includes a symmetry group, spin directions and an editable neutron path. The previews use the same linear intensity limits as the results.</p>'+
+      '<p>Spin-only models assume '+tex('g = 2')+', including K₂IrCl₆. The titanates use their anisotropic tensors. The previews use the same linear intensity limits as the results.</p>'+
       Examples.entries.map(e=>'<p><b>'+math_title(e.name)+'</b> · '+example_text(e.notes)+
         (e.reference?' <a href="'+e.url+'" target="_blank" rel="noopener noreferrer">'+esc(e.reference)+'</a>':'')+'</p>').join(''));
   }
@@ -1197,16 +1197,28 @@ function starterId() {
   if (model.symmetry) return;
   const id=Object.keys(Model.lattices).find(key=>model.name.startsWith(Model.lattices[key][0]+' '));
   if (!id) return;
-  const start=Model.template(id,model.spin);
+  const start=Examples.lattice(id,model.spin);
   start.cell.preset=model.cell.preset;
   if (JSON.stringify(start)===JSON.stringify(model)) return id;
 }
 function startModel(id,spin) {
   if (!canLeaveDraft()) return;
-  $('library').close();replace(Model.template(id,spin),true,defaultPlan(id));$('panel').scrollTop=0;
+  $('library').close();replace(Examples.lattice(id,spin),true,defaultPlan(id));$('panel').scrollTop=0;
 }
 $('templates').onclick=e=>{const el=e.target.closest('[data-model]');if(el)startModel(el.dataset.model);};
-$('blank').onclick=()=>startModel('blank');
+function new_project() {
+  $('library').close();
+  if (running) {running.cancelled=true;running.close?.();}
+  RunHistory.clear_active();result=null;
+  coordinateMode='fractional';axes_open=local_order=local_anisotropy=manual_local=false;
+  manual_form='cartesian';SymmetryUI.reset_controls();
+  for (const el of document.querySelectorAll('[data-layer]'))
+    view.options[el.dataset.layer]=el.checked=el.defaultChecked;
+  document.querySelector('main').classList.remove('expanded');
+  replace(Model.template('blank'),true,defaultPlan('blank'));
+  $('panel').scrollTop=0;window.scrollTo(0,0);
+}
+$('new').onclick=$('blank').onclick=new_project;
 for (const [menu,trigger] of [['menu','save'],['exports-menu','export-plot']]) {
   $(menu).addEventListener('beforetoggle',e=>{
     if (e.newState!=='open') return;

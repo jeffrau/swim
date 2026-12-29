@@ -229,6 +229,10 @@ function site(i, position) {
     position:[...position], order:[0,0,1], frame:clone(identity), field:[0,0,0] };
 }
 
+// Match pyrochlore.hpp. The cell stores μB B in lab axes (meV); the
+// moment frame supplies g once in the solver and in the minimizer.
+const tesla_to_mev=0.05788382;
+const field_tesla=field=>field.map(x=>x/tesla_to_mev);
 // Keep the solver's per-site fields. Older projects with unequal fields
 // implicitly select site editing, without averaging or losing any values.
 const local_fields=m=>!!m.local_fields||m.sites.some(s=>s.field.some((x,i)=>x!==m.sites[0].field[i]));
@@ -396,7 +400,7 @@ function format(x) {
   return String(Number(x.toPrecision(8)));
 }
 const symmetric=A=>A.map((row,i)=>row.map((v,j)=>v/2+A[j][i]/2));
-return {identity,symmetric,interactions,exchanges,local_fields,set_field,make_axes,site_axes,check_axes,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
+return {identity,tesla_to_mev,field_tesla,symmetric,interactions,exchanges,local_fields,set_field,make_axes,site_axes,check_axes,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
   periodic_axes,cut_bond,momentum_cell,reduced_cell,
   readNumber,format,site,template,matrix,dm,gamma,components,compose,transpose,key,flip,distance,findShells,validate,ensure,native,triple};
 })();

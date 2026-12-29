@@ -58,7 +58,9 @@ function build(m,{rows,reps,vectors,positions,links,phases,q},axis) {
   if (m.cell.open) cell.open=[...m.cell.open];
   const sites=positions.map((position,i)=>{
     const copy=Math.floor(i/ns),s=clone(m.sites[i%ns]);
-    s.name+='·'+(copy+1);
+    // Keep nested cell indices separate (A₁₍₂₎ and A₁₂ are distinct).
+    const index=String(copy+1).replace(/\d/g,d=>'₀₁₂₃₄₅₆₇₈₉'[d]);
+    s.name+=/[₀-₉]$/.test(s.name)?'₍'+index+'₎':index;
     s.position=position;
     // Period two has its own collinear reversal preset, with no axis input.
     if (seed&&copy) s.order=n===2?mul(s.order,-1):

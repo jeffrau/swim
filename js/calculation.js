@@ -233,10 +233,11 @@ function plane_panel(p,summary) {
       (match&&match!==a.n?btn('plane_match:'+match,'Match grid · '+match,'small','title="Use the finest uniform spacing with every pixel on the grid"'):'')+'</div></div>';
   }
   return block('Plane coordinates',
-    switches('plane_basis',[['primitive',tex('HKL')+' (r.l.u.)'],['cartesian','Cartesian ('+tex(inverse_angstrom)+')']],a.basis)+
+    switches('plane_basis',[['primitive','<span>'+tex('HKL')+' (r.l.u.)</span>'],
+      ['cartesian','<span>Cartesian ('+reciprocal_unit+')</span>']],a.basis)+
     '<div class="row"><span>'+tex('\\mathbf{Q} = \\mathbf{O} + s\\,\\mathbf{u} + t\\,\\mathbf{v}')+'</span><div class="inline">'+presets+'</div></div>'+
     axisLabels(cart?['Qx','Qy','Qz']:'hkl')+['origin','u','v'].map((k,i)=>vector('plane.'+k,a[k],['O','u','v'][i])).join('')+
-    rangeFields('s, t ('+unit+')','plane.min','plane.max',a.min,a.max,tex('s,t')+' ('+(cart?tex(inverse_angstrom):unit)+')'),
+    rangeFields('s, t ('+unit+')','plane.min','plane.max',a.min,a.max,tex('s,t')+' ('+(cart?reciprocal_unit:unit)+')'),
     slab?btn('plane_axes:slab','Slab plane','small','title="Centre the cut on Γ in the plane of the two periodic translations"'):'')+
     block('Sampling',switches('plane_sampling',[['cells','Grid cells'],['linear','Linear interpolation']],a.sampling)+
     grid_controls(model,p)+
@@ -270,7 +271,7 @@ function measurePanel(summary,domain_error) {
   if (p.kind==='plane') html+=plane_panel(p,summary);
   if (p.kind==='powder') {
     const a=p.powder;
-    html+=block('Radial sampling',rangeFields('|Q| (Å⁻¹)','powder.min','powder.max',a.min,a.max,tex(magnitude)+' ('+tex(inverse_angstrom)+')')+
+    html+=block('Radial sampling',rangeFields('|Q| (Å⁻¹)','powder.min','powder.max',a.min,a.max,tex(magnitude)+' ('+reciprocal_unit+')')+
       field('Radial points',num('powder.n',a.n,'Radial points'))+
       field('Directions per point',num('powder.angles',a.angles,'Directions per point'))+
       '<p class="hint">Equal weights over a Fibonacci sphere. Increase the direction count to check convergence.</p>');
@@ -655,7 +656,7 @@ function plane_coordinates(plane) {
   const axes=cart?['Qx','Qy','Qz']:['H','K','L'];
   const rows=['origin','u','v'].map((key,i)=>'<tr><th scope="row">'+tex(bold('Ouv'[i]))+'</th>'+
     plane[key].map(x=>'<td>'+tex(quantity(fmt(x)))+'</td>').join('')+'</tr>').join('');
-  return block('Coordinates <small>('+(cart?tex(inverse_angstrom):'r.l.u.')+')</small>',
+  return block('Coordinates <small>('+(cart?reciprocal_unit:'r.l.u.')+')</small>',
     '<div class="averages"><table aria-label="Plane coordinates"><thead><tr class="site-head"><th></th>'+
     axes.map(k=>'<th scope="col">'+tex(component(k))+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>',
     '<span class="muted">'+(plane.sampling==='cells'?'Grid cells':'Linear interpolation')+'</span>');
@@ -1068,7 +1069,7 @@ function draw_plane(view,planning) {
     const index=lookup?lookup((s-min)*to_index,(t-min)*to_index):nearest(result.y,t)*n+nearest(result.x,s);
     const x=result.x[index%n],y=result.y[Math.floor(index/n)];
     const q=Plane.point(plane,x,y),grid=sampler.grid(x,y);
-    const unit=basis==='cartesian'?' '+tex(inverse_angstrom):' r.l.u.';
+    const unit=basis==='cartesian'?' '+reciprocal_unit:' r.l.u.';
     let note='';
     if (!grid.every(Number.isInteger)) {
       if (sampler.nearest) {

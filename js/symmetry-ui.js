@@ -24,7 +24,7 @@ function start(d,n) {
 }
 let incompatible=null;
 function constraint_status() {
-  if (!model.sites.length||model.cell.dimension===1) return '';
+  if (model.cell.dimension===1||(!model.sites.length&&incompatible?.model!==model)) return '';
   if (incompatible?.model!==model)
     return '<div class="row recovery">'+btn('constraint:doublets','Find doublets','small')+'</div>';
   if (incompatible.choices) {
@@ -174,8 +174,8 @@ function sites() {
     (fields?'<div class="parameters">'+fields+'</div>':'')+
     (warning?'<p class="error">'+esc(warning)+'</p>':''),
     adding?'':tool('deleteOrbit','trash','Remove Wyckoff position and its exchanges'));
-  const list=points?block(model.symmetry.supercells?'Magnetic cell':'Primitive cell','<div class="column-head"><span>Site</span>'+[...'abc'].map(x=>'<span>'+tex(x)+'</span>').join('')+'</div>'+
-    '<div class="generated-sites">'+points.map(s=>{
+  const list=points?block(model.symmetry.supercells?'Magnetic cell':'Primitive cell','<div class="generated-sites"><div class="column-head"><span>Site</span>'+[...'abc'].map(x=>'<span>'+tex(x)+'</span>').join('')+'</div>'+
+    points.map(s=>{
       const row=labelOf(s)+s.position.map(x=>'<span>'+tex(quantity(fmt(x)))+'</span>').join('');
       return adding?'<div class="list">'+row+'</div>':btn('site:'+model.sites.indexOf(s),row,'list','aria-pressed="'+(model.sites[site]===s)+'"');
     }).join('')+'</div>','<span class="muted">'+plural(points.length,'site')+'</span>'):'';
@@ -408,5 +408,9 @@ function action(act,k) {
 function manual_fields(view,form) {
   return '<div class="parameters tensor-fields">'+item_fields(view.items,'manual_coord')+'</div>'+tensor_display(view,form,false);
 }
-return {constraint_status,manual_fields,cell,preview_cell,orbits,sites,exchanges,selection,resetSelection,inspect,change,actions,action};
+function reset_controls() {
+  resetSelection();symbolic=local_moment=local_exchange=false;
+  exchange_form='parts';incompatible=null;
+}
+return {reset_controls,constraint_status,manual_fields,cell,preview_cell,orbits,sites,exchanges,selection,resetSelection,inspect,change,actions,action};
 })();

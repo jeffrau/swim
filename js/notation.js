@@ -12,7 +12,12 @@ const tuple=v=>'('+v.map(x=>quantity(Model.format(x))).join(',\\,')+')';
 const bold=k=>'\\mathbf{'+scalar(k)+'}';
 const vector_symbol=k=>k==='n'?'\\hat{'+bold(k)+'}':bold(k);
 const component=name=>scalar(name[0])+(name.length>1?'_{'+name.slice(1)+'}':'');
-const inverse_angstrom='\\mathrm{\\mathring A}^{-1}';
+// Use one upright Å glyph. KaTeX otherwise stacks a separate ring above A
+// in native MathML, which raises the exponent and drops the baseline.
+const inverse_angstrom=String.raw`\mathrm{\char"00C5}^{-1}`;
+// In a text label, keep Å⁻¹ in the UI typeface and use its matching
+// superscript glyphs. Formulas above retain a mathematical exponent.
+const reciprocal_unit='<span class="reciprocal-unit">'+tex(String.raw`\text{\char"00C5\char"207B\char"00B9}`)+'</span>';
 const magnitude='\\lvert\\mathbf{Q}\\rvert';
 function math_name(name) {
   if (/^\([0-9 +−-]+\)$/.test(name)) return tex(quantity(name).replaceAll(' ','\\,'));
@@ -35,6 +40,9 @@ function math_title(name) {
       [...s.slice(1)].map(c=>'₀₁₂₃₄₅₆₇₈₉'.indexOf(c)).join('')+'}');
     return tex(s);
   }).join('');
+}
+function field_label(field) {
+  return math_coord(Model.field_tesla(field),'B')+' T';
 }
 function math_coord(v,key) {
   return tex((key?vector_symbol(key)+' = ':'')+tuple(v));

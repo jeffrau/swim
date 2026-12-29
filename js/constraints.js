@@ -249,7 +249,11 @@ function search(m,doublets) {
     bonds.push({a,b:a,shift:[0,0,0],tensor:t.anisotropy.map(row=>mul(row,2))});
   const args={dimension:m.cell.dimension,vectors:m.cell.vectors,sites:m.sites,
     spin_axes:m.spin_axes,bonds,tolerance:1e-11};
-  try { return recover_parent(m,args,doublets); }
+  // On an empty Bravais lattice a single origin represents the translation
+  // lattice. Use its metric and setting only. No physical orbit is added.
+  const empty=!m.sites.length;
+  if (empty) args.sites=[M.site(0,zero)];
+  else try { return recover_parent(m,args,doublets); }
   catch (error) {
     if (doublets) throw error;
     // Display axes, explicit zeros or a nonstandard choice of primitive
@@ -263,7 +267,8 @@ function search(m,doublets) {
       if (previous&&e.field==='sites') throw previous;
       throw e;
     }
-    const {group_number:number,orbits}=recovered,setting=placement(recovered);
+    const {group_number:number}=recovered,setting=placement(recovered);
+    const orbits=empty?[]:recovered.orbits;
     for (const orbit of orbits) for (const member of orbit.members)
       member.name=m.sites[member.index].name;
     try {

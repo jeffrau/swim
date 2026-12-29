@@ -31,8 +31,13 @@ function python_script(m,input,build=globalThis.swim_build) {
     'import numpy as np','import swim as sw','', 'name = '+py(m.name),
     'site_names = '+py(m.sites.map(s=>s.name)), ''];
   const comment=name=>lines.push('','# '+String(name??'Exchange').replace(/[\x00-\x1f\u2028\u2029]/g,' '));
-  const state=()=>lines.push('fields = '+rows(m.sites.map(s=>s.field)),
-    'order = '+rows(m.sites.map(s=>M.unit(s.order))));
+  const fields=target=>lines.push('# Laboratory field in tesla. Site frames supply the g tensor.',
+    'field_tesla = np.array('+rows(m.sites.map(s=>M.field_tesla(s.field)))+')',
+    target+' = '+M.tesla_to_mev+' * field_tesla  # mu_B B in meV');
+  function state() {
+    fields('fields');
+    lines.push('order = '+rows(m.sites.map(s=>M.unit(s.order))));
+  }
   function explicit_model() {
     lines.push('# Cartesian positions in model units. Frames map local spins to moments.',
       'vectors = '+rows(vectors),'positions = '+rows(m.sites.map(s=>M.cartesian(m.cell,s.position))),
@@ -202,9 +207,9 @@ function python_script(m,input,build=globalThis.swim_build) {
         'for i, j, shift, tensor in periodic.exchanges:',
         '    if np.any(shift[open_axes]):', '        continue',
         '    model.add_exchange(i, j, shift, tensor, reverse=False)');
-      lines.push('','# Independent fields and spin directions in magnetic site order.',
-        'model.fields = '+rows(m.sites.map(s=>s.field)),
-        'model.order = '+rows(m.sites.map(s=>M.unit(s.order))),'cell = model.cell');
+      lines.push('','# Independent fields and spin directions in magnetic site order.');
+      fields('model.fields');
+      lines.push('model.order = '+rows(m.sites.map(s=>M.unit(s.order))),'cell = model.cell');
     }
     if (!path) lines.push('vectors = cell.vectors','positions = cell.cartesian_positions');
   }
