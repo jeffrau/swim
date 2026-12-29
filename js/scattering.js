@@ -990,6 +990,23 @@ function integrate_window({plan:p,channels,x,y},lo,hi) {
     return out;
   });
 }
+// Count the sampled pixels, including zeros, before the display transform.
+// Interpolate between ranks as in NumPy's percentile. Never sort a result in place.
+function plane_colour_max(data,signed=false,other=null) {
+  const values=new Float64Array(data.length+(other?.length??0));
+  let n=0;
+  for (const map of [data,other]) if (map) {
+    for (const value of map) if (Number.isFinite(value)) values[n++]=signed?Math.abs(value):value;
+  }
+  if (!n) return 1;
+  values.subarray(0,n).sort();
+  const rank=.9*(n-1),i=Math.floor(rank),f=rank-i;
+  const high=values[i]*(1-f)+values[Math.ceil(rank)]*f;
+  // A sparse map (e.g. Bragg alone) can have a zero 90th percentile.
+  const top=high>0?high:values[n-1];
+  return top>0?Number(top.toPrecision(3)):1;
+}
+
 // Use one vote per momentum, so a narrow divergent mode cannot set the
 // brightness of the entire spectrum. Only the map uses these colour limits.
 function colour_limits(data,columns,signed=false,first=0,end=data.length/columns) {
@@ -1047,4 +1064,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={ion_key,active_factor,magnetic_weight,weight_measurement,static_plan,is_static,line_result,powder_integral,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};
+if (typeof module!=='undefined') module.exports={ion_key,active_factor,magnetic_weight,weight_measurement,static_plan,is_static,line_result,powder_integral,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits,plane_colour_max};

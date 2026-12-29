@@ -433,28 +433,42 @@ function measurePanel(summary,domain_error) {
   return html+precisionNote(model,p);
 }
 
+// Result channels are immutable. Keep only the scalar across redraws, without
+// retaining the sorted copy or keeping a closed comparison alive.
+const plane_maxima=new WeakMap();
+function plane_maximum(a,b,signed) {
+  const first=a.channels[contribution],second=b?.channels[contribution];
+  let cache=plane_maxima.get(first);
+  if (!cache) plane_maxima.set(first,cache=new WeakMap());
+  const key=second??first;
+  let entry=cache.get(key);
+  if (entry?.signed!==signed) {
+    entry={signed,high:plane_colour_max(first,signed,second)};
+    cache.set(key,entry);
+  }
+  return entry.high;
+}
 function current_limits(data=result) {
   const custom=limits[scale_key(data)];
   if (custom) return custom;
-  const a=auto_limits(data);
-  if (!Comparison.active||scale_units(result.plan)!==scale_units(Comparison.data.plan)) return a;
-  const b=auto_limits(data===result?Comparison.data:result);
-  if (!a||!b) return a||b||[0,1];
-  const high=Math.max(a[1],b[1]);
-  return [signed_scale()?-high:logarithmic?high*1e-4:0,high];
+  const shared=Comparison.active&&scale_units(result.plan)===scale_units(Comparison.data.plan);
+  const a=shared?result:data,b=shared?Comparison.data:null,signed=signed_scale();
+  const high=a.plan.kind==='plane'?plane_maximum(a,b,signed):
+    Math.max(spectrum_maximum(a,signed),b?spectrum_maximum(b,signed):0)||1;
+  const low=signed?-high:logarithmic?Number((high*1e-4).toPrecision(3)):0;
+  return [low,high];
 }
-function auto_limits(result) {
-  const {plan:p,x,channels}=result;
+function spectrum_maximum({plan:p,x,channels},signed) {
   const bin=v=>(v-p.lo)*p.nw/(p.hi-p.lo);
-  const first=p.kind==='plane'?0:Math.max(0,Math.floor(bin(energy_limits[0])));
-  const end=p.kind==='plane'?x.length:Math.min(p.nw,Math.ceil(bin(energy_limits[1])));
-  if (end<=first&&Comparison.active) return null;
-  const [lo,hi]=colour_limits(channels[contribution],x.length,signed_scale(),first,end);
-  return [logarithmic&&!signed_scale()?Number((hi*1e-4).toPrecision(3)):lo,hi];
+  const first=Math.max(0,Math.floor(bin(energy_limits[0])));
+  const end=Math.min(p.nw,Math.ceil(bin(energy_limits[1])));
+  return end<=first?0:colour_limits(channels[contribution],x.length,signed,first,end)[1];
 }
 function intensity_controls() {
   const signed=signed_scale();
-  const hint='Rescale from the 60th percentile of column peaks';
+  const hint=result.plan.kind==='plane'?
+    'Rescale from the 90th percentile of all '+(signed?'absolute ':'')+'pixel values':
+    'Rescale from the 60th percentile of column peaks';
   return '<div class="inline colour-tools">'+choose('palette',palette_options,signed?signed_palette:palette,'Colour scale')+
     '<div title="'+(signed?'Symmetric logarithmic scale for signed intensity':'Intensity scale')+'">'+
     switches('colour_scale',[['linear','Linear'],['log','Log']],logarithmic?'log':'linear')+'</div>'+

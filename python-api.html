@@ -8961,8 +8961,21 @@ scale in black. Select <strong>Cubehelix</strong> to reverse the direction. <str
 and <strong>Batlow (rev.)</strong> give two more choices. All four work offline.</p>
 <p>Signed maps such as <strong>TL</strong> and <strong>Re xy</strong> start with <strong>Blue–red</strong>.
 Swim remembers their colour scale separately. Edit the limits beside
-the colour bar or choose <strong>Auto</strong> to reset them. <strong>Log</strong> uses a
-symmetric logarithmic scale for signed data.</p>
+the colour bar or choose <strong>Auto</strong> to reset them.</p>
+<ul>
+<li><strong>Plane</strong> uses the 90th percentile of all sampled pixels, including
+zeros. For a shared scale in <strong>Compare</strong>, Swim pools the pixels
+from both planes. For signed maps it uses absolute values and sets
+symmetric limits about zero.</li>
+<li><strong>Path</strong> and <strong>Powder</strong> spectra use the 60th percentile of positive
+column peaks within the visible energy range.</li>
+</ul>
+<p>For planes, Swim interpolates between ranked pixels as in
+<code>np.percentile(values, 90)</code>. If the result is nonpositive, Swim uses
+the largest positive value, or 1 if there is none. It rounds the upper
+limit to three significant figures. <strong>Log</strong> keeps the same upper limit
+and spans four decades for positive intensity. Signed maps use a
+symmetric logarithmic scale.</p>
 <p><a href="#solver-export-a-plot">PDF and PNG plots</a>
 keep the current colours. The <a href="#api-python-scripts-from-the-website">Python script</a>
 uses Matplotlib's <code>cubehelix_r</code> for intensity maps and <code>RdBu_r</code> for
