@@ -191,7 +191,8 @@ const Domains=(()=>{
   // Preserve the measured laboratory Q when selecting another domain.
   function change_cell(plan,before,after) {
     if (!plan||match(before.cell.vectors,after.cell.vectors)) return plan;
-    const dual={vectors:M.reciprocal(before.cell)},next=M.clone(plan);
+    const planes=typeof module!=='undefined'?require('./plane.js'):Plane;
+    const dual={vectors:M.reciprocal(before.cell)},next=M.clone(planes.change_parent(before,after,plan));
     function convert(v) {
       const q=M.cartesian(dual,v);
       return after.cell.vectors.map(a=>{

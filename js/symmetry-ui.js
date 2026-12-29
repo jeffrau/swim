@@ -50,7 +50,10 @@ function constrain(k) {
   incompatible=null;
   if (k==='cancel') return render();
   if (k==='free') {
-    if (model.symmetry) return replace(S.detach(model,true));
+    if (model.symmetry) {
+      const next=S.detach(model,true);
+      return replace(next,false,Plane.change_parent(model,next,plan));
+    }
     return render();
   }
   if (model.symmetry) return;

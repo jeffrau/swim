@@ -190,7 +190,7 @@ function remapPlan(plan,rows,copy) {
   next.path=plan.path.map(([title,...h])=>[title,...q(h)]);
   delete next.boundary_paths;
   delete next.boundary_planes;
-  if (plan.plane.basis!=='cartesian')
+  if ((plan.plane.basis??'primitive')==='primitive')
     for(const key of ['origin','u','v']) next.plane[key]=q(plan.plane[key]);
   if (copy&&next.domains?.mode==='symmetry') {
     const D=typeof module!=='undefined'?require('./domains.js'):Domains;

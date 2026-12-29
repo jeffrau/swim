@@ -2,15 +2,34 @@
 const Plane=(()=>{
   const M=typeof module!=='undefined'?require('./model.js'):Model;
   const {dot,mul,unit,norm,cross,cartesian,reciprocal}=M;
+  // Plane coordinates include the transverse component even in a slab.
+  // Sampling in the periodic subspace happens later, inside sampler().
+  function frame(m,basis) {
+    M.ensure(basis!=='conventional'||m.symmetry,'Conventional HKL requires a space or layer group.');
+    const C=typeof module!=='undefined'?require('./coordinates.js'):Coordinates;
+    return C.reciprocal(m,basis);
+  }
   function convert(m,p,basis) {
-    if ((p.basis??'primitive')===basis) return p;
-    const scale=2*Math.PI/m.units,dual={vectors:reciprocal(m.cell)};
+    const source=p.basis??'primitive';
+    if (source===basis) return p;
+    const from=frame(m,source),to=frame(m,basis);
     function transform(x) {
-      const v=basis==='cartesian'?mul(cartesian(dual,x),scale):m.cell.vectors.map(a=>dot(a,x)/scale);
-      const eps=norm(v)*1e-14;
+      const v=to.show(from.read(x)),eps=norm(v)*1e-14;
       return v.map(t=>Math.abs(t)<eps?0:t);
     }
     return {...p,basis,origin:transform(p.origin),u:transform(p.u),v:transform(p.v)};
+  }
+  // The parent frame can disappear on detach, or rotate with a domain.
+  // Transfer the active plane and all saved slab cuts through laboratory Q.
+  function change_parent(before,after,plan) {
+    if (![plan.plane,...Object.values(plan.boundary_planes??{})].some(p=>p?.basis==='conventional')) return plan;
+    const next=M.clone(plan);
+    for (const p of [next.plane,...Object.values(next.boundary_planes??{})]) {
+      if (p?.basis!=='conventional') continue;
+      const lab=convert(before,p,'cartesian');
+      Object.assign(p,convert(after,lab,after.symmetry?'conventional':'primitive'));
+    }
+    return next;
   }
   function point(p,x,y) {
     return p.origin.map((q,i)=>q+x*p.u[i]+y*p.v[i]);
@@ -170,11 +189,13 @@ const Plane=(()=>{
   // The largest minor gives a nonsingular pair even for vertical planes.
   function axes(m,p,basis) {
     const a=convert(m,p,basis),cart=basis==='cartesian',normal=unit(cross(a.u,a.v));
-    const omitted=normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
+    // For ties in a conventional HHL plane, prefer H and L to K and L.
+    const magnitude=normal.map(Math.abs),largest=Math.max(...magnitude);
+    const omitted=basis==='conventional'?magnitude.findLastIndex(x=>largest-x<1e-12):magnitude.indexOf(largest);
     const active=M.periodic_axes(m.cell);
     // The omitted HKL component can be large for a thick, oblique slab.
     // Keep the same two axes as the path for an in-plane scan.
-    const slab_axes=!cart && m.cell.open && active.length===2 &&
+    const slab_axes=basis==='primitive' && m.cell.open && active.length===2 &&
       Math.abs(normal[m.cell.open.indexOf(true)])>1e-10;
     const pair=slab_axes?active:[0,1,2].filter(k=>k!==omitted);
     let directions=pair.map(i=>M.identity[i]);
@@ -196,6 +217,6 @@ const Plane=(()=>{
     }
     return {plane:a,labels,corners,inverse};
   }
-  return {convert,point,slab,bisectors,nearest_node,sampler,pixel_lookup,axes,zone_edges};
+  return {frame,convert,change_parent,point,slab,bisectors,nearest_node,sampler,pixel_lookup,axes,zone_edges};
 })();
 if (typeof module!=='undefined') module.exports=Plane;

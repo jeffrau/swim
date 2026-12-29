@@ -935,6 +935,12 @@ main.plane-results {display:block;overflow:auto}
 .plane-results .run-meta>span {white-space:normal}
 #plot-tools.plane-tools {display:flex;flex-wrap:wrap;gap:8px 14px}
 .plane-tools .colour-tools {margin-left:auto}
+.plane-tools>.switch:has([data-act="plane_view:conventional"]) {max-width:100%}
+@container (max-width:550px) {
+  .plane-tools>.switch:has([data-act="plane_view:conventional"]) {order:1;flex-basis:100%}
+  .plane-tools:has([data-act="plane_view:conventional"]) #export-plot {order:0}
+  .plane-tools>.switch:has([data-act="plane_view:conventional"]) button {font-size:13px;padding-inline:2px}
+}
 .plane-tools #export-plot {margin-left:0}
 @container (max-width:960px) {
   #plane-body {display:block;flex:none;min-height:0}
@@ -3227,11 +3233,13 @@ numbers or individual contributions without a new calculation, export CSV.</p>
 </tr>
 </tbody>
 </table>
-<p>For a plane, the script stores <code>origin</code>, <code>u</code> and <code>v</code> in Cartesian Å⁻¹.
-The momentum at <code>intensity[j, i]</code> is <code>origin + x[i]*u + y[j]*v</code>.
-Switching the <a href="#solver-momentum-planes-on-the-website">plane view</a>
-between Cartesian and HKL changes the map and the CSV coordinates.
-The Python arrays keep the same sampling order.</p>
+<p>For a plane, the script stores <code>origin</code>, <code>u</code> and <code>v</code> in Cartesian Å⁻¹,
+even when you entered the plane in <strong>Conventional</strong> HKL. The momentum
+at <code>intensity[j, i]</code> is <code>origin + x[i]*u + y[j]*v</code>. Switching the
+<a href="#solver-momentum-planes-on-the-website">plane view</a> changes the
+axes, cursor and CSV coordinates. The Python arrays keep the same
+sampling order. To compare the momentum components directly, export
+the CSV in <strong>Cartesian</strong>.</p>
 <p>See <a href="#api-match-a-static-website-result">matching a static website result</a>
 for Bragg peaks, tensor components and sampling.</p>
 <p>For <strong>Symmetry</strong> models, the script creates a crystal with <code>sw.space_group</code>
@@ -6060,6 +6068,16 @@ labels the same physical momentum. The three spatial domains come
 from the prepared order. They are distinct from the four translations
 of its magnetic cell. See <a href="#api-magnetic-supercells">magnetic supercells</a>
 for explicit transforms and multiple wavevectors.</p>
+<p>To reproduce the <a href="#solver-momentum-planes-on-the-website">website's (H, K, 1) plane</a>,
+use <code>"hk0"</code> for the two cubic directions and set the origin at (001).
+The 13 × 13 samples fall on the 12³ magnetic grid.</p>
+<pre><code class="language-python"><span class="n">hk</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">plane</span><span class="p">(</span><span class="s2">"hk0"</span><span class="p">,</span> <span class="na">origin</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="na">u_range</span><span class="o">=</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">13</span><span class="p">),</span> <span class="na">v_range</span><span class="o">=</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">13</span><span class="p">))</span>
+<span class="n">plane</span> <span class="o">=</span> <span class="n">ir</span><span class="o">.</span><span class="nf">static_structure_factor</span><span class="p">(</span><span class="n">hk</span><span class="p">,</span> <span class="na">include_bragg</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="nf">intensity</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">plane</span><span class="p">[</span><span class="mi">6</span><span class="p">,</span><span class="w"> </span><span class="mi">6</span><span class="p">]</span><span class="si">:</span><span class="s2">.6f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>  <span class="c1"># 6.911683 μB² per magnetic cell</span>
+</code></pre>
+<p>Here <code>plane[i, j]</code> runs over H first and K second. The website's
+<a href="#api-python-scripts-from-the-website">exported script</a> uses
+<code>intensity[j, i]</code> for the same point.</p>
 <h3 id="symmetry-recover-the-cubic-parent">Recover the cubic parent</h3>
 <p>Suppose you have only the four-site magnetic model. Use <code>recover</code>
 to find the smallest repeating chemical cell and inspect its bonds.</p>
@@ -7925,18 +7943,63 @@ controls.</p>
 −2π/ℓ to +2π/ℓ in Å⁻¹, where ℓ is the length of one model unit in Å.
 Saved inputs, examples with their own planes and cuts through a slab
 keep their chosen geometry.</p>
-<p><strong>Results</strong> opens in <strong>Cartesian</strong> even for a plane entered in <strong>HKL</strong>.
-Use the switch above the map to change coordinates without recalculating.
-Cartesian preserves distances and angles. For a tilted plane, the labels
-give the two orthogonal directions in the plane. HKL shows the pair of
-indices with the largest projected area. Hover over a pixel for its full Q.</p>
-<p>The run header shows the calculation settings. <strong>Site averages</strong> and
-<strong>Plane coordinates</strong> appear below the map on narrow screens.
-<strong>Export → Plane CSV</strong> writes all three components in the current view,
-either Qx, Qy, Qz in Å⁻¹ or h, k, l. For an inelastic plane,
-<code>lo_meV</code> and <code>hi_meV</code> give the integration limits. The
-<a href="#api-python-scripts-from-the-website">Python script</a> keeps the
-original sampling order.</p>
+<p>The <strong>Plane coordinates</strong> panel offers the same choices as
+<a href="#solver-ordering-vectors-and-waypoints">waypoints</a>. <strong>Primitive</strong> or
+<strong>Supercell</strong> uses the current cell. <strong>Conventional</strong> uses the parent
+space or layer group's HKL. <strong>Cartesian</strong> uses laboratory Q in Å⁻¹.
+Changing the basis converts the origin O and both directions u and v.
+The sampled momenta Q = O + s u + t v stay the same.</p>
+<p>To set new directions, choose a shortcut. In <strong>Conventional</strong>, <strong>HK</strong>,
+<strong>HL</strong> and <strong>KL</strong> set u and v to unit steps along the named parent
+axes and keep the origin. Try the cubic (H, K, 1) plane in
+<a href="#solver-compare-notebook-07">K₂IrCl₆</a>.</p>
+<ol>
+<li>Choose <strong>Equal-time structure factor</strong> and <strong>Plane</strong>. Keep the
+single Z domain, <strong>Moments</strong>, <strong>Transverse to Q</strong> and Bragg peaks excluded.</li>
+<li>Select <strong>Conventional</strong> and click <strong>HK</strong>. Set O to <code>[0 0 1]</code>.</li>
+<li>Set the range from −1 to 1 and <strong>Pixels per axis</strong> to 13. All 169
+points fall on the preset 12³ grid. Run the calculation. The centre
+(001) gives <strong>6.911683 μB²</strong> per magnetic cell, as in the
+<a href="#symmetry-type-iii-order-on-the-fcc-lattice">Python example</a>.</li>
+</ol>
+<p>If you chose <strong>Conventional</strong> at setup, the map opens in that basis.
+Otherwise it opens in <strong>Cartesian</strong>. In <strong>Results</strong>, use the switch
+above the map to change coordinates without recalculating. For a tilted
+cut, <strong>Cartesian</strong> preserves distances and angles. <strong>Conventional</strong>
+shows the pair of indices with the largest
+projected area. On narrow screens, <strong>Site averages</strong> and <strong>Plane
+coordinates</strong> appear below the map.</p>
+<p>Hover over a pixel to read its full Q in the selected basis. With
+<strong>Grid cells</strong>, an off-grid pixel also shows the nearest solver point
+as <strong>Grid</strong> in that basis. The solver grid always follows the current
+cell's reciprocal vectors.</p>
+<p><strong>Export → Plane CSV</strong> writes the displayed coordinates in the first
+three columns. For an inelastic plane, <code>lo_meV</code> and <code>hi_meV</code> give the
+integration limits.</p>
+<table>
+<thead>
+<tr>
+<th>View</th>
+<th>CSV columns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Primitive</strong> or <strong>Supercell</strong></td>
+<td><code>h,k,l</code></td>
+</tr>
+<tr>
+<td><strong>Conventional</strong></td>
+<td><code>H_conventional,K_conventional,L_conventional</code></td>
+</tr>
+<tr>
+<td><strong>Cartesian</strong></td>
+<td><code>Qx_A^-1,Qy_A^-1,Qz_A^-1</code></td>
+</tr>
+</tbody>
+</table>
+<p>The <a href="#api-python-scripts-from-the-website">Python script</a> keeps
+the original sampling order and evaluates the plane in Cartesian coordinates.</p>
 <h3 id="solver-colour-scales-and-exports">Colour scales and exports</h3>
 <p>Try <strong>Examples → Spin-wave models → Triangular Heisenberg</strong> with its
 120° order. Choose <strong>Equal-time structure factor</strong> and <strong>Plane</strong>, then
@@ -7976,7 +8039,7 @@ once to update all its images. <strong>Magnetic cell</strong> shows the enlarged
 translations. In <strong>Sites</strong> you can change each copy's spin direction
 and local field independently. To break the parent constraints on the
 bonds, switch to <strong>Unconstrained</strong>.</p>
-<p>Paths and HKL planes keep their physical momenta. The solver grid length
+<p>Paths and planes keep their physical momenta. The solver grid length
 stays the same. Review the domain populations if the orbit changes.
 <strong>Undo</strong> restores the original model and plan.</p>
 <p>For a triangular antiferromagnet, open <strong>Examples → Spin-wave models →

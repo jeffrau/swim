@@ -4,7 +4,6 @@ let energy_limits=null,signed_palette='diverging',zone_geometry=null;
 const palette_options=[...Object.keys(palettes).map(k=>[k,titleCase(k).replace(/_r$/, ' (rev.)')]),['ember','Ember'],
   ['sea','Ocean'],['gray','Greyscale'],['diverging','Blue–red']];
 let limits={},logarithmic=false,plane_view='cartesian',show_zones=true;
-const plane_bases=[['primitive',tex('HKL')],['cartesian','Cartesian']];
 const contribution_names=['Total','TT','LL','TL','Connected','Bragg'];
 const observables={dynamic:'Inelastic spectrum',equal_time:'Equal-time structure factor',susceptibility:'Static susceptibility'};
 const components={perpendicular:'Transverse to Q',trace:'Trace',xx:'xx',yy:'yy',zz:'zz',
@@ -221,6 +220,7 @@ function grid_note(m,p) {
 }
 function plane_panel(p,summary) {
   const a=p.plane,cart=a.basis==='cartesian',cells=a.sampling==='cells';
+  const frame=Plane.frame(model,a.basis);
   const slab=model.cell.open&&Model.periodic_axes(model.cell).length===2;
   const axes=cart?['XY','XZ','YZ']:['HK','HL','KL'];
   const unit=cart?'Å⁻¹':'r.l.u.';
@@ -233,16 +233,15 @@ function plane_panel(p,summary) {
       (match&&match!==a.n?btn('plane_match:'+match,'Match grid · '+match,'small','title="Use the finest uniform spacing with every pixel on the grid"'):'')+'</div></div>';
   }
   return block('Plane coordinates',
-    switches('plane_basis',[['primitive','<span>'+tex('HKL')+' (r.l.u.)</span>'],
-      ['cartesian','<span>Cartesian ('+reciprocal_unit+')</span>']],a.basis)+
+    momentum_switch('plane_basis',model,frame)+
     '<div class="row"><span>'+tex('\\mathbf{Q} = \\mathbf{O} + s\\,\\mathbf{u} + t\\,\\mathbf{v}')+'</span><div class="inline">'+presets+'</div></div>'+
-    axisLabels(cart?['Qx','Qy','Qz']:'hkl')+['origin','u','v'].map((k,i)=>vector('plane.'+k,a[k],['O','u','v'][i])).join('')+
+    axisLabels(momentum_headers(frame,'Q'))+['origin','u','v'].map((k,i)=>vector('plane.'+k,a[k],['O','u','v'][i])).join('')+
     rangeFields('s, t ('+unit+')','plane.min','plane.max',a.min,a.max,tex('s,t')+' ('+(cart?reciprocal_unit:unit)+')'),
     slab?btn('plane_axes:slab','Slab plane','small','title="Centre the cut on Γ in the plane of the two periodic translations"'):'')+
     block('Sampling',switches('plane_sampling',[['cells','Grid cells'],['linear','Linear interpolation']],a.sampling)+
     grid_controls(model,p)+
     field('Pixels per axis',num('plane.n',a.n,'Pixels per axis'))+counts+
-    (Model.periodic_axes(model.cell).length?'<p class="hint">Grid spacing is '+tex(periodic_lengths(model,p).map(n=>'1/'+n).join('\\times '))+
+    (Model.periodic_axes(model.cell).length?'<p class="hint">Grid spacing in the current cell is '+tex(periodic_lengths(model,p).map(n=>'1/'+n).join('\\times '))+
     ' r.l.u. More pixels '+(cells?'trace cell boundaries more finely.':'sample the same interpolated response.')+'</p>':'')+grid_note(model,p));
 }
 function measurePanel(summary,domain_error) {
@@ -642,7 +641,7 @@ function show_result(snapshot) {
   Comparison.end();
   if (workspace==='results') pending.clear();
   result=snapshot;contribution=0;limits={};logarithmic=false;
-  plane_view='cartesian';
+  plane_view=snapshot?.plan.plane?.basis==='conventional'&&snapshot.model.symmetry?'conventional':'cartesian';
   Cut.reset(result);
   energy_limits=full_window();
   clear_probe();
@@ -693,7 +692,7 @@ function results_layout(data) {
 }
 function plane_coordinates(plane) {
   const cart=plane_view==='cartesian';
-  const axes=cart?['Qx','Qy','Qz']:['H','K','L'];
+  const axes=momentum_headers(plane,'Q');
   const rows=['origin','u','v'].map((key,i)=>'<tr><th scope="row">'+tex(bold('Ouv'[i]))+'</th>'+
     plane[key].map(x=>'<td>'+tex(quantity(fmt(x)))+'</td>').join('')+'</tr>').join('');
   return block('Coordinates <small>('+(cart?reciprocal_unit:'r.l.u.')+')</small>',
@@ -782,8 +781,10 @@ function showCalculation() {
     const stale=JSON.stringify([model,{...plan,path_basis:undefined}])!==
       JSON.stringify([result.model,{...p,path_basis:undefined}]);
 
-    const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
     const second=Comparison.data;
+    const bases=p.kind==='plane'&&momentum_bases(result.model,Plane.frame(result.model,'primitive').current,second?.model);
+    if (bases&&!bases.some(([key])=>key===plane_view)) plane_view='cartesian';
+    const plane=bases?Plane.convert(result.model,p.plane,plane_view):null;
     const parts=contribution_names.slice(0,Math.min(result.channels.length,second?.channels.length??Infinity));
     const linear=p.linear||second?.plan.linear;
     const choices=parts.flatMap((name,i)=>linear&&i>0&&i<4?[]:[[String(i),name]]);
@@ -801,7 +802,7 @@ function showCalculation() {
       '<input type="checkbox" id="show-continuum" aria-label="Two-magnon continuum" '+(Cut.continuum?'checked':'')+'> Continuum</label>'+
       (result.onsets||second?.onsets?'<label class="inline overlay-choice" title="Dashed thresholds for individual band pairs" '+(Cut.continuum?'':'hidden')+'>'+
         '<input type="checkbox" id="show-onsets" '+(Cut.onsets?'checked':'')+'> Onsets</label>':'')+'</div>':'';
-    patch($('plot-tools'),selector+overlay+(plane?switches('plane_view',plane_bases,plane_view):'')+
+    patch($('plot-tools'),selector+overlay+(plane?switches('plane_view',bases,plane_view):'')+
       (line_result(p)?'':intensity_controls())+'<button id="export-plot" aria-label="Export" popovertarget="exports-menu">'+icon('save')+'<span>Export</span>'+icon('down')+'</button>');
     chart.setAttribute('aria-label',contribution_names[contribution]+' · '+geometries[p.kind]);
     if (second) {
@@ -878,7 +879,7 @@ function saveCSV(result) {
   const {x,y,channels,plan:p,points}=result;
   const chunks=[];
   const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
-  const columns=plane_view==='cartesian'?'Qx_A^-1,Qy_A^-1,Qz_A^-1':'h,k,l';
+  const columns=plane&&Plane.frame(result.model,plane_view).columns;
   const frame=p.kind==='path'?result_frame(result):null;
   const momenta=frame&&Array.from(points,(q,i)=>[...frame.show(Model.grid_rlu(q,p.L)),x[i]]);
   const rows=[(frame?frame.columns+',distance_A^-1':plane?columns:'Q_A^-1')+
@@ -1020,6 +1021,7 @@ function draw_plane(view,planning) {
   const m=planning?model:result.model,p=planning?plan:result.plan;
   const basis=planning?p.plane.basis:plane_view;
   const {plane,labels,corners,inverse}=Plane.axes(m,p.plane,basis);
+  const frame=Plane.frame(m,basis);
   const {min,max,n}=plane;
   const [x0,y0]=[0,1].map(k=>Math.min(...corners.map(q=>q[k])));
   const [x1,y1]=[0,1].map(k=>Math.max(...corners.map(q=>q[k])));
@@ -1125,7 +1127,7 @@ function draw_plane(view,planning) {
       if (sampler.nearest) {
         const node=sampler.nearest(grid);
         const phase=sampler.vector(x,y,node);
-        const at=basis==='cartesian'?mul(phase,1/m.units):m.cell.vectors.map(a=>dot(a,phase)/(2*Math.PI));
+        const at=frame.show(m.cell.vectors.map(a=>dot(a,phase)/(2*Math.PI)));
         note='\nGrid '+math_coord(at.map(v=>Math.abs(v)<1e-12?0:v));
       } else note=' · interpolated';
     }

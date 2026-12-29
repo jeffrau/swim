@@ -335,11 +335,15 @@ function momentum_headers(frame,symbol) {
   return [...(frame.basis==='conventional'?'HKL':'hkl')];
 }
 const momentum_units=frame=>frame.basis==='cartesian'?reciprocal_unit:'r.l.u.';
-function momentum_switch(action,m,frame) {
-  const items=[['primitive',frame.current]];
-  if (m.symmetry) items.push(['conventional','Conventional']);
+function momentum_bases(m,current,other) {
+  const mixed=other&&!!m.symmetry?.supercells!==!!other.symmetry?.supercells;
+  const items=[['primitive',mixed?'Cell':current]];
+  if (m.symmetry&&(!other||other.symmetry)) items.push(['conventional','Conventional']);
   items.push(['cartesian','<span>Cartesian ('+reciprocal_unit+')</span>']);
-  return '<div class="momentum-switch">'+switches(action,items,frame.basis)+'</div>';
+  return items;
+}
+function momentum_switch(action,m,frame) {
+  return '<div class="momentum-switch">'+switches(action,momentum_bases(m,frame.current),frame.basis)+'</div>';
 }
 function edit_momentum(frame,q,values,offset) {
   const display=frame.show(q);
@@ -1323,6 +1327,8 @@ function readProject(json) {
   if (data.version===2) data.model.spin=data.plan.spin;
   const model=data.model?.symmetry?Symmetry.rebuild(data.model):Model.validate(data.model);
   let plan=validatePlan(data.plan,model.cell.dimension);
+  ensure(model.symmetry||![plan.plane,...Object.values(plan.boundary_planes??{})].some(a=>a.basis==='conventional'),
+    'Conventional HKL requires a space or layer group.');
   if (plan.kind==='path' && !Model.periodic_axes(model.cell).length)
     plan=boundary_plan({...model.cell,open:undefined},model.cell,plan);
   return {model,plan};

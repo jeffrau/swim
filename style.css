@@ -834,6 +834,12 @@ main.plane-results {display:block;overflow:auto}
 .plane-results .run-meta>span {white-space:normal}
 #plot-tools.plane-tools {display:flex;flex-wrap:wrap;gap:8px 14px}
 .plane-tools .colour-tools {margin-left:auto}
+.plane-tools>.switch:has([data-act="plane_view:conventional"]) {max-width:100%}
+@container (max-width:550px) {
+  .plane-tools>.switch:has([data-act="plane_view:conventional"]) {order:1;flex-basis:100%}
+  .plane-tools:has([data-act="plane_view:conventional"]) #export-plot {order:0}
+  .plane-tools>.switch:has([data-act="plane_view:conventional"]) button {font-size:13px;padding-inline:2px}
+}
 .plane-tools #export-plot {margin-left:0}
 @container (max-width:960px) {
   #plane-body {display:block;flex:none;min-height:0}

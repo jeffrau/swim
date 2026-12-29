@@ -171,7 +171,7 @@ function validatePlan(p,dimension) {
   for (const plane of [p.plane,...Object.values(p.boundary_planes??{})]) {
     plane.basis??='primitive';
     plane.sampling??='linear';
-    ensure(['primitive','cartesian'].includes(plane.basis),'Choose HKL or Cartesian coordinates.');
+    ensure(['primitive','conventional','cartesian'].includes(plane.basis),'Choose a reciprocal coordinate system for the plane.');
     ensure(['cells','linear'].includes(plane.sampling),'Choose grid cells or linear interpolation.');
     const {origin,u,v,min,max,n}=plane;
     ensure([origin,u,v].every(triple) && norm(cross(u,v))>1e-12*norm(u)*norm(v),'Choose independent plane directions.');
