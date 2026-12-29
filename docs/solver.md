@@ -1445,11 +1445,30 @@ is `[0 0.650231… 0]` Å⁻¹ for the cubic lattice constant of 9.663 Å.
 Swim stores wavevectors in the current cell's reciprocal basis.
 Switching coordinates preserves the physical momenta, grid and exact
 path samples. In **Results**, use **Path coordinates** to change the
-waypoint labels, linked cut readout and first three columns of the CSV
+waypoint labels, linked cut readout and momentum columns of the CSV
 without rerunning the calculation. The path distance stays in Å⁻¹. The
 [Python export](python.md#python-scripts-from-the-website) specifies
 its own frame. [Planes](#momentum-planes-on-the-website) have separate
 controls.
+
+### Edit a momentum path
+
+Under **Waypoints**, drag a row by its handle or use the up and down
+arrows. To skip the line between two points, choose **Add break**. This
+adds a row at the end of the list. Move it between the points you want
+to separate. Each segment needs at least two waypoints.
+
+For example, open [K₂IrCl₆](#compare-notebook-07) and move a break
+between the first (000) and (010). Keep the remaining waypoints, the
+Z domain and the 12³ grid. The first segment runs from (001) to (000)
+and contains 13 samples. The second starts at (010) and contains 25.
+
+Swim skips the jump from (000) to (010) when adding up the distance.
+Both endpoints appear at 0.650231 Å⁻¹ with their own intensities.
+For paths with breaks, the CSV adds a `segment` column after
+`distance_A^-1`. Here (000) belongs to segment 1 and (010) to segment 2.
+The [Python export](python.md#python-scripts-from-the-website) keeps
+both samples as well.
 
 ### Momentum planes on the website
 
@@ -1657,16 +1676,24 @@ Choose **Inelastic spectrum** or **Equal-time structure factor**, then
 **Nonlinear** under **Spin waves**. For eligible models, the
 **Self-consistency** switch appears directly below. It starts at **Off**
 except in the [K₂IrCl₆ example](#compare-notebook-07).
-Select **Quartic** to reveal the four controls. Switching to **Linear**
-turns iteration off again. Paths, planes and powder averages all support
-iteration at zero and positive temperature.
+Select **Quartic** and open **Iteration settings → Solver**. Choose
+**Linear mixing** (default), **Anderson** or **Broyden**. Linear mixing
+is an update rule for the nonlinear calculation. Switching **Spin waves**
+to **Linear** turns iteration off. Paths, planes and powder averages
+support quartic iteration at zero and positive temperature.
 
 | Website control | Default | [Python `solver` key](python.md#quartic-self-consistency) |
 | --- | --- | --- |
+| Solver | Linear mixing | `quartic_solver` |
 | Max iterations | 1000 | `quartic_max_iter` |
 | Initial shift μ | 0 meV | `initial_shift` |
 | Mixing | 0.5 | `mixing` |
 | Tolerance | 10⁻⁸ meV | `quartic_tol` |
+
+Swim saves the selected method with the project and shows it in
+**History**. Older projects use linear mixing. Changing methods starts
+a fresh solve. Compare the converged energies too, since the same
+equations can have several solutions.
 
 The shift initializes the iteration and drops out of the converged
 equations. K₂IrCl₆ starts with **Quartic** enabled and a 0.1 meV initial shift.
@@ -1690,6 +1717,13 @@ you select Quartic. **Run** keeps the spin directions fixed. In
 **Results**, expand the convergence summary or choose **Export →
 Convergence CSV** for the residual at each iteration.
 
+The iteration count includes every completed grid solve, even when
+Anderson or Broyden rejects the result because the residual grew.
+An invalid trial caught before diagonalization adds no iteration.
+For a Python run, [`calc.convergence()`](python.md#quartic-self-consistency)
+also reports `rejected`, `backtracks` and `restarts`. Restarting the
+accelerator leaves the residual record intact.
+
 On an inelastic momentum path, select **Dressed bands** (black dashed lines),
 **Linear spin-wave bands** (solid blue lines) or both. The first shows
 the converged energies. The second shows the original harmonic energies
@@ -1712,7 +1746,7 @@ Each open page keeps the most recent converged solution in memory.
   projection, energy window, bins, broadening or worker count.
 - Swim solves again if you change the model, including moment frames,
   fields or spin directions. The spin length S, effective grid,
-  temperature, pinning and [four quartic controls](#quartic-iteration-on-the-website)
+  temperature, pinning, solver method and [iteration settings](#quartic-iteration-on-the-website)
   must also match. Each open direction counts as one grid point.
 
 Before reuse, Swim checks that the quadratic Hamiltonian is positive
@@ -1892,6 +1926,10 @@ added need a new calculation to include those bands.
   (.py)**. **Save → Python script (.py)** uses the current draft. See
   [which build the script records](python.md#python-scripts-from-the-website).
 
+**Clear all** removes every saved run, including runs hidden by a search.
+To restore them, choose **Undo** before closing **History**. The current
+plot stays in memory and your draft stays intact.
+
 History lives in IndexedDB for this site and browser profile. It does
 not sync across devices. Clearing site data or browser eviction can
 remove runs. If the storage quota is full, export the open result or
@@ -2024,7 +2062,7 @@ const chain = [
 const solver = new swim.solver({
   custom: chain, grid: 6, spin: .5, temperature: .5,
   lo: -2, hi: 4, nw: 48, delta: .125,
-  self_consistent: "quartic", mu: 0, mixing: .5,
+  self_consistent: "quartic", quartic_solver: "mixing", mu: 0, mixing: .5,
   mf_iter: 1000, mf_tol: 1e-8, pinning: 0,
   on_iteration: (i, residual) => console.log(i, residual)
 });
@@ -2036,9 +2074,11 @@ try {
 }
 ```
 
-The first request starts the iteration. The optional `on_iteration`
-callback receives the one-based iteration number and the largest
-absolute residual matrix element in energy units before mixing. The
+The first request starts the iteration. The default `quartic_solver` is
+`"mixing"`. For accelerated updates choose `"anderson"` or `"broyden"`.
+The optional `on_iteration` callback receives the one-based iteration
+number and the largest absolute residual matrix element in energy units
+before mixing or extrapolation. The
 worker stops when the residual is at most `mf_tol`. A failed solve
 rejects the request. Subsequent points on a converged worker reuse
 the same grid. The returned `energies` are the converged bands.

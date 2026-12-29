@@ -2168,15 +2168,23 @@ reproduces **Total** even if you display one **Contribution** in Results.
 
 For a map `intensity` has shape `(len(y), len(x))`. Integrated powder
 scans, static paths and static powder scans give a one-dimensional
-curve with no `y` array. Use
-`plt.plot(spectrum.x, spectrum.intensity)` for those. To read the existing
-numbers or individual contributions without a new calculation, export CSV.
+curve with no `y` array. Use `plt.plot(spectrum.x, spectrum.intensity)`
+for a continuous curve. To read the existing numbers or individual
+contributions without a new calculation, export CSV.
 
 | Measurement | `x` | `y` |
 | --- | --- | --- |
 | Path | Distance along the path in Å⁻¹ | Energy in meV for inelastic spectra only |
 | Plane | Coordinate along u | Coordinate along v for all observables |
 | Powder | Momentum magnitude in Å⁻¹ | Energy in meV only for **Output → Spectrum** |
+
+For a [path with breaks](solver.md#edit-a-momentum-path), the script
+uses one `sw.calculation` for all segments. At a break, consecutive
+entries of `x` share a distance but can represent different momenta.
+The script and CSV both number segments from 1. To extract the second
+segment, set `keep = spectrum.segment == 2` and use `spectrum.x[keep]`
+and `spectrum.intensity[..., keep]`. Plot static curves one segment at
+a time so the line skips the jump.
 
 For a plane, the script stores `origin`, `u` and `v` in Cartesian Å⁻¹,
 even when you entered the plane in **Conventional** HKL. The momentum
@@ -2222,6 +2230,10 @@ and rerun the construction.
 The script preserves the order, grid, temperature, pinning,
 linear or nonlinear treatment, quartic iteration settings and active
 domain populations. Python chooses the backend and thread count.
+Choosing **Anderson** or **Broyden** under
+[**Iteration settings → Solver**](solver.md#quartic-iteration-on-the-website)
+sets `quartic_solver="anderson"` or `quartic_solver="broyden"` in the
+`solver` dictionary. **Linear mixing** uses Python's default.
 Project files and Python scripts omit the converged quartic solution.
 The script solves the equations in Python even when the website
 [reused an earlier solution](solver.md#reuse-a-quartic-solution).
@@ -2238,9 +2250,10 @@ For inelastic spectra, the script also matches these sampling choices.
   crystal's conventional `hkl` coordinates, including ordering vectors
   and waypoints. Other paths use `primitive` coordinates. Check `frame`
   in `sw.path` when comparing the script with a CSV in another basis.
-  The script keeps one copy of each junction and uses the laboratory x direction for
-  neutron projection at zero momentum. Domain averages use the same
-  [symmetry checks](#domains) as other paths.
+  The script uses a separate `sw.path` for each continuous segment,
+  keeps one copy of each junction within it and uses the laboratory x
+  direction for neutron projection at zero momentum. Domain averages
+  use the same [symmetry checks](#domains) as other paths.
 - **Planes and powder.** The script calls `calc.run` with `sw.point` and
   `keep="sites"` at each distinct grid node. It applies the browser's
   momentum sampling, phases and projection to the site tensors.
@@ -2289,8 +2302,9 @@ Both Python static calls require exact grid points. The exported
 script handles the website's sampling for you.
 
 - **Path.** The script converts magnetic primitive waypoints to Cartesian
-  Q and visits each junction once. A direct `sw.path` call visits each
-  interior waypoint twice and uses each segment's direction at Q = 0.
+  Q and visits each junction once within a segment. A direct `sw.path`
+  call visits each interior waypoint twice and uses each segment's
+  direction at Q = 0.
 - **Plane and powder.** The script requests unphased blocks with
   `sites=True` at the required grid points. It then applies basis phases,
   domain rotations and projection for each sample. Powder averages use
