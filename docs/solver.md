@@ -1588,7 +1588,19 @@ The **Plane coordinates** panel offers the same choices as
 **Supercell** uses the current cell. **Conventional** uses the parent
 space or layer group's HKL. **Cartesian** uses laboratory Q in Å⁻¹ or nm⁻¹.
 Changing the basis converts the origin O and both directions u and v.
-The sampled momenta Q = O + s u + t v stay the same.
+The sampled momenta **Q = O + H u + K v** stay the same. H and K
+measure steps along u and v, which can point in any two independent
+directions.
+
+**Ranges → Linked** uses the H limits for both directions. This is
+the default for new planes and for older projects. Choose **Separate**
+to start K at the same limits and then edit either range. Switching
+back to **Linked** uses H for both again.
+
+**Pixels per axis** sets one sample count for both directions, including
+the endpoints. The spacings can differ. When available, **Match grid**
+uses both spans to find the largest common count that puts every
+sample on the solver grid.
 
 To set new directions, choose a shortcut. In **Conventional**, **HK**,
 **HL** and **KL** set u and v to unit steps along the named parent
@@ -1598,21 +1610,32 @@ axes and keep the origin. Try the cubic (H, K, 1) plane in
 1. Choose **Equal-time structure factor** and **Plane**. Keep the
    single Z domain, **Moments**, **Transverse to Q** and Bragg peaks excluded.
 2. Select **Conventional** and click **HK**. Set O to `[0 0 1]`.
-3. Set the range from −1 to 1 and **Pixels per axis** to 13. All 169
-   points fall on the preset 12³ grid. Run the calculation. The centre
-   (001) gives **6.911683 μB²** per magnetic cell, as in the
+3. Keep **Linked**, set the range from −1 to 1 and **Pixels per axis**
+   to 13. All 169 points fall on the preset 12³ grid. Run the calculation.
+   The centre (001) gives **6.911683 μB²** per magnetic cell, as in the
    [Python example](symmetry.md#type-iii-order-on-the-fcc-lattice).
 
 The [solver counts](#symmetry-reuse-on-the-website) can be much smaller
 than the 169 pixels in this plane.
 
-If you chose **Conventional** at setup, the map opens in that basis.
-Otherwise it opens in **Cartesian**. In **Results**, use the switch
-above the map to change coordinates without recalculating. For a tilted
-cut, **Cartesian** preserves distances and angles. **Conventional**
-shows the pair of indices with the largest
-projected area. On phones, pull up the drawer for **Site averages** and
-the plane coordinates.
+For a cut along the face diagonal, keep O and set u to `[1 1 0]` and
+v to `[0 0 1]`. Choose **Separate**, keep H from −1 to 1 and set K
+from −0.5 to 0.5. The plane is now **(H, H, 1+K)**. All 13 × 13
+samples still fall on the grid. At H = 1 and K = −0.5, the momentum
+is (1, 1, 0.5).
+
+In the HKL basis used at setup, each axis label gives Q with the other
+scan variable set to zero. Here the horizontal label is `[H, H, 1]` and
+the vertical label is `[0, 0, 1+K]` in reciprocal lattice units. The
+plot accounts for the reciprocal lengths of u and v. In this cubic
+example the horizontal span is 2√2 times the vertical span.
+
+**Results** opens in **Conventional** if you chose it at setup and
+in **Cartesian** otherwise. Switch views above the map without
+recalculating. A different HKL basis displays the two components with
+the largest projected area and labels the corresponding directions.
+**Cartesian** preserves distances and angles, including for oblique cuts.
+On phones, pull up the drawer for **Site averages** and the plane coordinates.
 
 Hover over a pixel to read its full Q in the selected basis. With
 **Grid cells**, an off-grid pixel also shows the nearest solver point

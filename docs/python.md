@@ -1478,7 +1478,8 @@ Paths take the direction from each segment.
 - **Plane.** Each centre is `origin + x*u + y*v`. Give `u` and `v`
   explicitly, or use a pattern such as `"hk0"` or `"hhk"`. For `"hhk"`,
   the directions are (1, 1, 0) and (0, 0, 1). The two letters in
-  alphabetical order select the horizontal and vertical axes.
+  alphabetical order select the horizontal and vertical axes. Set
+  the limits and sample count independently in `u_range` and `v_range`.
 - **Volume.** The three ranges give the first, second and third coordinates
   in the selected frame.
 
@@ -2212,7 +2213,7 @@ contributions without a new calculation, export CSV.
 | Measurement | `x` | `y` |
 | --- | --- | --- |
 | Path | Distance along the path in Å⁻¹ | Energy in meV for inelastic spectra only |
-| Plane | Coordinate along u | Coordinate along v for all observables |
+| Plane | H along u | K along v for all observables |
 | Powder | Momentum magnitude in Å⁻¹ | Energy in meV only for **Output → Spectrum** |
 
 For a [path with breaks](solver.md#edit-a-momentum-path), the script
@@ -2227,13 +2228,18 @@ entries of `x` share a distance but can represent different momenta.
   `spectrum.intensity[..., keep]`. Plot static curves one segment at a
   time so the line skips the jump.
 
-For a plane, the script stores `origin`, `u` and `v` in Cartesian Å⁻¹,
-even when you entered the plane in **Conventional** HKL. The momentum
-at `intensity[j, i]` is `origin + x[i]*u + y[j]*v`. Switching the
-[plane view](solver.md#momentum-planes-on-the-website) changes the
-axes, cursor and CSV coordinates. The Python arrays keep the same
-sampling order. To compare the momentum components directly, export
-the CSV in **Cartesian** with **Length** set to Å.
+For a plane, `x` samples the H range and `y` samples the K range.
+Both have **Pixels per axis** entries. In the
+[K₂IrCl₆ example with separate ranges](solver.md#momentum-planes-on-the-website),
+`x` runs from −1 to 1 and `y` from −0.5 to 0.5. The last column of
+the first row, `intensity[0, -1]`, gives **1.930398 μB²** per magnetic
+cell at (1, 1, 0.5) in conventional HKL.
+
+The script stores `origin`, `u` and `v` in Cartesian Å⁻¹ even for HKL
+input. The momentum at `intensity[j, i]` is `origin + x[i]*u + y[j]*v`.
+Switching the plane view changes the axes, cursor and CSV coordinates.
+The Python arrays keep the same sampling order. To compare the momentum
+components directly, export the CSV in **Cartesian** with **Length** set to Å.
 
 See [matching a static website result](#match-a-static-website-result)
 for Bragg peaks, tensor components and sampling.
