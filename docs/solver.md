@@ -2682,8 +2682,10 @@ you can expand a crystal before starting the spectral worker.
 
 See [Browser requests](symmetry.md#browser-requests) for group lookup,
 supercells, tensor projection, metric fitting, recovery and domain operations.
-The development tests in `tests/symmetry_wasm.cjs` check the results
-against saved models and both Wyckoff catalogues.
+In the development repository, run `make -C web/studio test-symmetry`
+to check saved models and both Wyckoff catalogues. This target also
+copies the browser module into `web/studio` before running
+`tests/symmetry_wasm.cjs` and the website tests.
 
 Swim builds the native library, Python extension and browser module from
 the same pinned `vendor/crystal-symmetry` sources. The snapshot includes

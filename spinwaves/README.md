@@ -63,9 +63,13 @@ cmake --build build/cpu -j 4 \
 python3 -m examples.square
 ```
 
-The `spinwaves_python` target builds the native symmetry module by default.
-Its space and layer group tables are included. If you configure with
-`-Dswim_symmetry=OFF`, install `spglib` with `pip install -e '.[native,symmetry]'`
+The `spinwaves_python` target builds `_swim_symmetry` by default from
+the bundled `vendor/crystal-symmetry` sources and tables. No separate
+symmetry package is needed. If you update Swim, rerun the CMake configure
+and build commands above, then restart any open notebook kernels.
+Keep using `import swim as sw` and [`sw.space_group` or `sw.layer_group`](../docs/python.md#crystal-symmetry).
+
+If you configure with `-Dswim_symmetry=OFF`, install `spglib` with `pip install -e '.[native,symmetry]'`
 to keep domain discovery for explicit models. Constructing a model from
 a group and recovering a group require the native module.
 

@@ -123,7 +123,10 @@ model to `sw.calculation`. To check parameters from a paper, start with
 [an exchange matrix](symmetry.md#check-an-exchange-matrix-from-a-paper)
 or [a g tensor](symmetry.md#check-a-g-tensor). See the
 [symmetry guide](symmetry.md) for doublets, fitting, recovery and magnetic domains.
-Rebuild `spinwaves_python` when updating the Python code and native bindings together.
+
+The [standard build](../spinwaves/README.md#installation) includes
+`crystal-symmetry`. Use `sw.symmetry` through the usual `import swim as sw`.
+Rebuild `spinwaves_python` when updating the native bindings.
 
 ### Choose a setting
 
