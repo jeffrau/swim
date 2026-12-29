@@ -1607,12 +1607,12 @@ At finite temperature, scattering can also occur outside it. When
 available, **Onsets** adds short dashes at the lower thresholds for
 individual band pairs.
 
-Swim uses light lines and a translucent light fill on mostly dark maps.
-On mostly light maps and white linked cuts, it uses dark lines and a
-translucent grey fill.
-The shaded region has no outline. [PDF and PNG exports](#export-a-plot)
-use the same conventions. These overlays leave the calculated intensity
-unchanged.
+On the map and the linked energy cut, a thin solid outline marks the
+edges of the continuum. A faint translucent fill spans the interval.
+Swim uses light lines and shading on mostly dark maps, and dark lines
+with pale grey shading on light maps and white cuts.
+[PDF and PNG exports](#export-a-plot) use the same conventions.
+These overlays leave the calculated intensity unchanged.
 
 ### Export a plot
 
@@ -1632,14 +1632,11 @@ the plot.
 - **PNG** renders the entire figure at **600 dpi** (default) or **300 dpi**.
   A single-column figure at 600 dpi is 2025 pixels wide.
 
-**Smooth spectrum** is on by default for path and powder spectrum
-exports. It interpolates positions on the colour scale between adjacent
-momentum and energy samples. At a [path break](#edit-a-momentum-path), the two endpoints
-keep their own colours even though they share a distance. Turn smoothing
-off to see the original cells. Interactive maps and exported planes
-always keep their cells. Smoothing leaves the calculated samples,
-curves, bands and CSV data unchanged. The checkbox is hidden when
-you export just the cut.
+PDF and PNG preserve the original cells of the displayed spectrum or
+plane. Each cell uses the RGB colour of its sample, with no interpolation
+between samples. At a [path break](#edit-a-momentum-path), the two
+endpoints keep their own colours even though they share a distance.
+Increasing the export resolution leaves the sampling grid unchanged.
 
 Choose **APS single column** (3.375 in), **APS two columns** (7 in) or
 **Custom** to enter a width in inches. You can edit the height for any

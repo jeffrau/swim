@@ -2165,10 +2165,10 @@ Both colour maps come with Matplotlib. To keep the browser palette, use
 or PNG. To change the script's colours, edit `cmap` in `ax.pcolormesh`.
 The colour limits only affect the plot. Negative values remain in `intensity`.
 
-The website's **Smooth spectrum** option affects only the PDF or PNG.
-To compare a path or powder spectrum with the individual cells drawn by
-`shading="nearest"` above, turn it off. The Python arrays keep the same
-samples either way.
+The interactive map and its PDF and PNG exports show each sampled
+cell in a single colour. The `shading="nearest"` example above likewise
+keeps the cells separate. Increasing the figure resolution leaves the
+samples in `spectrum.intensity` unchanged.
 
 On the website, both spectra and [static observables](solver.md#choose-an-observable)
 use a WebAssembly build of the CPU solver.
