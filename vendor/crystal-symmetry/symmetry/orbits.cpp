@@ -1,5 +1,5 @@
 #include "detail.hpp"
-namespace swim::symmetry {
+namespace crystal_symmetry {
 using namespace detail;
 std::vector<site> crystal::expand(const seed &s) const {
   const auto &g=info();

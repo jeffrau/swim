@@ -3,7 +3,7 @@
 #include <numeric>
 #include <tuple>
 
-namespace swim::symmetry {
+namespace crystal_symmetry {
 using namespace detail;
 void hamiltonian::add_exchange(const bond &b,const matrix &j) {
   exchanges.push_back({b,j});

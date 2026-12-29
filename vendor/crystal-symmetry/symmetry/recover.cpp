@@ -3,7 +3,7 @@
 #include <numeric>
 #include <sstream>
 
-namespace swim::symmetry {
+namespace crystal_symmetry {
 using namespace detail;
 // Fit conventional lengths, angles and orientation without changing the
 // supplied primitive indexing. The third layer row is the height unit.

@@ -2685,13 +2685,12 @@ supercells, tensor projection, metric fitting, recovery and domain operations.
 The development tests in `tests/symmetry_wasm.cjs` check the results
 against saved models and both Wyckoff catalogues.
 
-The development repository includes the attributed group and doublet
-records in `tools/symmetry_data.json`. Run `node tools/symmetry_catalogue.cjs --check`
-to verify the compiled tables against those records. After editing the
-records, run `node tools/symmetry_catalogue.cjs` to regenerate
-`symmetry/catalogue.inc` and rebuild the library and browser module.
-The generator runs offline with Node. It requires no Moyo or Vista
-JavaScript packages.
+Swim builds the native library, Python extension and browser module from
+the same pinned `vendor/crystal-symmetry` sources. The snapshot includes
+the group and doublet records. Run
+`node vendor/crystal-symmetry/tools/symmetry_catalogue.cjs --check`
+at the repository root to compare the compiled tables with those records
+offline. Make catalogue changes upstream and update the whole snapshot.
 
 ### Native model text
 

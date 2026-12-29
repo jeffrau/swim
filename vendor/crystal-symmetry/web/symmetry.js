@@ -9,4 +9,5 @@
   }
   return {version:1, request};
 })();
-if (typeof module !== "undefined") module.exports = swim_symmetry;
+const swim_symmetry = crystal_symmetry;
+if (typeof module !== "undefined") module.exports = crystal_symmetry;

@@ -1,6 +1,6 @@
 #include "detail.hpp"
 #include <Eigen/QR>
-namespace swim::symmetry {
+namespace crystal_symmetry {
 using namespace detail;
 
 wide_matrix detail::transport(const matrix &left,const wide_matrix &j,const matrix &right) {

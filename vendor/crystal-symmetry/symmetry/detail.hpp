@@ -1,10 +1,10 @@
 #pragma once
-#include <swim/symmetry.hpp>
+#include <crystal_symmetry/symmetry.hpp>
 #include <Eigen/Geometry>
 #include <Eigen/LU>
 #include <cmath>
 
-namespace swim::symmetry::detail {
+namespace crystal_symmetry::detail {
 // Only the small, one-time construction uses these types. The catalogue,
 // wire formats, explicit models and solver still expose binary64 arrays.
 using real = long double;

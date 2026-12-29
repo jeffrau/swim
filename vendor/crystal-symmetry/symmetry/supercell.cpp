@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <numeric>
 
-namespace swim::symmetry {
+namespace crystal_symmetry {
 namespace {
 using integer = std::int64_t;
 using wide = __int128_t;

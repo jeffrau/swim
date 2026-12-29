@@ -1,7 +1,7 @@
 #include "detail.hpp"
 #include <array>
 
-namespace swim::symmetry {
+namespace crystal_symmetry {
 using namespace detail;
 namespace {
 using row = double[9];

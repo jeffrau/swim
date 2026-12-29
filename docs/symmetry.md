@@ -1046,6 +1046,14 @@ The program reports 4 sites, 24 directed bonds, 48 operations and
 2 orientations. For a CMake consumer, add the `symmetry` subdirectory
 and link your target to `swim::symmetry`.
 
+Swim bundles a snapshot in `vendor/crystal-symmetry` for offline builds. The C++ target, Python interface and browser module use
+the same source. Rebuild existing binaries when updating the library.
+To try an upstream checkout locally, pass
+`-DCRYSTAL_SYMMETRY_SOURCE_DIR=/absolute/path/to/crystal-symmetry`
+to CMake and `CRYSTAL_SYMMETRY_SOURCE_DIR=/absolute/path/to/crystal-symmetry`
+to Make for the browser build. Omit the override on a fresh build for
+the pinned version.
+
 | Task in `swim::symmetry` | C++ interface |
 |---|---|
 | Inspect the standard setting | `catalogue(3, 227)` or `c.info()` |

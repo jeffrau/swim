@@ -7,7 +7,7 @@
 #include <set>
 #include <unordered_map>
 
-namespace swim::symmetry {
+namespace crystal_symmetry {
 namespace {
 using integer = std::int64_t;
 using key = std::array<int,3>;

@@ -23,6 +23,8 @@ cmake -S . -B build/cpu -DCMAKE_BUILD_TYPE=Release -Dswim_python=on
 cmake --build build/cpu --target spinwaves_python -j 4
 ```
 
+The build includes the pinned [crystal-symmetry](vendor/crystal-symmetry/README.md)
+sources. No separate installation or download is required.
 The CPU build uses Eigen's FFT module. For a [GPU build](spinwaves/README.md#installation),
 install the CUDA Toolkit with cuFFT. Both builds include
 [classical energy minimization](docs/python.md#minimization).

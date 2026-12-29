@@ -1,26 +1,13 @@
-CXX := em++
-EIGEN ?= /usr/include/eigen3
-JSON ?= /usr/include/nlohmann
-export EM_CACHE ?= $(abspath ../build/wasm-cache)
-OBJ := ../build/symmetry-obj
-OUT := ../build/web/swim-symmetry.js
-SOURCES := catalogue orbits tensors components supercell domains reuse recover
-OBJECTS := $(addprefix $(OBJ)/,$(addsuffix .o,$(SOURCES))) $(OBJ)/bridge.o
-FLAGS := -std=c++17 -O2 -fexceptions -DNDEBUG -I../include -isystem $(EIGEN) -isystem $(OBJ) -MMD -MP
+# Delegate the complete protocol and classic script to crystal-symmetry.
+# Keep outputs outside the snapshot and separate local overrides from the pin.
+CRYSTAL_SYMMETRY_SOURCE_DIR ?= ../vendor/crystal-symmetry
+source := $(abspath $(CRYSTAL_SYMMETRY_SOURCE_DIR))
+build := $(abspath ../build)
+cache := $(build)/crystal-$(shell printf '%s' "$(source)" | cksum | cut -d' ' -f1)
+export EM_CACHE ?= $(build)/wasm-cache
 .PHONY: all
-all: $(OUT)
-$(OBJ):
-	mkdir -p $@ "$(EM_CACHE)"
-	ln -sfn "$(JSON)" $@/nlohmann
-$(OBJ)/%.o: ../symmetry/%.cpp symmetry.mk | $(OBJ)
-	$(CXX) $(FLAGS) -c $< -o $@
-$(OBJ)/bridge.o: symmetry.cpp symmetry.mk | $(OBJ)
-	$(CXX) $(FLAGS) -c $< -o $@
-$(OUT): $(OBJECTS) symmetry.js ../licenses/moyo.txt ../licenses/vista.txt
-	mkdir -p $(dir $@)
-	$(CXX) -O2 -fexceptions $(OBJECTS) --no-entry -sSINGLE_FILE -sWASM_ASYNC_COMPILATION=0 \
-	  -sMODULARIZE=0 -sENVIRONMENT=web,node,worker \
-	  -sALLOW_MEMORY_GROWTH -sSTACK_SIZE=2MB -sEXPORTED_RUNTIME_METHODS=stringToNewUTF8,UTF8ToString -sEXPORTED_FUNCTIONS=_free -o $(OBJ)/module.js
-	( echo '/*'; cat ../licenses/moyo.txt ../licenses/vista.txt; echo '*/'; \
-	  echo 'const swim_symmetry = (() => {'; cat $(OBJ)/module.js symmetry.js ) >$@
--include $(OBJECTS:.o=.d)
+all:
+	$(MAKE) -C "$(source)/web" -f symmetry.mk OBJ="$(cache)/obj" \
+	  OUT="$(cache)/crystal-symmetry.js" LEGACY="$(cache)/swim-symmetry.js"
+	mkdir -p "$(build)/web"
+	cp "$(cache)/swim-symmetry.js" "$(build)/web/swim-symmetry.js"

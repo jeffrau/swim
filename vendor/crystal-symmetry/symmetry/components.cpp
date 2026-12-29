@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <complex>
 
-namespace swim::symmetry {
+namespace crystal_symmetry {
 namespace {
 using complex = std::complex<double>;
 using detail::real;

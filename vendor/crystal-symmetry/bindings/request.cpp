@@ -1,10 +1,10 @@
-#include <emscripten/emscripten.h>
+#include <crystal_symmetry/request.hpp>
 #include <nlohmann/json.hpp>
 #include "../symmetry/detail.hpp"
 #include <Eigen/LU>
 #include <climits>
 
-namespace sy = swim::symmetry;
+namespace sy = crystal_symmetry;
 using namespace sy;
 using json = nlohmann::json;
 
@@ -367,8 +367,8 @@ json request(const json &q) {
 }
 }
 
-extern "C" EMSCRIPTEN_KEEPALIVE const char *swim_request(const char *text) {
-  static std::string output;
+std::string crystal_symmetry::request_json(const std::string &text) {
+  std::string output;
   try { output=json{{"ok",true},{"result",request(json::parse(text))}}.dump(); }
   catch(const detail::doublet_ambiguity &e) {
     json choices=json::array();
@@ -383,5 +383,5 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char *swim_request(const char *text) {
     output=json{{"ok",false},{"error",{{"code","invalid_request"},{"field","request"},{"index",-1},
                                        {"message",e.what()}}}}.dump();
   }
-  return output.c_str();
+  return output;
 }
