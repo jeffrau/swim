@@ -223,7 +223,7 @@ function python_script(m,input,build=globalThis.swim_build) {
     '    kbt='+p.temperature+', pinning='+(p.pinning??0)+', linear='+bool(p.linear)+',');
   if (p.self_consistent==='quartic') lines.push('    self_consistent="quartic",',
     '    solver=dict(initial_shift='+p.mu+', mixing='+p.mixing+',',
-    ...(p.quartic_solver&&p.quartic_solver!=='mixing'?['                quartic_solver='+py(p.quartic_solver)+',']:[]),
+    '                quartic_solver='+py(p.quartic_solver)+',',
     '                quartic_tol='+p.mf_tol+', quartic_max_iter='+p.mf_iter+'),');
   lines.push(')');
   if (!stat) lines.push('# The browser takes one sample per bin at the lower edge.',

@@ -694,6 +694,8 @@ async function run() {
   if (running||pending.size) return guard_inputs();
   ensure(model.sites.length,'Add a basis site before running.');
   const job={model:clone(model),plan:clone(plan),worker_limit,cancelled:false};
+  // Record the effective solver, even for a plan with no explicit choice.
+  if (job.plan.self_consistent) Object.assign(job.plan,quartic_options(job.plan));
   job.source_plan=plan;job.source_model=model;
   QuarticUI.attach(job);
   running=job;render();

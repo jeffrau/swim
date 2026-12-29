@@ -5,10 +5,12 @@ const into_domain=(R,q)=>Model.cartesian({vectors:R},q);
 const plane_tools=typeof module!=='undefined'?require('./plane.js'):Plane;
 // Studio uses meV for energies, including the solver parameter k_B T.
 const kb_mev_per_k=0.08617333262145;
-const quartic_methods={mixing:'Linear mixing',anderson:'Anderson',broyden:'Broyden'};
-const quartic_defaults={mf_iter:1000,mu:0,mixing:.5,mf_tol:1e-8,quartic_solver:'mixing'};
+const quartic_methods={anderson:'Anderson',broyden:'Broyden',mixing:'Linear mixing'};
+const quartic_defaults={mf_iter:1000,mu:0,mixing:.5,mf_tol:1e-8,quartic_solver:'anderson'};
 function quartic_options(p) {
-  return Object.fromEntries(Object.entries(quartic_defaults).map(([key,v])=>[key,p[key]===undefined?v:p[key]]));
+  const cfg=Object.fromEntries(Object.entries(quartic_defaults).map(([key,v])=>[key,p[key]===undefined?v:p[key]]));
+  if (cfg.quartic_solver==='auto') cfg.quartic_solver=quartic_defaults.quartic_solver;
+  return cfg;
 }
 // Mirror the worker's directed real-space test. A vanishing *sum* of
 // torques is sufficient for stationarity but says nothing about H3.

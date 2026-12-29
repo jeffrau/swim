@@ -49,7 +49,7 @@ const Comparison=(()=>{
     limits={};energy_limits=full_window();
     if (next.data.plan.linear||contribution>=next.data.channels.length) contribution=0;
     other.reset(next.data);
-    if (linked) other.select(nearest(next.data.x,result.x[Cut.index]),false);
+    if (linked) sync('',Cut.index);
   }
   function end() {
     if (!record) return;

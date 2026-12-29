@@ -109,6 +109,9 @@ const RunHistory=(()=>{
     if (!data?.model||!data.plan||!data.x?.length||(!line&&!data.y?.length)||
         data.channels?.length!==count||!data.channels.every(c=>c.length===data.x.length*(line?1:data.y.length)))
       throw Error('Incomplete result.');
+    // Before the selector was added, every saved quartic result used
+    // linear mixing. Preserve the solver when reopening or exporting it.
+    if (data.residuals&&data.plan.self_consistent==='quartic') data.plan.quartic_solver??='mixing';
   }
   function activate(record) {
     validate_record(record);
