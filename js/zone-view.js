@@ -59,6 +59,7 @@ const ZoneView=(()=>{
     ctx.setLineDash([]);
     const projected=nodes.map(p=>point(p.q));
     projected.slice(1).forEach((v,i)=>{
+      if (plan.path_breaks?.includes(i+1)) return;
       const u=projected[i],d=sub(v,u),l=norm(d);
       line(u,v,ink,2.6);
       if (l>54) {

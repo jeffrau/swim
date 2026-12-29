@@ -5,6 +5,7 @@
 const RunHistory=(()=>{
   const last_key=storage+'.last_run',modal=$('runs'),list=$('runs-list'),filter=$('runs-filter');
   const status=$('runs-status'),undo=$('undo-remove');
+  const clear=$('clear-runs');
   let current=null,started=false,loading=false,issue='',writing=null,removed=null,entries=[];
   let generation=0;
 
@@ -58,14 +59,14 @@ const RunHistory=(()=>{
     while (bytes>=1024&&i<units.length-1) {bytes/=1024;i++;}
     return '≈ '+Number(bytes.toPrecision(3))+' '+units[i];
   }
-  function summary({model:m,plan:p,x,y,residuals,build}) {
+  function summary({model:m,plan:p,x,y,residuals,build,quartic_reused}) {
     const field=Model.local_fields(m)?null:m.sites[0].field;
     return {when:Date.now(),build,name:m.name,kind:p.kind,channel:p.channel,linear:p.linear,field,
       observable:p.observable,powder_integrated:p.powder_integrated,component:p.component,moments:p.moments,include_bragg:p.include_bragg,
-      domains:p.domains?.weights.filter(w=>w>0).length,iterations:residuals?.length,mu:p.mu,mixing:p.mixing,
+      domains:p.domains?.weights.filter(w=>w>0).length,iterations:residuals?.length,quartic_reused,quartic_solver:p.quartic_solver,mu:p.mu,mixing:p.mixing,
       grid:Model.grid_lengths(m,p).filter((_,i)=>!m.cell.open?.[i]),temperature:p.temperature,
       lo:p.lo,hi:p.hi,delta:p.delta,nw:p.nw,width:x.length,height:y?.length??1,
-      route:p.kind==='path'?p.path.map(t=>t[0]).join(' → '):''};
+      route:p.kind==='path'?p.path.map((t,i)=>(!i?'':p.path_breaks?.includes(i)?' | ':' → ')+t[0]).join(''):''};
   }
   function store_run(data,record=summary(data)) {
     record.bytes??=saved_bytes(data);
@@ -191,21 +192,23 @@ const RunHistory=(()=>{
           tex('T = '+quantity(temp))+' K'+(is_static(row)?'':' · '+esc(lo+' – '+hi)+' meV · '+nw+' energies · '+
           tex('\\delta = '+quantity(delta))+' meV')+(field?' · '+field:'')+
           (row.build?' · <span title="'+esc(row.build.revision||'')+'">Swim '+esc(row.build.version)+'</span>':'')+'</span>'+
-        (row.iterations?'<span class="run-settings">'+plural(row.iterations,'iteration')+' · '+
+        (row.iterations?'<span class="run-settings">'+quartic_methods[row.quartic_solver??'mixing']+' · '+(row.quartic_reused?'Reused solution':plural(row.iterations,'iteration'))+' · '+
           tex('\\mu = '+quantity(row.mu))+' meV · Mixing '+esc(row.mixing)+'</span>':'')+
         (route?'<span class="run-route" title="'+esc(route)+'">'+esc(route)+'</span>':'')+'</button>'+
         (comparing?'':'<button class="icon" data-remove-run="'+id+'" aria-label="Remove '+esc(name)+' from history" title="Remove from history">'+icon('trash')+'</button>')+'</div>';
     }).join('')||'<p class="muted">'+(entries.length?'No matching calculations.':'No saved calculations in this browser.')+'</p>';
     if (comparing&&!count&&!query) list.innerHTML='<p>Save another '+labels[result.plan.kind].toLowerCase()+
       ' calculation to compare it with this one.</p>';
-    status.textContent=removed?'Removed from history.':plural(count,'calculation')+' in this browser';
+    status.textContent=removed?(removed.all?'History cleared.':'Removed from history.'):plural(count,'calculation')+' in this browser';
+    clear.hidden=comparing||!entries.length;
+    clear.title='Remove all saved calculations, including those outside the search';
     undo.hidden=!removed;
   }
   async function perform(action) {
-    list.inert=undo.disabled=filter.disabled=true;
+    list.inert=clear.disabled=undo.disabled=filter.disabled=true;
     try {await action();}
     catch {status.textContent='Could not access this calculation. Check browser storage and try again.';}
-    finally {list.inert=undo.disabled=filter.disabled=false;}
+    finally {list.inert=clear.disabled=undo.disabled=filter.disabled=false;}
   }
   // Upgrade older runs one at a time, only while History is open. Recheck
   // both records in one transaction in case another tab removed the run.
@@ -233,7 +236,7 @@ const RunHistory=(()=>{
   async function show(compare=false) {
     comparing=compare;
     $('runs-title').textContent=compare?'Compare with another '+labels[result.plan.kind].toLowerCase():'Calculation history';
-    removed=null;filter.value='';list.replaceChildren();undo.hidden=true;
+    removed=null;filter.value='';list.replaceChildren();clear.hidden=undo.hidden=true;
     status.textContent='Opening history…';modal.showModal();
     await perform(async()=>{
       await writing;
@@ -268,14 +271,41 @@ const RunHistory=(()=>{
     entries=entries.filter(t=>t.id!==id);
     const active=current===id;
     if (active) {remember(null);issue='Removed from history. The displayed run is only in memory.';refresh();}
-    removed=modal.open&&data?{row,data,active}:null;
+    removed=modal.open&&data?{runs:[{row,data}],active:active?id:null}:null;
     draw_list();
   }
+  clear.onclick=()=>perform(async()=>{
+    if (comparing||!entries.length) return;
+    // Snapshot and clear both stores atomically. Leave a later run (including
+    // one saved by a different tab) alone when undo restores these exact IDs.
+    const runs=await transaction('readwrite',(catalogue,spectra,done)=>{
+      const rows=catalogue.getAll();
+      rows.onsuccess=()=>{
+        const prior=rows.result.map(row=>{
+          const record={row};
+          const get=spectra.get(row.id);
+          get.onsuccess=()=>{record.data=get.result;};
+          return record;
+        });
+        catalogue.clear();spectra.clear();done(prior);
+      };
+    });
+    const active=runs.some(r=>r.row.id===current)?current:null;
+    if (active) {remember(null);issue='History cleared. The displayed run is only in memory.';refresh();}
+    entries=[];filter.value='';
+    removed=modal.open?{runs,active,all:true}:null;
+    draw_list();
+  });
   undo.onclick=()=>perform(async()=>{
-    const {row,data,active}=removed;
-    await store_run(data,row);
-    if (active) {remember(row.id);issue='';refresh();}
-    entries.push(row);entries.sort((a,b)=>b.id-a.id);removed=null;draw_list();
+    const {runs,active}=removed;
+    await transaction('readwrite',(catalogue,spectra)=>{
+      for (const {row,data} of runs) {
+        catalogue.add(row);spectra.add(data,row.id);
+      }
+    });
+    if (active&&!current) {remember(active);issue='';refresh();}
+    for (const {row} of runs) entries.push(row);
+    entries.sort((a,b)=>b.id-a.id);removed=null;draw_list();
   });
   list.onclick=e=>{
     const el=e.target.closest('button');

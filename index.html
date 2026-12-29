@@ -6,15 +6,15 @@
   <title>Swim</title>
   <meta name="description" content="Build magnetic lattices, define exchange tensors and explore spin-wave spectra in your browser.">
   <link rel="icon" href="mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=ce93d3e462e5ee9b">
-  <script defer src="build-info.js?v=3506479c4aed83ba"></script>
-  <script defer src="spin-waves.js?v=9120632f8754edcb"></script>
-  <script defer src="swim-static.js?v=ef606ab56f30151e"></script>
+  <link rel="stylesheet" href="style.css?v=4c3adda26151bd8f">
+  <script defer src="build-info.js?v=1258ddc5c9953982"></script>
+  <script defer src="spin-waves.js?v=4ed8f96ccd77ba1a"></script>
+  <script defer src="swim-static.js?v=2994ae104083d5a2"></script>
   <script defer src="js/model.js?v=886b51c364c8076b"></script>
   <script defer src="js/katex.min.js?v=a29d2961d3146de5"></script>
   <script defer src="js/plot-tex.js?v=18b10e15d610c6b5"></script>
   <script defer src="js/notation.js?v=3ca87d5bde206ac7"></script>
-  <script defer src="js/supercell.js?v=5fc82a24377790db"></script>
+  <script defer src="js/supercell.js?v=4bf8dd9606a49d98"></script>
   <script defer src="swim-symmetry.js?v=f15547e4d6419653"></script>
   <script defer src="js/symmetry.js?v=ee56079acde8aa7f"></script>
   <script defer src="js/constraints.js?v=2a15ebaf7e411aea"></script>
@@ -25,26 +25,26 @@
   <script defer src="js/viewer.js?v=e83f0dc2f2dedb76"></script>
   <script defer src="js/placement.js?v=6dd34bc52aa71df3"></script>
   <script defer src="js/plane.js?v=5b58954cd7ab0f2f"></script>
-  <script defer src="js/scattering.js?v=cecf94aab333b0e4"></script>
-  <script defer src="js/python.js?v=0ed41d5092eb63df"></script>
+  <script defer src="js/scattering.js?v=9da58d1ddabec292"></script>
+  <script defer src="js/python.js?v=6b838259d9989a0c"></script>
   <script defer src="js/examples.js?v=21e4d605917f7989"></script>
   <script defer src="swim-minimum.js?v=fe16b139ac0d224b"></script>
   <script defer src="js/minimum.js?v=8a6fd0a65c9d42bf"></script>
   <script defer src="js/domains.js?v=bc407ed50c8f7cde"></script>
   <script defer src="js/minimum-ui.js?v=d59bd906627c67b1"></script>
-  <script defer src="js/app.js?v=3c263a43e0073b22"></script>
+  <script defer src="js/app.js?v=df8d7ba4cc929f18"></script>
   <script defer src="js/symmetry-ui.js?v=0565e15b1fa8a02b"></script>
   <script defer src="js/context.js?v=6fed438217c1d6f5"></script>
   <script defer src="js/zone-points.js?v=1b50d8f6f69ecf29"></script>
   <script defer src="js/zone.js?v=ae695a2ef12f73f9"></script>
-  <script defer src="js/zone-view.js?v=7df3104e2f38edec"></script>
+  <script defer src="js/zone-view.js?v=aab1d6eea972cb11"></script>
   <script defer src="js/palettes.js?v=d43f1a9a355a7359"></script>
   <script defer src="js/observables.js?v=2b851688e562736a"></script>
-  <script defer src="js/cut.js?v=5c4b857639dfcf53"></script>
-  <script defer src="js/history.js?v=0aa7846b6228284b"></script>
-  <script defer src="js/quartic-ui.js?v=8c56dd0a0bc971ed"></script>
-  <script defer src="js/comparison.js?v=17163838e10b0381"></script>
-  <script defer src="js/calculation.js?v=25df168dccff37ae"></script>
+  <script defer src="js/cut.js?v=de88248cec8e2915"></script>
+  <script defer src="js/history.js?v=78893b7004928b83"></script>
+  <script defer src="js/quartic-ui.js?v=77a86a985c0c4c39"></script>
+  <script defer src="js/comparison.js?v=b853c190b72935cf"></script>
+  <script defer src="js/calculation.js?v=8e5a61692af82ca3"></script>
 </head>
 <body>
   <header>
@@ -169,6 +169,7 @@
     <input type="search" id="runs-filter" placeholder="Search calculations" aria-label="Search calculations">
     <div id="runs-list"></div>
     <div class="row"><span id="runs-status" role="status"></span>
+      <button id="clear-runs" class="small" hidden><span data-icon="trash"></span>Clear all</button>
       <button id="undo-remove" class="small" hidden><span data-icon="undo"></span>Undo</button>
     </div>
   </dialog>

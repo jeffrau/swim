@@ -39,11 +39,15 @@ function energy_cut(suffix,options) {
     position();
   }
   function position() {
-    if (geometry) cursor.style.left=geometry.X(result.x[selected])+'px';
+    if (!geometry) return;
+    const {x}=result;
+    const side=x[selected]===x[selected+1]?-1:x[selected]===x[selected-1]?1:0;
+    cursor.style.left=geometry.X(x[selected])+side*2+'px';
   }
   function update() {
     const {x,plan:p,ticks}=result;
-    const name=ticks?.find(t=>t[1]===x[selected])?.[0];
+    const tick=ticks?.findIndex(t=>t[1]===x[selected]);
+    const name=ticks?.[tick+(x[selected]===x[selected-1]?1:0)]?.[0];
     const frame=ticks&&result_frame(result);
     const point=frame&&frame.show(Model.grid_rlu(result.points[selected],p.L));
     const q=point?math_coord(frame.axes.map(i=>point[i]),'Q')+
@@ -101,7 +105,7 @@ function energy_cut(suffix,options) {
         let start=true;
         for (let i=0;i<row.length;i++) {
           if (!Number.isFinite(row[i])) {start=true;continue;}
-          if (start) ctx.moveTo(X(result.x[i]),Y(row[i]));
+          if (start||result.x[i]===result.x[i-1]) ctx.moveTo(X(result.x[i]),Y(row[i]));
           else ctx.lineTo(X(result.x[i]),Y(row[i]));
           start=false;
         }

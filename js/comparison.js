@@ -18,6 +18,7 @@ const Comparison=(()=>{
   let record=null,linked=false,prior=null;
   function same_route(a,b) {
     if (a.plan.kind==='plane') return false;
+    if (a.ticks&&(a.plan.path_breaks||[]).join()!==(b.plan.path_breaks||[]).join()) return false;
     const close=(x,y)=>Math.abs(x-y)<1e-9*Math.max(1,Math.abs(x),Math.abs(y));
     if (!a.ticks) return close(a.x[0],b.x[0])&&close(a.x.at(-1),b.x.at(-1));
     // Match actual lifted momenta, not waypoint names or sample indices.
@@ -31,8 +32,13 @@ const Comparison=(()=>{
   function sync(suffix,i) {
     if (!record||!linked) return;
     const b=record.data;
-    if (suffix) Cut.select(nearest(result.x,b.x[i]),false);
-    else other.select(nearest(b.x,result.x[i]),false);
+    const [from,to,cut]=suffix?[b,result,Cut]:[result,b,other];
+    const value=from.x[i];
+    let j=nearest(to.x,value);
+    // The two endpoints of a break have the same cumulative distance.
+    if (i&&from.x[i-1]===value&&to.x[j+1]===to.x[j]) j++;
+    else if (from.x[i+1]===value&&j&&to.x[j-1]===to.x[j]) j--;
+    cut.select(j,false);
   }
   function start(next) {
     ensure(next.data.plan.kind===result.plan.kind&&is_static(next.data.plan)===is_static(result.plan)&&line_result(next.data.plan)===line_result(result.plan),'Choose the same measurement type.');

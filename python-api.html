@@ -445,11 +445,29 @@ dialog::backdrop {background:#1d1d1d40}
 :is(#readout,#readout-b).floating {max-width:min(230px,64%);white-space:pre-line;border-radius:3px;font-size:14px;line-height:1.45}
 :is(#chart,#chart-b) {cursor:crosshair}
 .pair {display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.path-row {display:grid;grid-template-columns:1fr repeat(var(--coords,3),1.25fr) var(--target);gap:6px;align-items:center;padding:2px 0}
-.path-row input {width:100%}
+.path-row {display:grid;grid-template-columns:44px minmax(0,1fr) repeat(var(--coords,3),minmax(0,1.22fr)) var(--target);gap:5px;align-items:center;padding:2px 0}
+.path-row input {width:100%;min-width:0}
+.path-controls {display:grid;grid-template-columns:20px 1fr;grid-template-rows:repeat(2,19px)}
+.path-controls button {border:0;background:transparent;padding:0}
+.path-controls button.icon {width:100%;min-height:0;height:100%}
+.path-controls button.icon .ico {height:17px}
+.path-controls button:enabled:hover {background:var(--soft)}
+.path-grip {grid-row:1/3;touch-action:none;cursor:grab;color:var(--muted)}
+.path-grip .ico {stroke-width:3px;width:18px}
+.path-grip:active {cursor:grabbing}
+.path-row.drag-path {opacity:.45}
+.path-row.drop-before {box-shadow:inset 0 2px var(--error)}
+.path-row.drop-after {box-shadow:inset 0 -2px var(--error)}
+.path-break {grid-column:2/-2;display:flex;align-items:center;gap:10px;color:var(--muted);font-size:14px}
+.path-break::before,.path-break::after {content:'';flex:1;border-top:1px dashed #999}
+.path-actions {flex-wrap:wrap;gap:4px}
+.path-actions span {margin-left:auto}
 @media(max-width:480px) {
-  .path-row {grid-template-columns:minmax(62px,1.35fr) repeat(var(--coords,3),minmax(0,1fr)) var(--target);gap:4px}
-  #panel .path-row input:first-child {padding-inline:3px}
+  .path-row {grid-template-columns:44px minmax(0,1.12fr) repeat(var(--coords,3),minmax(0,1fr)) 32px;gap:3px}
+  .path-controls {grid-template-rows:repeat(2,22px)}
+  .path-row>button.icon {width:32px}
+  .path-actions button {padding-inline:5px}
+  #panel .path-row input {padding-inline:2px}
 }
 .path-row.muted {text-align:center;margin-top:4px}
 #visibility .inline:has(.gestures) {gap:7px;min-width:var(--target)}
@@ -816,7 +834,9 @@ dialog::backdrop {background:#1d1d1d40}
 #runs-list {min-height:60px;overflow:auto;overscroll-behavior:contain;border-block:1px solid var(--line)}
 #runs-list p {padding:10px 18px}
 #runs-status,.run-settings,.run-route,#runs time {font-size:14px;color:var(--muted)}
-#runs>.row:last-child {min-height:52px}
+#runs>.row:last-child {min-height:52px;flex-wrap:wrap}
+#runs-status {flex:1}
+#clear-runs:hover {color:var(--error)}
 .run-row {display:flex;align-items:center;padding-right:10px;gap:4px}
 .run-row+.run-row {border-top:1px solid var(--line)}
 .run-row>.icon {flex:none}
@@ -2408,9 +2428,14 @@ mode. For dipoles pass a nonzero Cartesian <code>approach</code>.</p>
 <td>Initial diagonal shift in energy units. A positive value can stabilize the first solve. Only <code>pinning</code> adds a persistent pinning field.</td>
 </tr>
 <tr>
+<td><code>quartic_solver</code></td>
+<td><code>"mixing"</code></td>
+<td>How to update the correction. Choose <code>"mixing"</code>, <code>"anderson"</code> or <code>"broyden"</code>.</td>
+</tr>
+<tr>
 <td><code>mixing</code></td>
 <td><code>0.5</code></td>
-<td>Fraction of the proposed correction applied at each step, greater than zero and at most one.</td>
+<td>Fraction of the residual used for ordinary mixing and the starting step of the accelerated methods. Must be greater than zero and at most one.</td>
 </tr>
 <tr>
 <td><code>quartic_tol</code></td>
@@ -2429,13 +2454,56 @@ mode. For dipoles pass a nonzero Cartesian <code>approach</code>.</p>
 </tr>
 </tbody>
 </table>
-<p><code>history.residuals</code> contains one number per solve, the largest absolute
+<p><strong>Choosing the solver.</strong> Ordinary mixing adds <code>mixing</code> times the residual
+to the current correction. To accelerate a slow iteration, try
+<code>solver=dict(initial_shift=.1, quartic_solver="anderson")</code> or use
+<code>"broyden"</code>. Type-II Anderson and Broyden's second method use up to
+six previous updates. All three methods solve the same equations. Keep
+the grid, starting shift and tolerance fixed when
+<a href="#symmetry-type-iii-order-on-the-fcc-lattice">comparing them</a>.</p>
+<p><strong>Reading convergence.</strong> <code>history.residuals</code> records the largest absolute
 element of the proposed change across all momenta and both normal and
-anomalous matrices, <strong>before mixing</strong>. <code>iterations</code> counts the solves and
-<code>residual</code> is the final value. The solver stops at <code>residual &lt;= quartic_tol</code>.
-An unstable iterate or failure to converge within <code>quartic_max_iter</code> raises
-<code>RuntimeError</code>. Check the order and <code>initial_shift</code> for an unstable first
-step. Smaller <code>mixing</code> can help if subsequent steps oscillate.</p>
+anomalous matrices, <strong>before mixing or extrapolation</strong>. This has energy
+units. The solver stops when <code>history.residual &lt;= quartic_tol</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field on <code>history</code></th>
+<th>What it counts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>iterations</code></td>
+<td>Completed grid solves, including rejected trials. This is the length of <code>residuals</code>.</td>
+</tr>
+<tr>
+<td><code>rejected</code></td>
+<td>Extrapolations discarded because the residual grew. These solves count toward <code>quartic_max_iter</code>.</td>
+</tr>
+<tr>
+<td><code>backtracks</code></td>
+<td>Invalid trial Hamiltonians discarded before diagonalization. These add no residual or iteration.</td>
+</tr>
+<tr>
+<td><code>restarts</code></td>
+<td>Resets of the acceleration history, including when it fills up or loses rank. The residual record stays intact.</td>
+</tr>
+</tbody>
+</table>
+<p>An accelerated step must have a positive component along the ordinary
+mixed step. Otherwise Swim clears the update history and uses mixing.
+After a rejected extrapolation it retries mixing from the last accepted
+point. If a trial Hamiltonian is invalid, the accelerated methods can
+reduce the step. An unstable starting point, failed recovery or exhausted
+solve budget raises <code>RuntimeError</code>. Check the order and <code>initial_shift</code>
+if the first solve fails.</p>
+<p><strong>Check which solution you found.</strong> Different methods can reach
+different roots even at the same tolerance. For a classical unit spin
+along z with <code>H = −0.4 S_z − 0.1 S_z²</code> and <code>k_B T = 0.15</code>, the quartic
+gap equation <code>E = 0.6 − 0.06/E</code> has two positive roots, approximately
+0.127 and 0.473. Compare the converged energies and site averages
+when changing methods.</p>
 <p><strong>Choosing the sum.</strong> With <code>self_consistent="quartic"</code> the default uses
 double-precision complex FFTs for Ewald dipoles (<code>dipolar=True</code>) and
 on-site and bond correlations for finite-range exchange on a periodic
@@ -3204,9 +3272,9 @@ by default. <strong>Bragg peaks → Include</strong> adds the Bragg weight. The 
 reproduces <strong>Total</strong> even if you display one <strong>Contribution</strong> in Results.</p>
 <p>For a map <code>intensity</code> has shape <code>(len(y), len(x))</code>. Integrated powder
 scans, static paths and static powder scans give a one-dimensional
-curve with no <code>y</code> array. Use
-<code>plt.plot(spectrum.x, spectrum.intensity)</code> for those. To read the existing
-numbers or individual contributions without a new calculation, export CSV.</p>
+curve with no <code>y</code> array. Use <code>plt.plot(spectrum.x, spectrum.intensity)</code>
+for a continuous curve. To read the existing numbers or individual
+contributions without a new calculation, export CSV.</p>
 <table>
 <thead>
 <tr>
@@ -3233,6 +3301,13 @@ numbers or individual contributions without a new calculation, export CSV.</p>
 </tr>
 </tbody>
 </table>
+<p>For a <a href="#solver-edit-a-momentum-path">path with breaks</a>, the script
+uses one <code>sw.calculation</code> for all segments. At a break, consecutive
+entries of <code>x</code> share a distance but can represent different momenta.
+The script and CSV both number segments from 1. To extract the second
+segment, set <code>keep = spectrum.segment == 2</code> and use <code>spectrum.x[keep]</code>
+and <code>spectrum.intensity[..., keep]</code>. Plot static curves one segment at
+a time so the line skips the jump.</p>
 <p>For a plane, the script stores <code>origin</code>, <code>u</code> and <code>v</code> in Cartesian Å⁻¹,
 even when you entered the plane in <strong>Conventional</strong> HKL. The momentum
 at <code>intensity[j, i]</code> is <code>origin + x[i]*u + y[j]*v</code>. Switching the
@@ -3270,7 +3345,14 @@ To change the exchange throughout the cell, edit the parent coefficients
 and rerun the construction.</p>
 <p>The script preserves the order, grid, temperature, pinning,
 linear or nonlinear treatment, quartic iteration settings and active
-domain populations. Python chooses the backend and thread count.</p>
+domain populations. Python chooses the backend and thread count.
+Choosing <strong>Anderson</strong> or <strong>Broyden</strong> under
+<a href="#solver-quartic-iteration-on-the-website"><strong>Iteration settings → Solver</strong></a>
+sets <code>quartic_solver="anderson"</code> or <code>quartic_solver="broyden"</code> in the
+<code>solver</code> dictionary. <strong>Linear mixing</strong> uses Python's default.
+Project files and Python scripts omit the converged quartic solution.
+The script solves the equations in Python even when the website
+<a href="#solver-reuse-a-quartic-solution">reused an earlier solution</a>.</p>
 <p>For inelastic spectra, the script also matches these sampling choices.</p>
 <ul>
 <li><strong>Energy sampling.</strong> The browser takes one sample at the lower edge
@@ -3283,9 +3365,10 @@ with the bin widths included. The script sets <code>lo</code> and <code>hi</code
 crystal's conventional <code>hkl</code> coordinates, including ordering vectors
 and waypoints. Other paths use <code>primitive</code> coordinates. Check <code>frame</code>
 in <code>sw.path</code> when comparing the script with a CSV in another basis.
-The script keeps one copy of each junction and uses the laboratory x direction for
-neutron projection at zero momentum. Domain averages use the same
-<a href="#api-domains">symmetry checks</a> as other paths.</li>
+The script uses a separate <code>sw.path</code> for each continuous segment,
+keeps one copy of each junction within it and uses the laboratory x
+direction for neutron projection at zero momentum. Domain averages
+use the same <a href="#api-domains">symmetry checks</a> as other paths.</li>
 <li><strong>Planes and powder.</strong> The script calls <code>calc.run</code> with <code>sw.point</code> and
 <code>keep="sites"</code> at each distinct grid node. It applies the browser's
 momentum sampling, phases and projection to the site tensors.
@@ -3327,8 +3410,9 @@ is still a response to a field in energy units.</p>
 script handles the website's sampling for you.</p>
 <ul>
 <li><strong>Path.</strong> The script converts magnetic primitive waypoints to Cartesian
-Q and visits each junction once. A direct <code>sw.path</code> call visits each
-interior waypoint twice and uses each segment's direction at Q = 0.</li>
+Q and visits each junction once within a segment. A direct <code>sw.path</code>
+call visits each interior waypoint twice and uses each segment's
+direction at Q = 0.</li>
 <li><strong>Plane and powder.</strong> The script requests unphased blocks with
 <code>sites=True</code> at the required grid points. It then applies basis phases,
 domain rotations and projection for each sample. Powder averages use
@@ -4501,8 +4585,14 @@ For this model the <a href="#solver-quartic-contraction">quartic contraction</a>
 scales linearly with that count. With Ewald dipoles, Swim uses FFTs by default.</p>
 <p>If the initial Hamiltonian is unstable, check the order. A starting
 shift such as <code>solver=dict(initial_shift=.1)</code> can stabilize the first iteration.
-It leaves the target Hamiltonian unchanged. See the
-<a href="#api-quartic-self-consistency">iteration settings and convergence checks</a>.</p>
+It leaves the target Hamiltonian unchanged.</p>
+<p>If ordinary mixing takes many grid solves, try
+<code>solver=dict(initial_shift=.1, quartic_solver="anderson")</code> or
+<code>"broyden"</code> with the same starting shift. The default is <code>"mixing"</code>.
+Compare the energies as well as <code>history.iterations</code> and the final
+residual. Different methods can reach different roots at the same tolerance.
+See the <a href="#symmetry-type-iii-order-on-the-fcc-lattice">K₂IrCl₆ comparison</a>
+and <a href="#api-quartic-self-consistency">convergence diagnostics</a>.</p>
 <h3 id="guide-checking-a-dipolar-calculation">Checking a dipolar calculation</h3>
 <p>On a small grid you can check the default FFT result against the direct
 momentum sum. Here the field opens a gap in a cubic ferromagnet. The
@@ -5033,7 +5123,7 @@ is optional. Full spectra always use direct evaluation.</p>
 <h2 id="guide-grid-order-and-coordinates">Grid, order and coordinates</h2>
 <p>A scalar grid repeats along active dimensions. A 2D cell gets (32, 32, 1) from <code>grid=32</code>. Use <code>grid=(32, 24)</code> in 2D or <code>grid=(32, 24, 8)</code> in 3D. The C++ cell constructors use x for 1D and xy for 2D.</p>
 <p>Pass a direction array directly with <code>order=order</code>, or set <code>model.order</code> and use the default <code>order="ansatz"</code>. Choose <code>order="minimize"</code> to relax the model's initial directions automatically. With no stored order this uses one random start with seed 0. Inspect the prepared order with <code>calc.order</code>.</p>
-<p>The optional <code>solver</code> dictionary accepts <code>order_max_iter</code>, <code>order_tol</code>, <code>ewald_lambda</code> and <code>ewald_cutoff</code>. <a href="#guide-quartic-self-consistency">Quartic self-consistency</a> adds <code>initial_shift</code>, <code>mixing</code>, <code>quartic_tol</code>, <code>quartic_max_iter</code> and <code>quartic_sum</code>. Use <code>dipolar=True</code> to enable Ewald interactions. The linewidth <code>delta</code> enters the solve. The display width <code>energy_sigma</code> is an energy standard deviation.</p>
+<p>The optional <code>solver</code> dictionary accepts <code>order_max_iter</code>, <code>order_tol</code>, <code>ewald_lambda</code> and <code>ewald_cutoff</code>. <a href="#guide-quartic-self-consistency">Quartic self-consistency</a> adds <code>initial_shift</code>, <code>quartic_solver</code>, <code>mixing</code>, <code>quartic_tol</code>, <code>quartic_max_iter</code> and <code>quartic_sum</code>. Use <code>dipolar=True</code> to enable Ewald interactions. The linewidth <code>delta</code> enters the solve. The display width <code>energy_sigma</code> is an energy standard deviation.</p>
 <p>All frames use three components.</p>
 <ul>
 <li><strong>hkl</strong> uses 2π times the supplied coordinates by default, as in the cubic Monte Carlo plots. Supply a conventional reciprocal basis as three rows via <code>hkl_basis</code> on the unit cell for a different cell.</li>
@@ -6078,6 +6168,21 @@ The 13 × 13 samples fall on the 12³ magnetic grid.</p>
 <p>Here <code>plane[i, j]</code> runs over H first and K second. The website's
 <a href="#api-python-scripts-from-the-website">exported script</a> uses
 <code>intensity[j, i]</code> for the same point.</p>
+<p>To compare <a href="#api-quartic-self-consistency">quartic solvers</a>, keep
+the model, grid, initial shift and tolerance fixed. Check the gap along
+with the number of grid solves.</p>
+<pre><code class="language-python"><span class="k">for</span> <span class="n">method</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"mixing"</span><span class="p">,</span> <span class="s2">"anderson"</span><span class="p">,</span> <span class="s2">"broyden"</span><span class="p">):</span>
+    <span class="n">trial</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">calculation</span><span class="p">(</span>
+        <span class="n">type_iii</span><span class="p">,</span> <span class="na">grid</span><span class="o">=</span><span class="mi">12</span><span class="p">,</span> <span class="na">spin</span><span class="o">=</span><span class="mf">.5</span><span class="p">,</span> <span class="na">self_consistent</span><span class="o">=</span><span class="s2">"quartic"</span><span class="p">,</span>
+        <span class="na">solver</span><span class="o">=</span><span class="nb">dict</span><span class="p">(</span><span class="na">quartic_solver</span><span class="o">=</span><span class="n">method</span><span class="p">,</span> <span class="na">initial_shift</span><span class="o">=</span><span class="mf">.1</span><span class="p">,</span> <span class="na">mixing</span><span class="o">=</span><span class="mf">.5</span><span class="p">,</span> <span class="na">quartic_tol</span><span class="o">=</span><span class="mf">1e-8</span><span class="p">),</span>
+    <span class="p">)</span>
+    <span class="n">history</span> <span class="o">=</span> <span class="n">trial</span><span class="o">.</span><span class="nf">convergence</span><span class="p">()</span>
+    <span class="n">gap</span> <span class="o">=</span> <span class="n">trial</span><span class="o">.</span><span class="nf">quasiparticles</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span><span class="o">.</span><span class="n">energies</span><span class="o">.</span><span class="nf">min</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="n">history</span><span class="o">.</span><span class="n">iterations</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">gap</span><span class="si">:</span><span class="s2">.6f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</code></pre>
+<p>On the CPU this example took 50 solves with mixing, 14 with Anderson
+and 15 with Broyden. All three gave <strong>0.655303 meV</strong> at (001).
+The solve counts depend on the model and numerical settings.</p>
 <h3 id="symmetry-recover-the-cubic-parent">Recover the cubic parent</h3>
 <p>Suppose you have only the four-site magnetic model. Use <code>recover</code>
 to find the smallest repeating chemical cell and inspect its bonds.</p>
@@ -7181,6 +7286,7 @@ reduction with the converged modes. Choosing <code>"full"</code> leaves H₃ out
 of the quartic approximation.</p>
 <p>Reuse the square lattice and <code>options</code> from the <a href="#solver-c">C++ example</a>.</p>
 <pre><code class="language-cpp"><span class="n">options</span><span class="p">.</span><span class="n">self_consistent</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"quartic"</span><span class="p">;</span>
+<span class="n">options</span><span class="p">.</span><span class="n">quartic_solver</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"anderson"</span><span class="p">;</span>
 <span class="n">options</span><span class="p">.</span><span class="n">quartic_sum</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"auto"</span><span class="p">;</span>
 <span class="n">options</span><span class="p">.</span><span class="n">temperature</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">.5</span><span class="p">;</span>
 <span class="n">options</span><span class="p">.</span><span class="n">mu</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">.1</span><span class="p">;</span>
@@ -7196,10 +7302,26 @@ At each step Swim recomputes the normal and anomalous corrections from
 the current modes and occupations. It subtracts the current shift and
 records the maximum absolute matrix element of the difference over the
 grid in <code>history.residuals</code>. This residual has energy units.</p>
-<p>The solver stops when the residual is at most <code>mf_tol</code> (default <code>1e-8</code>).
-Otherwise it adds <code>mixing</code> times the difference to the shift. The default
-is <code>0.5</code> and the allowed interval is (0, 1]. An unstable Hamiltonian or
-failure to converge in <code>mf_iter</code> solves (default 1000) raises
+<p><code>swim::settings::quartic_solver</code> chooses the update rule.</p>
+<ul>
+<li><code>"mixing"</code> (default) adds <code>mixing</code> times the difference to the shift.
+The default fraction is <code>0.5</code> and the allowed interval is (0, 1].</li>
+<li><code>"anderson"</code> uses type-II Anderson acceleration.</li>
+<li><code>"broyden"</code> uses Broyden's second method to update the inverse Jacobian.</li>
+</ul>
+<p>Both accelerated methods start from ordinary mixing and keep up to six
+updates. Swim falls back to mixing if the proposed step has no positive
+component along the mixed step, or if the extrapolation increases the
+residual. For an unstable trial Hamiltonian, Swim can retry mixing and
+halve the step. These checks do not guarantee a unique solution.
+Different methods can reach different roots at the same tolerance.</p>
+<p>All methods test the unmixed residual against <code>mf_tol</code> (default <code>1e-8</code>).
+<code>history.iterations()</code> counts complete grid solves, including
+<code>history.rejected</code> discarded extrapolations. <code>history.backtracks</code> counts
+invalid trials caught before a solve. <code>history.restarts</code> counts resets
+of the acceleration history, including capacity and rank resets.
+If the starting Hamiltonian is unstable, recovery fails or the iteration
+limit <code>mf_iter</code> (default 1000 solves) is exhausted, Swim throws
 <code>std::runtime_error</code>. For dipoles call <code>sc.prepare(approach)</code> with a
 nonzero Cartesian direction before inspecting convergence.</p>
 <p><code>point</code>, <code>static_structure_factor</code>, <code>site_averages</code>, <code>quasiparticles</code> and
@@ -7933,11 +8055,26 @@ is <code>[0 0.650231… 0]</code> Å⁻¹ for the cubic lattice constant of 9.66
 <p>Swim stores wavevectors in the current cell's reciprocal basis.
 Switching coordinates preserves the physical momenta, grid and exact
 path samples. In <strong>Results</strong>, use <strong>Path coordinates</strong> to change the
-waypoint labels, linked cut readout and first three columns of the CSV
+waypoint labels, linked cut readout and momentum columns of the CSV
 without rerunning the calculation. The path distance stays in Å⁻¹. The
 <a href="#api-python-scripts-from-the-website">Python export</a> specifies
 its own frame. <a href="#solver-momentum-planes-on-the-website">Planes</a> have separate
 controls.</p>
+<h3 id="solver-edit-a-momentum-path">Edit a momentum path</h3>
+<p>Under <strong>Waypoints</strong>, drag a row by its handle or use the up and down
+arrows. To skip the line between two points, choose <strong>Add break</strong>. This
+adds a row at the end of the list. Move it between the points you want
+to separate. Each segment needs at least two waypoints.</p>
+<p>For example, open <a href="#solver-compare-notebook-07">K₂IrCl₆</a> and move a break
+between the first (000) and (010). Keep the remaining waypoints, the
+Z domain and the 12³ grid. The first segment runs from (001) to (000)
+and contains 13 samples. The second starts at (010) and contains 25.</p>
+<p>Swim skips the jump from (000) to (010) when adding up the distance.
+Both endpoints appear at 0.650231 Å⁻¹ with their own intensities.
+For paths with breaks, the CSV adds a <code>segment</code> column after
+<code>distance_A^-1</code>. Here (000) belongs to segment 1 and (010) to segment 2.
+The <a href="#api-python-scripts-from-the-website">Python export</a> keeps
+both samples as well.</p>
 <h3 id="solver-momentum-planes-on-the-website">Momentum planes on the website</h3>
 <p>A new plane starts in Cartesian XY through Q = 0. Both axes run from
 −2π/ℓ to +2π/ℓ in Å⁻¹, where ℓ is the length of one model unit in Å.
@@ -8144,9 +8281,11 @@ Choose <strong>Inelastic spectrum</strong> or <strong>Equal-time structure facto
 <strong>Nonlinear</strong> under <strong>Spin waves</strong>. For eligible models, the
 <strong>Self-consistency</strong> switch appears directly below. It starts at <strong>Off</strong>
 except in the <a href="#solver-compare-notebook-07">K₂IrCl₆ example</a>.
-Select <strong>Quartic</strong> to reveal the four controls. Switching to <strong>Linear</strong>
-turns iteration off again. Paths, planes and powder averages all support
-iteration at zero and positive temperature.</p>
+Select <strong>Quartic</strong> and open <strong>Iteration settings → Solver</strong>. Choose
+<strong>Linear mixing</strong> (default), <strong>Anderson</strong> or <strong>Broyden</strong>. Linear mixing
+is an update rule for the nonlinear calculation. Switching <strong>Spin waves</strong>
+to <strong>Linear</strong> turns iteration off. Paths, planes and powder averages
+support quartic iteration at zero and positive temperature.</p>
 <table>
 <thead>
 <tr>
@@ -8156,6 +8295,11 @@ iteration at zero and positive temperature.</p>
 </tr>
 </thead>
 <tbody>
+<tr>
+<td>Solver</td>
+<td>Linear mixing</td>
+<td><code>quartic_solver</code></td>
+</tr>
 <tr>
 <td>Max iterations</td>
 <td>1000</td>
@@ -8178,6 +8322,10 @@ iteration at zero and positive temperature.</p>
 </tr>
 </tbody>
 </table>
+<p>Swim saves the selected method with the project and shows it in
+<strong>History</strong>. Older projects use linear mixing. Changing methods starts
+a fresh solve. Compare the converged energies too, since the same
+equations can have several solutions.</p>
 <p>The shift initializes the iteration and drops out of the converged
 equations. K₂IrCl₆ starts with <strong>Quartic</strong> enabled and a 0.1 meV initial shift.</p>
 <p>The website checks each active bond for three-boson terms in both
@@ -8197,12 +8345,39 @@ square Néel and stripe examples offer optional starting values after
 you select Quartic. <strong>Run</strong> keeps the spin directions fixed. In
 <strong>Results</strong>, expand the convergence summary or choose <strong>Export →
 Convergence CSV</strong> for the residual at each iteration.</p>
+<p>The iteration count includes every completed grid solve, even when
+Anderson or Broyden rejects the result because the residual grew.
+An invalid trial caught before diagonalization adds no iteration.
+For a Python run, <a href="#api-quartic-self-consistency"><code>calc.convergence()</code></a>
+also reports <code>rejected</code>, <code>backtracks</code> and <code>restarts</code>. Restarting the
+accelerator leaves the residual record intact.</p>
 <p>On an inelastic momentum path, select <strong>Dressed bands</strong> (black dashed lines),
 <strong>Linear spin-wave bands</strong> (solid blue lines) or both. The first shows
 the converged energies. The second shows the original harmonic energies
 with the same order and pinning, excluding the initial shift μ. Both
 mark the linked energy cut. Neither changes the intensity or the
 continuum. Linear curves break where the harmonic state is unstable.</p>
+<h3 id="solver-reuse-a-quartic-solution">Reuse a quartic solution</h3>
+<p>Run the default <a href="#solver-compare-notebook-07">K₂IrCl₆ path</a>, then switch to
+<strong>Plane</strong> and run again on the same 12³ grid. Swim automatically reuses
+the converged quartic solution and calculates the new map. <strong>Results</strong>
+and <strong>History</strong> mark the second run as reused. Its 50 iterations and
+residuals describe the original solve.</p>
+<p>Each open page keeps the most recent converged solution in memory.</p>
+<ul>
+<li>The same solution works for paths, planes and powder, across inelastic
+and equal-time measurements. You can change domain averaging,
+projection, energy window, bins, broadening or worker count.</li>
+<li>Swim solves again if you change the model, including moment frames,
+fields or spin directions. The spin length S, effective grid,
+temperature, pinning, solver method and <a href="#solver-quartic-iteration-on-the-website">iteration settings</a>
+must also match. Each open direction counts as one grid point.</li>
+</ul>
+<p>Before reuse, Swim checks that the quadratic Hamiltonian is positive
+and that the residual satisfies the tolerance. If either check fails,
+Swim repeats the iteration. If the browser lacks memory to keep the
+solution, the next quartic run solves again. Linear spin waves and
+static susceptibility do not use the quartic solution.</p>
 <h3 id="solver-compare-notebook-07">Compare notebook 07</h3>
 <p>Open <strong>Examples → Spin-wave models → K₂IrCl₆</strong> and run the supplied path.
 The <a href="#symmetry-type-iii-order-on-the-fcc-lattice">cubic parent</a> has
@@ -8357,7 +8532,11 @@ divide by four to compare per Yb or by two to compare per formula unit.</p>
 <p><strong>Results → History</strong> automatically keeps completed path, plane and powder
 calculations. Select a run to inspect it without recalculating or changing
 your draft. After a reload, <strong>Results</strong> reopens the last run you viewed.
-An offline preview with an embedded project keeps its own draft and last
+For a <a href="#solver-reuse-a-quartic-solution">reused quartic solution</a>, History
+retains the original convergence record. The solution itself lives
+only in the open page. Reloading clears it, so the next quartic run
+solves again even if you load the same inputs.</p>
+<p>An offline preview with an embedded project keeps its own draft and last
 viewed result. On first opening it, <strong>Results</strong> stays empty until you
 run the project or select a saved calculation from <strong>History</strong>.</p>
 <p>The number under <strong>Swim</strong> is the package version currently loaded in
@@ -8382,6 +8561,9 @@ or <strong>Plane CSV</strong>.</li>
 (.py)</strong>. <strong>Save → Python script (.py)</strong> uses the current draft. See
 <a href="#api-python-scripts-from-the-website">which build the script records</a>.</li>
 </ul>
+<p><strong>Clear all</strong> removes every saved run, including runs hidden by a search.
+To restore them, choose <strong>Undo</strong> before closing <strong>History</strong>. The current
+plot stays in memory and your draft stays intact.</p>
 <p>History lives in IndexedDB for this site and browser profile. It does
 not sync across devices. Clearing site data or browser eviction can
 remove runs. If the storage quota is full, export the open result or

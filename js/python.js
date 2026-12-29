@@ -13,6 +13,7 @@ function python_script(m,input,build=globalThis.swim_build) {
   const path=p.kind==='path',plane=p.kind==='plane';
   const route=path?S.path_layout(m,p):null;
   const group=route?route.group:domains.resolve(m,p);
+  const split=path&&!!p.path_breaks?.length;
   const stat=node?S.is_static(p):is_static(p);
   const integrated=node?S.powder_integral(p):powder_integral(p);
   const chi=p.observable==='susceptibility',component=p.component??'perpendicular';
@@ -222,6 +223,7 @@ function python_script(m,input,build=globalThis.swim_build) {
     '    kbt='+p.temperature+', pinning='+(p.pinning??0)+', linear='+bool(p.linear)+',');
   if (p.self_consistent==='quartic') lines.push('    self_consistent="quartic",',
     '    solver=dict(initial_shift='+p.mu+', mixing='+p.mixing+',',
+    ...(p.quartic_solver&&p.quartic_solver!=='mixing'?['                quartic_solver='+py(p.quartic_solver)+',']:[]),
     '                quartic_tol='+p.mf_tol+', quartic_max_iter='+p.mf_iter+'),');
   lines.push(')');
   if (!stat) lines.push('# The browser takes one sample per bin at the lower edge.',
@@ -243,24 +245,30 @@ function python_script(m,input,build=globalThis.swim_build) {
         (component.startsWith('im_')?'imag':'real'));
     if (!p.domains) lines.push('','domain_rotations, domain_populations = [np.eye(3)], [1.0]');
   }
+  if (split) lines.push('','# Each break starts a new segment at the same accumulated distance.',
+    'breaks = '+py(p.path_breaks));
   if (path && stat) {
     lines.push('','# Waypoints in the magnetic primitive basis. Use common exact grid intervals.',
       'waypoints = np.array('+rows(p.path.map(row=>row.slice(1)))+')',
       'labels = '+py(p.path.map(w=>w[0])), 'intervals = '+py(route.intervals),
-      'pieces = [np.linspace(a, b, n, endpoint=False)',
+      'pieces = [np.linspace(a, b, n, endpoint=False)'+(split?' if n else a[None, :]':''),
       '          for a, b, n in zip(waypoints, waypoints[1:], intervals)]',
       'q = np.vstack([*pieces, waypoints[-1]]) @ calc.frame("primitive")',
-      'x = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))] / cell.angstrom_per_unit',
-      'ticks = x[np.r_[0, np.cumsum(intervals)]]',
+      'distances = np.linalg.norm(np.diff(q, axis=0), axis=1) / cell.angstrom_per_unit',
+      'indices = np.r_[0, np.cumsum(np.maximum(intervals, 1))]',
+      ...(split?['distances[indices[breaks] - 1] = 0.0']:[]),
+      'x = np.r_[0, np.cumsum(distances)]',
+      'ticks = x[indices]',
       'intensity = np.zeros(len(q))',
       'for R, weight in zip(domain_rotations, domain_populations):',
       '    data = '+response+'(q @ R, frame="cartesian", '+options+')',
       '    intensity += weight * project(R @ data.'+part+' @ R.T, q)');
   } else if (path) {
     const waypoints=p.path.map(([label,...q])=>path_basis?path_basis.map(row=>M.dot(row,q)):q);
-    lines.push('waypoints = '+rows(waypoints),
-      'labels = '+py(p.path.map(w=>w[0])),
-      'line = sw.path(waypoints, frame="'+(path_basis?'hkl':'primitive')+'", labels=labels)',
+    lines.push('waypoints = '+rows(waypoints),'labels = '+py(p.path.map(w=>w[0])));
+    if (split) lines.push('','def run_segment(waypoints, labels):');
+    const start=lines.length;
+    lines.push('line = sw.path(waypoints, frame="'+(path_basis?'hkl':'primitive')+'", labels=labels)',
       'cut = calc.run(line'+(p.domains?', domains=domain_rotations, domain_populations=domain_populations':'')+')',
       '# Keep one copy of each junction, including a return to the first Q.',
       'take = np.r_[True, np.diff(cut.axes["x"]) > 0]',
@@ -272,7 +280,25 @@ function python_script(m,input,build=globalThis.swim_build) {
       'for i in np.flatnonzero(np.linalg.norm(cut.q, axis=1) < 1e-12):',
       '    tensor = cut.tensor(row=int(i)).real',
       '    signal[i] = tensor[:, 1, 1] + tensor[:, 2, 2]');
-    lines.push('intensity = signal[take].T','y = omega');
+    lines.push('intensity = signal[take].T');
+    if (split) {
+      for (let i=start;i<lines.length;i++) lines[i]='    '+lines[i];
+      lines.push('    return x, q, intensity, cut.axes["ticks"] / cell.angstrom_per_unit','',
+        'distances, momenta, spectra, marks = [], [], [], []',
+        'offset = 0.0',
+        'for a, b in zip([0, *breaks], [*breaks, len(labels)]):',
+        '    u, points, values, positions = run_segment(waypoints[a:b], labels[a:b])',
+        '    distances.append(offset + u)',
+        '    momenta.append(points)',
+        '    spectra.append(values)',
+        '    marks.append(offset + positions)',
+        '    offset += u[-1]',
+        'x = np.concatenate(distances)',
+        'q = np.vstack(momenta)',
+        'intensity = np.hstack(spectra)',
+        'ticks = np.concatenate(marks)');
+    }
+    lines.push('y = omega');
   } else {
     const a=plane?p.plane:p.powder,axes=M.periodic_axes(m.cell);
     const cells=plane&&a.sampling==='cells';
@@ -344,14 +370,23 @@ function python_script(m,input,build=globalThis.swim_build) {
       plane||integrated?'        intensity[pixel] += weight * value[0]':'        intensity[:, pixel] += weight * value');
     }
   }
+  if (split) lines.push('segment = np.cumsum(np.r_[True, np.diff(x) == 0])',
+    'for i in reversed(breaks):',
+    '    labels[i-1:i+1] = [labels[i-1] + " | " + labels[i]]',
+    'ticks = np.delete(ticks, breaks)');
   const colour=stat&&['xy','xz','yz'].includes(component.slice(-2))?'cmap="RdBu_r"':'cmap="cubehelix_r", vmin=0';
   lines.push('','if __name__ == "__main__":','    import matplotlib.pyplot as plt','',
     '    fig, ax = plt.subplots(layout="constrained")',
-    ...((stat||integrated)&&!plane?['    ax.plot(x, intensity, color="#b62321")','    ax.set_ylabel('+py(ylabel)+')']:[
+    ...(stat&&split?['    for n in np.unique(segment):',
+    '        keep = segment == n',
+    '        ax.plot(x[keep], intensity[keep], color="#b62321")',
+    '    ax.set_ylabel('+py(ylabel)+')']:(stat||integrated)&&!plane?['    ax.plot(x, intensity, color="#b62321")','    ax.set_ylabel('+py(ylabel)+')']:[
     '    image = ax.pcolormesh(x, y, intensity, '+colour+', shading="nearest")',
     '    fig.colorbar(image, ax=ax, label='+py(stat?ylabel:'Intensity')+')']),
     '    ax.set_title(name, parse_math=False)');
-  if (path) lines.push('    ax.set_xticks('+(stat?'ticks':'cut.axes["ticks"] / cell.angstrom_per_unit')+', labels, parse_math=False)',
+  if (split) lines.push('    for i in np.flatnonzero(np.diff(segment)):',
+    '        ax.axvline(x[i], color="0.25", linewidth=0.8)');
+  if (path) lines.push('    ax.set_xticks('+(stat||split?'ticks':'cut.axes["ticks"] / cell.angstrom_per_unit')+', labels, parse_math=False)',
     '    ax.set_xlim(x[0], x[-1])');
   if (plane) lines.push('    ax.set(xlabel="Plane coordinate along u", ylabel="Plane coordinate along v")');
   else if (!stat&&!integrated) lines.push('    ax.set_ylabel("Energy (meV)")');

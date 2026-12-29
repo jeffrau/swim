@@ -5,7 +5,8 @@ const into_domain=(R,q)=>Model.cartesian({vectors:R},q);
 const plane_tools=typeof module!=='undefined'?require('./plane.js'):Plane;
 // Studio uses meV for energies, including the solver parameter k_B T.
 const kb_mev_per_k=0.08617333262145;
-const quartic_defaults={mf_iter:1000,mu:0,mixing:.5,mf_tol:1e-8};
+const quartic_methods={mixing:'Linear mixing',anderson:'Anderson',broyden:'Broyden'};
+const quartic_defaults={mf_iter:1000,mu:0,mixing:.5,mf_tol:1e-8,quartic_solver:'mixing'};
 function quartic_options(p) {
   return Object.fromEntries(Object.entries(quartic_defaults).map(([key,v])=>[key,p[key]===undefined?v:p[key]]));
 }
@@ -33,7 +34,8 @@ function check_quartic(p) {
     'Choose Off or Quartic for self-consistency.');
   ensure(p.observable!=='susceptibility'||!p.self_consistent,'Static susceptibility excludes quartic self-consistency.');
   ensure(!p.linear||!p.self_consistent,'Quartic self-consistency requires nonlinear spin waves.');
-  const {mu,mixing,mf_iter,mf_tol}=quartic_options(p);
+  const {mu,mixing,mf_iter,mf_tol,quartic_solver}=quartic_options(p);
+  ensure(typeof quartic_solver==='string'&&Object.hasOwn(quartic_methods,quartic_solver),'Choose a quartic solver.');
   ensure(Number.isInteger(mf_iter)&&mf_iter>0&&mf_iter<=0x7fffffff,'Use a positive 32-bit iteration count.');
   ensure(Number.isFinite(mu),'Enter a finite initial shift.');
   ensure(Number.isFinite(mixing)&&mixing>0&&mixing<=1,'Mixing must be greater than 0 and at most 1.');
@@ -100,7 +102,12 @@ function boundary_plan(before,after,source) {
   if (from.join()===axes.join()) return source;
   let p=Model.clone(source);
   const paths=p.boundary_paths??={};
-  if (from.length) paths[from.join()]=p.path;
+  if (from.length) {
+    paths[from.join()]=p.path;
+    if (p.path_breaks?.length) (p.boundary_breaks??={})[from.join()]=p.path_breaks;
+    else if (p.boundary_breaks) delete p.boundary_breaks[from.join()];
+  }
+  delete p.path_breaks;
   if (before.dimension===3 || after.dimension===3) {
     const planes=p.boundary_planes??={};
     planes[from.join()]=p.plane;
@@ -122,7 +129,10 @@ function boundary_plan(before,after,source) {
   }
   const lengths=periodic_lengths({cell:after},p);
   const gamma=point('Γ');
-  if (paths[axes.join()]) p.path=paths[axes.join()];
+  if (paths[axes.join()]) {
+    p.path=paths[axes.join()];
+    if (p.boundary_breaks?.[axes.join()]) p.path_breaks=p.boundary_breaks[axes.join()];
+  }
   else if (axes.length===1) p.path=lengths[0]%2 ?
     [gamma,point('Γ′',1)]:[point('−π',-.5),gamma,point('π',.5)];
   else if (axes.length===2) p.path=slab_path(after,p);
@@ -131,6 +141,7 @@ function boundary_plan(before,after,source) {
     p.path=[...zone.geometry({cell:after}).points.map(point=>point.row),gamma];
   }
   delete paths[axes.join()];
+  if (p.boundary_breaks) delete p.boundary_breaks[axes.join()];
   return p;
 }
 
@@ -168,6 +179,13 @@ function validatePlan(p,dimension) {
     path.every(v=>Array.isArray(v)&&typeof v[0]==='string'&&triple(v.slice(1)));
   ensure(valid_path(p.path) && Object.values(p.boundary_paths??{}).every(valid_path),
     'Use a label and three coordinates for each waypoint.');
+  // A break is before waypoint i. End breaks are allowed in drafts while
+  // the next segment is still being entered or rearranged.
+  const valid_breaks=(path,stops=[])=>Array.isArray(stops)&&stops.every((i,k)=>
+    bounded(i,0,path.length)&&(!k||i>=stops[k-1]));
+  ensure(valid_breaks(p.path,p.path_breaks)&&Object.entries(p.boundary_breaks??{}).every(
+    ([key,stops])=>p.boundary_paths?.[key]&&valid_breaks(p.boundary_paths[key],stops)),
+    'Invalid momentum path break.');
   for (const plane of [p.plane,...Object.values(p.boundary_planes??{})]) {
     plane.basis??='primitive';
     plane.sampling??='linear';
@@ -285,6 +303,12 @@ function domain_waypoints(m,p,group=members(m,p)) {
 function path_layout(m,p) {
   const {norm,sub,ensure}=Model,L=Model.grid_lengths(m,p);
   ensure(p.path.length>=2,'Choose at least two waypoints.');
+  const breaks=new Set(p.path_breaks);
+  let start=0;
+  for (const stop of [...(p.path_breaks||[]),p.path.length]) {
+    ensure(stop-start>=2,'Each path segment needs at least two waypoints.');
+    start=stop;
+  }
   const way=p.path.map((row,i)=>{
     const coords=row.slice(1);
     const fields=test=>coords.flatMap((x,k)=>test(x,k)?['path.'+i+'.'+(k+1)]:[]);
@@ -313,11 +337,13 @@ function path_layout(m,p) {
     return v;
   }))):[way];
   const intervals=lengths.map((l,i)=>{
+    if (breaks.has(i+1)) return 0;
     require_inputs(l>1e-10 && Number.isFinite(l),'Successive waypoints must differ.',[1,2,3].map(k=>'path.'+(i+1)+'.'+k));
     // Intersect the exact sampling intervals, keeping the lab waypoints.
     return images.reduce((n,path)=>sub(path[i+1],path[i]).reduce(gcd,n),sub(way[i+1],way[i]).reduce(gcd));
   });
-  const count=intervals.reduce((a,b)=>a+b,1);
+  // Each break starts another segment with its own first sample.
+  const count=intervals.reduce((a,b)=>a+b,1+breaks.size);
   require_inputs(count<=0xffffffff && Number.isSafeInteger(count*(is_static(p)?1:p.nw)*8),
     'This path exceeds JavaScript array indexing. Reduce the path length or grid.',grid_fields(p));
   return {way,length,intervals,count,images,group};
@@ -326,8 +352,8 @@ function pathSamples(m,p,layout=path_layout(m,p)) {
   const {add,mul,sub}=Model;
   const {way,length,intervals}=layout;
   const points=[],ticks=[],x=[0];
-  function append(q) {
-    if (points.length) x.push(x.at(-1)+length(sub(q,points.at(-1))));
+  function append(q,jump=false) {
+    if (points.length) x.push(x.at(-1)+(jump?0:length(sub(q,points.at(-1)))));
     points.push(q);
   }
   append(way[0]);ticks.push([p.path[0][0],0]);
@@ -337,7 +363,7 @@ function pathSamples(m,p,layout=path_layout(m,p)) {
       const q=add(from,mul(d,k/count));
       append(q.map(Math.round));
     }
-    append(to);
+    append(to,count===0);
     ticks.push([p.path[i+1][0],x.at(-1)]);
   });
   return {points,x,ticks};
@@ -642,6 +668,43 @@ async function static_response(p,path,layout,nodes,workers,progress) {
   return {...path,x,y:plane?x:null,channels,expectations,residuals,solves};
 }
 
+// Keep one accepted mean field in this page. The native text captures all
+// directed tensors, frames, fields, positions and the actual ordered state.
+// A plot, projection, energy window or domain average is downstream of it.
+const QuarticMemory=(()=>{
+  let saved;
+  function key(m,p,custom=Model.native(m)) {
+    return JSON.stringify([custom,m.spin,Model.grid_lengths(m,p),p.temperature??0,p.pinning??0,
+      quartic_options(p)]);
+  }
+  function matches(m,p,custom) {
+    return !!saved && p.self_consistent==='quartic' && saved.key===key(m,p,custom);
+  }
+  async function prepare(workers,m,p,config,job) {
+    const id=key(m,p,config.custom);
+    const hit=saved?.key===id?saved:null;
+    job.reusing=!!hit;
+    // On a cold run only the first worker iterates. Every recipient
+    // diagonalizes and checks the full residual before serving any points.
+    const {shifts}=hit||await workers[0].prepare_quartic();
+    if (!shifts) return; // No room for a snapshot. Others prepare normally.
+    if (job.cancelled) throw new DOMException('Calculation stopped.','AbortError');
+    try {
+      await Promise.all(workers.slice(hit?0:1).map(w=>w.prepare_quartic(shifts)));
+    } catch (e) {
+      if (job.cancelled) throw e;
+      if (hit===saved) saved=null;
+      // Never count a rejected verification against the iteration budget.
+      return false;
+    }
+    if (hit) job.residuals=Array.from(hit.residuals);
+    else if (job.residuals.at(-1)<=config.mf_tol && !job.cancelled)
+      saved={key:id,shifts,residuals:Float64Array.from(job.residuals)};
+    return true;
+  }
+  return {matches,prepare};
+})();
+
 async function spectrumRun(m,p,job,progress) {
   const {ensure}=Model;
   // A cached pre-rename worker can still serve the current page.
@@ -675,7 +738,7 @@ async function spectrumRun(m,p,job,progress) {
     ensure(!cubic_bond(m),'Quartic self-consistency requires vanishing three-boson terms.');
     Object.assign(config,quartic_options(p),{self_consistent:p.self_consistent,pinning:p.pinning??0});
     job.residuals=[];
-    // Every worker prepares one independent grid. Report one trajectory.
+    // Keep the original convergence curve even when reusing the solution.
     config.on_iteration=(i,r)=>{
       if (job.cancelled) return;
       job.residuals.push(r);
@@ -684,22 +747,34 @@ async function spectrumRun(m,p,job,progress) {
   }
   const workers=[];
   job.close=()=>{for (const worker of workers) worker.close();};
-  try {
+  function start() {
     for (let i=0;i<limit;i++) {
-      try {workers.push(new Solver(config));delete config.on_iteration;}
+      try {workers.push(new Solver(i===0?config:{...config,on_iteration:undefined}));}
       catch (error) {
         if (!workers.length || error.name!=='QuotaExceededError') throw error;
         break;
       }
     }
     job.worker_count=workers.length;
+  }
+  try {
+    start();
+    const sharing=quartic&&!!workers[0]?.prepare_quartic;
+    if (sharing) job.reusing=QuarticMemory.matches(m,p,config.custom);
     await progress(0,count);
+    if (sharing&&await QuarticMemory.prepare(workers,m,p,config,job)===false) {
+      job.close();workers.length=0;
+      job.reusing=false;
+      job.residuals=[];
+      start();
+    }
     const data=stat?await static_response(p,path,layout,tasks,workers,progress):layout?await map_spectrum(p,layout,workers,progress):
       await path_spectrum(m,p,path,workers,progress,route.group,tasks);
     // Wasm memory grows but cannot shrink. Each worker's last reply
     // therefore records its peak heap capacity, including allocator slack.
     if (quartic) {
-      if (stat) job.residuals=data.residuals;
+      if (stat&&!job.residuals.length) job.residuals=data.residuals;
+      if (job.reusing) data.quartic_reused=true;
       ensure(job.residuals.at(-1)<=config.mf_tol,'Missing quartic convergence data. Reload Studio and retry.');
       data.residuals=Float64Array.from(job.residuals);
     }

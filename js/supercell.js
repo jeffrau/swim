@@ -189,6 +189,7 @@ function remapPlan(plan,rows,copy) {
   const q=v=>rows.map(row=>dot(row,v));
   next.path=plan.path.map(([title,...h])=>[title,...q(h)]);
   delete next.boundary_paths;
+  delete next.boundary_breaks;
   delete next.boundary_planes;
   if ((plan.plane.basis??'primitive')==='primitive')
     for(const key of ['origin','u','v']) next.plane[key]=q(plan.plane[key]);

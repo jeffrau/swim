@@ -146,8 +146,90 @@ function samples(m,p) {
   if (p.kind==='plane') return p.plane.n+' × '+p.plane.n+' pixels';
   return p.powder.n+' radii · '+p.powder.angles+' directions';
 }
+// Keep breaks outside the waypoint array so cell transforms and the
+// coordinate editor still see only actual momenta. Edit both as one list.
+function path_rows(p) {
+  const rows=p.path.map((_,i)=>i);
+  for (const i of (p.path_breaks||[]).slice().reverse()) rows.splice(i,0,null);
+  return rows;
+}
+function update_path(rows,focus) {
+  const path=[],stops=[];
+  for (const row of rows) {
+    if (row===null) stops.push(path.length);
+    else path.push(plan.path[row]);
+  }
+  // Follow any unfinished coordinate edits through a move or deletion.
+  const indices=rows.filter(i=>i!==null);
+  const edits=[...pending].filter(([k])=>/^path\.\d+/.test(k));
+  for (const [k] of edits) pending.delete(k);
+  for (const [k,entry] of edits) {
+    const i=indices.indexOf(Number(k.split('.')[1]));
+    if (i<0) continue;
+    const rename=s=>s.replace(/^path\.\d+/,'path.'+i);
+    entry.fields=Object.fromEntries(Object.entries(entry.fields).map(([name,v])=>[rename(name),v]));
+    pending.set(rename(k),entry);
+  }
+  plan={...plan,path};
+  if (stops.length&&path.length) plan.path_breaks=stops;
+  else delete plan.path_breaks;
+  persist();render();
+  if (focus!=null) {
+    const handle=$('panel').querySelector('[data-path-row="'+focus+'"] .path-grip');
+    handle?.focus({preventScroll:true});
+    handle?.scrollIntoView({block:'nearest'});
+  }
+}
+function move_path(from,to) {
+  const rows=path_rows(plan);
+  if (from===to||to<0||to>=rows.length) return;
+  rows.splice(to,0,...rows.splice(from,1));
+  update_path(rows,to);
+}
+function path_controls(row,index,count) {
+  const name=row===null?'break':'point '+(row+1);
+  return '<div class="path-controls"><button class="path-grip" aria-label="Reorder '+name+
+    '" title="Drag or use the up and down arrow keys">'+icon('grip')+'</button>'+
+    tool('path_up:'+index,'up','Move '+name+' up',!index)+
+    tool('path_down:'+index,'down','Move '+name+' down',index===count-1)+'</div>';
+}
+$('panel').addEventListener('keydown',e=>{
+  if (!e.target.closest('.path-grip')||!['ArrowUp','ArrowDown'].includes(e.key)) return;
+  e.preventDefault();
+  const from=+e.target.closest('[data-path-row]').dataset.pathRow;
+  move_path(from,from+(e.key==='ArrowUp'?-1:1));
+});
+$('panel').addEventListener('pointerdown',e=>{
+  const grip=e.target.closest('.path-grip');
+  if (!grip||e.button||!e.isPrimary) return;
+  const row=grip.closest('[data-path-row]'),from=+row.dataset.pathRow;
+  const rows=[...row.parentElement.querySelectorAll('[data-path-row]')];
+  let to=from;
+  grip.setPointerCapture(e.pointerId);
+  function clear() {
+    rows[to].classList.remove('drop-before','drop-after');
+  }
+  grip.onpointermove=event=>{
+    if (event.pointerId!==e.pointerId) return;
+    clear();
+    const y=event.clientY;
+    to=rows.findIndex(item=>y<item.getBoundingClientRect().bottom);
+    if (to<0) to=rows.length-1;
+    row.classList.toggle('drag-path',to!==from);
+    if (to!==from) {
+      rows[to].classList.add(to<from?'drop-before':'drop-after');
+      rows[to].scrollIntoView({block:'nearest'});
+    }
+  };
+  grip.onlostpointercapture=grip.onpointerup=grip.onpointercancel=event=>{
+    if (event.pointerId!==e.pointerId) return;
+    clear();row.classList.remove('drag-path');
+    grip.onlostpointercapture=grip.onpointerup=grip.onpointercancel=grip.onpointermove=null;
+    if (event.type==='pointerup') move_path(from,to);
+  };
+});
 function append_waypoint(row) {
-  if (plan.path.length && norm(sub(plan.path.at(-1).slice(1),row.slice(1)))<1e-10) return;
+  if (plan.path.length && plan.path_breaks?.at(-1)!==plan.path.length && norm(sub(plan.path.at(-1).slice(1),row.slice(1)))<1e-10) return;
   plan=clone(plan);plan.path.push([...row]);persist();render();
 }
 function compatible_length(coords,current,budget) {
@@ -251,9 +333,12 @@ function measurePanel(summary,domain_error) {
     const frame=Coordinates.reciprocal(model,p.path_basis,true),{axes}=frame;
     const cols=momentum_headers(frame,'Q');
     const layout=' style="--coords:'+axes.length+'"';
-    const rows=p.path.map(([name,...point],i)=>{
-      const shown=frame.show(point);
-      return '<div class="path-row"'+layout+'>'+textBox('path.'+i+'.0',name,'Label '+(i+1))+
+    const rows=path_rows(p).map((i,index,all)=>{
+      const start='<div class="path-row" data-path-row="'+index+'"'+layout+'>'+path_controls(i,index,all.length);
+      if (i===null) return start+'<span class="path-break">Break</span>'+
+        tool('remove_break:'+index,'trash','Remove break')+'</div>';
+      const [name,...point]=p.path[i],shown=frame.show(point);
+      return start+textBox('path.'+i+'.0',name,'Label '+(i+1))+
         axes.map(j=>num('path.'+i+'.'+(j+1),shown[j],'Point '+(i+1)+' '+cols[j])).join('')+
         tool('remove:'+i,'trash','Remove point '+(i+1))+'</div>';
     }).join('');
@@ -262,9 +347,11 @@ function measurePanel(summary,domain_error) {
     const L=suggested_grid(p);
     html+=block('Waypoints',momentum_switch('path_basis',model,frame)+
       (markers?'<div class="zone-points">'+markers+'</div>':'')+
-      (rows?'<div class="path-row muted"'+layout+'><span>Label</span>'+axes.map(i=>'<span>'+tex(component(cols[i]))+'</span>').join('')+'</div>'+rows:
+      (rows?'<div class="path-row muted"'+layout+'><span></span><span>Label</span>'+axes.map(i=>'<span>'+tex(component(cols[i]))+'</span>').join('')+'</div>'+rows:
         '<p class="hint">Click points in the Brillouin zone or enter coordinates below.</p>')+
-      '<div class="row">'+plus('waypoint','Add point')+'<span class="muted">'+frame.label+' · '+momentum_units(frame)+'</span></div>'+
+      '<div class="row path-actions">'+plus('waypoint','Add point')+
+      btn('add_break',icon('plus')+'Add break','action',p.path.length&&p.path_breaks?.at(-1)!==p.path.length?'':'disabled')+
+      '<span class="muted">'+momentum_units(frame)+'</span></div>'+
       grid_controls(model,p)+
       (L?btn('fit_grid','Use compatible grid '+grid_label(model,L),'small'):'')+grid_note(model,p),
       '<div class="inline">'+(model.cell.open&&axes.length===2?
@@ -522,8 +609,12 @@ function calculationAction(act,key) {
     case 'reset_cut':return (key==='b'?Comparison.other:Cut).auto();
     case 'path_basis':
       return calculationInput('path_basis',key);
-    case 'clear_path':plan={...plan,path:[]};persist();return render();
-    case 'slab_path':return calculationInput('path',slab_path(model.cell,plan));
+    case 'clear_path':return update_path([]);
+    case 'slab_path': {
+      const path=slab_path(model.cell,plan);
+      for (const key of pending.keys()) if (key.startsWith('path.')) pending.delete(key);
+      return calculationInput('path',path,{path,path_breaks:[]});
+    }
     case 'zone_reset':ZoneView.reset();return drawPlot();
     case 'zone_point':return append_waypoint(zone_geometry.points[+key].row);
     case 'grid_mode': {
@@ -539,7 +630,13 @@ function calculationAction(act,key) {
       q[Model.periodic_axes(model.cell)[0]]+=.5;
       return append_waypoint(['Q'+plan.path.length,...q]);
     }
-    case 'remove':plan=clone(plan);plan.path.splice(Number(key),1);persist();return render();
+    case 'add_break':return update_path([...path_rows(plan),null],path_rows(plan).length);
+    case 'path_up':case 'path_down':return move_path(+key,+key+(act==='path_up'?-1:1));
+    case 'remove_break':case 'remove': {
+      const rows=path_rows(plan);
+      rows.splice(act==='remove'?rows.indexOf(+key):+key,1);
+      return update_path(rows);
+    }
     case 'run':return run();
     case 'stop':running.cancelled=true;running.close?.();return;
     case 'back':location.hash='model';return;
@@ -881,8 +978,13 @@ function saveCSV(result) {
   const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
   const columns=plane&&Plane.frame(result.model,plane_view).columns;
   const frame=p.kind==='path'?result_frame(result):null;
-  const momenta=frame&&Array.from(points,(q,i)=>[...frame.show(Model.grid_rlu(q,p.L)),x[i]]);
-  const rows=[(frame?frame.columns+',distance_A^-1':plane?columns:'Q_A^-1')+
+  const split=frame&&p.path_breaks?.length;
+  let segment=1;
+  const momenta=frame&&Array.from(points,(q,i)=>{
+    if (split&&i&&x[i]===x[i-1]) segment++;
+    return [...frame.show(Model.grid_rlu(q,p.L)),x[i],...(split?[segment]:[])];
+  });
+  const rows=[(frame?frame.columns+',distance_A^-1'+(split?',segment':''):plane?columns:'Q_A^-1')+
     (is_static(p)?'':plane||powder_integral(p)?',lo_meV,hi_meV':',energy_meV')+(p.temperature?',kBT_meV':'')+
     (is_static(p)?','+p.observable+'_'+(p.moments===false?'spin':'moment')+'_'+(p.component??'perpendicular')+
       (p.observable==='susceptibility'?'_per_meV':p.include_bragg?'_total':'_connected'):',total')+
@@ -1137,20 +1239,24 @@ function draw_plane(view,planning) {
 // Overlay focus and touch targets on the actual canvas ticks. Match by path
 // index, since a repeated label can refer to a different reciprocal zone.
 function tick_rows(ctx,ticks,X,size) {
-  if (!ticks) return [];
+  if (!ticks) return {rows:[],centres:[]};
   // Compact a crowded path without moving any of its actual momentum ticks.
   // Leave every tick focusable even if neither row can fit its full label.
   ctx.font=canvas_font(size);
-  const ends=[-Infinity,-Infinity];
-  return ticks.map(([name,v])=>{
+  const ends=[-Infinity,-Infinity],centres=[];
+  const rows=ticks.map(([name,v],i)=>{
     const bounds=plot_tex.symbols['point:'+name]?.bounds;
     const half=(bounds?bounds[2]*size/1000:ctx.measureText(name).width)/2;
-    const row=ends.findIndex(right=>X(v)-half>=right+5);
-    if (row>=0) ends[row]=X(v)+half;
+    const side=ticks[i+1]?.[1]===v?-1:ticks[i-1]?.[1]===v?1:0;
+    const x=X(v)+side*(half+5);
+    centres.push(x);
+    const row=ends.findIndex(right=>x-half>=right+5);
+    if (row>=0) ends[row]=x+half;
     return row;
   });
+  return {rows,centres};
 }
-function waypoint_labels(X,bottom,result,suffix,rows) {
+function waypoint_labels(centres,bottom,result,suffix,rows) {
   const bar=$('waypoints'+suffix),info=$('waypoint-info'+suffix),ticks=result.ticks;
   const frame=result_frame(result),{axes,label:basis}=frame;
   const at=i=>{
@@ -1161,9 +1267,9 @@ function waypoint_labels(X,bottom,result,suffix,rows) {
   const coordinates=axes.map(i=>component(coords[i])).join(',');
   const units=frame.basis==='cartesian'?'Å⁻¹':'r.l.u.';
   const labels=ticks.map(([name,v],i)=>{
-    const x=X(v),q=at(i);
-    const half=Math.max(1,Math.min(20,i?(x-X(ticks[i-1][1]))/2:Infinity,
-      i+1<ticks.length?(X(ticks[i+1][1])-x)/2:Infinity));
+    const x=centres[i],q=at(i);
+    const half=Math.max(1,Math.min(20,i?(x-centres[i-1])/2:Infinity,
+      i+1<ticks.length?(centres[i+1]-x)/2:Infinity));
     const label=(name||'Point')+' · waypoint '+(i+1)+' · Q = '+coord(q)+' · '+basis+' '+units;
     const dy=rows[i]===1?18:0;
     return '<button aria-label="'+esc(label)+'" data-tick="'+i+'" style="top:'+dy+'px;left:'+x+'px;width:'+2*half+'px"></button>';
@@ -1208,7 +1314,7 @@ function draw_line_result({result:data,ctx,w,h,label,line,suffix}) {
   const right=w-Math.max(23,6+ctx.measureText(last).width/2);
   const left=w<460?72:94,top=25;
   const X=v=>left+(right-left)*(v-x[0])/(x.at(-1)-x[0]);
-  const rows=tick_rows(ctx,ticks,X,size),bottom=h-(ticks?(rows.includes(1)?54:35):62);
+  const {rows,centres}=tick_rows(ctx,ticks,X,size),bottom=h-(ticks?(rows.includes(1)?54:35):62);
   if (right<=left||bottom<=top) return;
   let lo=0,hi=0;
   // Share scales only for matching units. Chi and S have different dimensions.
@@ -1230,7 +1336,9 @@ function draw_line_result({result:data,ctx,w,h,label,line,suffix}) {
     line([X(v),top],[X(v),bottom],ticks?'#bababa':'#e6e6e6');
     if (rows[i]<0) continue;
     const y=bottom+16+(rows[i]===1?18:0);
-    if (!ticks||!draw_tex(ctx,'point:'+name,X(v),y,size)) label(name,X(v),y,size);
+    if (ticks?.[i+1]?.[1]===v) line([X(v),top],[X(v),bottom+23],'#444');
+    const pos=centres[i]??X(v);
+    if (!ticks||!draw_tex(ctx,'point:'+name,pos,y,size)) label(name,pos,y,size);
   }
   ctx.strokeStyle='#222';ctx.lineWidth=1;ctx.strokeRect(left,top,right-left,bottom-top);
   ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
@@ -1239,13 +1347,13 @@ function draw_line_result({result:data,ctx,w,h,label,line,suffix}) {
   ctx.restore();
   ctx.save();ctx.beginPath();ctx.rect(left-1,top-1,right-left+2,bottom-top+2);ctx.clip();
   ctx.strokeStyle=ctx.fillStyle='#b62321';ctx.lineWidth=1.9;ctx.lineJoin='round';ctx.beginPath();
-  x.forEach((v,i)=>ctx.lineTo(X(v),Y(values[i])));
+  x.forEach((v,i)=>v===x[i-1]?ctx.moveTo(X(v),Y(values[i])):ctx.lineTo(X(v),Y(values[i])));
   ctx.stroke();
   if (x.length*6<right-left) x.forEach((v,i)=>{
     ctx.beginPath();ctx.arc(X(v),Y(values[i]),2.6,0,2*Math.PI);ctx.fill();
   });
   ctx.restore();
-  if (ticks) waypoint_labels(X,bottom,data,suffix,rows);
+  if (ticks) waypoint_labels(centres,bottom,data,suffix,rows);
   else draw_tex(ctx,'powder',(left+right)/2,bottom+42,16);
 }
 
@@ -1264,7 +1372,7 @@ function drawData(view) {
   const width=right-left;
   const X=v=>left+width*(v-x[0])/(x.at(-1)-x[0]);
   const small=w<450?12:14,size=ticks&&w>500?16:small;
-  const rows=tick_rows(ctx,ticks,X,size);
+  const {rows,centres}=tick_rows(ctx,ticks,X,size);
   const top=map_top,bottom=h-(ticks?(rows.includes(1)?53:35):61);
   const height=bottom-top;
   if (width<5 || height<5) return;
@@ -1305,10 +1413,14 @@ function drawData(view) {
   }
   const marks=ticks||spaced(x[0],x.at(-1),w<480?3:5).map(v=>[decimal(v),v]);
   for (const [i,[name,v]] of marks.entries()) {
-    if (v>x[0]&&v<x.at(-1)) line([X(v),top],[X(v),bottom],'#8888');
+    if (ticks?.[i+1]?.[1]===v) {
+      line([X(v),top],[X(v),bottom],'#fff',3);
+      line([X(v),top],[X(v),bottom+23],'#444');
+    } else if (v>x[0]&&v<x.at(-1)&&ticks?.[i-1]?.[1]!==v) line([X(v),top],[X(v),bottom],'#8888');
     if (rows[i]<0) continue;
     const at=bottom+16+(rows[i]===1?18:0);
-    if (!ticks || !draw_tex(ctx,'point:'+name,X(v),at,size)) label(name,X(v),at,size);
+    const pos=centres[i]??X(v);
+    if (!ticks || !draw_tex(ctx,'point:'+name,pos,at,size)) label(name,pos,at,size);
   }
   const values=axis_ticks(lo,hi,Math.min(7,Math.max(2,Math.floor(height/44))));
   values.splice(0,values.length,lo,...values.filter(v=>Y(v)-top>23&&bottom-Y(v)>23),hi);
@@ -1319,7 +1431,7 @@ function drawData(view) {
   if (!ticks) draw_tex(ctx,'powder',(left+right)/2,bottom+42,16);
   ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
   label('Energy (meV)',0,0,16);ctx.restore();
-  if (ticks) return waypoint_labels(X,bottom,result,suffix,rows);
+  if (ticks) return waypoint_labels(centres,bottom,result,suffix,rows);
   view.chart.probe=(px,py)=>{
     if (px<left||px>right||py<top||py>bottom) return '';
     const vy=lo+(bottom-py)/height*(hi-lo);

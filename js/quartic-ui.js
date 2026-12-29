@@ -90,6 +90,7 @@ const QuarticUI=(()=>{
     if (bond) return '<p class="error" role="alert">'+explain(bond)+'</p>';
     const cfg=quartic_options(p),hint=Examples.quartic_suggestion(model);
     const input=(key,label,aria)=>'<label><span>'+label+'</span>'+num(key,cfg[key],aria,false,String)+'</label>';
+    const ready=QuarticMemory.matches(model,p);
     const toggle=btn('sc:toggle','Iteration settings'+icon('down'),'order-toggle',
       'aria-expanded="'+expanded+'"');
     const linear=Examples.linear_suggestion(model);
@@ -98,12 +99,14 @@ const QuarticUI=(()=>{
       hint?quartic_button(hint):'';
     const reset=expanded?btn('sc:reset',icon('undo')+' Reset','small','title="Restore iteration defaults"'):'';
     const settings=expanded?
+      field('Solver',choose('quartic_solver',Object.entries(quartic_methods),cfg.quartic_solver,'Quartic solver'))+
       '<div class="iteration-grid">'+input('mf_iter','Max iterations','Maximum iterations')+
       input('mu','Initial shift '+tex('\\mu')+' (meV)','Initial diagonal shift in meV')+
       input('mixing','Mixing','Mixing fraction')+input('mf_tol','Tolerance (meV)','Residual tolerance in meV')+'</div>'+
       suggest:'';
     const failed=last_attempt?.model===model&&last_attempt.plan===p;
     return '<div class="row">'+toggle+reset+'</div>'+settings+
+      (ready?'<p class="hint">Run will reuse the converged solution.</p>':'')+
       (failed?'<p class="error" role="alert">'+esc(last_attempt.error)+'</p>':'');
   }
   function attach(job) {
@@ -123,7 +126,7 @@ const QuarticUI=(()=>{
     if (!job.plan.self_consistent||job.done) return false;
     const history=job.residuals||[],r=history.at(-1);
     const converged=r<=job.plan.mf_tol;
-    $('progress-label').textContent=converged?'Converged · preparing spectrum':
+    $('progress-label').textContent=job.reusing?'Checking quartic solution…':converged?'Converged · preparing spectrum':
       history.length?'Iteration '+history.length+' / '+job.plan.mf_iter:'Preparing quartic iteration…';
     $('percent').innerHTML=history.length?'Residual '+energy(r):'';
     $('progress').removeAttribute('value');
@@ -142,10 +145,10 @@ const QuarticUI=(()=>{
   function report(data) {
     const r=data.residuals;
     if (!r?.length) return '';
-    const {mu,mixing,mf_iter,mf_tol}=quartic_options(data.plan);
-    const heading='Quartic · '+plural(r.length,'iteration')+' · Residual '+energy(r.at(-1));
+    const {mu,mixing,mf_iter,mf_tol,quartic_solver}=quartic_options(data.plan);
+    const heading='Quartic · '+quartic_methods[quartic_solver]+' · '+(data.quartic_reused?'Reused solution':plural(r.length,'iteration'))+' · Residual '+energy(r.at(-1));
     return '<details class="sc-report" '+($('sc-detail')?.open?'open':'')+' id="sc-detail">'+
-      '<summary>'+heading+'</summary><div>Initial '+tex('\\mu = '+quantity(mu))+' meV · Mixing '+mixing+
+      '<summary>'+heading+'</summary><div>'+(data.quartic_reused?'Original solve · '+plural(r.length,'iteration')+' · ':'')+'Initial '+tex('\\mu = '+quantity(mu))+' meV · Mixing '+mixing+
       ' · Limit '+mf_iter+' · Tolerance '+energy(mf_tol)+'</div></details>';
   }
   function csv() {
