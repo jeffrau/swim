@@ -15,6 +15,18 @@ inline double population(double energy, double temperature, bool classical) {
   return x > 40. ? std::exp(-x) : 1. / std::expm1(x);
 }
 
+// Scaled quantum derivatives keep low-temperature exponentials small and
+// avoid powers of 1/tau. x*coth(x/2)-2 needs a series near the origin.
+inline double population_derivative(double x, double n, int order) {
+  if (!n) return 0.;
+  const double first = n*(x*(1.+n));
+  if (order == 1) return first;
+  const double x2 = x*x;
+  const double factor = x < .05 ? x2*(1./6. + x2*(-1./360. + x2*(1./15120. - x2/604800.)))
+                                : x*(1.+2.*n)-2.;
+  return first*factor;
+}
+
 // The two Fourier momenta always sum to k. Each leg independently uses
 // b(q) or b^dagger(-q). Keep the vacuum layout as the first two branches.
 struct signed_pair {

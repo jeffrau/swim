@@ -20,6 +20,7 @@ same calculation for as many momenta, energy cuts and plots as you need.
 - [Static structure factor](#static-structure-factor) · [Static susceptibility](#static-susceptibility) · [First energy moment](#first-energy-moment)
 - [Site averages](#site-averages) · [Perturbative averages](#perturbative-averages)
 - [Energies and linewidths](#energies-and-linewidths) · [Free energy](#free-energy)
+- [Internal energy, entropy and heat capacity](#internal-energy-entropy-and-heat-capacity)
 - [Berry curvature and thermal Hall conductivity](#berry-curvature-and-thermal-hall-conductivity)
 - [Earlier Python names](#earlier-python-names)
 
@@ -2981,7 +2982,7 @@ and end in `(frequency, site, site)`.
 ## Free energy
 
 ```text
-calc.thermodynamics(*, approach=(0, 0, 0), interacting=False)
+calc.thermodynamics(*, approach=(0, 0, 0), interacting=False, derivatives=False)
 calc.free_energy(*, approach=(0, 0, 0), interacting=False)
 calc.zero_point_energy(*, approach=(0, 0, 0))
 calc.thermal_free_energy(*, approach=(0, 0, 0))
@@ -3006,7 +3007,11 @@ np.testing.assert_allclose(f.harmonic, warm.free_energy())
 np.testing.assert_allclose(f.correction, f.quartic)
 ```
 
-By default `thermodynamics()` returns `classical`, `normal_ordering`,
+The following fields apply with `derivatives=False`, the default. For
+[internal energy, entropy and heat capacity](#internal-energy-entropy-and-heat-capacity)
+pass `derivatives=True`.
+
+`thermodynamics()` returns `classical`, `normal_ordering`,
 `zero_point`, `thermal` and their sum `total`. The `classical` field is
 the energy of the chosen order for either choice of statistics.
 `zero_point_energy()` returns the harmonic half-sum and
@@ -3083,6 +3088,74 @@ With classical statistics `normal_ordering` and `zero_point` vanish.
 `interacting=True` option requires a separate calculation with
 `self_consistent=None`. See the [derivation](free_energy.md#self-consistent-quartic-free-energy)
 and [C++ example](solver.md#self-consistent-quartic-free-energy).
+
+## Internal energy, entropy and heat capacity
+
+```text
+calc.thermodynamics(*, approach=(0, 0, 0), interacting=False, derivatives=False)
+calc.internal_energy(*, approach=(0, 0, 0), interacting=False)
+calc.entropy(*, approach=(0, 0, 0), interacting=False)
+calc.heat_capacity(*, approach=(0, 0, 0), interacting=False)
+```
+
+Use `calc.heat_capacity()` for the harmonic heat capacity or
+`calc.heat_capacity(interacting=True)` to include the leading interaction
+correction. For several quantities at the same temperature, request them
+together. Here is the [square ferromagnet](#first-calculation) at
+$k_{\mathrm B}T=0.5$ meV.
+
+```python
+warm = sw.calculation(model, grid=16, kbt=.5, threads=2)
+t = warm.thermodynamics(derivatives=True, interacting=True)
+print(t.harmonic.heat_capacity)
+print(t.correction.heat_capacity)
+print(t.heat_capacity)
+np.testing.assert_allclose(
+    t.internal_energy,
+    t.free_energy + warm.kbt * t.entropy,
+)
+```
+
+The harmonic heat capacity is $0.259959\,k_{\mathrm B}$ per cell.
+The quartic interaction adds $0.019419\,k_{\mathrm B}$, giving
+$0.279378\,k_{\mathrm B}$ per cell. The cubic terms vanish for this order.
+
+Swim takes analytic temperature derivatives at fixed spin directions,
+fields and couplings. With $\tau=k_{\mathrm B}T$ (`kbt`), the four
+scalars are **per magnetic cell**.
+
+| Field | Value | Units |
+| --- | --- | --- |
+| `free_energy` | $F$ | Exchange energy |
+| `internal_energy` | $U=F+\tau\,\mathcal S/k_{\mathrm B}$ | Exchange energy |
+| `entropy` | $\mathcal S/k_{\mathrm B}=-\partial F/\partial\tau$ | $k_{\mathrm B}$ |
+| `heat_capacity` | $C/k_{\mathrm B}=\partial U/\partial\tau$ | $k_{\mathrm B}$ |
+
+`t.total` is an alias for `t.free_energy`. Each of `t.harmonic`,
+`t.quartic`, `t.tadpole`, `t.three_magnon`, `t.cubic` and `t.correction`
+has the same four fields. For each quantity, `cubic` combines `tadpole`
+and `three_magnon`, and `correction` combines `quartic` and `cubic`.
+For example, `t.three_magnon.entropy` is the three-magnon contribution
+to the entropy. Inactive terms are zero. With
+[`derivatives=False`](#free-energy) the contributions are scalar energies.
+
+Quantum and [classical](classical.md#entropy-and-heat-capacity)
+calculations on CPU and CUDA require positive bare modes across the
+grid. For dipoles pass a nonzero Cartesian `approach`. At zero temperature
+the quantum entropy and heat capacity vanish. Classical calculations
+require positive `kbt`.
+
+The strict perturbative option `interacting=True`
+requires stationary order, `linear=False` and `self_consistent=None`.
+An active three-magnon term can require a double momentum sum. Read all
+four quantities from `t` to avoid repeating that work.
+On a self-consistent calculation the default calls still give bare
+harmonic values. For the converged free energy use
+[`quartic_free_energy()`](#self-consistent-quartic-free-energy).
+
+See the [Yb₂Ti₂O₇ example](../spinwaves/README.md#heat-capacity),
+[C++ interface](solver.md#temperature-derivatives) and
+[derivation](free_energy.md).
 
 ## Berry curvature and thermal Hall conductivity
 

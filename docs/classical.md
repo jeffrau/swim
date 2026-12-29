@@ -122,6 +122,33 @@ contributes $2K\bar n^2=-0.002$ per cell. There is no cubic interaction
 in this example. See the [free-energy terms](python.md#free-energy)
 and [derivation](free_energy.md).
 
+## Entropy and heat capacity
+
+At fixed fields and spin directions, each classical harmonic mode
+contributes $\tau=k_{\mathrm B}T$ to the internal energy and $k_{\mathrm B}$
+to the heat capacity. For the [easy-axis spin](#interacting-free-energy)
+the quartic free-energy correction $2K(\tau/0.9)^2$ gives a heat-capacity
+correction of $-4K\tau/0.9^2$ in units of $k_{\mathrm B}$.
+
+```python
+t = easy.thermodynamics(derivatives=True, interacting=True)
+np.testing.assert_allclose(t.harmonic.heat_capacity, 1.)
+np.testing.assert_allclose(t.correction.heat_capacity, 4 * .1 * .09 / .9**2)
+np.testing.assert_allclose(t.internal_energy, t.free_energy + easy.kbt * t.entropy)
+print(t.heat_capacity)  # about 1.044444 per cell in units of k_B
+```
+
+Swim's [phase-space normalization](#classical-contractions-and-spectra)
+gives a harmonic entropy of $1+\log(\tau/\epsilon)$ in units of
+$k_{\mathrm B}$ for one mode of energy $\epsilon$. This can be negative
+at low temperature. Changing the normalization adds a constant to the
+entropy and leaves the heat capacity unchanged.
+
+Use positive `kbt` and positive bare modes. The
+[temperature derivatives](python.md#internal-energy-entropy-and-heat-capacity)
+hold the spin directions fixed and do not follow a self-consistent
+quartic solution.
+
 ## Thermal gap of the square-lattice compass ferromagnet
 
 Open [notebook 08](../notebooks/08_classical_compass.ipynb) for the

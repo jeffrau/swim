@@ -1123,6 +1123,9 @@ unchanged. Both `normal_ordering` and `zero_point` vanish and `thermal`
 is $\frac{\tau}{N}\sum_{\mathbf k n}\log(\varepsilon_{\mathbf k n}/\tau)$. These calls use the bare harmonic spectrum
 even after quartic self-consistency.
 
+For internal energy, entropy and heat capacity use
+[`solver.thermal_properties()`](#temperature-derivatives).
+
 ### Interacting free energy
 
 `solver.interacting_free_energy()` gives the free energy per magnetic
@@ -1162,6 +1165,38 @@ temperature the analytic weights include the equal-energy limit.
 There is no spectral broadening parameter. Both quantum and classical
 statistics are supported. See the [derivation and checks](free_energy.md)
 and the [Python interface](python.md#free-energy).
+
+### Temperature derivatives
+
+`solver.thermal_properties()` returns `swim::thermodynamic_data` for
+the bare harmonic problem. Pass `true` to include the strict interaction
+correction. Reuse `warm` from the [square ferromagnet](#interacting-free-energy).
+
+```cpp
+const auto t = warm.thermal_properties(true);
+const swim::thermal_values values = t.total();
+const double heat_capacity = values.heat_capacity;
+const double extra = t.correction().heat_capacity;
+```
+
+Each of `t.harmonic`, `t.quartic`, `t.tadpole`, `t.three_magnon`,
+`t.cubic()`, `t.correction()` and `t.total()` gives four doubles per
+magnetic cell. The members `free_energy` and `internal_energy` use
+exchange energy units. The members `entropy` and `heat_capacity` use
+$k_{\mathrm B}$. The sums follow the same grouping as the
+[free-energy contributions](#interacting-free-energy). Inactive terms
+are zero.
+
+For just one value call `solver.internal_energy()`, `solver.entropy()`
+or `solver.heat_capacity()`. Each defaults to the bare harmonic result
+and accepts `true` for the perturbative total. For dipoles call
+`solver.prepare_harmonic(approach)` first with a nonzero Cartesian
+direction. The derivatives hold fields, couplings and spin directions
+fixed for both quantum and classical
+statistics. They require a positive bare spectrum. The interacting
+option has the same restrictions as `interacting_free_energy()`.
+These methods do not differentiate the self-consistent solution.
+See the [definitions and Python example](python.md#internal-energy-entropy-and-heat-capacity).
 
 ### Self-consistent quartic free energy
 

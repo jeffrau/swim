@@ -734,14 +734,15 @@ __global__ void evaluate_moments(const double2 *centers, const double2 *moments,
 }
 // Fixed-size blocks stream the triangle of mode pairs. Adjacent threads
 // cover consecutive j, with no workspace proportional to the pair count.
-__global__ void sum_cubic(free_sum::tables data, size_t count, double *out) {
-  __shared__ double partial[threads];
+template<class T>
+__global__ void sum_cubic(free_sum::tables<T> data, size_t count, T *out) {
+  __shared__ T partial[threads];
   const unsigned lane = threadIdx.x;
-  double sum = 0., error = 0.;
+  T sum{}, error{};
   for (size_t i=blockIdx.x; i<count; i+=gridDim.x)
     for (size_t j=lane; j<=i; j+=threads) {
-      const double term = data.pair(i,j)-error;
-      const double next = sum+term;
+      const T term = data.pair(i,j)-error;
+      const T next = sum+term;
       error = (next-sum)-term;
       sum = next;
     }
@@ -755,10 +756,11 @@ __global__ void sum_cubic(free_sum::tables data, size_t count, double *out) {
 }
 } // namespace
 
-double free_sum::cuda_sum(tables data, size_t count) {
-  Buffer<mode> modes;
+template<class T>
+T free_sum::cuda_sum(tables<T> data, size_t count) {
+  Buffer<mode<T>> modes;
   Buffer<leg> legs;
-  Buffer<double> sums;
+  Buffer<T> sums;
   modes.upload(data.modes,count);
   legs.upload(data.legs,count*data.n);
   data.modes = modes.data;
@@ -767,13 +769,16 @@ double free_sum::cuda_sum(tables data, size_t count) {
   sums.reserve(blocks);
   sum_cubic<<<blocks,threads>>>(data,count,sums.data);
   check(cudaGetLastError(),"three-magnon free energy");
-  std::vector<double> rows(blocks);
-  check(cudaMemcpy(rows.data(),sums.data,blocks*sizeof(double),cudaMemcpyDeviceToHost),
+  std::vector<T> rows(blocks);
+  check(cudaMemcpy(rows.data(),sums.data,blocks*sizeof(T),cudaMemcpyDeviceToHost),
         "download three-magnon free energy");
-  long double total = 0.;
-  for (double row : rows) total += row;
-  return double(total);
+  accumulator<T> total;
+  for (T row : rows) total.add(row);
+  return total.value();
 }
+
+template double free_sum::cuda_sum(free_sum::tables<double>, size_t);
+template free_sum::jet free_sum::cuda_sum(free_sum::tables<free_sum::jet>, size_t);
 
 struct quartic_fft::implementation {
   const int nk;

@@ -4,7 +4,7 @@
 #include <array>
 
 namespace swim { struct static_data; struct first_moment_data; struct susceptibility_data; struct perturbative_data; class energy_selection;
-                 struct interacting_energy_terms; }
+                 struct interacting_energy_terms; struct thermodynamic_data; }
 namespace bubbles {
 class CpuSums;
 void apply_bond_identities(spin_waves &sw, const string &mode);
@@ -14,6 +14,7 @@ const char *diagram_name(diagram_set diagrams);
 // The source is on the right of the static linear system.
 struct single_ion_terms {
   vec source, normal, pairing;
+  single_ion_terms() = default;
   explicit single_ion_terms(const spin_waves &sw);
   void add(mat &block, bool anomalous) const {
     if (normal.size()) block.diagonal() += anomalous ? pairing : normal;
@@ -29,8 +30,9 @@ struct EqualTime {
   const diagram_set diagrams;
   const single_ion_terms ion;
   vector<double> occupation;
+  // Positive derivative orders form tau^r d^r/dtau^r of the bare contractions.
   explicit EqualTime(spin_waves &sw, double temperature = 0.,
-                     diagram_set diagrams = diagram_set::full);
+                     diagram_set diagrams = diagram_set::full, int derivative = 0);
   bool vacuum() const { return diagrams == diagram_set::vacuum || diagrams == diagram_set::decay; }
   bool block_diagonal() const { return vacuum() || diagrams == diagram_set::density; }
   vector<complex> expectations() const;
@@ -47,7 +49,8 @@ using Parts = tuple<vector<mat>, vector<mat>, vector<mat>>;
 
 struct Batch : EqualTime {
   explicit Batch(spin_waves &sw, double temperature = 0.,
-                 diagram_set diagrams = diagram_set::full, bool cubic = true);
+                 diagram_set diagrams = diagram_set::full, bool cubic = true,
+                 int derivative = 0);
   bool mixed() const {
     return !sw.no_decay && !block_diagonal() && diagrams != diagram_set::longitudinal;
   }
@@ -98,6 +101,7 @@ private:
 
 swim::perturbative_data perturbative_averages(const Batch &state, bool matrices);
 void free_energy_correction(const Batch &state, swim::interacting_energy_terms &out);
+void thermal_correction(const Batch &state, swim::thermodynamic_data &out);
 double gaussian_counterterm(const Batch &state, const vector<mat> &normal,
                             const vector<mat> &anomalous);
 enum class spectral_sum { equal_time, first, symmetrized };

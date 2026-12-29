@@ -120,6 +120,22 @@ struct interacting_energy_terms {
   double total() const { return harmonic.total() + correction(); }
 };
 
+// Energies per magnetic cell. Entropy and heat capacity are in k_B per cell.
+struct thermal_values {
+  double free_energy, internal_energy, entropy, heat_capacity;
+  thermal_values operator+(const thermal_values &v) const {
+    return {free_energy+v.free_energy, internal_energy+v.internal_energy,
+            entropy+v.entropy, heat_capacity+v.heat_capacity};
+  }
+};
+
+struct thermodynamic_data {
+  thermal_values harmonic{}, quartic{}, tadpole{}, three_magnon{};
+  thermal_values cubic() const { return tadpole + three_magnon; }
+  thermal_values correction() const { return quartic + cubic(); }
+  thermal_values total() const { return harmonic + correction(); }
+};
+
 struct quartic_energy_terms {
   energy_terms gaussian; // classical energy plus the dressed quadratic free energy
   double counterterm;
@@ -264,6 +280,17 @@ public:
   energy_terms thermodynamics();
   // Strict order S^0 correction on the bare, stationary harmonic grid.
   interacting_energy_terms interacting_thermodynamics();
+  // Analytic temperature derivatives at fixed order, fields and couplings.
+  thermodynamic_data thermal_properties(bool interacting = false);
+  double internal_energy(bool interacting = false) {
+    return thermal_properties(interacting).total().internal_energy;
+  }
+  double entropy(bool interacting = false) {
+    return thermal_properties(interacting).total().entropy;
+  }
+  double heat_capacity(bool interacting = false) {
+    return thermal_properties(interacting).total().heat_capacity;
+  }
   // Fixed-order Gaussian free energy at the accepted quartic solution. Omits H3.
   quartic_energy_terms quartic_thermodynamics();
   double zero_point_energy();

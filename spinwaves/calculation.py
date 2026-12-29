@@ -58,6 +58,53 @@ class interacting_energy_terms(NamedTuple):
         return self.harmonic + self.correction
 
 
+class thermal_values(NamedTuple):
+    """One contribution per cell. Entropy and heat capacity are in k_B."""
+    free_energy: float
+    internal_energy: float
+    entropy: float
+    heat_capacity: float
+
+    def _plus(self, other):
+        return thermal_values(*(a + b for a, b in zip(self, other)))
+
+
+class thermodynamic_data(NamedTuple):
+    """Temperature derivatives at fixed order, fields and interactions."""
+    harmonic: thermal_values
+    quartic: thermal_values
+    tadpole: thermal_values
+    three_magnon: thermal_values
+
+    @property
+    def cubic(self):
+        return self.tadpole._plus(self.three_magnon)
+
+    @property
+    def correction(self):
+        return self.quartic._plus(self.cubic)
+
+    @property
+    def free_energy(self):
+        return self.harmonic.free_energy + self.correction.free_energy
+
+    @property
+    def total(self):
+        return self.free_energy
+
+    @property
+    def internal_energy(self):
+        return self.harmonic.internal_energy + self.correction.internal_energy
+
+    @property
+    def entropy(self):
+        return self.harmonic.entropy + self.correction.entropy
+
+    @property
+    def heat_capacity(self):
+        return self.harmonic.heat_capacity + self.correction.heat_capacity
+
+
 class quartic_energy_terms(NamedTuple):
     classical: float
     normal_ordering: float
@@ -559,16 +606,24 @@ class calculation:
                                    sites, moments)
         return susceptibility_data(*values, sites)
 
-    def thermodynamics(self, *, approach=(0., 0., 0.), interacting=False):
+    def thermodynamics(self, *, approach=(0., 0., 0.), interacting=False, derivatives=False):
         """Free energy per cell, harmonic by default. The approach is Cartesian.
 
         interacting=True adds the strict quartic, tadpole and three-magnon
         corrections using the bare modes. Requires stationary, stable order.
         The three-magnon term can require a double grid sum.
         Use quartic_thermodynamics() for the converged quartic state.
+
+        derivatives=True returns free_energy, internal_energy, entropy and
+        heat_capacity at fixed spin directions and fields. Entropy and heat
+        capacity are in k_B per cell. The same four values are available on
+        harmonic, quartic, tadpole, three_magnon, cubic and correction.
         """
-        if type(interacting) is not bool:
-            raise ValueError("interacting must be boolean")
+        if type(interacting) is not bool or type(derivatives) is not bool:
+            raise ValueError("interacting and derivatives must be boolean")
+        if derivatives:
+            terms = self._get_state().thermal_properties(_array(approach, (3,)), interacting)
+            return thermodynamic_data(*(thermal_values(*part) for part in terms))
         if interacting:
             terms = self._get_state().interacting_thermodynamics(_array(approach, (3,)))
             return interacting_energy_terms(*terms)
@@ -585,6 +640,21 @@ class calculation:
     def free_energy(self, *, approach=(0., 0., 0.), interacting=False):
         """Total per magnetic cell. Pass interacting=True for the leading correction."""
         return self.thermodynamics(approach=approach, interacting=interacting).total
+
+    def internal_energy(self, *, approach=(0., 0., 0.), interacting=False):
+        """Internal energy per cell at fixed fields and order."""
+        return self.thermodynamics(approach=approach, interacting=interacting,
+                                   derivatives=True).internal_energy
+
+    def entropy(self, *, approach=(0., 0., 0.), interacting=False):
+        """Entropy in k_B per cell at fixed fields and order."""
+        return self.thermodynamics(approach=approach, interacting=interacting,
+                                   derivatives=True).entropy
+
+    def heat_capacity(self, *, approach=(0., 0., 0.), interacting=False):
+        """Heat capacity in k_B per cell at fixed fields and order."""
+        return self.thermodynamics(approach=approach, interacting=interacting,
+                                   derivatives=True).heat_capacity
 
     def quartic_thermodynamics(self, *, approach=None):
         """Gaussian free energy per magnetic cell for self_consistent='quartic'.

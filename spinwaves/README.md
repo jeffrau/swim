@@ -736,7 +736,8 @@ With quantum statistics, `zero_point_energy()` returns the half-sum per magnetic
 their sum with the classical and normal-ordering terms. Set `order` on
 each calculation to supply states along a manifold.
 With classical statistics the normal-ordering and zero-point terms
-vanish. These calls use the bare harmonic energies. For interaction effects,
+vanish. These calls use the bare harmonic energies. For temperature
+derivatives see [heat capacity](#heat-capacity). For interaction effects,
 see the [perturbative correction](#interacting-free-energy) or the
 [self-consistent quartic free energy](#self-consistent-quartic-free-energy).
 
@@ -1041,6 +1042,32 @@ temperature, field and any pinning fixed.
 This expansion requires positive bare modes. Leave `linear` and
 `self_consistent` at their defaults. See the [individual terms](../docs/python.md#free-energy)
 and the [derivation](../docs/free_energy.md).
+
+## Heat capacity
+
+How much does the cubic interaction contribute to the heat capacity?
+Reuse `yb` from the [Yb₂Ti₂O₇ calculation](#interacting-free-energy)
+to get the harmonic value and all the corrections in one call.
+
+```python
+t = yb.thermodynamics(derivatives=True, interacting=True)
+print(t.harmonic.heat_capacity)
+print(t.quartic.heat_capacity)
+print(t.cubic.heat_capacity)
+print(t.heat_capacity / 4)  # per Yb
+```
+
+At $k_{\mathrm B}T=0.05$ meV the harmonic value is $0.173714\,k_{\mathrm B}$
+per four-site cell. The quartic correction is $-0.225676\,k_{\mathrm B}$
+and the cubic correction is $+0.581089\,k_{\mathrm B}$. The total is
+$0.132282\,k_{\mathrm B}$ per Yb. The net correction exceeds the harmonic
+value on this small grid. Check grid convergence and the size of the
+perturbative terms before comparing with experiment.
+
+For a single quantity, `yb.heat_capacity()` gives the harmonic value
+per cell and `yb.heat_capacity(interacting=True)` includes both
+corrections. The same choice applies to `yb.internal_energy()` and
+`yb.entropy()`. See the [units and definitions](../docs/python.md#internal-energy-entropy-and-heat-capacity).
 
 ## Self-consistent quartic free energy
 

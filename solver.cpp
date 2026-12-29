@@ -642,6 +642,48 @@ interacting_energy_terms solver::interacting_thermodynamics() {
   return out;
 }
 
+thermodynamic_data solver::thermal_properties(bool interacting) {
+  if (interacting && (data->linear || data->quartic()))
+    throw std::invalid_argument("Interacting thermodynamics requires a nonlinear calculation without self-consistency.");
+  auto &sw = data->sw;
+  const auto f = thermodynamics();
+  const double tau = data->temperature;
+  thermodynamic_data result;
+  auto &h = result.harmonic;
+  h.free_energy = f.total();
+  h.internal_energy = f.classical + (f.normal_ordering + f.zero_point);
+  // The full thermal free energy may be far below the last bit of the
+  // ground-state energy. Sum oscillator observables before adding constants.
+  if (sw.classical) {
+    h.internal_energy += sw.ns*tau;
+    h.entropy = sw.ns - f.thermal/tau;
+    h.heat_capacity = sw.ns;
+  } else if (tau > 0.) {
+    long double u = 0., c = 0.;
+    for (const auto &bands : sw.tE)
+      for (double energy : bands) {
+        const double n = bubbles::population(energy,tau,false);
+        if (!n) continue;
+        const double x = energy/tau;
+        u += energy*n;
+        c += (x*n)*(x*(1.+n));
+      }
+    h.internal_energy += double(u/sw.nk);
+    h.entropy = double((u/sw.nk - f.thermal)/tau);
+    h.heat_capacity = double(c/sw.nk);
+  }
+  if (interacting) {
+    prepare(data->direction);
+    thread_scope scope(sw.num_threads);
+    bubbles::thermal_correction(*data->batch,result);
+  }
+  const auto total = result.total();
+  if (!(std::isfinite(total.free_energy) && std::isfinite(total.internal_energy) &&
+        std::isfinite(total.entropy) && std::isfinite(total.heat_capacity)))
+    throw std::domain_error("Nonfinite thermodynamic derivatives. Check order and temperature.");
+  return result;
+}
+
 stiffness_data solver::stability(grid indices, stability_level level, vec3 approach) {
   auto &sw=data->sw;
   thread_scope scope(sw.num_threads);

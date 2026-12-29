@@ -189,8 +189,12 @@ void bubbles::Batch::prepare_sweep(int k, size_t count, double delta) {
 #endif
 }
 
-bubbles::EqualTime::EqualTime(spin_waves &solver, double tau, diagram_set active)
-    : sw(solver), temperature(tau), diagrams(active), ion(solver) {
+bubbles::EqualTime::EqualTime(spin_waves &solver, double tau, diagram_set active, int derivative)
+    : sw(solver), temperature(tau), diagrams(active),
+      ion(derivative ? single_ion_terms{} : single_ion_terms(solver)) {
+  // All normal-ordering contacts and the vacuum contractions are constant.
+  if (derivative && (sw.classical || tau <= 0. || derivative < 1 || derivative > 2))
+    throw std::invalid_argument("Occupation derivatives require a warm quantum grid.");
   if (!(tau >= 0. && std::isfinite(tau)))
     throw std::invalid_argument("Temperature must be finite and nonnegative.");
   if (vacuum()) return;
@@ -205,7 +209,7 @@ bubbles::EqualTime::EqualTime(spin_waves &solver, double tau, diagram_set active
         const double f = bubbles::population(energy, tau, sw.classical);
         if (!std::isfinite(f))
           throw std::domain_error("Divergent thermal occupation.");
-        occupation.push_back(f);
+        occupation.push_back(derivative ? population_derivative(energy/tau, f, derivative) : f);
       }
   }
 #pragma omp parallel for num_threads(                                          \
@@ -218,7 +222,7 @@ bubbles::EqualTime::EqualTime(spin_waves &solver, double tau, diagram_set active
       yx[q] = mat::Zero(sw.ns, sw.ns);
       continue;
     }
-    if (sw.classical) {
+    if (sw.classical || derivative) {
       yy[q] = mat::Zero(sw.ns, sw.ns);
       yx[q] = mat::Zero(sw.ns, sw.ns);
     } else {
@@ -862,8 +866,9 @@ void bubbles::quartic_grid::install(spin_waves &sw, const vec &x) const {
   }
 }
 
-bubbles::Batch::Batch(spin_waves &solver, double temperature, diagram_set active, bool cubic)
-    : EqualTime(solver, temperature, active),
+bubbles::Batch::Batch(spin_waves &solver, double temperature, diagram_set active, bool cubic,
+                      int derivative)
+    : EqualTime(solver, temperature, active, derivative),
       one(cubic ? expectations() : vector<complex>(sw.ns)), pair(sw.ns), density(sw.ns) {
   if (vacuum()) return;
   for (int q = 0; q < sw.nk; ++q)

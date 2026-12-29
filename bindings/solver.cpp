@@ -62,6 +62,18 @@ struct state {
                           e.quartic, e.tadpole, e.three_magnon);
   }
 
+  auto thermal_properties(vec3 approach, bool interacting) {
+    auto e = locked([&](auto &s) {
+      s.prepare_harmonic(approach);
+      return s.thermal_properties(interacting);
+    });
+    auto values = [](const swim::thermal_values &t) {
+      return py::make_tuple(t.free_energy, t.internal_energy, t.entropy, t.heat_capacity);
+    };
+    return py::make_tuple(values(e.harmonic), values(e.quartic),
+                          values(e.tadpole), values(e.three_magnon));
+  }
+
   auto quartic_thermodynamics(vec3 approach) {
     auto e = locked([&](auto &s) {
       s.prepare(approach);
@@ -266,6 +278,7 @@ PYBIND11_MODULE(SW_MODULE, m) {
     .def_property_readonly("ep", [](const state &s) { return s.solver->ep(); })
     .def_property_readonly("backend", [](const state &) { return swim::solver::backend(); })
     .def("thermodynamics", &state::thermodynamics)
+    .def("thermal_properties", &state::thermal_properties)
     .def("interacting_thermodynamics", &state::interacting_thermodynamics)
     .def("quartic_thermodynamics", &state::quartic_thermodynamics)
     .def("site_averages", &state::site_averages)

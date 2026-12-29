@@ -130,6 +130,131 @@ pairs, using storage linear in $N$ at fixed cell size. A vanishing cubic
 vertex removes the double sum. At zero temperature a number-conserving
 harmonic vacuum also has zero three-magnon contribution.
 
+## Temperature derivatives
+
+The [thermodynamics interface](python.md#internal-energy-entropy-and-heat-capacity)
+holds the Hamiltonian, ordered directions, grid and dipolar approach fixed.
+In the strict expansion the harmonic energies, eigenvectors and vertices
+are therefore constant. All temperature dependence is explicit. Write
+$f_1=\tau\,\partial_\tau f$ and $f_2=\tau^2\,\partial_\tau^2 f$ for each
+free-energy contribution $f$ per cell. From $U=\partial_\beta(\beta F)$
+and $C=\partial_T U$ we have
+
+$$
+ U_f=f-f_1,\qquad
+ \frac{\mathcal S_f}{k_B}=-\frac{f_1}{\tau},\qquad
+ \frac{C_f}{k_B}=-\frac{f_2}{\tau}.
+$$
+
+The subscript $2$ denotes the ordinary second derivative multiplied by
+$\tau^2$. In particular $(fg)_2=f_2g+2f_1g_1+fg_2$. This rule lets us
+evaluate the three thermal weights in one pass over the mode pairs.
+For a self-consistent spectrum the modes themselves change with
+temperature. This section applies only to bare harmonic and strict
+perturbative results.
+
+### Harmonic modes
+
+Set $x_i=e_i/\tau$ and $n_i=(\exp x_i-1)^{-1}$. Differentiating the
+thermal part $\tau\sum_i\log(1-e^{-x_i})/N$ gives
+
+$$
+ \begin{aligned}
+ U_0 &= E_{\rm ground}+\frac1N\sum_i e_i n_i,\\
+ \frac{\mathcal S_0}{k_B}&=\frac1N\sum_i
+     [x_i n_i-\log(1-e^{-x_i})],\\
+ \frac{C_0}{k_B}&=\frac1N\sum_i x_i^2 n_i(1+n_i).
+ \end{aligned}
+$$
+
+Here $E_{\rm ground}$ includes the classical, normal-ordering and
+zero-point terms. Keeping these constants out of the entropy sum
+preserves exponentially small thermal contributions. For the interaction
+diagrams we also need
+
+$$
+ n_1=xn(1+n),\qquad n_2=n_1[x(1+2n)-2].
+$$
+
+For small $x$ the bracket is $x^2/6-x^4/360+x^6/15120-\cdots$.
+Using the series avoids subtracting two numbers close to two.
+On a finite grid with positive modes the quantum limit at $T=0$ gives
+$U=F$ and zero entropy and heat capacity for every contribution.
+
+### Quartic and displacement terms
+
+Collect the bare normal and anomalous contractions in $G$. Define the
+pairing $Y:G$ by the real momentum and site sum in the quartic formula
+above with prefactor $1/N$. Write $Y=Y_c+\Sigma[G]$ for the quadratic
+contact and the linear single-contraction map. Interchanging the two
+Wick contractions leaves the quartic energy invariant, so
+$\Sigma[G]:H=\Sigma[H]:G$. It follows that
+
+$$
+ \begin{aligned}
+ F_4 &= Y_c:G+\tfrac12\Sigma[G]:G,\\
+ (F_4)_1 &=Y:G_1,\\
+ (F_4)_2 &=Y:G_2+\Sigma[G_1]:G_1 .
+ \end{aligned}
+$$
+
+To obtain $G_r$, replace the Bose factors at both momenta by $n_r$.
+The vacuum and commutator constants have zero derivative. Keep $Y_c$
+in $Y$ in both lines. For instance, differentiating $K(2n^2+n)$
+gives $(F_4)_2=K[(4n+1)n_2+4n_1^2]$.
+
+The displacement solves a temperature-independent linear system, so
+$v_r$ follows from the same solve with the differentiated source.
+A constant single-ion source contributes only to $v$. Differentiating
+the completed square gives
+
+$$
+ \begin{aligned}
+ (F_{\rm tadpole})_1&=-\operatorname{Re} v_1^\dagger M_0 v,\\
+ (F_{\rm tadpole})_2&=-\operatorname{Re} v_2^\dagger M_0 v
+                       -v_1^\dagger M_0 v_1 .
+ \end{aligned}
+$$
+
+### Resonant three-magnon weight
+
+Apply the product rule directly to the polynomial in $W_+$. For $W_-$,
+use $W_-=w g$, where $w$ is the larger occupation product above.
+Its choice depends only on the sign of $d=a+b-c$. With $u=|d|/\tau$,
+
+$$
+ g=\frac{1-e^{-u}}{|d|},\qquad
+ g_1=-\frac{e^{-u}}{\tau},\qquad
+ g_2=\frac{(2-u)e^{-u}}{\tau}.
+$$
+
+At exact resonance these three entries become $(1,-1,2)/\tau$.
+For example, $(W_-)_2=(w_2-2w_1+2w)/\tau$ at $d=0$.
+The explicit $\tau$ dependence of the imaginary-time interval matters
+even when the two occupation products coincide. For small detuning,
+evaluate the numerator of $g$ with `expm1`. The CPU and CUDA sums
+include all resonant pairs with their original multiplicities.
+
+### Classical limit
+
+In the [classical normalization](classical.md#entropy-and-heat-capacity)
+the harmonic thermal term is $F_{\rm th}=\tau\sum_i\log(e_i/\tau)/N$.
+For $n_s$ spins per cell this gives $U_0=E_{\rm cl}+n_s\tau$,
+$\mathcal S_0/k_B=n_s-F_{\rm th}/\tau$ and $C_0/k_B=n_s$.
+A constant rescaling of the phase-space measure shifts the entropy
+by a constant and leaves the heat capacity unchanged.
+
+Each contraction scales as $\tau$, the displacement scales as $\tau$,
+and both three-line weights are $\tau^2/(abc)$. With no quantum contact
+terms, every strict classical correction is proportional to $\tau^2$.
+Thus at positive temperature
+
+$$
+ \delta U=-\delta F,\qquad
+ \frac{\delta\mathcal S}{k_B}=\frac{\delta C}{k_B}
+ =-\frac{2\delta F}{\tau}.
+$$
+
 ## Checks of the perturbative expansion
 
 * **Displaced oscillator.** For $H_3=-n_2(g a_1^\dagger+g^*a_1)$,
