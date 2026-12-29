@@ -1339,15 +1339,34 @@ For a worked example, see [the K₂IrCl₆ parent](#compare-notebook-07).
 
 ### Set the spin length
 
-Open **Model → Sites → Spin**, directly below the site list. Enter a
-positive number or a fraction such as `5/2` in **Spin S · All sites**.
-This sets one spin length for the whole model, including sites generated
-by symmetry. **Spin direction** changes the selected site's unit vector.
+Open **Model → Sites**. Under **Spin · All sites**, enter a positive
+number or a fraction such as `5/2` beside **S =**. This sets one spin
+length for the whole model. **Spin direction** changes the selected
+site's unit vector. **Find minimum** and **Domains** are under
+**Model → Magnetic order**.
 
-When **Doublet** is available, it applies to the selected orbit. Changing
-it projects the g tensor, single-ion anisotropy and reference exchanges
-onto the allowed components and leaves the shared spin length unchanged.
-**Find minimum** and **Domains** are under **Model → Magnetic order**.
+**Magnetic ion** selects a common [form factor](#magnetic-form-factor)
+for all sites. Where available, the separate **Doublet** row applies
+to the selected orbit and defaults to **Generic spin**. Changing the
+doublet projects the g tensor, single-ion anisotropy and reference
+exchanges onto the allowed components and leaves S unchanged.
+
+### Site symmetry and local axes
+
+Open **Yb₂Ti₂O₇** and choose **Model → Sites**. Under **Wyckoff
+positions**, the selected 16d orbit shows its site symmetry and
+multiplicity of 16 per conventional cell. **Primitive cell** lists
+the four sites used in the calculation.
+
+Select the first site, then the second. **Local axes** shows the
+directions at the selected site. Here the local z axis changes from
+[1, 1, 1] to [1, −1, −1], each normalized to unit length.
+
+Expand **Edit directions** to change the reference axes. Swim generates
+the other sites' [local axes](symmetry.md#axes-and-moments) by symmetry.
+Under **g tensor**, edit the independent coefficients at the reference
+site. Expand **Tensor at** to inspect the selected site's matrix.
+In **Unconstrained** mode, edit each site's **Site frame** directly.
 
 ### Set a magnetic field
 
@@ -1396,7 +1415,7 @@ To reproduce the [spin-3/2 example](python.md#single-ion-anisotropy),
 open **Examples → Starting lattices → Chain ferromagnet**.
 
 1. Under **Exchanges**, remove J1 to leave independent ions.
-2. In **Sites**, set **Spin S** to `3/2`. Keep the spin along +z and the
+2. In **Sites**, set S to `3/2`. Keep the spin along +z and the
    preset g = 2. Set the z component of **Field** to `0.8 / 0.05788382` T
    (about 13.82079 T) for h = 1.6 meV. Add the anisotropy in **Spin**
    axes and set only Kzz to −0.18 meV.
@@ -1534,18 +1553,22 @@ Reloading the page clears it.
 
 ### Magnetic form factor
 
-Under **Calculation → Measurement**, check **Magnetic form factor**
-and choose an ion beside it. The box starts unchecked. This option
-applies to **Inelastic spectrum** and **Equal-time structure factor**
-on paths, planes and powder scans. If you see **Choose ion**, select
-an ion to enable **Run**. **Static susceptibility** and **First moment**
-hide the control and keep your choice for when you switch back.
+1. In **Model → Sites → Magnetic ion**, choose one ion for all sites.
+   This sets the radial form factor. The spin length, doublet and g
+   tensor stay unchanged.
+2. Under **Calculation → Measurement**, check **Magnetic form factor**
+   to apply it. The box starts unchecked. Click the ion name or
+   **Choose ion** beside the checkbox to go directly to **Sites**.
 
-The titanate examples suggest Yb³⁺ or Er³⁺, Lu₂V₂O₇ suggests V⁴⁺
-and K₂IrCl₆ suggests Ir⁴⁺. In any project you can choose from the
+This option applies to **Inelastic spectrum** and **Equal-time
+structure factor** on paths, planes and powder scans. **Static
+susceptibility** and **First moment** hide the control and keep
+your choice for when you switch back.
+
+The titanate presets select Yb³⁺ or Er³⁺, Lu₂V₂O₇ selects V⁴⁺
+and K₂IrCl₆ selects Ir⁴⁺. In any project you can choose from the
 [80 Python entries](python.md#form-factors-and-kinematics) and the
 four-Gaussian Ir⁴⁺ fit from [notebook 07](../notebooks/07_k2ircl6.ipynb).
-One ion applies to all sites.
 
 Swim uses the full requested |Q| in Å⁻¹, including the reciprocal
 lattice translation. Each sample gets one factor of
@@ -1556,15 +1579,17 @@ the same.
 
 Try the [K₂IrCl₆ equal-time calculation](#compare-notebook-07) in the
 Z domain. The path starts at (001). The distance along the path is
-zero there, but |Q| is 0.650231 Å⁻¹. Selecting Ir⁴⁺ changes the
+zero there, but |Q| is 0.650231 Å⁻¹. Enabling the Ir⁴⁺ factor changes the
 connected intensity from **6.911683** to **6.265958 μB²** per magnetic
 cell. The [Python example](symmetry.md#iridium-form-factor) compares
 (001) and (003) in two different zones.
 
 For this run, **Results** and **History** show **Ir⁴⁺ form factor**
-and the CSV filename includes `ir4+`. In the saved project, `plan.ion`
-can contain `"ir4+"` even with the box unchecked. If `plan.form_factor`
-is `false` or absent, the factor is off.
+and the CSV filename includes `ir4+`. The saved project stores the ion
+in `model.ion` and the checkbox in `plan.form_factor`. If the checkbox
+value is `false` or absent, the factor is off. Opening an older project
+moves `plan.ion` to `model.ion`. Earlier results remain readable in
+[History](#reopen-a-calculation).
 
 ### Integrate a plane or powder scan
 
@@ -2122,9 +2147,10 @@ sites and exchange parameters. Open a fresh example and choose
 To build the same magnetic order by hand, start with **New**.
 
 1. Under **Lattice**, choose 3D and **Symmetry**. Select space group
-   225, set a = 1 and the length unit to 9.663 Å. Add the 4a orbit.
-2. Under **Sites**, set **Spin S** to `1/2` and the spin direction to
-   `[0 0 1]`. Under **g tensor**, set gₓₓ to 2. Cubic symmetry fixes
+   225, set a = 1 and the length unit to 9.663 Å.
+2. Under **Sites**, add the 4a orbit. Choose Ir⁴⁺ under **Magnetic ion**,
+   set S to `1/2` and the spin direction to `[0 0 1]`.
+   Under **g tensor**, set gₓₓ to 2. Cubic symmetry fixes
    the other diagonal entries. The manually added site starts with g = 1.
 3. Under **Exchanges**, use the [nearest-neighbour orbit](symmetry.md#type-iii-order-on-the-fcc-lattice)
    with J = 0.79, Γxx = 0.10 and Γyz = 0 meV on the reference bond
@@ -2178,8 +2204,8 @@ count each junction once.
 The intensities are averaged with the chosen populations. The energies
 remain distinct. For a comparison with the notebook, start with the band
 energies. The website uses g = 2 and 0.07 meV Lorentzian broadening.
-To use the notebook's Ir⁴⁺ fit, enable
-[Magnetic form factor](#magnetic-form-factor) and choose Ir⁴⁺.
+The preset already selects Ir⁴⁺ in **Sites**. Enable
+[Magnetic form factor](#magnetic-form-factor) to use the notebook's fit.
 The notebook uses unit moment frames and reports weight per Ir.
 It uses a 0.005 meV Lorentzian width and a Gaussian resolution with
 σ = 0.07 meV and averages over finite momentum windows.

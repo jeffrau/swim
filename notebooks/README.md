@@ -88,8 +88,9 @@ The Z domain on 12³ has a gap of 0.655303 meV at cubic
 **Calculation → Measurement → Domains → Domain average**
 and run again. The X and Y domains each have a lowest energy of
 0.906160 meV there. The three grids share 31 points along the website
-path. Enable [Magnetic form factor](../docs/solver.md#magnetic-form-factor)
-and choose Ir⁴⁺ to use the same fit as the notebook. The
+path. The preset selects Ir⁴⁺ under **Model → Sites → Magnetic ion**.
+Enable [Magnetic form factor](../docs/solver.md#magnetic-form-factor)
+in **Calculation → Measurement** to use the same fit as the notebook. The
 [Fig. 3](https://jeffrau.ca/assets/papers/k2ircl6-2024.pdf#page=4)
 comparison in the notebook also includes momentum windows and Gaussian
 resolution.

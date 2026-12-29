@@ -2150,10 +2150,10 @@ If the saved run predates these records, the header says
 `Solver revision not recorded.`
 Running the script uses your installed Swim library.
 
-The [spin length](solver.md#set-the-spin-length) under **Model → Sites → Spin**
-becomes the `spin` argument of `sw.calculation`. For example, entering
-`5/2` exports `spin=2.5`. The same length applies to every site. The rows
-of `order` give unit directions.
+Under **Model → Sites**, the [spin length](solver.md#set-the-spin-length)
+in **Spin · All sites** becomes the `spin` argument of `sw.calculation`.
+For example, entering `5/2` exports `spin=2.5`. The rows of `order` give
+the individual unit directions.
 
 To change the applied field in the exported script, edit `field_tesla`.
 Each row is a laboratory vector in tesla. The script multiplies it by
@@ -2211,10 +2211,11 @@ includes |F(Q)|² once per sample. The script uses `sw.ion` for the
 80 tabulated entries. Notebook 07's Ir⁴⁺ fit is outside `sw.ions`,
 so the script supplies its coefficients to `sw.form_factor`.
 
-A saved website plan with `"form_factor": true` and
-`"ion": "yb3+"` exports `ion = sw.ion("yb3+")`. For a direct inelastic
-scan, use `calc.run(line, form_factor="yb3+")`. For equal time, see
-[how to weight the static intensity](#form-factors-and-kinematics).
+For example, choosing Yb³⁺ in **Model → Sites** sets `model.ion` to
+`"yb3+"` in the project JSON. Checking **Magnetic form factor** sets
+`plan.form_factor` to `true`. The script then uses `ion = sw.ion("yb3+")`.
+For a direct inelastic scan, use `calc.run(line, form_factor="yb3+")`.
+For equal time, see [how to weight the static intensity](#form-factors-and-kinematics).
 
 For a static run, `intensity` contains the selected tensor component,
 summed over TT, LL and TL. For equal time this is the connected response
