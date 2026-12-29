@@ -274,6 +274,28 @@ const PlotFigure=(()=>{
     }
     return t;
   }
+  function cut_caption(g,s,left,right,y) {
+    if (!s.symbol) {
+      g.text(s.label,right,y,Math.min(8,(right-left)/(width(s.label,1)+2)),1);
+      return;
+    }
+    // The STIX outline bounds are relative to the math baseline in 1000ths
+    // of an em. Page.math centres them, while Page.text returns its baseline.
+    function metrics(key) {
+      const [,top,w,h]=plot_symbol(plot_key(key)).bounds;
+      return {key,w:w/1000,centre:(top+h/2)/1000};
+    }
+    const symbol=metrics(s.symbol),unit=s.inverse?metrics('inverse'):null;
+    // The selectable text starts with "= ". Use the same space before "=".
+    const space=width(' ',1),suffix=unit?width('\u2006',1)+unit.w:0;
+    const size=Math.min(8,(right-left)/(symbol.w+space+width(s.label,1)+suffix));
+    const text=g.text(s.label,right-suffix*size,y,size,1);
+    function draw(part,end) {
+      g.math(part.key,end-part.w*size/2,text.y+part.centre*size,size);
+    }
+    draw(symbol,text.x-space*size);
+    if (unit) draw(unit,right);
+  }
   function cut_plot(g,view,opts,box) {
     const {x,y,h}=box;
     const s=view.cut,{first,end,data,columns,axis,lo,hi,index,limits:[min,max]}=s;
@@ -297,11 +319,7 @@ const PlotFigure=(()=>{
     vertical(g,v=>Y(v/yf),l,yt,box.skipY);
     const label=s.radial?'Integrated intensity':'Intensity';
     if (!box.skipY) g.text(label,x+8,(t+b)/2,Math.min(8.5,(h-5)/width(label,1)),.5,true);
-    const labelWidth=width(s.label,1),unit=s.inverse?2.3:0;
-    const size=Math.min(8,(r-l)/(labelWidth+unit+2));
-    if (s.symbol) g.math(s.symbol,r-(labelWidth+unit+.9)*size,t-7,size);
-    g.text(s.label,r-unit*size,t-7,size,1);
-    if (s.inverse) g.math('inverse',r-size,t-7,size);
+    cut_caption(g,s,l,r,t-7);
     if (s.radial) g.math('powder',(l+r)/2,b+20,9);
     else g.text('Energy ('+Units.energy+')',(l+r)/2,b+19,8.5);
     // As in the viewer, indicate where a cut exceeds the current limits.

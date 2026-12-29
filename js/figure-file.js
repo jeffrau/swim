@@ -40,8 +40,10 @@ const FigureFile=(()=>{
       const text=String(value);
       if (!text) return;
       const width=text_width(text,size),offset=align*width;
-      this.items.push({kind:'text',text,size,rotate,width,
-        x:rotate?x+.36*size:x-offset,y:rotate?y+offset:y+.36*size});
+      const item={kind:'text',text,size,rotate,width,
+        x:rotate?x+.36*size:x-offset,y:rotate?y+offset:y+.36*size};
+      this.items.push(item);
+      return item;
     }
     math(key,x,y,size=9,rotate=false) {
       key=plot_key(key);
