@@ -1772,8 +1772,21 @@ and **Batlow (rev.)** give two more choices. All four work offline.
 
 Signed maps such as **TL** and **Re xy** start with **Blue–red**.
 Swim remembers their colour scale separately. Edit the limits beside
-the colour bar or choose **Auto** to reset them. **Log** uses a
-symmetric logarithmic scale for signed data.
+the colour bar or choose **Auto** to reset them.
+
+- **Plane** uses the 90th percentile of all sampled pixels, including
+  zeros. For a shared scale in **Compare**, Swim pools the pixels
+  from both planes. For signed maps it uses absolute values and sets
+  symmetric limits about zero.
+- **Path** and **Powder** spectra use the 60th percentile of positive
+  column peaks within the visible energy range.
+
+For planes, Swim interpolates between ranked pixels as in
+`np.percentile(values, 90)`. If the result is nonpositive, Swim uses
+the largest positive value, or 1 if there is none. It rounds the upper
+limit to three significant figures. **Log** keeps the same upper limit
+and spans four decades for positive intensity. Signed maps use a
+symmetric logarithmic scale.
 
 [PDF and PNG plots](#export-a-plot)
 keep the current colours. The [Python script](python.md#python-scripts-from-the-website)
