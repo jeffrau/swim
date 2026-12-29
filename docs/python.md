@@ -2301,8 +2301,14 @@ For inelastic spectra, the script also matches these sampling choices.
   momentum sampling, phases and projection to the site tensors.
   Powder averages use equally weighted Fibonacci directions at each
   radius, including the two endpoints of the radial range.
-  For a **Grid cells** plane, export again after changing the lattice
-  or grid so the cell boundaries are up to date.
+  New **Grid cells** planes and their scripts use the same
+  [nearest-point rule for ties](solver.md#choose-an-observable).
+  Export again after changing the lattice or grid to update the cell
+  boundaries.
+
+For an older plane in **History**, the grid readout and **Results →
+Export → Python script** preserve the original tie rule. To apply the
+current rule, choose **Load inputs** and run the plane again.
 
 ### Match a static website result
 

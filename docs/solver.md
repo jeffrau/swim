@@ -1467,10 +1467,15 @@ to **Total** and see **Connected** and **Bragg** separately.
 Paths use exact grid points. For a plane, **Match grid** puts every
 sample on the grid when possible. **Grid cells** uses the nearest
 grid point for the tensor and basis phases while keeping the requested
-Q for the projection. Interpolated planes and powder scans combine
-neighbouring site tensors. Powder averages over directions at each
-radius. With Bragg peaks included, the sampling can spread a peak
-across several pixels. Use an exact grid point to check its weight.
+Q for the projection. On an exact tie, Swim compares the primitive grid
+indices from left to right before periodic wrapping. It chooses the
+larger value at the first difference, consistently selecting one point
+across the shared face without interpolation.
+
+Interpolated planes and powder scans combine neighbouring site tensors.
+Powder averages over directions at each radius. With Bragg peaks included,
+the sampling can spread a peak across several pixels. Use an exact grid
+point to check its weight.
 
 Choose **Results → Export → Curve data** or **Plane data** for numerical
 values. The CSV includes **TT**, **LL** and **TL**, plus separate
