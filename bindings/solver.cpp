@@ -83,6 +83,27 @@ struct state {
     return py::make_tuple(g.classical, g.normal_ordering, g.zero_point, g.thermal, e.counterterm);
   }
 
+  auto quartic_thermal_properties(vec3 approach, double tol, int max_iter) {
+    auto t = locked([&](auto &s) {
+      s.prepare(approach);
+      return s.quartic_thermal_properties(tol,max_iter);
+    });
+    const auto &g = t.energy.gaussian;
+    return py::make_tuple(py::make_tuple(g.classical,g.normal_ordering,g.zero_point,
+                                         g.thermal,t.energy.counterterm),
+                          t.internal_energy,t.entropy,t.heat_capacity,t.fixed_heat_capacity,
+                          t.response_heat_capacity,t.response_iterations,
+                          t.response_residual,t.response_gain);
+  }
+
+  auto quartic_internal_energy(vec3 approach) {
+    return locked([&](auto &s) { s.prepare(approach); return s.quartic_internal_energy(); });
+  }
+
+  auto quartic_entropy(vec3 approach) {
+    return locked([&](auto &s) { s.prepare(approach); return s.quartic_entropy(); });
+  }
+
   auto convergence(vec3 approach) {
     const auto h = locked([&](auto &s) {
       s.prepare(approach);
@@ -281,6 +302,9 @@ PYBIND11_MODULE(SW_MODULE, m) {
     .def("thermal_properties", &state::thermal_properties)
     .def("interacting_thermodynamics", &state::interacting_thermodynamics)
     .def("quartic_thermodynamics", &state::quartic_thermodynamics)
+    .def("quartic_thermal_properties", &state::quartic_thermal_properties)
+    .def("quartic_internal_energy", &state::quartic_internal_energy)
+    .def("quartic_entropy", &state::quartic_entropy)
     .def("site_averages", &state::site_averages)
     .def("perturbative_averages", &state::perturbative_averages)
     .def("convergence", &state::convergence)

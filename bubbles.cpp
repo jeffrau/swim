@@ -189,12 +189,16 @@ void bubbles::Batch::prepare_sweep(int k, size_t count, double delta) {
 #endif
 }
 
+bubbles::EqualTime::EqualTime(spin_waves &solver, double tau, tangent)
+    : sw(solver), yy(sw.nk), yx(sw.nk), temperature(tau), diagrams(diagram_set::longitudinal),
+      variation(true) {}
+
 bubbles::EqualTime::EqualTime(spin_waves &solver, double tau, diagram_set active, int derivative)
     : sw(solver), temperature(tau), diagrams(active),
-      ion(derivative ? single_ion_terms{} : single_ion_terms(solver)) {
+      ion(derivative ? single_ion_terms{} : single_ion_terms(solver)), variation(derivative != 0) {
   // All normal-ordering contacts and the vacuum contractions are constant.
-  if (derivative && (sw.classical || tau <= 0. || derivative < 1 || derivative > 2))
-    throw std::invalid_argument("Occupation derivatives require a warm quantum grid.");
+  if (derivative && (tau <= 0. || derivative < 1 || derivative > 2))
+    throw std::invalid_argument("Occupation derivatives require a positive temperature and order 1 or 2.");
   if (!(tau >= 0. && std::isfinite(tau)))
     throw std::invalid_argument("Temperature must be finite and nonnegative.");
   if (vacuum()) return;
@@ -209,7 +213,10 @@ bubbles::EqualTime::EqualTime(spin_waves &solver, double tau, diagram_set active
         const double f = bubbles::population(energy, tau, sw.classical);
         if (!std::isfinite(f))
           throw std::domain_error("Divergent thermal occupation.");
-        occupation.push_back(derivative ? population_derivative(energy/tau, f, derivative) : f);
+        if (derivative && !sw.classical)
+          occupation.push_back(population_derivative(energy/tau, f, derivative));
+        else
+          occupation.push_back(derivative == 2 ? 0. : f);
       }
   }
 #pragma omp parallel for num_threads(                                          \
@@ -495,7 +502,8 @@ struct StaticColumns {
     }
   }
 
-  void finish(spin_waves &sw, const vector<complex> &one) const {
+  void finish(const bubbles::EqualTime &eq, const vector<complex> &one) const {
+    auto &sw = eq.sw;
     const int n = sw.ns, k = block.k, mk = sw.ineg(k);
     const bool anomalous = block.anomalous;
     for (int a = 0; a < n; ++a)
@@ -511,7 +519,7 @@ struct StaticColumns {
         block.result(a, b) =
             -(tad + (d1(a, b - begin) + d2(a, b - begin) + d3(a, b - begin)) /
                         double(sw.nk)) -
-            sw.tdM[k](a, b + (anomalous ? n : 0));
+            (eq.variation ? complex{} : sw.tdM[k](a, b + (anomalous ? n : 0)));
       }
   }
 };
@@ -563,7 +571,7 @@ void ordered_corrections(const bubbles::EqualTime &eq, const vector<complex> &on
       first = last;
     }
     for (const auto &part : local)
-      part.finish(sw, one);
+      part.finish(eq, one);
   }
   for (const auto &block : blocks)
     eq.ion.add(block.result, block.anomalous);
@@ -701,10 +709,10 @@ void bubbles::quartic_grid::fft_residual(const Batch &state, vector<mat> &normal
         const int mk = sw.ineg(k);
         normal[k](a,b) = y[k] - .5 * pm[k](a,b) * (density[a] + density[b])
             - .25 * (conj(pp[k](b,a))*pair[a] + pp[k](a,b)*conj(pair[b]))
-            - sw.tdM[k](a,b);
+            - (state.variation ? complex{} : sw.tdM[k](a,b));
         anomalous[k](a,b) = x[k] - .25 * (pm[mk](b,a)*pair[a] + pm[k](a,b)*pair[b])
             - .5 * (pp[mk](b,a)*density[a] + pp[k](a,b)*density[b])
-            - sw.tdM[k](a,n+b);
+            - (state.variation ? complex{} : sw.tdM[k](a,n+b));
       }
     }
     if (state.ion.normal.size()) {
@@ -786,8 +794,10 @@ void bubbles::quartic_grid::residual(const Batch &state, vector<mat> &normal,
       a(e.a,e.b) += z * e.normal;
       b(e.a,e.b) += z * e.anomalous;
     }
-    a -= sw.tdM[k].topLeftCorner(n,n);
-    b -= sw.tdM[k].topRightCorner(n,n);
+    if (!state.variation) {
+      a -= sw.tdM[k].topLeftCorner(n,n);
+      b -= sw.tdM[k].topRightCorner(n,n);
+    }
   }
 }
 
@@ -839,27 +849,33 @@ vec bubbles::quartic_grid::pack_residual(const vec &shift, const vector<mat> &no
   return r;
 }
 
+void bubbles::quartic_grid::expand(const spin_waves &sw, const vec &x, int k,
+                                    Eigen::Ref<mat> a, Eigen::Ref<mat> b) const {
+  const Eigen::Index n = sw.ns;
+  if (uses_bonds()) {
+    a = x.head(n).asDiagonal();
+    b = x.segment(n,n).asDiagonal();
+    const int ij = k / sw.l3;
+    Eigen::Index i = 2*n;
+    for (const auto &e : links) {
+      const auto z = phase(e, ij / sw.l2, ij % sw.l2, k % sw.l3);
+      a(e.a,e.b) += z * x[i++];
+      b(e.a,e.b) += z * x[i++];
+    }
+  } else {
+    const auto *p = x.data()+2*n*n*k;
+    a = Eigen::Map<const mat>(p,n,n);
+    b = Eigen::Map<const mat>(p+n*n,n,n);
+  }
+}
+
 void bubbles::quartic_grid::install(spin_waves &sw, const vec &x) const {
   const Eigen::Index n = sw.ns;
 #pragma omp parallel for num_threads(sw.num_threads) if (sw.num_threads > 1)
   for (int k = 0; k < sw.nk; ++k) {
     auto a = sw.tdM[k].topLeftCorner(n,n);
     auto b = sw.tdM[k].topRightCorner(n,n);
-    if (uses_bonds()) {
-      a = x.head(n).asDiagonal();
-      b = x.segment(n,n).asDiagonal();
-      const int ij = k / sw.l3;
-      Eigen::Index i = 2*n;
-      for (const auto &e : links) {
-        const auto z = phase(e, ij / sw.l2, ij % sw.l2, k % sw.l3);
-        a(e.a,e.b) += z * x[i++];
-        b(e.a,e.b) += z * x[i++];
-      }
-    } else {
-      const auto *p = x.data()+2*n*n*k;
-      a = Eigen::Map<const mat>(p,n,n);
-      b = Eigen::Map<const mat>(p+n*n,n,n);
-    }
+    expand(sw,x,k,a,b);
     // Each block has one writer, including at self-inverse momenta.
     sw.tdM[sw.ineg(k)].bottomRightCorner(n,n) = a.transpose();
     sw.tdM[k].bottomLeftCorner(n,n) = b.adjoint();
@@ -870,7 +886,15 @@ bubbles::Batch::Batch(spin_waves &solver, double temperature, diagram_set active
                       int derivative)
     : EqualTime(solver, temperature, active, derivative),
       one(cubic ? expectations() : vector<complex>(sw.ns)), pair(sw.ns), density(sw.ns) {
-  if (vacuum()) return;
+  if (!vacuum()) update_onsite();
+}
+
+bubbles::Batch::Batch(const Batch &state, tangent t)
+    : EqualTime(state.sw,state.temperature,t), one(sw.ns), pair(sw.ns), density(sw.ns) {}
+
+void bubbles::Batch::update_onsite() {
+  std::fill(pair.begin(),pair.end(),complex{});
+  std::fill(density.begin(),density.end(),0.);
   for (int q = 0; q < sw.nk; ++q)
     for (int a = 0; a < sw.ns; ++a) {
       pair[a] += yx[q](a, a);

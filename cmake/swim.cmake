@@ -12,7 +12,7 @@ endif()
 
 add_library(spin_waves STATIC common.cpp model.cpp args.cpp minimize.cpp simulation.cpp ewald.cpp
             spin-waves.cpp bubbles.cpp thermal.cpp equal_time.cpp free_energy.cpp
-            solver.cpp transport.cpp ordering.cpp)
+            solver.cpp transport.cpp ordering.cpp quartic_response.cpp)
 # Keep the historical entry points in separate archive members. A client of
 # swim::solver only pulls them in if it calls one of those entry points.
 target_sources(spin_waves PRIVATE legacy/cli.cpp legacy/io.cpp legacy/order.cpp

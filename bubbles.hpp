@@ -30,7 +30,11 @@ struct EqualTime {
   const diagram_set diagrams;
   const single_ion_terms ion;
   vector<double> occupation;
-  // Positive derivative orders form tau^r d^r/dtau^r of the bare contractions.
+  // Tangents carry no vacuum, contact or subtraction of the current shift.
+  const bool variation;
+  struct tangent {};
+  EqualTime(spin_waves &sw, double temperature, tangent);
+  // Positive derivative orders form tau^r d^r/dtau^r at fixed Hamiltonian.
   explicit EqualTime(spin_waves &sw, double temperature = 0.,
                      diagram_set diagrams = diagram_set::full, int derivative = 0);
   bool vacuum() const { return diagrams == diagram_set::vacuum || diagrams == diagram_set::decay; }
@@ -51,6 +55,8 @@ struct Batch : EqualTime {
   explicit Batch(spin_waves &sw, double temperature = 0.,
                  diagram_set diagrams = diagram_set::full, bool cubic = true,
                  int derivative = 0);
+  explicit Batch(const Batch &state, tangent);
+  void update_onsite();
   bool mixed() const {
     return !sw.no_decay && !block_diagonal() && diagrams != diagram_set::longitudinal;
   }
@@ -132,6 +138,8 @@ struct quartic_grid {
   vec initial_shift(const spin_waves &sw, double mu) const;
   vec pack_residual(const vec &shift, const vector<mat> &normal,
                     const vector<mat> &anomalous) const;
+  void expand(const spin_waves &sw, const vec &shift, int k,
+              Eigen::Ref<mat> normal, Eigen::Ref<mat> anomalous) const;
   void install(spin_waves &sw, const vec &shift) const;
 
 private:

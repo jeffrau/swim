@@ -20,7 +20,7 @@ same calculation for as many momenta, energy cuts and plots as you need.
 - [Static structure factor](#static-structure-factor) · [Static susceptibility](#static-susceptibility) · [First energy moment](#first-energy-moment)
 - [Site averages](#site-averages) · [Perturbative averages](#perturbative-averages)
 - [Energies and linewidths](#energies-and-linewidths) · [Free energy](#free-energy)
-- [Internal energy, entropy and heat capacity](#internal-energy-entropy-and-heat-capacity)
+- [Internal energy, entropy and heat capacity](#internal-energy-entropy-and-heat-capacity) · [Self-consistent heat capacity](#self-consistent-heat-capacity)
 - [Berry curvature and thermal Hall conductivity](#berry-curvature-and-thermal-hall-conductivity)
 - [Earlier Python names](#earlier-python-names)
 
@@ -1408,7 +1408,8 @@ The same calculation gives access to two dispersions.
   gives the static normal and anomalous corrections relative to the
   original Hamiltonian, repeated at every requested frequency.
   Use [`quartic_free_energy()`](#self-consistent-quartic-free-energy)
-  for the free energy of this state.
+  for the free energy of this state and
+  [`quartic_heat_capacity()`](#self-consistent-heat-capacity) for its heat capacity.
 - **Original harmonic.** `harmonic_modes`, `harmonic_structure_factor`,
   `thermodynamics()` and transport still use the original harmonic problem.
   These calls can fail if that problem is unstable, even if the quartic
@@ -3047,7 +3048,10 @@ See the [Yb₂Ti₂O₇ example](../spinwaves/README.md#interacting-free-energy)
 ### Self-consistent quartic free energy
 
 ```text
-calc.quartic_thermodynamics(*, approach=None)
+calc.quartic_thermodynamics(*,
+    approach=None, derivatives=False,
+    response_tol=1.e-11,
+    response_max_iter=200)
 calc.quartic_free_energy(*, approach=None)
 ```
 
@@ -3063,6 +3067,10 @@ np.testing.assert_allclose(fq.total, sc.quartic_free_energy())
 
 The Gaussian subtotal is −0.77001416. Adding the counterterm of
 +0.00028452 gives −0.76972964 per cell.
+
+With `derivatives=False`, the default, `fq` has the following fields.
+With [`derivatives=True`](#self-consistent-heat-capacity), read the
+same breakdown from `fq.energy`.
 
 | Field | Contribution |
 | --- | --- |
@@ -3149,13 +3157,103 @@ The strict perturbative option `interacting=True`
 requires stationary order, `linear=False` and `self_consistent=None`.
 An active three-magnon term can require a double momentum sum. Read all
 four quantities from `t` to avoid repeating that work.
-On a self-consistent calculation the default calls still give bare
-harmonic values. For the converged free energy use
-[`quartic_free_energy()`](#self-consistent-quartic-free-energy).
+On a self-consistent calculation these default calls still give bare
+harmonic values. Use the [quartic methods](#self-consistent-heat-capacity)
+for quantities on the converged branch.
 
 See the [Yb₂Ti₂O₇ example](../spinwaves/README.md#heat-capacity),
 [C++ interface](solver.md#temperature-derivatives) and
 [derivation](free_energy.md#temperature-derivatives).
+
+## Self-consistent heat capacity
+
+Use these methods with [`self_consistent="quartic"`](#quartic-self-consistency)
+for quantum or classical spins. The ordered directions and Hamiltonian
+parameters stay fixed. The self-consistent quadratic correction can
+change with temperature. Cubic interactions are omitted.
+
+```text
+calc.quartic_thermodynamics(*,
+    approach=None, derivatives=False,
+    response_tol=1.e-11,
+    response_max_iter=200)
+calc.quartic_internal_energy(*, approach=None)
+calc.quartic_entropy(*, approach=None)
+calc.quartic_heat_capacity(*,
+    approach=None, response_tol=1.e-11,
+    response_max_iter=200)
+```
+
+On the same [16 × 16 square ferromagnet](#internal-energy-entropy-and-heat-capacity),
+compare the heat capacity with the dressed energies held fixed and
+with the modes allowed to respond.
+
+```python
+sc16 = sw.calculation(
+    model, grid=16, kbt=.5,
+    self_consistent="quartic",
+)
+tq = sc16.quartic_thermodynamics(
+    derivatives=True,
+)
+print(tq.fixed_heat_capacity)
+print(tq.response_heat_capacity)
+print(tq.heat_capacity)
+np.testing.assert_allclose(
+    tq.internal_energy,
+    tq.free_energy + sc16.kbt * tq.entropy,
+)
+```
+
+Holding the **dressed** energies fixed gives $0.267777\,k_{\mathrm B}$
+per cell. Their response adds $0.014404\,k_{\mathrm B}$, giving
+$0.282181\,k_{\mathrm B}$ per cell. `sc16.heat_capacity()` uses the
+**bare** modes and gives $0.259959\,k_{\mathrm B}$ per cell.
+
+`tq.energy` holds the [free-energy terms](#self-consistent-quartic-free-energy).
+`tq.free_energy`, `tq.total` and `tq.energy.total` give the same free energy.
+`tq.internal_energy` uses the same energy units. `tq.entropy` and all
+three heat capacities are in $k_{\mathrm B}$ per magnetic cell.
+
+At a stationary solution the dressed oscillators give the entropy
+directly. Thus `quartic_entropy()` and `quartic_internal_energy()`
+skip the linear response solve. The heat capacity measures how that
+entropy changes with temperature. `quartic_heat_capacity()` and
+`quartic_thermodynamics(derivatives=True)` solve for the response of the
+dressed modes. For dipoles pass the same nonzero Cartesian `approach`
+as for `convergence()`. Check convergence with `ewald_cutoff`
+separately from the two solver tolerances.
+
+### Checking the thermal response
+
+Swim solves the linearized quartic equation $Ax=b$ using restarted
+GMRES. Here $b$ is the thermal drive and $x$ is the resulting change
+in the quadratic correction. Read the diagnostics from `tq`.
+
+| Field | Meaning |
+| --- | --- |
+| `response_iterations` | Iterations of the response solver. |
+| `response_residual` | Relative residual $\lVert Ax-b\rVert_2/\lVert b\rVert_2$. |
+| `response_gain` | Amplification of this drive, $\lVert x\rVert_2/\lVert b\rVert_2$. |
+
+For zero drive, including the quantum limit at zero temperature, all
+three diagnostics and `response_heat_capacity` are zero.
+
+Use `0 < response_tol < 1` and set `response_max_iter` to a
+positive integer on the method call. The original quartic iteration
+uses `quartic_tol` in energy units and `quartic_max_iter` in `solver`.
+The response can fail even after the quartic iteration converges.
+Swim raises an error if it encounters a singular response or cannot
+reach the requested residual.
+
+The gain measures sensitivity only along the thermal drive. A small
+gain cannot establish stability, as the [two solutions for one spin](classical.md#two-solutions-for-one-spin)
+illustrate. Near a merger of two solutions, tighten `quartic_tol` as
+well as `response_tol` and check which branch the iteration reaches.
+
+See the [classical compass example](classical.md#self-consistent-heat-capacity),
+[C++ interface](solver.md#self-consistent-temperature-derivatives) and
+[derivation](free_energy.md#self-consistent-temperature-derivatives).
 
 ## Berry curvature and thermal Hall conductivity
 

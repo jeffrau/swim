@@ -1,7 +1,8 @@
 # Interacting free energy
 
 For `self_consistent="quartic"`, see the
-[Gaussian free energy](#self-consistent-quartic-free-energy) below.
+[Gaussian free energy](#self-consistent-quartic-free-energy) and
+[its thermal response](#self-consistent-temperature-derivatives) below.
 
 The option `interacting=True` on
 [thermodynamics and free_energy](python.md#free-energy) includes the leading
@@ -511,3 +512,183 @@ separate check uses the ordered equal-time tensors, including the Bragg
 term, to reconstruct the expectation of the original spin Hamiltonian
 through quartic order. This must give $F_{\rm SC}-\tau\,\partial_\tau F_{\rm SC}$
 on the same branch and finite grid.
+
+## Self-consistent temperature derivatives
+
+Use [quartic thermodynamics with derivatives](python.md#self-consistent-heat-capacity)
+on a single stationary branch. Hold the ordered directions, Hamiltonian,
+grid, dipolar approach and physical pinning fixed. The quartic mean fields
+follow the branch as $\tau=k_B T$ changes. The initial stabilizing shift
+is absent from the equations. All expressions below are per magnetic
+cell and omit the cubic Hamiltonian.
+
+### Entropy and energy
+
+Let $H=M+X$ denote the dressed quadratic matrix and $G=G(H,\tau)$
+its normal and anomalous covariance. A prime denotes a **total**
+temperature derivative with respect to $\tau$. In the
+[stationary functional](#stationarity) the two implicit derivatives have
+coefficients $G_X-G$ and $C+\Sigma_4[G]-X$. Both vanish at the solution.
+Consequently
+
+$$
+ s=\frac{\mathcal S}{k_B}=-F_{\rm SC}'=-\left.\partial_\tau f_2(H,\tau)\right|_H,
+ \qquad U=F_{\rm SC}+\tau s .
+$$
+
+Use the functional with $G$ and $X$ independent when taking this derivative.
+In particular the value $f_{\rm G}-\Phi$ is only guaranteed on the
+solution. Differentiating the two terms of that expression at fixed
+$X$ while changing the contractions would introduce a spurious term.
+
+Thus $s$ is the entropy of the dressed oscillators. Use the harmonic
+mode sums above with the **dressed** positive energies $\epsilon_i$.
+The internal energy is the oscillator internal energy including all
+constants, plus the same counterterm as in the free energy. Equivalently,
+
+$$
+ U=e_{\rm cl}+c_{\rm ion}+(M+C):G+\Phi[G].
+$$
+
+This is a useful independent check with the equal-time spin correlations.
+The shortcuts for $s$ and $U$ need no response solve.
+
+### Linear response of the Gaussian state
+
+Define the fixed-matrix thermal source $B=\tau(\partial_\tau G)_H$,
+the linear covariance response $L[Z]=D_H G[Z]$, and the induced shift
+$Y=\tau X'$. Because $\Sigma_4$ is linear in $G$, differentiating the
+fixed-point equation gives
+
+$$
+ \tau G'= B+L[Y],\qquad
+ \boxed{(I-\Sigma_4 L)Y=\Sigma_4[B].}
+$$
+
+The contact $C$ stays in the dressed matrix and has zero derivative.
+No derivative of a mixing fraction, Anderson history, or Broyden update
+appears. Different solvers give the same response when they reach the
+same branch.
+
+The same operator acts for other uniform parameter changes at fixed
+order. For example, if $\lambda$ changes $M,C,\Sigma_4$ at fixed
+temperature, then
+
+$$
+ (I-\Sigma_4 L)\,\partial_\lambda X =
+ \partial_\lambda C + (\partial_\lambda\Sigma_4)[G]
+ +\Sigma_4\big[L[\partial_\lambda M]\big].
+$$
+
+Only the drive changes. The internal response routines accept an arbitrary
+quadratic insertion, a covariance variation and a packed right-hand side.
+A perturbation that also rotates the classical order would require the
+corresponding additional equations.
+
+For quantum statistics construct $B$ by replacing each thermal occupation
+by $x_i n_i(1+n_i)$ for $x_i=\epsilon_i/\tau$, leaving out the constant
+vacuum contractions. For classical statistics $B=G$. The insertion
+$L[Z]$ is the static quadratic insertion in the [equal-time
+correlator](equal_time.md). In the signed mode basis let $e_i$ be
+$\epsilon_{ki}$ or $-\epsilon_{-k,i}$ and $s_i=\operatorname{sgn}(e_i)$.
+Write $V$ for the transformation from these modes to the site Nambu
+basis. For the covariance with the annihilator on the left, the
+variation is $V D V^\dagger$ with
+
+$$
+ D_{ij}=s_i s_j\, (V^\dagger Z V)_{ij}
+ \frac{n_B(e_i)-n_B(e_j)}{e_i-e_j}.
+$$
+
+Use $n_B(-e)=-1-n_B(e)$ in the quantum case. Repeated poles use
+$n_B'(e)=-n_B(e)[1+n_B(e)]/\tau$ exactly. In the classical case the
+entire signed kernel becomes $-\tau/(|e_i|\,|e_j|)$.
+The unit commutator has zero variation. This construction includes
+changes of the mode vectors, stays well defined within degenerate
+subspaces and allows distinct spectra at opposite momenta.
+
+### Heat capacity
+
+The mixed derivative of the Gaussian free energy obeys
+$D_H s[Z]=-(\partial_\tau G)_H:Z$ since $D_H f_2[Z]=G:Z$. Thus
+
+$$
+ \boxed{\frac{C_{\rm heat}}{k_B}=\tau s'
+     =c_{\rm fixed}-\frac{B:Y}{\tau}.}
+$$
+
+This contraction uses the real normal and anomalous pairing defined above.
+It includes the response of the entire grid without tracking individual
+band labels. The two terms are returned as `fixed_heat_capacity` and
+`response_heat_capacity`. For quantum statistics,
+
+$$
+ c_{\rm fixed}=\frac1N\sum_i x_i^2 n_i(1+n_i),\qquad
+ \frac{C_{\rm heat}}{k_B}
+ =\frac1N\sum_i x_i^2 n_i(1+n_i)
+ \left(1-\frac{\tau}{\epsilon_i}\epsilon_i'\right).
+$$
+
+For classical statistics the corresponding expressions are
+
+$$
+ s=n_s-\frac1N\sum_i\log(\epsilon_i/\tau),\qquad
+ \frac{C_{\rm heat}}{k_B}
+ = n_s-\frac1N\sum_i\frac{\tau}{\epsilon_i}\epsilon_i'.
+$$
+
+At zero temperature on a regular positive quantum branch, $U=F_{\rm SC}$
+and both $s$ and $C_{\rm heat}$ vanish. No solve is needed for a zero drive.
+At a jump between branches these local derivatives do not include latent
+heat or select the equilibrium state.
+
+### Solving and checking the response
+
+The response is real-linear because the contractions contain complex
+conjugation. Swim uses restarted GMRES with $\operatorname{Re}(u^\dagger v)$,
+two orthogonalization passes and at most 20 basis steps per restart.
+Finite bonds use the same short list of Fourier coefficients as the
+nonlinear iteration. Direct sums and Ewald FFT use the full two upper
+Nambu blocks. The operator acts on the existing dressed modes without
+rediagonalizing the system or overwriting the accepted shift. Both builds
+use the host mode contractions and linear solver. FFT contractions use
+Eigen on CPU and cuFFT on CUDA.
+
+For $A=I-\Sigma_4 L$ and $b=\Sigma_4[B]$, `response_residual` is the
+recomputed $\|b-AY\|_2/\|b\|_2$. The independent `response_gain` is
+$\|Y\|_2/\|b\|_2$. A large gain means strong amplification of this
+particular perturbation. Other directions, including undriven null
+directions, can remain invisible. A zero drive returns zero for both
+diagnostics. A singularity encountered in the solve or failure to reach
+the requested response tolerance raises an error. Entropy and internal
+energy can still be read separately.
+
+These are derivatives of the stationary equations evaluated at the
+accepted state. At finite nonlinear residual $R$, the chain rule for the
+variational functional would leave a term $R:G'$ in $dF/d\tau$.
+The state and its derivative can both be sensitive to small errors
+near a merger. Check the nonlinear `quartic_tol` separately from
+`response_tol` and verify that the same branch is traced as the
+tolerances change.
+
+### One-ion instability
+
+For the [axial ion](#limits-and-checks) above, $X=C+4Kn$ and
+$\epsilon'=4Kn'$. Put $v=n(1+n)$ for quantum statistics and $v=n^2$
+classically. In both cases
+
+$$
+ n'=v\left(\frac{\epsilon}{\tau^2}-\frac{4Kn'}{\tau}\right),\qquad
+ \frac{C_{\rm heat}}{k_B}=\epsilon n'
+      =\frac{(\epsilon/\tau)^2v}{1+4Kv/\tau}.
+$$
+
+The numerator is the fixed-spectrum result. The denominator can vanish
+even at a finite excitation energy. For the classical example
+$K=-0.1$, $h=0.4$, $S=1$, one has
+$\epsilon=0.3\pm\sqrt{0.09-0.4\tau}$ and
+$C_{\rm heat}/k_B=\epsilon/(2\epsilon-0.6)$.
+At $\tau=0.15$ the two values are $1.3660254$ and $-0.3660254$.
+The negative value diagnoses the unstable stationary solution here.
+At $\tau=0.225$ the roots merge at $\epsilon=0.3$ and the driven
+linear system is singular.

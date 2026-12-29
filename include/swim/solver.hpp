@@ -142,6 +142,16 @@ struct quartic_energy_terms {
   double total() const { return gaussian.total() + counterterm; }
 };
 
+struct quartic_thermal_data {
+  quartic_energy_terms energy;
+  double internal_energy, entropy, heat_capacity;
+  double fixed_heat_capacity, response_heat_capacity;
+  int response_iterations;
+  double response_residual, response_gain;
+  double free_energy() const { return energy.total(); }
+  double total() const { return energy.total(); }
+};
+
 struct mode_shifts {
   vector<double> bare, energies, linewidths; // linewidths are half widths
   vector<complex> shifts;
@@ -293,6 +303,14 @@ public:
   }
   // Fixed-order Gaussian free energy at the accepted quartic solution. Omits H3.
   quartic_energy_terms quartic_thermodynamics();
+  // Fixed order, per cell. Only heat capacity needs a linear response solve.
+  quartic_thermal_data quartic_thermal_properties(double response_tol = 1.e-11,
+                                                   int response_max_iter = 200);
+  double quartic_internal_energy();
+  double quartic_entropy();
+  double quartic_heat_capacity(double response_tol = 1.e-11, int response_max_iter = 200) {
+    return quartic_thermal_properties(response_tol,response_max_iter).heat_capacity;
+  }
   double zero_point_energy();
   double thermal_free_energy();
   double free_energy() { return thermodynamics().total(); }

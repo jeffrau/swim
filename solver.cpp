@@ -2,6 +2,7 @@
 #include <bubbles.hpp>
 #include "thermal.hpp"
 #include "quartic.hpp"
+#include "quartic_response.hpp"
 #include <cstdint>
 #include <limits>
 #include <sstream>
@@ -610,46 +611,9 @@ energy_terms grid_energy(spin_waves &sw, double temperature, bool dressed) {
   return {sw.S * sw.S * classical, .5 * (sw.S * onsite - trace / sw.nk),
           sw.zero_point_energy(), thermal};
 }
-} // namespace
-
-double solver::thermal_free_energy() {
-  prepare_harmonic(data->direction);
-  return grid_thermal_energy(data->sw,data->temperature);
-}
-
-energy_terms solver::thermodynamics() {
-  prepare_harmonic(data->direction);
-  return grid_energy(data->sw,data->temperature,false);
-}
-
-quartic_energy_terms solver::quartic_thermodynamics() {
-  if (!data->quartic())
-    throw std::invalid_argument("Quartic free energy requires quartic self-consistency.");
-  prepare(data->direction);
-  quartic_energy_terms out{grid_energy(data->sw,data->temperature,true), data->counterterm};
-  if (!std::isfinite(out.total()))
-    throw std::domain_error("Nonfinite quartic free energy. Check order and pinning.");
-  return out;
-}
-
-interacting_energy_terms solver::interacting_thermodynamics() {
-  if (data->linear || data->quartic())
-    throw std::invalid_argument("Interacting free energy requires a nonlinear calculation without self-consistency.");
-  prepare(data->direction);
-  thread_scope scope(data->sw.num_threads);
-  interacting_energy_terms out{thermodynamics(), 0., 0., 0.};
-  bubbles::free_energy_correction(*data->batch, out);
-  return out;
-}
-
-thermodynamic_data solver::thermal_properties(bool interacting) {
-  if (interacting && (data->linear || data->quartic()))
-    throw std::invalid_argument("Interacting thermodynamics requires a nonlinear calculation without self-consistency.");
-  auto &sw = data->sw;
-  const auto f = thermodynamics();
-  const double tau = data->temperature;
-  thermodynamic_data result;
-  auto &h = result.harmonic;
+// These sums hold the quadratic Hamiltonian fixed, either bare or dressed.
+thermal_values oscillator_properties(const spin_waves &sw, double tau, const energy_terms &f) {
+  thermal_values h{};
   h.free_energy = f.total();
   h.internal_energy = f.classical + (f.normal_ordering + f.zero_point);
   // The full thermal free energy may be far below the last bit of the
@@ -672,6 +636,92 @@ thermodynamic_data solver::thermal_properties(bool interacting) {
     h.entropy = double((u/sw.nk - f.thermal)/tau);
     h.heat_capacity = double(c/sw.nk);
   }
+  return h;
+}
+} // namespace
+
+double solver::thermal_free_energy() {
+  prepare_harmonic(data->direction);
+  return grid_thermal_energy(data->sw,data->temperature);
+}
+
+energy_terms solver::thermodynamics() {
+  prepare_harmonic(data->direction);
+  return grid_energy(data->sw,data->temperature,false);
+}
+
+quartic_energy_terms solver::quartic_thermodynamics() {
+  if (!data->quartic())
+    throw std::invalid_argument("Quartic free energy requires quartic self-consistency.");
+  prepare(data->direction);
+  quartic_energy_terms out{grid_energy(data->sw,data->temperature,true), data->counterterm};
+  if (!std::isfinite(out.total()))
+    throw std::domain_error("Nonfinite quartic free energy. Check order and pinning.");
+  return out;
+}
+
+double solver::quartic_internal_energy() {
+  const auto f = quartic_thermodynamics();
+  const auto h = oscillator_properties(data->sw,data->temperature,f.gaussian);
+  return h.internal_energy + f.counterterm;
+}
+
+double solver::quartic_entropy() {
+  const auto f = quartic_thermodynamics();
+  return oscillator_properties(data->sw,data->temperature,f.gaussian).entropy;
+}
+
+quartic_thermal_data solver::quartic_thermal_properties(double tol, int max_iter) {
+  if (!(tol > 0. && tol < 1.) || max_iter < 1)
+    throw std::invalid_argument("Use 0 < response_tol < 1 and positive response_max_iter.");
+  quartic_thermal_data result{};
+  result.energy = quartic_thermodynamics();
+  auto &sw = data->sw;
+  const double tau = data->temperature;
+  const auto h = oscillator_properties(sw,tau,result.energy.gaussian);
+  result.internal_energy = h.internal_energy + result.energy.counterterm;
+  result.entropy = h.entropy;
+  result.heat_capacity = result.fixed_heat_capacity = h.heat_capacity;
+  if (tau > 0.) {
+    thread_scope scope(sw.num_threads);
+    const auto &b = *data->batch;
+    // Source G1 = tau (partial G/partial tau)_X. Solve for Y = tau dX/dtau.
+    // Stationarity leaves just the dressed oscillator entropy. Its change
+    // with the Hamiltonian is minus the explicit temperature derivative of G.
+    bubbles::Batch source(sw,tau,b.diagrams,false,1);
+    bubbles::quartic_response response(b,data->options.quartic_sum);
+    const auto y = response.solve(response.contract(source),tol,max_iter);
+    result.response_iterations = y.iterations;
+    result.response_residual = y.residual;
+    result.response_gain = y.gain;
+    result.response_heat_capacity = -response.pair(y.shift,source)/tau;
+    result.heat_capacity += result.response_heat_capacity;
+  }
+  if (!(std::isfinite(result.internal_energy) && std::isfinite(result.entropy) &&
+        std::isfinite(result.heat_capacity) && std::isfinite(result.response_gain)))
+    throw std::domain_error("Nonfinite quartic thermodynamic derivatives.");
+  return result;
+}
+
+interacting_energy_terms solver::interacting_thermodynamics() {
+  if (data->linear || data->quartic())
+    throw std::invalid_argument("Interacting free energy requires a nonlinear calculation without self-consistency.");
+  prepare(data->direction);
+  thread_scope scope(data->sw.num_threads);
+  interacting_energy_terms out{thermodynamics(), 0., 0., 0.};
+  bubbles::free_energy_correction(*data->batch, out);
+  return out;
+}
+
+thermodynamic_data solver::thermal_properties(bool interacting) {
+  if (interacting && (data->linear || data->quartic()))
+    throw std::invalid_argument("Interacting thermodynamics requires a nonlinear calculation without self-consistency.");
+  auto &sw = data->sw;
+  const auto f = thermodynamics();
+  const double tau = data->temperature;
+  thermodynamic_data result;
+  auto &h = result.harmonic;
+  h = oscillator_properties(sw,tau,f);
   if (interacting) {
     prepare(data->direction);
     thread_scope scope(sw.num_threads);

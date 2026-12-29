@@ -1195,7 +1195,8 @@ direction. The derivatives hold fields, couplings and spin directions
 fixed for both quantum and classical statistics. They require a
 positive bare spectrum. The interacting
 option has the same restrictions as `interacting_free_energy()`.
-These methods do not differentiate the self-consistent solution.
+For the converged quartic branch use
+[`solver.quartic_thermal_properties()`](#self-consistent-temperature-derivatives).
 See the [Python example](python.md#internal-energy-entropy-and-heat-capacity)
 and [derivation](free_energy.md#temperature-derivatives).
 
@@ -1228,6 +1229,40 @@ residual at finite tolerance. Cubic interactions are omitted.
 `sc.free_energy()` still evaluates the bare harmonic problem.
 See the [derivation](free_energy.md#self-consistent-quartic-free-energy)
 and [Python example](python.md#self-consistent-quartic-free-energy).
+
+### Self-consistent temperature derivatives
+
+Use the same `sc` as for the [quartic free energy](#self-consistent-quartic-free-energy).
+With dipoles call `sc.prepare(direction)` first. Both statistics require a
+converged, positive dressed spectrum. The spin directions and fields stay
+fixed, and the quartic calculation omits cubic interactions.
+
+```cpp
+const auto tq = sc.quartic_thermal_properties();
+const double f_sc = tq.free_energy();
+const double heat = tq.heat_capacity;
+const double fixed = tq.fixed_heat_capacity;
+const double response = tq.response_heat_capacity;
+```
+
+`swim::quartic_thermal_data` contains the `quartic_energy_terms` in
+`energy`. `total()` and `free_energy()` both return `energy.total()`.
+`internal_energy` uses the same units. `entropy` and the heat capacities
+are in $k_{\mathrm B}$ per magnetic cell. The heat capacity is the sum of
+the fixed-spectrum value and the response of the dressed modes.
+
+`sc.quartic_internal_energy()` and `sc.quartic_entropy()` skip the
+linear response solve. `sc.quartic_heat_capacity()` returns the full
+heat capacity. It and `sc.quartic_thermal_properties()` accept
+`double response_tol = 1.e-11` and `int response_max_iter = 200`,
+in that order. Require `0 < response_tol < 1` and a positive
+iteration limit. Inspect `response_iterations`, `response_residual` and
+`response_gain` on the full result. The response residual is relative.
+`sc.convergence().residual()` measures the quartic iteration in energy units.
+The gain measures amplification along the thermal drive alone. Check
+stability separately and tighten both tolerances near a branch merger.
+See the [Python example and diagnostics](python.md#self-consistent-heat-capacity)
+and [derivation](free_energy.md#self-consistent-temperature-derivatives).
 
 ### Direct diagnostics
 

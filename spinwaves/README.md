@@ -1091,6 +1091,35 @@ For the [K₂IrCl₆ example](../docs/symmetry.md#type-iii-order-on-the-fcc-latt
 on the 12³ grid. Divide by four for the energy per Ir. See the
 [individual terms](../docs/python.md#self-consistent-quartic-free-energy).
 
+## Self-consistent heat capacity
+
+To follow the [square ferromagnet](#quartic-self-consistency) as the
+temperature rises, hold the applied field, spin directions and grid
+fixed. Each calculation finds its own quartic correction.
+
+```python
+for kbt in (.1, .3, .5):
+    fm_sc = sw.calculation(
+        square, order=[[0, 0, 1]],
+        grid=(16, 8), kbt=kbt,
+        self_consistent="quartic",
+    )
+    tq = fm_sc.quartic_thermodynamics(
+        derivatives=True,
+    )
+    print(kbt, tq.entropy, tq.heat_capacity)
+```
+
+At $k_{\mathrm B}T=0.5$ the heat capacity is $0.282160\,k_{\mathrm B}$
+per cell. Holding the dressed spectrum fixed gives $0.267767\,k_{\mathrm B}$.
+The remaining $0.014393\,k_{\mathrm B}$ comes from the change of that
+spectrum with temperature. Use `fm_sc.quartic_heat_capacity()` for the
+total alone. `fm_sc.heat_capacity()` gives the bare harmonic result.
+
+For models with multiple solutions, check that successive temperatures
+stay on the same branch. The derivative at each temperature describes
+that particular solution. See the [response diagnostics](../docs/python.md#checking-the-thermal-response).
+
 ## Equal-time spin sum rule
 
 For each quantum spin, the average of the local trace over the grid

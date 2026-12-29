@@ -144,11 +144,46 @@ $k_{\mathrm B}$ for one mode of energy $\epsilon$. This can be negative
 at low temperature. Changing the normalization adds a constant to the
 entropy and leaves the heat capacity unchanged.
 
-Use positive `kbt` and positive bare modes. The
-[temperature derivatives](python.md#internal-energy-entropy-and-heat-capacity)
-hold the spin directions fixed and do not follow a self-consistent
-quartic solution. See the [classical limit](free_energy.md#classical-limit)
-for the temperature dependence of each correction.
+These [perturbative derivatives](python.md#internal-energy-entropy-and-heat-capacity)
+require positive `kbt` and positive bare modes. See the
+[classical limit](free_energy.md#classical-limit) for the temperature
+dependence of each correction. For an iterated quartic calculation use
+the [self-consistent heat capacity](#self-consistent-heat-capacity).
+
+### Two solutions for one spin
+
+Reduce the field on the [easy-axis spin](#interacting-free-energy)
+to $h=0.4$ and set $\tau=0.15$. The self-consistent equation
+$\epsilon=0.6-0.06/\epsilon$ has two positive roots. The default
+iteration reaches the higher root. To inspect the lower one, start
+exactly there by shifting the bare energy of $0.6$.
+
+```python
+single = ion.copy()
+single.fields = [[0, 0, .4]]
+lower = .3 - np.sqrt(.03)
+for shift in (0., lower - .6):
+    branch = sw.calculation(
+        single, grid=1, spin=1., kbt=.15,
+        statistics="classical",
+        self_consistent="quartic",
+        solver=dict(initial_shift=shift, quartic_tol=1.e-13),
+    )
+    t = branch.quartic_thermodynamics(
+        derivatives=True,
+    )
+    print(t.heat_capacity, t.response_gain)
+```
+
+The heat capacities are $1.366025$ and $-0.366025$ in units of
+$k_{\mathrm B}$ per cell. The lower root is unstable to changes in
+occupation. The negative value describes that branch. Both solves
+have small residuals, and the unstable branch has the smaller gain.
+
+The roots merge at $\tau=0.225$. With `initial_shift=-.3` at that
+temperature the quartic iteration converges, but the temperature
+response is singular. `quartic_heat_capacity()` raises an error.
+See the [free-energy curvature](free_energy.md#limits-and-checks).
 
 ## Thermal gap of the square-lattice compass ferromagnet
 
@@ -202,6 +237,32 @@ Use `calc.quartic_free_energy()` for the total alone and
 makes the bare thermal covariance divergent. The perturbative calculation
 `thermodynamics(interacting=True)` requires positive bare modes and
 `self_consistent=None`. Swim leaves the choice of physical pinning to the caller.
+
+## Self-consistent heat capacity
+
+Reuse `calc` from the [compass model](#thermal-gap-of-the-square-lattice-compass-ferromagnet).
+The bare zero mode makes the harmonic calculation singular. The converged
+spectrum has a gap, and the gap itself varies with temperature.
+
+```python
+tq = calc.quartic_thermodynamics(
+    derivatives=True,
+)
+print(tq.fixed_heat_capacity)
+print(tq.response_heat_capacity)
+print(tq.heat_capacity)
+```
+
+At $k_{\mathrm B}T/J=0.016$ the one classical mode per cell gives
+$1\,k_{\mathrm B}$ if its energy is held fixed. The response of the
+converged spectrum subtracts about $0.000525\,k_{\mathrm B}$, giving
+$0.999475\,k_{\mathrm B}$ per cell. The response can have either sign.
+The spin directions stay fixed throughout.
+
+Use `calc.quartic_heat_capacity()` for the total alone.
+`calc.quartic_entropy()` and `calc.quartic_internal_energy()` need
+only the converged state. See the [response diagnostics](python.md#self-consistent-heat-capacity)
+and [derivation](free_energy.md#self-consistent-temperature-derivatives).
 
 ## Classical contractions and spectra
 

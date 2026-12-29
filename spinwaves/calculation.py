@@ -121,6 +121,27 @@ class quartic_energy_terms(NamedTuple):
         return self.gaussian + self.counterterm
 
 
+class quartic_thermal_data(NamedTuple):
+    """Per-cell thermodynamics and the linear solve on the accepted branch."""
+    energy: quartic_energy_terms
+    internal_energy: float
+    entropy: float
+    heat_capacity: float
+    fixed_heat_capacity: float
+    response_heat_capacity: float
+    response_iterations: int
+    response_residual: float
+    response_gain: float
+
+    @property
+    def free_energy(self):
+        return self.energy.total
+
+    @property
+    def total(self):
+        return self.energy.total
+
+
 class mode_shifts(NamedTuple):
     bare: np.ndarray
     energies: np.ndarray
@@ -656,18 +677,53 @@ class calculation:
         return self.thermodynamics(approach=approach, interacting=interacting,
                                    derivatives=True).heat_capacity
 
-    def quartic_thermodynamics(self, *, approach=None):
+    def _quartic_direction(self, approach):
+        if "self_consistent" not in self.settings:
+            raise ValueError("Quartic thermodynamics requires self_consistent='quartic'")
+        return self._berry_direction(approach)
+
+    def quartic_thermodynamics(self, *, approach=None, derivatives=False,
+                               response_tol=1.e-11, response_max_iter=200):
         """Gaussian free energy per magnetic cell for self_consistent='quartic'.
 
         Uses the converged modes at fixed order and omits H3. The gaussian
         subtotal includes the classical term and the dressed quadratic terms.
         Add counterterm once to get total. Dipoles require a nonzero Cartesian
-        approach direction, as in convergence().
+        approach direction, as in convergence(). With derivatives=True, energy
+        holds that breakdown. Entropy and heat capacity are in k_B per cell.
+        Heat capacity includes the response at fixed order on the same branch.
+        response_residual measures the relative linear residual, independently
+        of the nonlinear tolerance. Tighten both near an instability.
         """
-        if "self_consistent" not in self.settings:
-            raise ValueError("Quartic free energy requires self_consistent='quartic'")
-        terms = self._get_state().quartic_thermodynamics(self._berry_direction(approach))
-        return quartic_energy_terms(*terms)
+        direction = self._quartic_direction(approach)
+        if type(derivatives) is not bool:
+            raise ValueError("derivatives must be boolean")
+        if derivatives:
+            if not isinstance(response_tol, (float, int, np.floating, np.integer)) or not 0 < response_tol < 1:
+                raise ValueError("response_tol must be between zero and one")
+            if (isinstance(response_max_iter, bool) or not isinstance(response_max_iter, (int, np.integer))
+                    or not 0 < response_max_iter <= np.iinfo(np.int32).max):
+                raise ValueError("response_max_iter must be a positive integer")
+            e, *values = self._get_state().quartic_thermal_properties(
+                direction, float(response_tol), int(response_max_iter))
+            return quartic_thermal_data(quartic_energy_terms(*e), *values)
+        return quartic_energy_terms(*self._get_state().quartic_thermodynamics(direction))
+
+    def quartic_internal_energy(self, *, approach=None):
+        """Internal energy per cell on the converged branch, including the counterterm."""
+        direction = self._quartic_direction(approach)
+        return self._get_state().quartic_internal_energy(direction)
+
+    def quartic_entropy(self, *, approach=None):
+        """Entropy of the converged Gaussian state in k_B per cell."""
+        direction = self._quartic_direction(approach)
+        return self._get_state().quartic_entropy(direction)
+
+    def quartic_heat_capacity(self, *, approach=None, response_tol=1.e-11, response_max_iter=200):
+        """Heat capacity in k_B per cell including the self-consistent response."""
+        return self.quartic_thermodynamics(
+            approach=approach, derivatives=True, response_tol=response_tol,
+            response_max_iter=response_max_iter).heat_capacity
 
     def quartic_free_energy(self, *, approach=None):
         """Total of quartic_thermodynamics() per magnetic cell, including the counterterm."""
