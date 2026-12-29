@@ -2817,9 +2817,10 @@ the <a href="#symmetry-type-iii-order-on-the-fcc-lattice">12³ calculation in th
 </code></pre>
 <pre><code class="language-text"><span class="n">calc</span><span class="o">.</span><span class="nf">convergence</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="na">approach</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre>
-<p><code>run</code>, <code>site_averages</code>, <code>quasiparticles</code> and <code>self_energy</code> solve
-automatically. Use <code>convergence()</code> to inspect the iteration in quartic
-mode. For dipoles pass a nonzero Cartesian <code>approach</code>.</p>
+<p><code>run</code>, <code>site_averages</code>, <code>quasiparticles</code>, <code>self_energy</code> and the
+<a href="#api-self-consistent-quartic-free-energy">quartic free-energy calls</a>
+solve automatically. Use <code>convergence()</code> to inspect the iteration.
+For dipoles pass a nonzero Cartesian <code>approach</code>.</p>
 <div class="table-scroll"><table>
 <thead>
 <tr>
@@ -2933,7 +2934,9 @@ limit at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.
 <code>en0</code> array and <code>cut.reference_energies()</code> all use the converged Hamiltonian.
 Additional shifts and intrinsic linewidths are zero. <code>self_energy</code>
 gives the static normal and anomalous corrections relative to the
-original Hamiltonian, repeated at every requested frequency.</li>
+original Hamiltonian, repeated at every requested frequency.
+Use <a href="#api-self-consistent-quartic-free-energy"><code>quartic_free_energy()</code></a>
+for the free energy of this state.</li>
 <li><strong>Original harmonic.</strong> <code>harmonic_modes</code>, <code>harmonic_structure_factor</code>,
 <code>thermodynamics()</code> and transport still use the original harmonic problem.
 These calls can fail if that problem is unstable, even if the quartic
@@ -4533,7 +4536,9 @@ and end in <code>(frequency, site, site)</code>.</p>
 </code></pre>
 <p>All energies are <strong>per magnetic cell</strong>. Use <code>calc.free_energy()</code> for the
 harmonic value or <code>calc.free_energy(interacting=True)</code> to include the leading
-interaction correction. To inspect the contributions, call
+interaction correction. For a converged quartic state, use
+<a href="#api-self-consistent-quartic-free-energy"><code>calc.quartic_free_energy()</code></a>.
+To inspect the bare or perturbative contributions, call
 <code>thermodynamics</code> once and read <code>total</code> from the result. For dipoles,
 pass a nonzero Cartesian <code>approach</code> to specify the limit at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span>.</p>
 <p>For the <a href="#api-first-calculation">square ferromagnet</a> the cubic interaction
@@ -4597,6 +4602,67 @@ terms use equipartition.</p>
 over two independent momenta on the selected CPU or CUDA backend.
 See the <a href="#guide-interacting-free-energy">Yb₂Ti₂O₇ example</a>,
 <a href="#solver-interacting-free-energy">C++ interface</a> and <a href="https://github.com/jeffrau/swim/blob/main/docs/free_energy.md">derivation</a>.</p>
+<h3 id="api-self-consistent-quartic-free-energy">Self-consistent quartic free energy</h3>
+<pre><code class="language-text"><span class="n">calc</span><span class="o">.</span><span class="nf">quartic_thermodynamics</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="na">approach</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+<span class="n">calc</span><span class="o">.</span><span class="nf">quartic_free_energy</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="na">approach</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre>
+<p>With <code>self_consistent="quartic"</code>, use <code>quartic_free_energy()</code> for the
+variational free energy per magnetic cell. To see how much the counterterm
+contributes, reuse the <a href="#api-quartic-self-consistency">6 × 6 square ferromagnet</a>.</p>
+<pre><code class="language-python"><span class="n">fq</span> <span class="o">=</span> <span class="n">sc</span><span class="o">.</span><span class="nf">quartic_thermodynamics</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">fq</span><span class="o">.</span><span class="n">gaussian</span><span class="p">,</span> <span class="n">fq</span><span class="o">.</span><span class="n">counterterm</span><span class="p">,</span> <span class="n">fq</span><span class="o">.</span><span class="n">total</span><span class="p">)</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">fq</span><span class="o">.</span><span class="n">total</span><span class="p">,</span> <span class="n">sc</span><span class="o">.</span><span class="nf">quartic_free_energy</span><span class="p">())</span>
+</code></pre>
+<p>The Gaussian subtotal is −0.77001416. Adding the counterterm of
++0.00028452 gives −0.76972964 per cell.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Contribution</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>classical</code></td>
+<td>Energy of the fixed spin configuration.</td>
+</tr>
+<tr>
+<td><code>normal_ordering</code></td>
+<td>Dressed quadratic trace term plus the original single-ion constant.</td>
+</tr>
+<tr>
+<td><code>zero_point</code>, <code>thermal</code></td>
+<td>Zero-point energy and thermal free energy of the converged modes.</td>
+</tr>
+<tr>
+<td><code>gaussian</code></td>
+<td>Sum of the four terms above, including <code>classical</code>.</td>
+</tr>
+<tr>
+<td><code>counterterm</code></td>
+<td>Correction for interaction energy already counted in <code>gaussian</code>.</td>
+</tr>
+<tr>
+<td><code>total</code></td>
+<td><code>gaussian + counterterm</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Both calls solve on demand and reuse the converged state. For dipoles,
+pass the same nonzero Cartesian <code>approach</code> as for <code>convergence()</code>.
+Swim keeps the spin directions fixed and omits cubic interactions.
+At an exact fixed point the counterterm subtracts the expectation of
+the normal-ordered four-boson interaction. Quadratic single-ion terms
+enter the dressed modes once. At finite tolerance Swim also uses the
+final residual to evaluate the energy of the accepted state.</p>
+<p>The converged grid must have positive energies. The bare spectrum can
+be unstable, as in the <a href="https://github.com/jeffrau/swim/blob/main/docs/classical.md#thermal-gap-of-the-square-lattice-compass-ferromagnet">classical compass model</a>.
+With classical statistics <code>normal_ordering</code> and <code>zero_point</code> vanish.
+<code>sc.free_energy()</code> still uses the bare modes. The perturbative
+<code>interacting=True</code> option requires a separate calculation with
+<code>self_consistent=None</code>. See the <a href="https://github.com/jeffrau/swim/blob/main/docs/free_energy.md#self-consistent-quartic-free-energy">derivation</a>
+and <a href="#solver-self-consistent-quartic-free-energy">C++ example</a>.</p>
 <h2 id="api-berry-curvature-and-thermal-hall-conductivity">Berry curvature and thermal Hall conductivity</h2>
 <p><code>thermal_hall</code> and <code>thermal_hall_spectrum</code> require quantum statistics.</p>
 <pre><code class="language-text"><span class="n">calc</span><span class="o">.</span><span class="nf">berry_curvature</span><span class="p">(</span><span class="na">bands</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">method</span><span class="o">=</span><span class="s2">"velocity"</span><span class="p">,</span> <span class="na">approach</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
@@ -5185,6 +5251,7 @@ energy at X changes from 2.5 to about 2.4512. To compare the whole path, plot
 <code>sc.harmonic_modes(scan).energies</code> and <code>sc_cut.reference_energies().values</code>.
 The latter reads the converged dispersion from the result. The spectrum
 includes transverse and longitudinal scattering with zero mixed response.</p>
+<p>The same <code>sc</code> gives the <a href="#guide-self-consistent-quartic-free-energy">free energy of the converged state</a>.</p>
 <p>Check grid convergence separately from the iteration residual. For example,
 doubling both grid lengths to <code>(32, 16)</code> gives four times as many momenta.
 For this model the <a href="#solver-quartic-contraction">quartic contraction</a>
@@ -5326,8 +5393,9 @@ observables directly, without computing a spectrum.</p>
 their sum with the classical and normal-ordering terms. Set <code>order</code> on
 each calculation to supply states along a manifold.
 With classical statistics the normal-ordering and zero-point terms
-vanish. These calls use the bare harmonic energies. To include
-interactions, see <a href="#guide-interacting-free-energy">interacting free energy</a>.</p>
+vanish. These calls use the bare harmonic energies. For interaction effects,
+see the <a href="#guide-interacting-free-energy">perturbative correction</a> or the
+<a href="#guide-self-consistent-quartic-free-energy">self-consistent quartic free energy</a>.</p>
 <p>Both diagnostics accept a vector with an optional <code>frame</code>, or a point,
 path, plane or volume on the exact grid. The geometry axes come first.
 The mode arrays end in the band index. The complex <code>shifts</code> give the
@@ -5563,6 +5631,22 @@ temperature, field and any pinning fixed.</p>
 <p>This expansion requires positive bare modes. Leave <code>linear</code> and
 <code>self_consistent</code> at their defaults. See the <a href="#api-free-energy">individual terms</a>
 and the <a href="https://github.com/jeffrau/swim/blob/main/docs/free_energy.md">derivation</a>.</p>
+<h2 id="guide-self-consistent-quartic-free-energy">Self-consistent quartic free energy</h2>
+<p>Reuse the <a href="#guide-quartic-self-consistency">16 × 8 square ferromagnet</a> to
+compare the bare and self-consistent results per magnetic cell.</p>
+<pre><code class="language-python"><span class="nb">print</span><span class="p">(</span><span class="n">sc</span><span class="o">.</span><span class="nf">free_energy</span><span class="p">())</span>          <span class="c1"># about -0.769258</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">sc</span><span class="o">.</span><span class="nf">quartic_free_energy</span><span class="p">())</span>  <span class="c1"># about -0.769539</span>
+</code></pre>
+<p>Use <code>sc.quartic_thermodynamics()</code> to inspect the contributions. Its
+<code>gaussian</code> subtotal includes the classical energy and the free energy
+of the dressed modes. The <code>total</code> adds the <code>counterterm</code> once to avoid
+double counting. The iteration holds the order fixed and omits cubic
+interactions. Only the quartic calls can use a stable converged solution
+when the bare modes are unstable.</p>
+<p>For the <a href="#symmetry-type-iii-order-on-the-fcc-lattice">K₂IrCl₆ example</a>,
+<code>ir.quartic_free_energy()</code> gives −2.390973 meV per four-site magnetic cell
+on the 12³ grid. Divide by four for the energy per Ir. See the
+<a href="#api-self-consistent-quartic-free-energy">individual terms</a>.</p>
 <h2 id="guide-equal-time-spin-sum-rule">Equal-time spin sum rule</h2>
 <p>For each quantum spin, the average of the local trace over the grid
 must give S(S + 1). Use the <a href="#guide-perturbative-averages">four-site calculation</a>
@@ -6017,7 +6101,7 @@ on compatible results in a common frame. See the
 <span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">finer</span><span class="o">.</span><span class="nf">plan</span><span class="p">(</span><span class="n">line</span><span class="p">)</span><span class="o">.</span><span class="nf">summary</span><span class="p">())</span>
 </code></pre>
-</div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#guide-from-arrays-to-a-spectrum">From arrays to a spectrum</a><a class="line-item" href="#guide-installation">Installation</a><a class="line-item" href="#guide-build-a-model-from-symmetry">Build a model from symmetry</a><a class="line-item" href="#guide-conventions-and-reuse">Conventions and reuse</a><a class="line-item" href="#guide-single-ion-anisotropy">Single-ion anisotropy</a><a class="line-item" href="#guide-linear-spin-waves">Linear spin waves</a><a class="line-item" href="#guide-observation-time-and-broadening">Observation time and broadening</a><a class="line-item" href="#guide-finite-temperature-spectra">Finite-temperature spectra</a><a class="line-item" href="#guide-classical-spin-waves">Classical spin waves</a><a class="line-item" href="#guide-quartic-self-consistency">Quartic self-consistency</a><a class="line-item" href="#guide-number-conserving-harmonic-models">Number-conserving harmonic models</a><a class="line-item" href="#guide-paired-models-without-cubic-terms">Paired models without cubic terms</a><a class="line-item" href="#guide-energies-and-linewidths">Energies and linewidths</a><a class="line-item" href="#guide-harmonic-modes-between-grid-points">Harmonic modes between grid points</a><a class="line-item" href="#guide-static-structure-factor">Static structure factor</a><a class="line-item" href="#guide-static-susceptibility">Static susceptibility</a><a class="line-item" href="#guide-first-energy-moment">First energy moment</a><a class="line-item" href="#guide-ordered-moments">Ordered moments</a><a class="line-item" href="#guide-perturbative-averages">Perturbative averages</a><a class="line-item" href="#guide-interacting-free-energy">Interacting free energy</a><a class="line-item" href="#guide-equal-time-spin-sum-rule">Equal-time spin sum rule</a><a class="line-item" href="#guide-berry-curvature-and-thermal-hall-conductivity">Berry curvature and thermal Hall conductivity</a><a class="line-item" href="#guide-minimize-the-classical-energy">Minimize the classical energy</a><a class="line-item" href="#guide-a-four-site-example">A four-site example</a><a class="line-item" href="#guide-grid-order-and-coordinates">Grid, order and coordinates</a><a class="line-item" href="#guide-reopen-and-analyze">Reopen and analyze</a><a class="line-item" href="#guide-polarization">Polarization</a><a class="line-item" href="#guide-control-every-pixel">Control every pixel</a><a class="line-item" href="#guide-planes-and-volumes">Planes and volumes</a><a class="line-item" href="#guide-average-a-finite-width-cut">Average a finite-width cut</a><a class="line-item" href="#guide-powder-and-kinematics">Powder and kinematics</a><a class="line-item" href="#guide-form-factors">Form factors</a><a class="line-item" href="#guide-symmetry-related-domains">Symmetry-related domains</a><a class="line-item" href="#guide-storage-and-jobs">Storage and jobs</a></details></aside></article>
+</div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#guide-from-arrays-to-a-spectrum">From arrays to a spectrum</a><a class="line-item" href="#guide-installation">Installation</a><a class="line-item" href="#guide-build-a-model-from-symmetry">Build a model from symmetry</a><a class="line-item" href="#guide-conventions-and-reuse">Conventions and reuse</a><a class="line-item" href="#guide-single-ion-anisotropy">Single-ion anisotropy</a><a class="line-item" href="#guide-linear-spin-waves">Linear spin waves</a><a class="line-item" href="#guide-observation-time-and-broadening">Observation time and broadening</a><a class="line-item" href="#guide-finite-temperature-spectra">Finite-temperature spectra</a><a class="line-item" href="#guide-classical-spin-waves">Classical spin waves</a><a class="line-item" href="#guide-quartic-self-consistency">Quartic self-consistency</a><a class="line-item" href="#guide-number-conserving-harmonic-models">Number-conserving harmonic models</a><a class="line-item" href="#guide-paired-models-without-cubic-terms">Paired models without cubic terms</a><a class="line-item" href="#guide-energies-and-linewidths">Energies and linewidths</a><a class="line-item" href="#guide-harmonic-modes-between-grid-points">Harmonic modes between grid points</a><a class="line-item" href="#guide-static-structure-factor">Static structure factor</a><a class="line-item" href="#guide-static-susceptibility">Static susceptibility</a><a class="line-item" href="#guide-first-energy-moment">First energy moment</a><a class="line-item" href="#guide-ordered-moments">Ordered moments</a><a class="line-item" href="#guide-perturbative-averages">Perturbative averages</a><a class="line-item" href="#guide-interacting-free-energy">Interacting free energy</a><a class="line-item" href="#guide-self-consistent-quartic-free-energy">Self-consistent quartic free energy</a><a class="line-item" href="#guide-equal-time-spin-sum-rule">Equal-time spin sum rule</a><a class="line-item" href="#guide-berry-curvature-and-thermal-hall-conductivity">Berry curvature and thermal Hall conductivity</a><a class="line-item" href="#guide-minimize-the-classical-energy">Minimize the classical energy</a><a class="line-item" href="#guide-a-four-site-example">A four-site example</a><a class="line-item" href="#guide-grid-order-and-coordinates">Grid, order and coordinates</a><a class="line-item" href="#guide-reopen-and-analyze">Reopen and analyze</a><a class="line-item" href="#guide-polarization">Polarization</a><a class="line-item" href="#guide-control-every-pixel">Control every pixel</a><a class="line-item" href="#guide-planes-and-volumes">Planes and volumes</a><a class="line-item" href="#guide-average-a-finite-width-cut">Average a finite-width cut</a><a class="line-item" href="#guide-powder-and-kinematics">Powder and kinematics</a><a class="line-item" href="#guide-form-factors">Form factors</a><a class="line-item" href="#guide-symmetry-related-domains">Symmetry-related domains</a><a class="line-item" href="#guide-storage-and-jobs">Storage and jobs</a></details></aside></article>
 <article id="symmetry"><div class="stage"><div class="stage-head row"><h1>Crystal symmetry in Swim</h1></div><div class="prose">
 <p>Start with a matrix for one directed bond. Swim can show which entries
 are independent, check the matrix and generate the other bonds. We will
@@ -8140,8 +8224,9 @@ original quadratic Hamiltonian. Continuous <code>modes</code>, <code>harmonic_st
 <a href="#solver-static-susceptibility">Static susceptibility</a>, the
 <a href="#solver-first-energy-moment">first energy moment</a> and the
 <a href="#solver-interacting-free-energy">interacting free energy</a> require a solver
-with self-consistency off.
-See the <a href="#api-quartic-self-consistency">Python example</a>.</p>
+with self-consistency off. Use
+<a href="#solver-self-consistent-quartic-free-energy"><code>sc.quartic_free_energy()</code></a> for
+the converged state. See the <a href="#api-quartic-self-consistency">Python example</a>.</p>
 <h3 id="solver-checking-a-quartic-symmetry">Checking a quartic symmetry</h3>
 <p>The <a href="#symmetry-plan-equivalent-momenta">symmetry planner</a> finds
 equivalent momentum requests for <a href="#api-symmetry-reuse">Python energy cuts</a>.
@@ -8591,6 +8676,29 @@ temperature the analytic weights include the equal-energy limit.
 There is no spectral broadening parameter. Both quantum and classical
 statistics are supported. See the <a href="https://github.com/jeffrau/swim/blob/main/docs/free_energy.md">derivation and checks</a>
 and the <a href="#api-free-energy">Python interface</a>.</p>
+<h3 id="solver-self-consistent-quartic-free-energy">Self-consistent quartic free energy</h3>
+<p>Reuse the <a href="#solver-quartic-self-consistency">quartic solver</a> <code>sc</code>. For dipoles,
+call <code>sc.prepare(direction)</code> first with a nonzero Cartesian direction.</p>
+<pre><code class="language-cpp"><span class="k">const</span><span class="w"> </span><span class="n">swim</span><span class="o">::</span><span class="n">quartic_energy_terms</span><span class="w"> </span><span class="n">fq</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sc</span><span class="p">.</span><span class="n">quartic_thermodynamics</span><span class="p">();</span>
+<span class="k">const</span><span class="w"> </span><span class="kt">double</span><span class="w"> </span><span class="n">subtotal</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">fq</span><span class="p">.</span><span class="n">gaussian</span><span class="p">.</span><span class="n">total</span><span class="p">();</span>
+<span class="k">const</span><span class="w"> </span><span class="kt">double</span><span class="w"> </span><span class="n">correction</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">fq</span><span class="p">.</span><span class="n">counterterm</span><span class="p">;</span>
+<span class="k">const</span><span class="w"> </span><span class="kt">double</span><span class="w"> </span><span class="n">energy</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">fq</span><span class="p">.</span><span class="n">total</span><span class="p">();</span><span class="w">  </span><span class="c1">// subtotal + correction</span>
+</code></pre>
+<p><code>sc.quartic_free_energy()</code> gives the same total per magnetic cell.
+Both calls require <code>options.self_consistent = "quartic"</code> and reuse
+the accepted solution. Its modes must be positive across the grid,
+even when the bare Hamiltonian is unstable.</p>
+<p><code>fq.gaussian</code> is a <code>swim::energy_terms</code> with the classical energy of the
+fixed order and the dressed quadratic contributions. The quantum
+normal-ordering term uses the dressed trace and the original single-ion
+constant. With classical statistics only <code>classical</code> and <code>thermal</code> contribute
+to the subtotal. At the fixed point the counterterm subtracts the
+expectation of the normal-ordered four-boson interaction, leaving the
+quadratic single-ion terms counted once. It also accounts for the
+residual at finite tolerance. Cubic interactions are omitted.</p>
+<p><code>sc.free_energy()</code> still evaluates the bare harmonic problem.
+See the <a href="https://github.com/jeffrau/swim/blob/main/docs/free_energy.md#self-consistent-quartic-free-energy">derivation</a>
+and <a href="#api-self-consistent-quartic-free-energy">Python example</a>.</p>
 <h3 id="solver-direct-diagnostics">Direct diagnostics</h3>
 <pre><code class="language-cpp"><span class="k">auto</span><span class="w"> </span><span class="n">modes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">solver</span><span class="p">.</span><span class="n">quasiparticles</span><span class="p">({</span><span class="mi">4</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">},</span><span class="w"> </span><span class="mf">.025</span><span class="p">);</span>
 <span class="k">auto</span><span class="w"> </span><span class="n">sigma</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">solver</span><span class="p">.</span><span class="n">self_energy</span><span class="p">({</span><span class="mi">4</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">},</span><span class="w"> </span><span class="p">{</span><span class="mf">0.</span><span class="p">,</span><span class="w"> </span><span class="mf">.5</span><span class="p">,</span><span class="w"> </span><span class="mf">1.</span><span class="p">},</span><span class="w"> </span><span class="mf">.025</span><span class="p">);</span>
