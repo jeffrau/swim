@@ -1314,14 +1314,14 @@ the [12³ calculation in the symmetry guide](symmetry.md#type-iii-order-on-the-f
 ```python
 sc = sw.calculation(
     model, grid=6, kbt=0.5, self_consistent="quartic",
-    solver=dict(initial_shift=0.1, mixing=0.5, quartic_tol=1e-8, quartic_max_iter=1000),
+    solver=dict(initial_shift=0.1),
     threads=2,
 )
 history = sc.convergence()
 print(history.iterations, history.residual)
 x = (0.5, 0, 0)
-print(sc.harmonic_modes(x).energies)            # [2.5]
-print(sc.quasiparticles(x).energies)   # [2.45229081]
+print(sc.harmonic_modes(x).energies)  # [2.5]
+print(sc.quasiparticles(x).energies)  # [2.4522908]
 ```
 
 ```text
@@ -1335,19 +1335,23 @@ mode. For dipoles pass a nonzero Cartesian `approach`.
 | `solver` key | Default | Meaning |
 | --- | --- | --- |
 | `initial_shift` | `0.0` | Initial diagonal shift in energy units. A positive value can stabilize the first solve. Only `pinning` adds a persistent pinning field. |
-| `quartic_solver` | `"mixing"` | How to update the correction. Choose `"mixing"`, `"anderson"` or `"broyden"`. |
-| `mixing` | `0.5` | Fraction of the residual used for ordinary mixing and the starting step of the accelerated methods. Must be greater than zero and at most one. |
+| `quartic_solver` | `"auto"` | How to update the correction. `"auto"` selects `"anderson"`. Other methods are `"broyden"` and `"mixing"`. |
+| `mixing` | `0.5` | Fraction of the residual used for linear mixing and for the initial and fallback steps of the accelerated methods. Must be greater than zero and at most one. |
 | `quartic_tol` | `1e-8` | Positive absolute tolerance in energy units. |
 | `quartic_max_iter` | `1000` | Maximum number of grid solves, a positive integer. |
 | `quartic_sum` | `"auto"` | How to evaluate the static quartic correction. Choose `"auto"`, `"fft"` or `"direct"`. |
 
-**Choosing the solver.** Ordinary mixing adds `mixing` times the residual
-to the current correction. To accelerate a slow iteration, try
-`solver=dict(initial_shift=.1, quartic_solver="anderson")` or use
-`"broyden"`. Type-II Anderson and Broyden's second method use up to
-six previous updates. All three methods solve the same equations. Keep
-the grid, starting shift and tolerance fixed when
-[comparing them](symmetry.md#type-iii-order-on-the-fcc-lattice).
+**Choosing the solver.** Swim uses Anderson when you omit `quartic_solver`
+or set it to `"auto"` or `"anderson"`. To try Broyden, use
+`solver=dict(quartic_solver="broyden")`. To reproduce the previous
+linear mixing iteration, use `solver=dict(quartic_solver="mixing")`.
+Keep any other settings in that dictionary, including `initial_shift`.
+
+Linear mixing adds `mixing` times the residual to the current correction.
+Setting `mixing=.5` alone still uses Anderson. Type-II Anderson and
+Broyden's second method use up to six previous updates. Keep the grid,
+starting shift and tolerance fixed when
+[comparing methods](symmetry.md#type-iii-order-on-the-fcc-lattice).
 
 **Reading convergence.** `history.residuals` records the largest absolute
 element of the proposed change across all momenta and both normal and
@@ -1376,7 +1380,8 @@ gap equation `E = 0.6 − 0.06/E` has two positive roots, approximately
 0.127 and 0.473. Compare the converged energies and site averages
 when changing methods.
 
-**Choosing the sum.** With `self_consistent="quartic"` the default uses
+**Choosing the sum.** `quartic_sum` is independent of `quartic_solver`.
+With `quartic_sum="auto"` Swim uses
 double-precision complex FFTs for Ewald dipoles (`dipolar=True`) and
 on-site and bond correlations for finite-range exchange on a periodic
 grid. Pass `solver=dict(quartic_sum="direct")` to check a small grid
@@ -1409,7 +1414,8 @@ is zero. The [static structure factor](#static-structure-factor) and
 site averages use the converged modes and `boson_mean` is zero.
 [Static susceptibility](#static-susceptibility) requires a calculation
 with self-consistency off.
-HDF5 recipes preserve `self_consistent` and the iteration settings.
+
+[HDF5 recipes](#saving-loading-and-queues) preserve the resolved iteration method.
 
 ## Momentum coordinates
 
@@ -2181,10 +2187,14 @@ contributions without a new calculation, export CSV.
 For a [path with breaks](solver.md#edit-a-momentum-path), the script
 uses one `sw.calculation` for all segments. At a break, consecutive
 entries of `x` share a distance but can represent different momenta.
-The script and CSV both number segments from 1. To extract the second
-segment, set `keep = spectrum.segment == 2` and use `spectrum.x[keep]`
-and `spectrum.intensity[..., keep]`. Plot static curves one segment at
-a time so the line skips the jump.
+
+- `spectrum.breaks` lists the zero-based **waypoint indices** where new
+  segments start. For example, `[2]` puts a break before the third waypoint.
+- `spectrum.segment` gives the **segment number** of each sampled point,
+  starting at 1 as in the CSV. To extract the second segment, set
+  `keep = spectrum.segment == 2` and use `spectrum.x[keep]` and
+  `spectrum.intensity[..., keep]`. Plot static curves one segment at a
+  time so the line skips the jump.
 
 For a plane, the script stores `origin`, `u` and `v` in Cartesian Å⁻¹,
 even when you entered the plane in **Conventional** HKL. The momentum
@@ -2230,10 +2240,11 @@ and rerun the construction.
 The script preserves the order, grid, temperature, pinning,
 linear or nonlinear treatment, quartic iteration settings and active
 domain populations. Python chooses the backend and thread count.
-Choosing **Anderson** or **Broyden** under
-[**Iteration settings → Solver**](solver.md#quartic-iteration-on-the-website)
-sets `quartic_solver="anderson"` or `quartic_solver="broyden"` in the
-`solver` dictionary. **Linear mixing** uses Python's default.
+For quartic runs the script always writes the method selected under
+[**Iteration settings → Solver**](solver.md#quartic-iteration-on-the-website).
+**Anderson** (default), **Broyden** and **Linear mixing** give
+`quartic_solver="anderson"`, `"broyden"` and `"mixing"` respectively.
+An older **History** result with no recorded method exports `"mixing"`.
 Project files and Python scripts omit the converged quartic solution.
 The script solves the equations in Python even when the website
 [reused an earlier solution](solver.md#reuse-a-quartic-solution).
@@ -2326,6 +2337,12 @@ sw.queue(jobs, *, out, scratch=None)
 as you go. Both refuse to overwrite an existing file. `sw.info` returns
 the summary and `sw.load` opens a result with data read on demand. You
 can inspect and plot HDF5 results without a native build.
+
+For [quartic self-consistency](#quartic-self-consistency),
+`cut.source["settings"]["solver"]["quartic_solver"]` records the method
+used. The default and `"auto"` both save `"anderson"`. When an older
+quartic result lacks this key, `sw.load` supplies `"mixing"` in memory
+so you can replay the original iteration. The file stays unchanged.
 
 With `symmetry_reuse=True` the HDF5 recipe records the request and
 `sw.load(path).reuse` restores the run's counts and reason, including

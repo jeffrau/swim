@@ -589,9 +589,14 @@ If the initial Hamiltonian is unstable, check the order. A starting
 shift such as `solver=dict(initial_shift=.1)` can stabilize the first iteration.
 It leaves the target Hamiltonian unchanged.
 
-If ordinary mixing takes many grid solves, try
-`solver=dict(initial_shift=.1, quartic_solver="anderson")` or
-`"broyden"` with the same starting shift. The default is `"mixing"`.
+Quartic iteration uses Anderson by default. Omitting `quartic_solver`,
+passing `"auto"` and passing `"anderson"` are equivalent. For Broyden,
+use `solver=dict(quartic_solver="broyden")`. To reproduce the previous
+linear mixing iteration, use `solver=dict(quartic_solver="mixing")`.
+Keep any starting shift in the same dictionary. The numeric `mixing`
+sets the step fraction, including the first step and fallback to linear
+mixing in the accelerated methods.
+
 Compare the energies as well as `history.iterations` and the final
 residual. Different methods can reach different roots at the same tolerance.
 See the [K₂IrCl₆ comparison](../docs/symmetry.md#type-iii-order-on-the-fcc-lattice)
@@ -629,7 +634,8 @@ np.testing.assert_allclose(energy_at_x("fft"), reference)
 print(reference)  # [2.49399922]
 ```
 
-For production calculations you can omit `quartic_sum`. The default uses
+`quartic_sum` controls the contraction independently of the iteration
+method. All three runs above use Anderson. The default sum uses
 the same Ewald cutoff, splitting parameter and directional limit as the
 direct sum.
 

@@ -19,7 +19,7 @@ def main():
     model = compass_model()
     print("k_B T/J    gap/J       <S_x>")
     for t in (.008, .016, .024, .032, .040):
-        # mu stabilizes the first iteration. The converged Hamiltonian is unpinned.
+        # initial_shift stabilizes the first solve. Anderson then updates the correction.
         calc = sw.calculation(
             model, spin=1., grid=40, statistics="classical", kbt=t,
             self_consistent="quartic", solver=dict(initial_shift=.1, quartic_tol=1.e-12),

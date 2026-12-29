@@ -28,7 +28,7 @@ struct state {
         string diagrams = "auto", bool linear = false, string self_consistent = "",
         double mu = 0., double mixing = .5, double mf_tol = 1.e-8, int mf_iter = 1000,
         string quartic_sum = "auto", string statistics = "quantum",
-        string broadening = "legacy", bool refine_green = false, string quartic_solver = "mixing") {
+        string broadening = "legacy", bool refine_green = false, string quartic_solver = "auto") {
     py::gil_scoped_release release;
     validate_exchanges(model.h);
     swim::settings options{l, spin, threads, pinning, dipolar, ew_lambda, ew_cutoff,
@@ -241,7 +241,7 @@ PYBIND11_MODULE(SW_MODULE, m) {
          py::arg("self_consistent") = "", py::arg("mu") = 0., py::arg("mixing") = .5,
          py::arg("mf_tol") = 1.e-8, py::arg("mf_iter") = 1000, py::arg("quartic_sum") = "auto",
          py::arg("statistics") = "quantum", py::arg("broadening") = "legacy", py::arg("refine_green") = false,
-         py::arg("quartic_solver") = "mixing")
+         py::arg("quartic_solver") = "auto")
     .def_property_readonly("diagram_path", [](state &s) {
       return s.locked([](auto &solver) { return solver.diagram_path(); });
     })

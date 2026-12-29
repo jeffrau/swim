@@ -268,7 +268,7 @@ class calculation:
                     ew_lambda=math.sqrt(np.pi / volume))
         if self_consistent:
             opts.update(mu=0., mixing=.5, mf_tol=1.e-8, mf_iter=1000, quartic_sum="auto",
-                        quartic_solver="mixing")
+                        quartic_solver="auto")
         for name, value in (solver or {}).items():
             key = _solver_keys.get(name, name)
             if key != name and key in solver:
@@ -279,8 +279,8 @@ class calculation:
                 if value not in ("auto", "fft", "direct"):
                     raise ValueError("Use quartic_sum='auto', 'fft' or 'direct'")
             elif key == "quartic_solver":
-                if value not in ("mixing", "anderson", "broyden"):
-                    raise ValueError("Use quartic_solver='mixing', 'anderson' or 'broyden'")
+                if value not in ("auto", "anderson", "broyden", "mixing"):
+                    raise ValueError("Use quartic_solver='auto', 'anderson', 'broyden' or 'mixing'")
             elif type(opts[key]) is int:
                 if type(value) is not int or not 0 < value < 2**31:
                     raise ValueError(f"Invalid {name}")
@@ -288,6 +288,9 @@ class calculation:
                   or (key != "mu" and value <= 0) or (key == "mixing" and value > 1)):
                 raise ValueError(f"Invalid {name}")
             opts[key] = value
+        # Persist the concrete method so a saved recipe keeps its iteration.
+        if opts.get("quartic_solver") == "auto":
+            opts["quartic_solver"] = "anderson"
         self.settings = dict(spin=spin, order=order, energy=(lo, hi), bins=bins, delta=delta,
                              supersample=supersample, threads=threads, pinning=pinning,
                              dipolar=dipolar, solver=opts, diagrams=diagrams)
@@ -338,7 +341,7 @@ class calculation:
                     iteration = (s["self_consistent"], opts["mu"], opts["mixing"],
                                  opts["mf_tol"], opts["mf_iter"], opts["quartic_sum"])
                 options = {key: s[key] for key in ("statistics", "broadening", "refine_green") if key in s}
-                if opts.get("quartic_solver", "mixing") != "mixing":
+                if "quartic_solver" in opts:
                     options["quartic_solver"] = opts["quartic_solver"]
                 if options.get("broadening") == "legacy":
                     del options["broadening"]  # Older native modules only support this convention.
@@ -363,7 +366,8 @@ class calculation:
         """Solve the quartic fixed point and return the unmixed residuals in energy units.
 
         Set initial_shift, mixing, quartic_tol and quartic_max_iter in solver.
-        Choose quartic_solver='mixing' (default), 'anderson' or 'broyden'.
+        The default quartic_solver='auto' selects 'anderson'. Choose
+        'broyden' for the other accelerator or 'mixing' for fixed mixing.
         quartic_sum='auto' chooses FFT for Ewald and bonds for finite exchange.
         Use 'direct' for the reference momentum sum or 'fft' to force FFTs.
         An unstable iterate or exhausted iteration budget raises RuntimeError.

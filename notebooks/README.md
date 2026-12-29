@@ -81,8 +81,9 @@ The mixed channel vanishes for this state.
 
 On the website, open **K₂IrCl₆** and run the default path. The example
 starts with **Quartic** enabled, pinning off and an initial shift of
-0.1 meV. For the same 12³ grid in notebook 07,
-use `solve(12, .1)`. The Z domain has a gap of 0.655303 meV at cubic
+0.1 meV. For the same 12³ grid in notebook 07, use `solve(12, .1)`.
+The default Anderson iteration takes 14 solves on both 12³ and 24³.
+The Z domain on 12³ has a gap of 0.655303 meV at cubic
 (001). On the website, select
 **Calculation → Measurement → Domains → Domain average**
 and run again. The X and Y domains each have a lowest energy of
@@ -97,6 +98,11 @@ the gap from quartic self-consistency. It includes the spin spectrum,
 the six sizes in Fig. S2 and the logarithmic magnetization derivative
 in Fig. 3. The spectral width is for display. The paper uses separate
 spin-dynamics simulations to determine the intrinsic linewidth.
+
+Both 07 and 08 use [Anderson](../docs/python.md#quartic-self-consistency)
+for quartic self-consistency. To reproduce their earlier iteration
+histories, add `quartic_solver="mixing"` to the existing `solver`
+dictionary in `solve` or `mean_field`.
 
 ## Run the notebooks
 

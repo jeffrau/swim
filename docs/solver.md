@@ -648,8 +648,8 @@ Reuse the square lattice and `options` from the [C++ example](#c).
 
 ```cpp
 options.self_consistent = "quartic";
-options.quartic_solver = "anderson";
-options.quartic_sum = "auto";
+options.quartic_solver = "auto";  // Anderson
+options.quartic_sum = "auto";     // choose the H₄ contraction independently
 options.temperature = .5;
 options.mu = .1;
 swim::solver sc(model, {vec3(0,0,1)}, options);
@@ -668,10 +668,11 @@ grid in `history.residuals`. This residual has energy units.
 
 `swim::settings::quartic_solver` chooses the update rule.
 
-- `"mixing"` (default) adds `mixing` times the difference to the shift.
-  The default fraction is `0.5` and the allowed interval is (0, 1].
-- `"anderson"` uses type-II Anderson acceleration.
+- `"auto"` (default) and `"anderson"` both use type-II Anderson acceleration.
 - `"broyden"` uses Broyden's second method to update the inverse Jacobian.
+- `"mixing"` reproduces the previous iteration. It adds `mixing` times
+  the difference to the shift. The default fraction is `0.5` and the
+  allowed interval is (0, 1].
 
 Both accelerated methods start from ordinary mixing and keep up to six
 updates. Swim falls back to mixing if the proposed step has no positive
@@ -1453,10 +1454,13 @@ controls.
 
 ### Edit a momentum path
 
-Under **Waypoints**, drag a row by its handle or use the up and down
-arrows. To skip the line between two points, choose **Add break**. This
-adds a row at the end of the list. Move it between the points you want
-to separate. Each segment needs at least two waypoints.
+Under **Waypoints**, drag a row by its handle, click its up or down
+button, or focus the handle and press ↑ or ↓. This works for both
+waypoints and breaks.
+
+**Add break** appends a divider. Add new points below it or move it
+between existing points to skip the line connecting them. Each segment
+needs at least two waypoints. Delete the divider to reconnect the path.
 
 For example, open [K₂IrCl₆](#compare-notebook-07) and move a break
 between the first (000) and (010). Keep the remaining waypoints, the
@@ -1465,10 +1469,11 @@ and contains 13 samples. The second starts at (010) and contains 25.
 
 Swim skips the jump from (000) to (010) when adding up the distance.
 Both endpoints appear at 0.650231 Å⁻¹ with their own intensities.
-For paths with breaks, the CSV adds a `segment` column after
-`distance_A^-1`. Here (000) belongs to segment 1 and (010) to segment 2.
-The [Python export](python.md#python-scripts-from-the-website) keeps
-both samples as well.
+The saved plan records `"path_breaks": [2]` because (010) is waypoint
+index 2, counting from zero. For paths with breaks, the CSV adds a
+`segment` column after `distance_A^-1`. Segment numbers start at 1 in
+both the CSV and the [Python export](python.md#python-scripts-from-the-website).
+Here (000) ends segment 1 and (010) starts segment 2.
 
 ### Momentum planes on the website
 
@@ -1677,23 +1682,25 @@ Choose **Inelastic spectrum** or **Equal-time structure factor**, then
 **Self-consistency** switch appears directly below. It starts at **Off**
 except in the [K₂IrCl₆ example](#compare-notebook-07).
 Select **Quartic** and open **Iteration settings → Solver**. Choose
-**Linear mixing** (default), **Anderson** or **Broyden**. Linear mixing
+**Anderson** (default), **Broyden** or **Linear mixing**. Linear mixing
 is an update rule for the nonlinear calculation. Switching **Spin waves**
 to **Linear** turns iteration off. Paths, planes and powder averages
 support quartic iteration at zero and positive temperature.
 
 | Website control | Default | [Python `solver` key](python.md#quartic-self-consistency) |
 | --- | --- | --- |
-| Solver | Linear mixing | `quartic_solver` |
+| Solver | Anderson | `quartic_solver` |
 | Max iterations | 1000 | `quartic_max_iter` |
 | Initial shift μ | 0 meV | `initial_shift` |
 | Mixing | 0.5 | `mixing` |
 | Tolerance | 10⁻⁸ meV | `quartic_tol` |
 
-Swim saves the selected method with the project and shows it in
-**History**. Older projects use linear mixing. Changing methods starts
-a fresh solve. Compare the converged energies too, since the same
-equations can have several solutions.
+Swim keeps explicit solver choices. A plan with no method or with
+`"auto"` uses **Anderson**. For a completed run in **History** with no
+recorded method, Swim shows and exports **Linear mixing**, the method
+used for those results. Changing methods starts a fresh solve. Compare
+the converged energies too, since the same equations can have several
+solutions.
 
 The shift initializes the iteration and drops out of the converged
 equations. K₂IrCl₆ starts with **Quartic** enabled and a 0.1 meV initial shift.
@@ -1736,7 +1743,7 @@ continuum. Linear curves break where the harmonic state is unstable.
 Run the default [K₂IrCl₆ path](#compare-notebook-07), then switch to
 **Plane** and run again on the same 12³ grid. Swim automatically reuses
 the converged quartic solution and calculates the new map. **Results**
-and **History** mark the second run as reused. Its 50 iterations and
+and **History** mark the second run as reused. Its 14 iterations and
 residuals describe the original solve.
 
 Each open page keeps the most recent converged solution in memory.
@@ -1784,15 +1791,17 @@ To build the same magnetic order by hand, start with **New**.
 
 These steps build the model. To use the supplied path and calculation
 plan, open the **K₂IrCl₆** preset. It starts in **Nonlinear** with
-**Quartic** enabled, pinning off, an initial shift of 0.1 meV and
-mixing of 0.5.
-At zero temperature on the supplied 12³ grid, look for
-**50 iterations**, a **0.655303 meV** gap in **Dressed bands** at (001)
-and a spin reduction of **0.09224** per site. Check **Linear spin-wave
-bands** to see the gapless branch at the same point. For a separate
-harmonic calculation, choose **Use linear settings** under **Calculation →
-Measurement**. This applies 10⁻⁹ meV pinning. Select **Quartic** to
-return to the example settings.
+**Quartic** enabled, **Anderson** selected, pinning off, an initial
+shift of 0.1 meV and mixing of 0.5. At zero temperature on the supplied
+12³ grid, look for **14 iterations**, a **0.655303 meV** gap in
+**Dressed bands** at (001) and a spin reduction of **0.09224** per site.
+**Linear mixing** reproduces the earlier 50 iterations. **Broyden**
+takes 15. All three give the same gap to the precision shown.
+
+Check **Linear spin-wave bands** to see the gapless branch at the same
+point. For a separate harmonic calculation, choose **Use linear settings**
+under **Calculation → Measurement**. This applies 10⁻⁹ meV pinning.
+Select **Quartic** to return to the example settings.
 
 For an equal-time check in the initial Z domain, change only
 **Observable** to **Equal-time structure factor**. With **Moments**,
@@ -1951,8 +1960,11 @@ If either run is linear, both panels show total intensity.
 
 For inelastic spectra, matching paths or powder radius ranges link
 the cursors to the nearest samples, even when grid spacings differ.
-Other routes keep independent cursors. The cuts start on the same
-intensity scale. **Fit cut** adjusts only its own panel.
+At a [path break](#edit-a-momentum-path), the two endpoints share a
+distance. Opening **Compare** keeps the selected side of the break
+on both matching paths. Other routes keep independent cursors. The
+cuts start on the same intensity scale. **Fit cut** adjusts only its
+own panel.
 
 **Export** offers CSV, PNG and Python scripts separately for A and B.
 **Open** shows either run alone. **Done** returns to A. The draft stays
@@ -2047,9 +2059,8 @@ calculation omit `self_consistent`. Quartic iteration requires `custom` model te
 `linear: false` (the default) and the [bond check](#quartic-iteration-on-the-website).
 
 This module script runs a ferromagnetic chain with unit exchange in a
-field of 0.75. With the default iteration parameters shown here the
-calculation converges in 28 steps and gives a zone-boundary energy
-of about 2.65460.
+field of 0.75. With Anderson it converges in five grid solves and
+gives a zone-boundary energy of about 2.65460.
 
 ```js
 const chain = [
@@ -2062,7 +2073,7 @@ const chain = [
 const solver = new swim.solver({
   custom: chain, grid: 6, spin: .5, temperature: .5,
   lo: -2, hi: 4, nw: 48, delta: .125,
-  self_consistent: "quartic", quartic_solver: "mixing", mu: 0, mixing: .5,
+  self_consistent: "quartic", quartic_solver: "auto", mu: 0, mixing: .5,
   mf_iter: 1000, mf_tol: 1e-8, pinning: 0,
   on_iteration: (i, residual) => console.log(i, residual)
 });
@@ -2074,8 +2085,9 @@ try {
 }
 ```
 
-The first request starts the iteration. The default `quartic_solver` is
-`"mixing"`. For accelerated updates choose `"anderson"` or `"broyden"`.
+The first request starts the iteration. Omitting `quartic_solver` or
+setting it to `"auto"` selects `"anderson"`. You can also choose
+`"broyden"` or use `"mixing"` to reproduce the earlier 28 solves.
 The optional `on_iteration` callback receives the one-based iteration
 number and the largest absolute residual matrix element in energy units
 before mixing or extrapolation. The

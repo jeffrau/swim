@@ -37,10 +37,11 @@ void validate(const heisenberg_model &model, const vector<vec3> &order,
     throw std::invalid_argument("Use quantum or classical statistics.");
   if (options.statistics == "classical" && options.temperature == 0.)
     throw std::invalid_argument("Classical spin waves require a positive temperature.");
-  if (options.quartic_solver != "mixing" &&
+  if (options.quartic_solver != "auto" &&
       (options.self_consistent != "quartic" ||
-       (options.quartic_solver != "anderson" && options.quartic_solver != "broyden")))
-    throw std::invalid_argument("Use quartic_solver mixing, anderson or broyden with quartic self-consistency.");
+       (options.quartic_solver != "anderson" && options.quartic_solver != "broyden" &&
+        options.quartic_solver != "mixing")))
+    throw std::invalid_argument("Use quartic_solver auto, anderson, broyden or mixing with quartic self-consistency.");
   if (options.quartic_sum != "auto" &&
       (options.self_consistent != "quartic" ||
        (options.quartic_sum != "direct" && options.quartic_sum != "fft")))
@@ -235,6 +236,8 @@ struct solver::state {
 
 solver::solver(const heisenberg_model &model, const vector<vec3> &order, settings options) {
   validate(model, order, options);
+  if (options.self_consistent == "quartic" && options.quartic_solver == "auto")
+    options.quartic_solver = "anderson";
   thread_scope scope(options.threads);
   data = std::make_unique<state>(model, order, options);
 }

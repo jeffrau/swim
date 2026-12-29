@@ -852,8 +852,8 @@ print(f"{weight:.6f}")  # 6.911683 μB² per magnetic cell
 ```
 
 This reproduces the [website preset](solver.md#compare-notebook-07)
-at (001) with a 0.1 meV initial shift, the default mixing of 0.5 and
-zero pinning. **Use linear settings** on the website switches to a
+at (001) with the default Anderson iteration, a 0.1 meV initial shift
+and zero pinning. **Use linear settings** on the website switches to a
 separate harmonic reference with 10⁻⁹ meV pinning.
 
 The enlarged model keeps the cubic `hkl_basis`, so (0, 0, 1) still
@@ -881,7 +881,7 @@ the model, grid, initial shift and tolerance fixed. Check the gap along
 with the number of grid solves.
 
 ```python
-for method in ("mixing", "anderson", "broyden"):
+for method in ("anderson", "broyden", "mixing"):
     trial = sw.calculation(
         type_iii, grid=12, spin=.5, self_consistent="quartic",
         solver=dict(quartic_solver=method, initial_shift=.1, mixing=.5, quartic_tol=1e-8),
@@ -891,8 +891,8 @@ for method in ("mixing", "anderson", "broyden"):
     print(method, history.iterations, f"{gap:.6f}")
 ```
 
-On the CPU this example took 50 solves with mixing, 14 with Anderson
-and 15 with Broyden. All three gave **0.655303 meV** at (001).
+On the CPU this example took 14 solves with Anderson, 15 with Broyden
+and 50 with linear mixing. All three gave **0.655303 meV** at (001).
 The solve counts depend on the model and numerical settings.
 
 ### Recover the cubic parent

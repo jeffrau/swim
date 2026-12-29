@@ -76,6 +76,11 @@ class result:
                 self.model.setdefault("broadening", "legacy")
                 if "settings" in self.source:
                     self.source["settings"].setdefault("broadening", self.model["broadening"])
+            # A stored quartic run without a method predates acceleration.
+            # Preserve its iteration on replay without changing the file.
+            settings = self.source.get("settings", {})
+            if settings.get("self_consistent") == "quartic":
+                settings.setdefault("solver", {}).setdefault("quartic_solver", "mixing")
             self.bands = self.edges if self.source.get("bands") is not None else None
             self.nraw = f.attrs.get("nw_raw")
             self.legacy = schema == "spin-waves/1"

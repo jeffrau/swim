@@ -128,6 +128,11 @@ gap = calc.quasiparticles([0, 0, 0]).energies[0]  # 0.30758332
 moment = calc.site_averages().longitudinal[0]     # 0.99689920
 ```
 
+The default [Anderson iteration](python.md#quartic-self-consistency)
+takes 11 grid solves here. To reproduce the earlier 45 solves, add
+`quartic_solver="mixing"` to the same `solver` dictionary. Both give the
+gap and moment shown above.
+
 The bare zone-center mode has zero energy. The initial diagonal shift `initial_shift`
 makes the first covariance finite. The target self-energy contains no such
 shift. The calculation keeps all $40^2$ periodic momenta, including the zone

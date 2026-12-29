@@ -47,7 +47,7 @@ struct settings {
   void (*initial_shifts)(vector<mat> &) = nullptr;
 #endif
   bool refine_green = false;     // repeat sensitive cubic sums in host extended precision
-  string quartic_solver = "mixing";  // mixing, anderson, broyden
+  string quartic_solver = "auto";  // auto selects anderson, also mixing or broyden
 };
 
 // Unshifted grid, last axis fastest. The rows k*bands+b of eigenvectors
