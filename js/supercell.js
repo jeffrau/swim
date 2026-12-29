@@ -40,9 +40,12 @@ function geometry(m,mode,v) {
   }
 }
 
+const identity_step=rows=>rows.every((row,i)=>row.every((x,j)=>x===M.identity[i][j]));
+const diagonal=rows=>rows.every((row,i)=>row.every((x,j)=>i===j?x>0:x===0));
+
 function build(m,{rows,reps,vectors,positions,links,phases,q},axis) {
   const n=reps.length,ns=m.sites.length;
-  ensure(n>1||rows.some((row,i)=>row.some((x,j)=>x!==M.identity[i][j])),
+  ensure(!identity_step(rows),
     'Choose a larger period or a different lattice basis.');
   // Only a single wavevector fixes the phase for a spiral seed. The axis
   // is entered in the lab frame and the site directions use spin coordinates.
@@ -164,6 +167,7 @@ function previous(m) {
     M.validate(parent);
   }
   if (step.open) parent.cell.open=step.open.slice();
+  if (step.rename?.to===m.name) parent.name=step.rename.from;
   const shape=geometry(parent,step.q?'vector':'matrix',step.q||step.transform);
   if (!m.symmetry) {
     // Explicit sites and bonds can be edited independently. Never silently
@@ -172,12 +176,44 @@ function previous(m) {
     const signature=x=>JSON.stringify([x.cell.vectors,x.sites.map(({order,field,...s})=>s),x.groups]);
     ensure(signature(original)===signature(m),changed);
   }
-  return {parent,step,rows:shape.rows};
+  return {parent,step,rows:shape.rows,reps:shape.reps};
+}
+function matching_repeats(previous,shape) {
+  return previous&&!previous.step.q&&!shape.q&&diagonal(previous.rows)&&diagonal(shape.rows);
+}
+// Edits replace the last construction. An identity request removes it, so
+// never pass the parent through the copy builder or store an empty step.
+function resize(m,previous,shape,method,axis,basis) {
+  const base=previous?.parent??m;
+  if (identity_step(shape.rows)) return clone(base);
+  const next=record(base,build(base,shape,axis),shape,method,axis,basis);
+  if (!previous) return next;
+  const {step,reps}=previous;
+  if (step.rename?.to===m.name) {
+    next.name=m.name;
+    step_of(next).rename=clone(step.rename);
+  }
+  // Matching flat indices would move spins between rows when the number
+  // of copies along a changes. Match the parent translations instead.
+  if (matching_repeats(previous,shape)) {
+    const ns=base.sites.length,old=new Map(reps.map((t,i)=>[t.join(),i]));
+    for (const [i,t] of shape.reps.entries()) {
+      const j=old.get(t.join());
+      if (j===undefined) continue;
+      for (let k=0;k<ns;k++) {
+        const index=j*ns+k,source=m.sites[step.layout?.[index].index??index];
+        const target=next.sites[i*ns+k];
+        target.order=clone(source.order);
+        target.field=clone(source.field);
+      }
+    }
+  }
+  return next;
 }
 function change_plan(before,after,plan,rows) {
   const boundary=typeof module!=='undefined'?require('./scattering.js').boundary_plan:boundary_plan;
   const closed=cell=>({dimension:cell.dimension,vectors:cell.vectors});
-  if (rows.every((r,i)=>r.every((x,j)=>x===M.identity[i][j])))
+  if (identity_step(rows))
     return boundary(before.cell,after.cell,plan);
   // Map the full periodic path first. Open strips and slabs have their
   // own reduced paths and boundary_plan retains the corresponding bulk path.
@@ -199,6 +235,6 @@ function remapPlan(plan,rows,copy) {
   }
   return next;
 }
-return {geometry,build,replay,remapPlan,step_of,record,previous,change_plan};
+return {geometry,build,replay,remapPlan,step_of,record,previous,resize,identity_step,diagonal,matching_repeats,change_plan};
 })();
 if (typeof module!=='undefined') module.exports=Supercell;

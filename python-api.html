@@ -9136,19 +9136,32 @@ apply a supercell first. See the <a href="#guide-find-the-triangular-order">tria
 The <a href="#api-python-scripts-from-the-website">Python export</a> uses
 <a href="#api-magnetic-supercells"><code>model.supercell</code></a> to repeat the parent.</p>
 <h3 id="solver-edit-a-supercell">Edit a supercell</h3>
-<p>Open <strong>Model → Lattice → Edit supercell</strong> to see the parent cell and
-settings for the last step. <strong>Update supercell</strong> replaces that step.
-<strong>Remove</strong> returns to the previous cell using the first copy's spins
-and fields. To enlarge the current cell again, choose <strong>+ Supercell</strong>.</p>
+<p>To shrink an 8 × 1 supercell to 3 × 1, open <strong>Model → Lattice → Edit supercell</strong>.
+Under <strong>Repeats</strong>, set a to 3 and b to 1. Choose <strong>Update supercell</strong>
+to replace the last step using the same parent cell. <strong>+ Add step</strong>
+builds on the current cell. Adding a 3 × 1 step to 8 × 1 gives 24 × 1.</p>
+<p>When you change the repeat counts along the parent axes, each copy
+that stays at the same translation keeps its spin directions and local
+fields. In this example, copies 1 to 3 keep their edits. If you enlarge
+the cell again, new copies take their spins and fields from copy 1.</p>
+<p>There are two ways to return to the parent cell. Both use the first
+copy's spins and fields.</p>
+<ul>
+<li>To keep the current <strong>Open edges</strong> settings, set every repeat to 1
+and choose <strong>Update supercell</strong>. You can also enter the identity
+matrix or one or more ordering vectors that give the identity
+transformation. Swim removes the last step without adding a new one.</li>
+<li>To restore the parent's previous boundary settings, choose <strong>Remove</strong>.</li>
+</ul>
 <p>Open <a href="#solver-compare-notebook-07">K₂IrCl₆</a> and choose <strong>Edit supercell</strong>.
 The <strong>Conventional</strong> ordering vector is <code>[1 0 1/2]</code>.
 Leave <strong>Spin directions → Keep</strong> selected to preserve the four edited
 spins (+,+,−,−) and their local fields. To try a two-site cell, enter
 <code>[1 0 0]</code> and choose <strong>Update supercell</strong>. <strong>Undo</strong> restores the four sites.</p>
-<p>With a single ordering vector, <strong>Regenerate</strong> sets the spin directions
-again even if the vector is unchanged. Regenerating or changing the
-construction rebuilds the cell from the first copy's spins and fields.
-You lose spin and field edits specific to later copies.</p>
+<p>Changing an ordering vector or a general transformation matrix rebuilds
+the copies from the first copy's spins and fields. With a single
+ordering vector, <strong>Regenerate</strong> does this even if the vector is unchanged.
+Edits specific to later copies are lost.</p>
 <p>You can edit existing <strong>Symmetry</strong> supercells and new <strong>Unconstrained</strong>
 supercells whose repeated sites and bonds still match. Older explicit
 models without a saved construction have no step to reopen.</p>

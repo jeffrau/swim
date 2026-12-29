@@ -241,12 +241,12 @@ function latticePanel() {
   const dims=switches('dim',[[1,'1D'],[2,'2D'],[3,'3D']],d);
   const mode=d===1?'':switches('constraint',[['free','Unconstrained'],['sym','Symmetry']],model.symmetry?'sym':'free');
   const reset=btn('resetCell',icon('undo')+'Reset','small','title="Restore lattice vectors and length unit. Keep sites and exchanges."');
-  const enlarge=!model.sites.length?'':Supercell.step_of(model)?
+  const cellActions=!model.sites.length?'':Supercell.step_of(model)?
     '<div class="row supercell-actions">'+btn('editSupercell',icon('edit')+'Edit supercell','small')+
-    plus('supercell','Supercell')+'</div>':plus('supercell','Supercell');
+    plus('supercell','Add step')+'</div>':plus('supercell','Supercell');
   const exchange=block('Exchanges',groupList(),plus('addGroup','Add exchange'));
   const length='<div class="cell-controls">'+
-    '<div class="row">'+edge_controls(model.cell.open,d)+'</div><div class="cell-actions">'+enlarge+
+    '<div class="row">'+edge_controls(model.cell.open,d)+'</div><div class="cell-actions">'+cellActions+
     (model.symmetry?'':SymmetryUI.constraint_status())+'</div></div>';
   if (model.symmetry) return block((model.symmetry.supercells?'Parent cell':'Unit cell')+length_label(),mode+SymmetryUI.cell(reset)+length,dims)+fieldSection()+SymmetryUI.orbits()+exchange;
   const id=Model.preset(model);
@@ -384,7 +384,7 @@ function open_supercell(editing) {
   const previous=editing?Supercell.previous(model):null;
   const step=previous?.step;
   const matrix=clone(previous?.rows||[[2,0,0],[0,1,0],[0,0,1]]);
-  const diagonal=matrix.every((r,i)=>r.every((x,j)=>i===j?x>0:x===0));
+  const diagonal=Supercell.diagonal(matrix);
   const method=step?.q?'vector':diagonal&&step?.method!=='matrix'?'repeat':'matrix';
   tab='lattice';
   draft={mode:'supercell',method,previous,matrix,
@@ -414,16 +414,18 @@ function supercellPanel() {
   const single=waves&&values.length===1;
   const frame=waves&&Coordinates.reciprocal(base,draft.wave_basis);
   const controls=(repeat?'':supercellRows(d,waves?values:values.slice(0,d),frame))+edge_controls(draft.open,d,repeat);
-  const hint=repeat?'Copy the existing order along each translation.':
-    !waves?'Enter the new translations as integer rows in the current lattice basis.':
+  const basis=previous?'parent':'current';
+  const hint=repeat?(previous?'Set every repeat to 1 to return to the parent cell.':
+    'Repeat the current cell along each translation.'):
+    !waves?'Enter the new translations as integer rows in the '+basis+' lattice basis.':
     !single?'Use the smallest common cell. Spin directions are copied for you to edit.':
-    frame.basis==='primitive'?'Enter '+tex(bold('k'))+' in current cell reciprocal units. Fractions work.':
+    frame.basis==='primitive'?'Enter '+tex(bold('k'))+' in '+basis+' cell reciprocal units. Fractions work.':
     frame.current+' '+math_coord(values[0].slice(0,d),'k')+' r.l.u.';
   let description='',preview='';
   draft.preview=null;
   try {
     const shape=Supercell.geometry(base,draft.method,values);
-    const n=shape.reps.length,seed=single?draft.axis:null;
+    const n=shape.reps.length,seed=single?draft.axis:null,identity=Supercell.identity_step(shape.rows);
     draft.rows=shape.rows;
     const same=previous&&JSON.stringify(shape.rows)===JSON.stringify(previous.rows)&&
       (!shape.q&&!previous.step.q||shape.q&&shape.q.length===previous.step.q?.length&&
@@ -435,31 +437,40 @@ function supercellPanel() {
       if (waves&&draft.wave_basis!==(step.basis??(model.symmetry?'conventional':'primitive'))) step.basis=draft.wave_basis;
       if (!waves&&draft.method!==step.method) step.method=draft.method;
     }
-    else draft.preview=Supercell.record(base,Supercell.build(base,shape,seed),shape,draft.method,seed,frame?.basis);
+    else draft.preview=Supercell.resize(model,previous,shape,draft.method,seed,frame?.basis);
     if (draft.open.some(Boolean)) draft.preview.cell.open=draft.open.slice();
     else delete draft.preview.cell.open;
     const id=starterId();
-    if (id&&!previous) draft.preview.name=Model.lattices[id][0]+' supercell';
-    if (single&&!keep) description=n===2?
+    if (id&&!previous&&!identity) {
+      draft.preview.name=Model.lattices[id][0]+' supercell';
+      Supercell.step_of(draft.preview).rename={from:base.name,to:draft.preview.name};
+    }
+    if (single&&!keep&&!identity) description=n===2?
       '<p class="hint">Reverse the spins in the translated cell.</p>':
       '<p class="hint">Rotate spins by '+tex('2\\pi\\,\\mathbf{k}\\cdot\\mathbf{T}')+' about the Cartesian axis below.</p>'+axisLabels()+vector('draft.axis',draft.axis,'u');
     if (same&&single) description=field('Spin directions',switches('reseed',
       [['keep','Keep'],['seed','Regenerate']],keep?'keep':'seed'))+description;
-    if (previous&&!keep) description+='<p class="hint">Rebuilds from the first copy’s spins and fields. Replaces the last supercell step.</p>';
+    if (previous&&!keep&&!identity) {
+      const resizing=Supercell.matching_repeats(previous,shape);
+      description+='<p class="hint">'+(resizing?'Retained cells keep their spins and fields.':
+        'Rebuilds from the first copy’s spins and fields.')+'</p>';
+    }
     const count=draft.preview.sites.length;
     const vectors=shape.rows.slice(0,d).map((row,i)=>'<span>'+tex(bold('abc'[i])+"' = "+tuple(row))+'</span>').join('');
     const periodic=Model.periodic_axes(draft.preview.cell);
-    preview=block(plural(n,'cell')+' · '+plural(count,'site')+' · '+bond_summary(draft.preview),
-      (draft.method==='matrix'?'':'<p class="hint">New translations in the current lattice basis</p><div class="primitive">'+vectors+'</div>')+
+    const cells=identity?(previous?'Parent cell':'Current cell'):plural(n,'cell');
+    const change=previous&&count!==model.sites.length?model.sites.length+' → ':'';
+    preview=block(cells+' · '+change+plural(count,'site')+' · '+bond_summary(draft.preview),
+      (identity||draft.method==='matrix'?'':'<p class="hint">New translations in the '+basis+' lattice basis</p><div class="primitive">'+vectors+'</div>')+
       '<p class="hint">'+(!periodic.length?'Finite cluster · no periodic directions':
         draft.preview.cell.open?'Periodic along '+periodic.map(i=>'abc'[i]+'′').join(', ')+' · '+periodic.length+'D grid':
         'The path and plane will keep their physical momenta.')+'</p>'+
-      (model.symmetry?'<p class="hint">Copies share the parent Wyckoff positions and exchange coefficients. Each spin direction is editable.</p>':''));
+      (model.symmetry&&!identity?'<p class="hint">Copies share the parent Wyckoff positions and exchange coefficients. Each spin direction is editable.</p>':''));
   } catch (err) {
     if (single && !norm(draft.axis)) description=axisLabels()+vector('draft.axis',draft.axis,'u');
     preview='<p class="error">'+esc(err.message)+'</p>';
   }
-  return block(previous?'Edit supercell':'Magnetic supercell',method+(waves?momentum_switch('wave_basis',base,frame):'')+
+  return block(previous?'Edit supercell':Supercell.step_of(model)?'Add supercell step':'Magnetic supercell',method+(waves?momentum_switch('wave_basis',base,frame):'')+
     '<p class="hint">'+hint+'</p>'+
     controls+description,previous?btn('removeSupercell','Remove','small','title="Return to the previous cell using the first copy’s spins and fields"'):'')+preview;
 }
