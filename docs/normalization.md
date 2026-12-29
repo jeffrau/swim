@@ -31,6 +31,7 @@ scale factor does not describe their intensities.
 | `static_structure_factor(q).bragg` | μB² | Disconnected product of the means at a magnetic reciprocal vector. |
 | `static_structure_factor(q).total` | μB² | Connected plus Bragg. This is the default for equal-time `intensity()`. |
 | `static_susceptibility(q).total` | μB²/meV | Isothermal response to the conjugate field, with no Bragg term. |
+| `first_moment(q).total` | meV μB² | Full signed energy integral before broadening. Zero transfer has zero weight. |
 
 For an unmasked Python spectrum, `cut.intensity().values @ np.diff(cut.edges)`
 integrates the last axis over the saved energy range. `cut.integrate(lo, hi)`
@@ -73,6 +74,13 @@ The nonlinear `calc.run` spectrum resums the propagator and excludes
 the ordered Bragg peak. A finite range, finite sampling and the
 [broadening convention](observation_window.md) can also change the
 numerical integral.
+
+The [first moment](first_moment.md) uses the same Fourier convention
+with one extra factor of energy,
+$M_1(Q)=\int_{-\infty}^{\infty}d\omega\,\omega S_c(Q,\omega)$.
+Gain poles enter with negative energy. Both the disconnected Bragg term
+and any connected zero-transfer variance drop out. For the quantum
+f-sum, `symmetrized=True` returns $[M_1(Q)+M_1(-Q)^T]/2$.
 
 At a magnetic reciprocal vector $G$ the Bragg tensor has the normalization
 
@@ -186,7 +194,7 @@ trace check applies only to the local spin blocks.
 - The raw **dynamical** site matrices use the solver convention $iS$
   before basis phases. Multiply by $-i$ to obtain the physical site
   tensor. Python `tensor()` and `intensity()` already perform this
-  conversion. Equal-time and susceptibility matrices are physical
-  tensors from the outset. For either static call, `sites=True` keeps
+  conversion. Equal-time, susceptibility and first-moment matrices are
+  physical tensors from the outset. For all three, `sites=True` keeps
   site blocks without basis phases and `moments=False` omits the site
   moment maps.

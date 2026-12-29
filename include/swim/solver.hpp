@@ -170,6 +170,12 @@ struct susceptibility_data {
   mat total() const { return tt + ll + tl; }
 };
 
+struct first_moment_data {
+  vec3 q;
+  mat tt, ll, tl;  // signed energy times spectral weight per cell
+  mat total() const { return tt + ll + tl; }
+};
+
 struct mode_data {
   vector<double> energies, gain_energies; // signed, sorted by absolute energy
   mat x, y, amplitudes;           // positive modes in rows, amplitudes before Bose factors
@@ -196,6 +202,7 @@ class solver {
   spin_waves &transport_modes();
   double temperature() const;
   void prepare_grid(vec3 approach, bool quartic);
+  int prepare_correlation(grid indices, bool covariance);
   spectrum evaluate(grid indices, vector<double> frequencies, double delta,
                     bool selected, int diagnostic_bins, double lo, double hi);
 
@@ -237,6 +244,10 @@ public:
   // Bare harmonic or strict through relative order 1/S. No quartic iteration.
   susceptibility_data static_susceptibility(grid indices, bool sites = false,
                                             bool moments = true);
+  // Both energy signs, before broadening. Symmetrized averages with
+  // the transposed tensor at the opposite momentum (quantum f-sum).
+  first_moment_data first_moment(grid indices, bool sites = false, bool moments = true,
+                                 bool symmetrized = false);
   energy_terms thermodynamics();
   // Strict order S^0 correction on the bare, stationary harmonic grid.
   interacting_energy_terms interacting_thermodynamics();

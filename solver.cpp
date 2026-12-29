@@ -439,34 +439,43 @@ perturbative_data solver::perturbative_averages(bool matrices) {
   return bubbles::perturbative_averages(*data->batch, matrices);
 }
 
-static_data solver::static_structure_factor(grid indices, bool include_bragg,
-                                             bool sites, bool moments) {
+int solver::prepare_correlation(grid indices, bool covariance) {
   auto &sw = data->sw;
-  thread_scope scope(sw.num_threads);
   if (data->linear) {
     prepare_harmonic(data->direction);
-    if (!data->batch)
+    if (covariance && !data->batch)
       data->batch = std::make_unique<bubbles::Batch>(sw, data->temperature,
                                                      bubbles::diagram_set::full, false);
   } else prepare(data->direction);
   const int k = data->index(indices);
   if (sw.ew_dipolar && k == 0 && data->direction.isZero())
     throw std::invalid_argument("A dipolar zone center needs an approach direction.");
+  return k;
+}
+
+static_data solver::static_structure_factor(grid indices, bool include_bragg,
+                                             bool sites, bool moments) {
+  thread_scope scope(data->sw.num_threads);
+  const int k = prepare_correlation(indices, true);
   return bubbles::static_response(*data->batch,k,data->momentum(indices,false),
                                   data->linear,include_bragg,sites,moments);
+}
+
+first_moment_data solver::first_moment(grid indices, bool sites, bool moments, bool symmetrized) {
+  if (data->quartic())
+    throw std::invalid_argument("First moment requires a calculation without self-consistency.");
+  thread_scope scope(data->sw.num_threads);
+  const int k = prepare_correlation(indices, true);
+  return bubbles::first_moment(*data->batch, k, data->momentum(indices, false),
+                               data->linear, sites, moments, symmetrized);
 }
 
 susceptibility_data solver::static_susceptibility(grid indices, bool sites, bool moments) {
   if (data->quartic())
     throw std::invalid_argument("Static susceptibility requires a calculation without self-consistency.");
-  auto &sw = data->sw;
-  thread_scope scope(sw.num_threads);
-  if (data->linear) prepare_harmonic(data->direction);
-  else prepare(data->direction);
-  const int k = data->index(indices);
-  if (sw.ew_dipolar && k == 0 && data->direction.isZero())
-    throw std::invalid_argument("A dipolar zone center needs an approach direction.");
-  return bubbles::susceptibility(sw, data->linear ? nullptr : data->batch.get(), k,
+  thread_scope scope(data->sw.num_threads);
+  const int k = prepare_correlation(indices, false);
+  return bubbles::susceptibility(data->sw, data->linear ? nullptr : data->batch.get(), k,
                                  data->momentum(indices,false), sites, moments);
 }
 

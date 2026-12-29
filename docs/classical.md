@@ -80,6 +80,25 @@ The Bragg weight of 0.64 does not enter. Use positive bare modes with
 self-consistency off. See the [Python API](python.md#static-susceptibility)
 and the [derivation](static_susceptibility.md).
 
+## First energy moment
+
+For classical spins the symmetrized first moment is zero. The ordered
+moment retains the spin Poisson bracket. In Cartesian spin coordinates
+the on-site $xy$ component is $i k_B T\langle S^z\rangle$, with cyclic
+permutations for $yz$ and $zx$. For the [single spin](#reading-a-spectrum)
+above, $\langle S^z\rangle=0.5-0.1=0.4$.
+
+```python
+first = calc.first_moment([0, 0, 0], moments=False)
+fsum = calc.first_moment([0, 0, 0], moments=False, symmetrized=True)
+np.testing.assert_allclose(first.total[0, 1], .028j)
+np.testing.assert_allclose(fsum.total, 0., atol=1e-14)
+```
+
+The ordered tensor is antisymmetric, so its unpolarized transverse
+trace also vanishes. See the [Python API](python.md#first-energy-moment)
+and [derivation](first_moment.md).
+
 ## Interacting free energy
 
 Add an easy axis to the [single spin above](#reading-a-spectrum) and

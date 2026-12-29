@@ -507,7 +507,8 @@ Both calls give densities per unit energy. The dynamical site matrices
 store iS before basis phases. Multiply by −i for the physical tensor,
 then sum the site pairs with their phases at full Q. Add TT, LL and TL
 once each. The result is [per magnetic cell](normalization.md#low-level-conventions).
-The equal-time and susceptibility calls already return physical tensors.
+The equal-time, susceptibility and first-moment calls already return
+physical tensors.
 
 For integrals on a uniform grid, construct a `swim::energy_selection`
 once and reuse it at every momentum. Here 60 bins span [0, 6), with
@@ -615,8 +616,9 @@ The selected mode is reported by `solver.diagram_path()` in C++ and
 `calc.diagram_path` in Python. Both return `"linear"` for this mode.
 Linear spectra use the same momentum grid and frequency samples.
 Swim solves only the requested momenta on the CPU, including in a CUDA build.
-The static structure factor, static susceptibility, site averages,
-thermodynamics and transport still prepare the full harmonic grid on demand.
+The static structure factor, static susceptibility, first energy moment,
+site averages, thermodynamics and transport still prepare the full
+harmonic grid on demand.
 
 ### Default frequency convention
 
@@ -698,9 +700,10 @@ use the converged modes. The mixed response vanishes. Both `bare` and `energies`
 and intrinsic widths. `self_energy` returns the static corrections to the
 original quadratic Hamiltonian. Continuous `modes`, `harmonic_structure_factor`,
 `thermodynamics()` and transport use the original harmonic Hamiltonian.
-[Static susceptibility](#static-susceptibility) and the
-[interacting free energy](#interacting-free-energy) require a solver with
-self-consistency off.
+[Static susceptibility](#static-susceptibility), the
+[first energy moment](#first-energy-moment) and the
+[interacting free energy](#interacting-free-energy) require a solver
+with self-consistency off.
 See the [Python example](python.md#quartic-self-consistency).
 
 ### Checking a quartic symmetry
@@ -983,6 +986,49 @@ the next order.
 See the [Python example](python.md#static-susceptibility),
 [field derivative check](../spinwaves/README.md#check-the-field-derivative)
 and [derivation](static_susceptibility.md).
+
+### First energy moment
+
+```text
+solver.first_moment(indices, sites=false, moments=true, symmetrized=false)
+```
+
+Pass integer indices as a `swim::grid`. In the
+[square ferromagnet](#c), X has indices `{8, 0, 0}`.
+The single pole at energy 2.5 has xx weight S/2 = 0.25, so its
+first moment is 0.625. Insert this block before the return in `square()`.
+
+```cpp
+const swim::first_moment_data first = solver.first_moment({8, 0, 0});
+const auto fsum = solver.first_moment({8, 0, 0}, false, true, true);
+const auto tensor = first.total();
+const double mxx = tensor(0, 0).real();       // 0.625
+const double mxy = tensor(0, 1).imag();       // 0.625
+const double fxy = fsum.total()(0, 1).imag(); // 0
+```
+
+`total()` adds the complex matrices `tt`, `ll` and `tl`. Both mixed
+orders are included in `tl`. Each transition contributes its signed
+energy times its area, in energy times squared moments per magnetic
+cell. Zero-transfer terms drop out. The calculation uses no linewidth,
+energy window, form factor or neutron projection.
+
+`q` is the full Cartesian momentum in radians per model length. The
+default 3 × 3 tensors include the site moment frames and basis phases.
+Set `sites = true` for unphased 3n × 3n site blocks, or `moments = false`
+for spin components before the frames. At a dipolar zone centre, first
+call `solver.prepare(approach)` with a nonzero Cartesian direction.
+
+The default preserves operator order. `symmetrized = true` averages
+with the transpose at −Q. In quantum theory this gives half the
+expectation of the double commutator. The classical symmetrized result
+is zero. Use a stationary order with positive bare modes. The default
+nonlinear calculation includes the strict relative 1/S correction.
+`linear = true` uses the bare poles. Quartic self-consistency raises
+`std::invalid_argument`. Both builds evaluate the contractions on the host.
+
+See the [Python API](python.md#first-energy-moment) and
+[derivation and checks](first_moment.md).
 
 ### Site averages
 
@@ -1544,21 +1590,56 @@ uses Matplotlib's `cubehelix_r` for intensity maps and `RdBu_r` for
 off-diagonal static components. Changing the palette leaves the values
 in the CSV and Python arrays unchanged.
 
+### Bands and the two-magnon continuum
+
+On an inelastic momentum path, **solid lines** mark harmonic energies
+and **dashed lines** mark dressed energies. A band can have zero neutron
+intensity. To show the harmonic bands, choose **Bands** in a linear run
+or **LSWT** in an ordinary nonlinear run. With
+[quartic iteration](#quartic-iteration-on-the-website) you can show
+both sets of bands together.
+
+**Continuum** shades the region between the lowest and highest energies
+for creating two magnons at each Q. Swim takes the extrema of
+εᵢ(q) + εⱼ(Q − q) over all band pairs and internal grid momenta.
+This outer envelope can contain gaps and regions of zero intensity.
+At finite temperature, scattering can also occur outside it. When
+available, **Onsets** adds short dashes at the lower thresholds for
+individual band pairs.
+
+Swim uses light lines and a translucent light fill on mostly dark maps.
+On mostly light maps and white linked cuts, it uses dark lines and a
+translucent grey fill.
+The shaded region has no outline. [PDF and PNG exports](#export-a-plot)
+use the same conventions. These overlays leave the calculated intensity
+unchanged.
+
 ### Export a plot
 
 On the [K₂IrCl₆ path](#compare-notebook-07), select (001) in the
 spectrum. Open **Results → Export → Export plot…** and choose
 **Spectrum + energy cut** to show the gap in both views.
+Turn on both [band overlays](#bands-and-the-two-magnon-continuum) to
+compare the dashed dressed bands with the solid harmonic bands.
 The figure uses the selected contribution, colour scale and energy
 range. **Spectrum CSV** keeps all sampled energies even if you crop
 the plot.
 
 - **PDF** (default) embeds Inter and keeps axes, curves and bands as
-  vectors. The intensity map is a raster image. If a custom label
+  vectors. The intensity map is an RGB raster image. If a custom label
   contains characters outside the embedded font, Swim saves that label
   as an image.
 - **PNG** renders the entire figure at **600 dpi** (default) or **300 dpi**.
   A single-column figure at 600 dpi is 2025 pixels wide.
+
+**Smooth spectrum** is on by default for path and powder spectrum
+exports. It interpolates positions on the colour scale between adjacent
+momentum and energy samples. At a [path break](#edit-a-momentum-path), the two endpoints
+keep their own colours even though they share a distance. Turn smoothing
+off to see the original cells. Interactive maps and exported planes
+always keep their cells. Smoothing leaves the calculated samples,
+curves, bands and CSV data unchanged. The checkbox is hidden when
+you export just the cut.
 
 Choose **APS single column** (3.375 in), **APS two columns** (7 in) or
 **Custom** to enter a width in inches. You can edit the height for any
@@ -1580,6 +1661,7 @@ In [**Compare**](#compare-saved-calculations), **Both** (default)
 puts A above B for a single column and A to the left of B for two
 columns. For **Custom** widths, the panels sit side by side at 6.75 in
 or wider and stack below that width, regardless of screen size.
+The **Colour bar** option follows the [comparison layout](#compare-saved-calculations).
 Choose **A** or **B** to export one run alone. For the data or a
 [Python script](python.md#python-scripts-from-the-website), choose
 the corresponding entry directly from **Export**.
@@ -1709,9 +1791,11 @@ active domain's grid. Each waypoint must lie on all those grids.
 For planes and powder, Swim rotates each sample before grid lookup.
 
 The spectrum and its CSV export contain the weighted intensity.
-Band overlays show each active domain, and continuum edges mark the
-outer bounds. Site averages describe the reference order. Projects
-and run history retain the domain settings. For Python, see
+Band overlays show each active domain. The
+[shaded continuum](#bands-and-the-two-magnon-continuum) spans the
+outer bounds across all active domains. Site averages describe the
+reference order. Projects and run history retain the domain settings.
+For Python, see
 [selecting rotations and weights](python.md#domains).
 
 ### Quartic iteration on the website
@@ -1771,12 +1855,13 @@ For a Python run, [`calc.convergence()`](python.md#quartic-self-consistency)
 also reports `rejected`, `backtracks` and `restarts`. Restarting the
 accelerator leaves the residual record intact.
 
-On an inelastic momentum path, select **Dressed bands** (black dashed lines),
-**Linear spin-wave bands** (solid blue lines) or both. The first shows
-the converged energies. The second shows the original harmonic energies
-with the same order and pinning, excluding the initial shift μ. Both
-mark the linked energy cut. Neither changes the intensity or the
-continuum. Linear curves break where the harmonic state is unstable.
+On an inelastic momentum path, select either or both
+[band overlays](#bands-and-the-two-magnon-continuum).
+
+- **Dressed bands** (dashed) show the converged energies.
+- **Linear spin-wave bands** (solid) show the original harmonic
+  energies at the same order and pinning, excluding the initial shift μ.
+  The lines break where the harmonic state is unstable.
 
 ### Reuse a quartic solution
 
@@ -1996,8 +2081,13 @@ susceptibility, check the units on each plot.
 For an inelastic example, compare the linear and quartic paths in
 [notebook 07](#compare-notebook-07). The spectra share a colour scale.
 Paths and powder spectra also share an energy range. Hatching marks
-energies outside a run's window.
-If either run is linear, both panels show total intensity.
+energies outside a run's window. If either run is linear, both panels
+show total intensity.
+
+On screen and in exported figures, side-by-side maps with the same
+units and colour limits share one colour bar on the right. Where the
+vertical axes align, read their labels on the left. Stacked maps each
+show a colour bar.
 
 For inelastic spectra, matching paths or powder radius ranges link
 the cursors to the nearest samples, even when grid spacings differ.

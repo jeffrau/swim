@@ -107,6 +107,14 @@ struct state {
     return py::make_tuple(std::move(r.tt),std::move(r.ll),std::move(r.tl),std::move(r.bragg));
   }
 
+  auto first_moment(grid q, vec3 approach, bool sites, bool moments, bool symmetrized) {
+    auto r = locked([&](auto &s) {
+      s.prepare(approach);
+      return s.first_moment(q, sites, moments, symmetrized);
+    });
+    return py::make_tuple(std::move(r.tt), std::move(r.ll), std::move(r.tl));
+  }
+
   auto static_susceptibility(grid q, vec3 approach, bool sites, bool moments) {
     auto r = locked([&](auto &s) {
       s.prepare(approach);
@@ -262,6 +270,7 @@ PYBIND11_MODULE(SW_MODULE, m) {
     .def("modes", &state::modes)
     .def("harmonic_structure_factor", &state::harmonic_structure_factor)
     .def("static_structure_factor", &state::static_structure_factor)
+    .def("first_moment", &state::first_moment)
     .def("static_susceptibility", &state::static_susceptibility)
     .def("stability", &state::stability)
     .def("quasiparticles", &state::quasiparticles)

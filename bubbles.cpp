@@ -1315,8 +1315,67 @@ double mode_population(const bubbles::Batch &b, int k, int a) {
   return b.temperature == 0. ? 0. : b.occupation[size_t(k)*b.sw.ns+a];
 }
 
-void add_cubic(const bubbles::Batch &b, int k, const mat &v,
-               const vector<bose_node> &poles, mat &modes, mat *mixed) {
+using bubbles::spectral_sum;
+
+// Ordered first moment: g(e) = e/(1-exp(-e/T)). Its divided differences
+// are regular at zero, unlike those of the occupation. For small nodes
+// evaluate the Bernoulli expansion directly as complete homogeneous
+// polynomials, including confluent nodes. All arguments here are in T units.
+double small_slope(double a, double b, double c, int order) {
+  constexpr double coeff[] = {1., .5, 1./12, 0., -1./720, 0., 1./30240, 0.,
+                              -1./1209600, 0., 1./47900160, 0., -691./1307674368000.};
+  double ha = 1., hab = 1., habc = 1., result = coeff[order];
+  for (int j = order + 1; j <= 12; ++j) {
+    ha *= a;
+    hab = ha + b*hab;
+    habc = hab + c*habc;
+    result += coeff[j]*habc;
+  }
+  return result;
+}
+
+double slope(bose_node a, bose_node b, double tau) {
+  if (std::abs(a.energy) > std::abs(b.energy)) std::swap(a,b);
+  if (std::abs(b.energy) < .25*tau)
+    return small_slope(a.energy/tau,b.energy/tau,0.,1);
+  // g[a,b] = 1 + n(b) + a n[a,b]. Use the smaller node as the
+  // multiplier to keep the two terms bounded near a soft mode.
+  const double fb = b.energy > 0. ? 1. + b.population : -b.population;
+  if (tau == 0. && (a.energy < 0.) != (b.energy < 0.))
+    return std::max(a.energy,b.energy)/std::abs(a.energy-b.energy);
+  return fb + a.energy*bose_first(a,b,tau);
+}
+
+double weighted_curvature(bose_node a, bose_node b, const pair_pole &p, double tau) {
+  // At zero temperature g(x)=max(x,0). Only a pole of the opposite
+  // sign to the other two contributes, including repeated nodes.
+  if (tau == 0.) {
+    double x = a.energy, y = b.energy, z = p.energy;
+    if ((x < 0.) != (y < 0.)) {
+      if ((x < 0.) == (z < 0.)) std::swap(y,z);
+      else std::swap(x,z);
+    }
+    if ((x < 0.) == (z < 0.)) return 0.;
+    return p.weight*std::abs(z)/(x-z)/(y-z);
+  }
+  // w g[a,b,E]. Use ordinary differences across separated nodes and
+  // analytic Bose derivatives if the three nodes approach one another.
+  const double largest = std::max({std::abs(a.energy),std::abs(b.energy),std::abs(p.energy)});
+  if (largest < .25*tau)
+    return p.weight*small_slope(a.energy/tau,b.energy/tau,p.energy/tau,2)/tau;
+  const double spread = std::max({a.energy,b.energy,p.energy}) -
+                        std::min({a.energy,b.energy,p.energy});
+  if (spread < .25*largest)
+    return p.energy*p.second(a,b,tau) + p.weight*bose_first(a,b,tau);
+  bose_node c{p.energy,p.weighted_population/std::abs(p.weight)};
+  if (a.energy > b.energy) std::swap(a,b);
+  if (b.energy > c.energy) std::swap(b,c);
+  if (a.energy > b.energy) std::swap(a,b);
+  return p.weight*(slope(b,c,tau)-slope(a,b,tau))/(c.energy-a.energy);
+}
+
+void add_pairs(const bubbles::Batch &b, int k, const mat &v, const vector<bose_node> &poles,
+               mat &modes, mat *mixed, bool cubic, spectral_sum rule, mat *ll) {
   auto &sw = b.sw;
   const int n = sw.ns, mk = sw.ineg(k);
   vector<complex> left(n), right(n);
@@ -1334,16 +1393,20 @@ void add_cubic(const bubbles::Batch &b, int k, const mat &v,
       const pair_pole pole{e, -signs.weight(e,x,y,b.temperature,false,sw.classical),
                            code == 2 && !sw.classical ? std::min(x,y)*(1. + std::max(x,y)) : x*y};
       if (pole.weight == 0. && pole.weighted_population == 0.) return;
-      amplitude<hq,hp>(sw,k,q,p,r,s,left);
-      amplitude<!hq,!hp>(sw,mk,q,p,r,s,right);
-      for (int a = 0; a < n; ++a) {
-        residue[a] = left[a];
-        residue[n+a] = conj(right[a]);
+      if (rule != spectral_sum::equal_time && pole.weight == 0.) return;
+      if (cubic) {
+        amplitude<hq,hp>(sw,k,q,p,r,s,left);
+        amplitude<!hq,!hp>(sw,mk,q,p,r,s,right);
+        for (int a = 0; a < n; ++a) {
+          residue[a] = left[a];
+          residue[n+a] = conj(right[a]);
+        }
+        if (rule == spectral_sum::symmetrized) projected = residue;
+        else projected.noalias() = v.adjoint()*residue;
+        projected.tail(n) *= -1.;
       }
-      projected.noalias() = v.adjoint()*residue;
-      projected.tail(n) *= -1.;
       const double scale = symmetry * sw.S / sw.nk;
-      if (mixed) {
+      if (mixed || ll) {
         // Replace one cubic vertex by the two legs of the number operator.
         // The other vertex is projected onto a signed external mode.
         for (int a = 0; a < n; ++a) {
@@ -1353,20 +1416,34 @@ void add_cubic(const bubbles::Batch &b, int k, const mat &v,
           const complex yp = hp ? conj(sw.tX[p](s,a)) : sw.tY[p](s,a);
           left[a] = conj(yq*xp + xq*yp);
         }
+        if (ll) {
+          const double weight = rule == spectral_sum::symmetrized
+              ? .5*pole.weight : pole.weighted_population + std::max(0.,pole.weight);
+          const Eigen::Map<const vec> d(left.data(),n);
+          ll->noalias() += (symmetry*e*weight/sw.nk) * d.conjugate()*d.transpose();
+        }
+        if (!cubic || !mixed) return;
         for (int i = 0; i < 2*n; ++i) {
-          const double kernel = sw.classical ? -pole.weighted_population / poles[i].energy
-                                             : pole.first(poles[i],b.temperature);
+          double kernel;
+          if (rule == spectral_sum::symmetrized) kernel = .5*pole.weight;
+          else if (rule == spectral_sum::first)
+            kernel = pole.weight*slope(poles[i],{e,pole.weighted_population/std::abs(pole.weight)},
+                                       b.temperature);
+          else kernel = sw.classical ? -pole.weighted_population / poles[i].energy
+                                     : pole.first(poles[i],b.temperature);
           const complex z = scale * kernel * projected[i];
           for (int a = 0; a < n; ++a) (*mixed)(i,a) += z * left[a];
         }
       }
+      if (rule == spectral_sum::symmetrized) return; // g is linear, g[a,b,E] = 0
       for (int j = 0; j < 2*n; ++j) {
         if (projected[j] == complex{}) continue;
         for (int i = j; i < 2*n; ++i) {
           if (projected[i] == complex{}) continue;
-          const double kernel = sw.classical
-              ? pole.weighted_population / poles[i].energy / poles[j].energy
-              : pole.second(poles[i],poles[j],b.temperature);
+          const double kernel = rule == spectral_sum::first
+              ? weighted_curvature(poles[i],poles[j],pole,b.temperature)
+              : sw.classical ? pole.weighted_population / poles[i].energy / poles[j].energy
+                             : pole.second(poles[i],poles[j],b.temperature);
           const complex z = scale * kernel * projected[i] * conj(projected[j]);
           modes(i,j) += z;
           if (i != j) modes(j,i) += conj(z);
@@ -1382,13 +1459,23 @@ void add_cubic(const bubbles::Batch &b, int k, const mat &v,
 } // namespace
 
 mat bubbles::connected_correction(const Batch &b, int k, bool cubic, const mat &normal,
-                                  const mat &anomalous, const mat &reverse, mat *mixed) {
+                                  const mat &anomalous, const mat &reverse, mat *mixed,
+                                  spectral_sum rule, mat *ll) {
   auto &sw = b.sw;
   const int n = sw.ns, mk = sw.ineg(k);
-  mat v(2*n,2*n), sigma(2*n,2*n);
+  mat sigma(2*n,2*n);
+  sigma << normal, anomalous, anomalous.adjoint(), reverse.transpose();
+  if (rule == spectral_sum::symmetrized) {
+    // The 1/z^2 coefficient of G0 Sigma G0 only sees the static
+    // insertion. Sum signed external residues to eta analytically.
+    sigma.topRightCorner(n,n) *= -1.;
+    sigma.bottomLeftCorner(n,n) *= -1.;
+    if (cubic || ll) add_pairs(b,k,{}, {},sigma,mixed,cubic,rule,ll);
+    return .5*sigma;
+  }
+  mat v(2*n,2*n);
   v << sw.tX[k].transpose(), sw.tY[mk].adjoint(),
        sw.tY[k].transpose(), sw.tX[mk].adjoint();
-  sigma << normal, anomalous, anomalous.adjoint(), reverse.transpose();
   vector<bose_node> poles(2*n);
   for (int a = 0; a < n; ++a) {
     poles[a] = {sw.tE[k][a], mode_population(b,k,a)};
@@ -1397,12 +1484,17 @@ mat bubbles::connected_correction(const Batch &b, int k, bool cubic, const mat &
   mat modes = v.adjoint() * sigma * v;
   for (int j = 0; j < 2*n; ++j)
     for (int i = 0; i < 2*n; ++i)
-      modes(i,j) *= sw.classical
-          ? -b.temperature / std::abs(poles[i].energy) / std::abs(poles[j].energy)
-          : ((i < n) == (j < n) ? 1. : -1.) * bose_first(poles[i],poles[j],b.temperature);
-  if (cubic) {
-    add_cubic(b,k,v,poles,modes,mixed);
-    if (mixed) *mixed = (v * *mixed).eval();
+      if (rule == spectral_sum::equal_time && sw.classical)
+        modes(i,j) *= -b.temperature / std::abs(poles[i].energy) / std::abs(poles[j].energy);
+      else {
+        const double kernel = rule == spectral_sum::first
+            ? slope(poles[i],poles[j],b.temperature)
+            : bose_first(poles[i],poles[j],b.temperature);
+        modes(i,j) *= ((i < n) == (j < n) ? 1. : -1.) * kernel;
+      }
+  if (cubic || ll) {
+    add_pairs(b,k,v,poles,modes,mixed,cubic,rule,ll);
+    if (mixed && cubic) *mixed = (v * *mixed).eval();
   }
   return v * modes * v.adjoint();
 }

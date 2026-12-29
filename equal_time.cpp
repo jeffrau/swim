@@ -37,8 +37,7 @@ struct contraction {
   vecd dn;        // connected density correction
 };
 
-// Both observables have the same local vertices. The external line c
-// is either the ordered harmonic covariance or the zero-index propagator.
+// The same local vertices multiply the bare external line for every sum rule.
 void external_legs(const Batch &b, const mat &c, mat &tt, mat &tl) {
   const auto &sw = b.sw;
   const int n = sw.ns;
@@ -212,6 +211,54 @@ swim::susceptibility_data bubbles::susceptibility(spin_waves &sw, Batch *b, int 
   project(projection(sw, q, sites, moments), tt, ll, tl, out.tt, out.ll, out.tl);
   if (!out.tt.allFinite() || !out.ll.allFinite() || !out.tl.allFinite())
     throw std::domain_error("Nonfinite susceptibility. Check the order and pinning.");
+  return out;
+}
+
+// First moment of the unbroadened spectrum. For the ordered quantum
+// tensor multiply each signed pole weight by its energy. In the classical
+// limit E*T/E is constant and only the equal-time bracket survives.
+swim::first_moment_data bubbles::first_moment(Batch &b, int k, vec3 q, bool linear,
+                                              bool sites, bool moments, bool symmetrized) {
+  auto &sw = b.sw;
+  const int n = sw.ns, mk = sw.ineg(k);
+  mat c(2*n,2*n);
+  if (sw.classical) {
+    c.setZero();
+    if (!symmetrized) {
+      c.diagonal().head(n).setConstant(b.temperature);
+      c.diagonal().tail(n).setConstant(-b.temperature);
+    }
+  } else if (symmetrized) {
+    c = .5*sw.tM[k];
+    c.topRightCorner(n,n) *= -1.;
+    c.bottomLeftCorner(n,n) *= -1.;
+  } else {
+    mat v(2*n,2*n);
+    v << sw.tX[k].transpose(), sw.tY[mk].adjoint(),
+         sw.tY[k].transpose(), sw.tX[mk].adjoint();
+    vecd weights(2*n);
+    for (int a = 0; a < n; ++a) {
+      const double x = b.temperature ? b.occupation[size_t(k)*n+a] : 0.;
+      const double y = b.temperature ? b.occupation[size_t(mk)*n+a] : 0.;
+      weights[a] = sw.tE[k][a]*(1.+x);
+      weights[n+a] = -sw.tE[mk][a]*y;
+    }
+    c.noalias() = v * weights.asDiagonal() * v.adjoint();
+  }
+  mat tt = sw.S*c, ll = mat::Zero(n,n), tl = mat::Zero(2*n,n);
+  if (!linear) {
+    if (!sw.classical) {
+      const auto rule = symmetrized ? spectral_sum::symmetrized : spectral_sum::first;
+      tt += sw.S*connected_correction(b,k,b.mixed(),b.base(k,false),b.base(k,true),
+                                      b.base(mk,false),&tl,rule,b.vacuum() ? nullptr : &ll);
+    }
+    external_legs(b,c,tt,tl);
+  }
+  swim::first_moment_data out;
+  out.q = q;
+  project(projection(sw,q,sites,moments),tt,ll,tl,out.tt,out.ll,out.tl);
+  if (!out.tt.allFinite() || !out.ll.allFinite() || !out.tl.allFinite())
+    throw std::domain_error("Nonfinite first moment. Check the order and pinning.");
   return out;
 }
 

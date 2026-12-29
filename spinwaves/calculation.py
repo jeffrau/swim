@@ -170,6 +170,32 @@ class susceptibility_data(NamedTuple):
         return self.tt + self.ll + self.tl
 
 
+class first_moment_data(NamedTuple):
+    q: np.ndarray
+    approach: np.ndarray
+    tt: np.ndarray
+    ll: np.ndarray
+    tl: np.ndarray
+    sites: bool
+    moments: bool
+    symmetrized: bool
+
+    @property
+    def total(self):
+        return self.tt + self.ll + self.tl
+
+    def intensity(self, part="total"):
+        """Transverse trace in common Cartesian axes, without a form factor."""
+        if self.sites:
+            raise ValueError("Use sites=False to combine the site tensors before projection")
+        if part not in ("tt", "ll", "tl", "total"):
+            raise ValueError("Use tt, ll, tl or total")
+        w = getattr(self, part)
+        v = unit_q(self.q, self.approach)
+        return (w.trace(axis1=-2, axis2=-1) -
+                np.einsum("...i,...ij,...j->...", v, w, v)).real
+
+
 class mode_data(NamedTuple):
     q: np.ndarray
     approach: np.ndarray
@@ -455,6 +481,15 @@ class calculation:
         solve = self._get_state().harmonic_structure_factor
         return np.stack([solve(k, d) for k, d in zip(p, v)]).reshape(shape + (3, 3))
 
+    def _correlation(self, name, q, frame, approach, *options):
+        p, v, shape = self._continuous(q, frame, approach)
+        iq = _exact(p @ np.linalg.inv(self.step), self.step)
+        solve = getattr(self._get_state(), name)
+        rows = [solve(k, d, *options) for k, d in zip(iq, v)]
+        arrays = [np.stack(col).reshape(shape + col[0].shape) if col[0].size else None
+                  for col in zip(*rows)]
+        return p.reshape(shape+(3,)), v.reshape(shape+(3,)), *arrays
+
     def static_structure_factor(self, q, *, frame="hkl", approach=None, include_bragg=True,
                                 sites=False, moments=True):
         """Ordered equal-time tensors per cell on the exact finite grid.
@@ -469,13 +504,27 @@ class calculation:
         """
         if any(type(x) is not bool for x in (include_bragg, sites, moments)):
             raise ValueError("include_bragg, sites and moments must be boolean")
-        p, v, shape = self._continuous(q, frame, approach)
-        iq = _exact(p @ np.linalg.inv(self.step), self.step)
-        solve = self._get_state().static_structure_factor
-        rows = [solve(k, d, include_bragg, sites, moments) for k, d in zip(iq, v)]
-        arrays = [np.stack(col).reshape(shape + col[0].shape) if col[0].size else None
-                  for col in zip(*rows)]
-        return static_data(p.reshape(shape+(3,)), v.reshape(shape+(3,)), *arrays, sites)
+        values = self._correlation("static_structure_factor", q, frame, approach,
+                                   include_bragg, sites, moments)
+        return static_data(*values, sites)
+
+    def first_moment(self, q, *, frame="hkl", approach=None, sites=False, moments=True,
+                     symmetrized=False):
+        """Signed first energy moment per cell, integrated over both energy signs.
+
+        Use symmetrized=True for half the sum with the transposed tensor at
+        -q (the quantum double commutator divided by two). Linear mode uses
+        the bare poles. Nonlinear mode adds the strict relative 1/S correction.
+        Neither uses the broadened spectrum or an energy window. Classical
+        symmetrized moments vanish. Site blocks omit the basis phases.
+        """
+        if "self_consistent" in self.settings:
+            raise ValueError("First moment requires a calculation without self-consistency")
+        if any(type(x) is not bool for x in (sites, moments, symmetrized)):
+            raise ValueError("sites, moments and symmetrized must be boolean")
+        values = self._correlation("first_moment", q, frame, approach,
+                                   sites, moments, symmetrized)
+        return first_moment_data(*values, sites, moments, symmetrized)
 
     def static_susceptibility(self, q, *, frame="hkl", approach=None, sites=False, moments=True):
         """Connected isothermal response per cell on the exact finite grid.
@@ -490,12 +539,9 @@ class calculation:
             raise ValueError("Static susceptibility requires a calculation without self-consistency")
         if type(sites) is not bool or type(moments) is not bool:
             raise ValueError("sites and moments must be boolean")
-        p, v, shape = self._continuous(q, frame, approach)
-        iq = _exact(p @ np.linalg.inv(self.step), self.step)
-        solve = self._get_state().static_susceptibility
-        rows = [solve(k, d, sites, moments) for k, d in zip(iq, v)]
-        arrays = [np.stack(col).reshape(shape + col[0].shape) for col in zip(*rows)]
-        return susceptibility_data(p.reshape(shape+(3,)), v.reshape(shape+(3,)), *arrays, sites)
+        values = self._correlation("static_susceptibility", q, frame, approach,
+                                   sites, moments)
+        return susceptibility_data(*values, sites)
 
     def thermodynamics(self, *, approach=(0., 0., 0.), interacting=False):
         """Free energy per cell, harmonic by default. The approach is Cartesian.

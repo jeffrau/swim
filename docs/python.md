@@ -16,7 +16,8 @@ same calculation for as many momenta, energy cuts and plots as you need.
 - [Form factors and kinematics](#form-factors-and-kinematics) · [Domains](#domains)
 - [Result arrays](#result-arrays) · [Polarization](#polarization) · [Plots and images](#plots-and-images)
 - [Python scripts from the website](#python-scripts-from-the-website) · [Saving, loading and queues](#saving-loading-and-queues)
-- [Harmonic modes and equal-time correlations](#harmonic-modes-and-equal-time-correlations) · [Elastic scattering and static observables](#elastic-scattering-and-static-observables) · [Static structure factor](#static-structure-factor) · [Static susceptibility](#static-susceptibility)
+- [Harmonic modes and equal-time correlations](#harmonic-modes-and-equal-time-correlations) · [Elastic scattering and static observables](#elastic-scattering-and-static-observables)
+- [Static structure factor](#static-structure-factor) · [Static susceptibility](#static-susceptibility) · [First energy moment](#first-energy-moment)
 - [Site averages](#site-averages) · [Perturbative averages](#perturbative-averages)
 - [Energies and linewidths](#energies-and-linewidths) · [Free energy](#free-energy)
 - [Berry curvature and thermal Hall conductivity](#berry-curvature-and-thermal-hall-conductivity)
@@ -1267,9 +1268,9 @@ print(one_magnon.sf((1, 0, 0)).values.shape)  # (10, 200)
 
 For `lswt.run`, Swim solves only the requested grid momenta on the CPU,
 even with the CUDA backend. The `diagrams` setting applies only to nonlinear
-calculations. The static structure factor, static susceptibility, site
-averages, thermodynamics, Berry curvature and thermal Hall calculations
-prepare the full harmonic grid when needed.
+calculations. The static structure factor, static susceptibility,
+first energy moment, site averages, thermodynamics, Berry curvature
+and thermal Hall calculations prepare the full harmonic grid when needed.
 
 - Only the transverse term (`"tt"`) contributes. The longitudinal
   (`"ll"`) and mixed (`"tl"`) tensors are zero.
@@ -1412,8 +1413,8 @@ Spectra include the transverse (`"tt"`) and longitudinal (`"ll"`)
 channels with the usual `delta` broadening. The mixed channel (`"tl"`)
 is zero. The [static structure factor](#static-structure-factor) and
 site averages use the converged modes and `boson_mean` is zero.
-[Static susceptibility](#static-susceptibility) requires a calculation
-with self-consistency off.
+[Static susceptibility](#static-susceptibility) and the
+[first energy moment](#first-energy-moment) require self-consistency off.
 
 [HDF5 recipes](#saving-loading-and-queues) preserve the resolved iteration method.
 
@@ -1441,8 +1442,8 @@ Copy [waypoints](solver.md#ordering-vectors-and-waypoints) directly into
 uses radians per model length unit.
 
 Individual spectra, `calc.static_structure_factor`,
-`calc.static_susceptibility`, `calc.stability`, quasiparticles and
-self-energies require grid points.
+`calc.static_susceptibility`, `calc.first_moment`, `calc.stability`,
+quasiparticles and self-energies require grid points.
 An off-grid request reports the nearest index and Cartesian offset.
 [Bare harmonic modes and one-magnon tensors](#harmonic-modes-and-equal-time-correlations)
 and the [model-level ordering methods](#evaluate-between-grid-points)
@@ -1460,8 +1461,9 @@ sw.volume(*, h, k, l, frame="hkl", approach=None)
 ```
 
 These geometries work with `calc.run`, `calc.plan`, `calc.stability`,
-`calc.static_structure_factor`, `calc.static_susceptibility`, `calc.harmonic_modes` and
-`calc.harmonic_structure_factor`. Supply a nonzero `approach` in the
+`calc.static_structure_factor`, `calc.static_susceptibility`,
+`calc.first_moment`, `calc.harmonic_modes` and `calc.harmonic_structure_factor`.
+Supply a nonzero `approach` in the
 geometry's frame for neutron projection at Q = 0 and for dipolar limits
 at any zone centre.
 Paths take the direction from each segment.
@@ -2163,6 +2165,11 @@ Both colour maps come with Matplotlib. To keep the browser palette, use
 or PNG. To change the script's colours, edit `cmap` in `ax.pcolormesh`.
 The colour limits only affect the plot. Negative values remain in `intensity`.
 
+The website's **Smooth spectrum** option affects only the PDF or PNG.
+To compare a path or powder spectrum with the individual cells drawn by
+`shading="nearest"` above, turn it off. The Python arrays keep the same
+samples either way.
+
 On the website, both spectra and [static observables](solver.md#choose-an-observable)
 use a WebAssembly build of the CPU solver.
 When comparing results, use the same Swim revision and allow for
@@ -2485,12 +2492,14 @@ Swim keeps these contributions separate.
 | Disconnected Bragg weight | `calc.static_structure_factor(q).bragg` at a magnetic reciprocal vector. |
 | Equal-time fluctuations | `calc.static_structure_factor(q).connected` sums both signs of the energy transfer and zero. Use `.total` to include Bragg weight. |
 | Equilibrium response to a static field | `calc.static_susceptibility(q).total` gives the change in moment per unit field at fixed temperature. |
+| [First energy moment](#first-energy-moment) | `calc.first_moment(q).total` weights every transition by its signed energy. Zero transfer contributes nothing. |
 
-Use the same [geometry](#points-paths-planes-and-volumes) for all four
+Use the same [geometry](#points-paths-planes-and-volumes) for all five
 calls. The spectrum excludes the Bragg peak. `energy_bin_at=0` gives a
 broadened density in one bin. Its height depends on the linewidth and
 sampling. Neither a bin nor a finite window isolates the connected
-elastic line. Both static calls evaluate their tensors directly.
+elastic line. Swim evaluates the equal-time tensor, susceptibility and
+first moment directly, without sampling a spectrum.
 
 See [choosing a website observable](solver.md#choose-an-observable)
 and the [Python comparison](#match-a-static-website-result).
@@ -2542,7 +2551,8 @@ Momentum axes precede each tensor's last two axes.
 | `bragg` | Disconnected product of the means, zero away from reciprocal vectors of the magnetic cell. Its weight scales with the number of grid points. |
 | `total` | `connected + bragg`. |
 
-Both static calls use the same two switches for n sites.
+The equal-time tensor, susceptibility and first moment use the same
+two switches for n sites.
 
 | Site resolution | `moments=True` (default) | `moments=False` |
 | --- | --- | --- |
@@ -2652,6 +2662,71 @@ For classical spins, k_B T times `chi.total` equals the connected
 require the two observables separately. See the [worked example](../spinwaves/README.md#static-susceptibility),
 [C++ interface](solver.md#static-susceptibility) and
 [derivation](static_susceptibility.md).
+
+## First energy moment
+
+```text
+calc.first_moment(q, *, frame="hkl", approach=None, sites=False,
+                  moments=True, symmetrized=False)
+```
+
+Use this call for the signed integral M₁(Q) = ∫ dE E S(Q, E) over the
+full spectrum before broadening. Neutron energy loss contributes with
+a positive sign and gain with a negative sign. The factor E removes both
+Bragg peaks and connected fluctuations at zero transfer. With energies
+in meV and moments in μB, the units are meV μB² per magnetic cell.
+There is no form factor, bin width or extra factor of 2π.
+
+For the [polarized spin above](#static-susceptibility), the ordered
+tensor has an imaginary xy component. Use `symmetrized=True` for the
+quantum f-sum, half the thermal expectation of the double commutator.
+
+```python
+origin = sw.point([0, 0, 0], approach=[0, 0, 1])
+first = ion_calc.first_moment(origin)
+fsum = ion_calc.first_moment(origin, symmetrized=True)
+print(first.total[0, :2].round(8))  # [0.63357174+0.j  0.+0.92863436j]
+print(first.intensity())           # 1.26714348...
+np.testing.assert_allclose(first.total[0, 0], .63357174)
+np.testing.assert_allclose(fsum.total[0, 1], 0., atol=1e-14)
+```
+
+For a field h along z, write τ = k_B T and n = 1/(exp(h/τ) − 1).
+At this order the xx entry is h(S − n)/2 and the xy entry is
+i(1 + 2n) times the xx entry. Symmetrization averages M₁(Q) with the
+**transpose at −Q**, exchanging the two operator indices. The result
+can still be complex at nonzero Q. See the
+[nonreciprocal chain](../spinwaves/README.md#first-energy-moment).
+
+Pass a vector, an array of shape `(..., 3)`, or a point, path, plane
+or volume on the [exact grid](#momentum-coordinates). For arrays,
+`approach` uses the same frame as `q`. For geometries set both on the
+geometry. Dipolar zone centres require a nonzero approach.
+
+- `first.q` and `first.approach` hold Cartesian momenta in radians per
+  model length and unit directions (zero when omitted). `first.sites`,
+  `first.moments` and `first.symmetrized` record the three switches.
+- `first.total` is `first.tt + first.ll + first.tl`. The mixed channel
+  includes both operator orders. Momentum axes come first. The last
+  two axes are 3 × 3 by default, or 3n × 3n for `sites=True` before
+  basis phases. `moments=False` omits the site moment tensors. See the
+  [site and moment conventions](#static-structure-factor).
+- `first.intensity(part="total")` returns the real trace perpendicular
+  to Q for `"tt"`, `"ll"`, `"tl"` or `"total"`. Use `sites=False` and
+  common Cartesian axes. Projection at Q = 0 requires `approach`.
+
+Use a stationary order with positive bare modes. `linear=True` uses the
+bare one-magnon poles. The default nonlinear calculation retains the
+first relative 1/S correction. A numerical integral of `calc.run` can
+differ because of the resummed propagator, broadening and finite energy
+range. `self_consistent="quartic"` raises `ValueError` on this call.
+Both CPU and CUDA builds evaluate the contractions on the host.
+
+For classical spins the symmetrized tensor vanishes. The ordered
+moment can still have an imaginary antisymmetric part. See the
+[classical example](classical.md#first-energy-moment),
+[C++ interface](solver.md#first-energy-moment) and
+[derivation and checks](first_moment.md).
 
 ## Site averages
 

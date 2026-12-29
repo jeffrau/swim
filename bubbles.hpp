@@ -3,7 +3,7 @@
 #include "spin-waves.hpp"
 #include <array>
 
-namespace swim { struct static_data; struct susceptibility_data; struct perturbative_data; class energy_selection;
+namespace swim { struct static_data; struct first_moment_data; struct susceptibility_data; struct perturbative_data; class energy_selection;
                  struct interacting_energy_terms; }
 namespace bubbles {
 class CpuSums;
@@ -98,8 +98,12 @@ private:
 
 swim::perturbative_data perturbative_averages(const Batch &state, bool matrices);
 void free_energy_correction(const Batch &state, swim::interacting_energy_terms &out);
+enum class spectral_sum { equal_time, first, symmetrized };
+swim::first_moment_data first_moment(Batch &b, int k, vec3 q, bool linear,
+                                      bool sites, bool moments, bool symmetrized);
 mat connected_correction(const Batch &b, int k, bool cubic, const mat &normal,
-                         const mat &anomalous, const mat &reverse, mat *mixed = nullptr);
+                         const mat &anomalous, const mat &reverse, mat *mixed = nullptr,
+                         spectral_sum rule = spectral_sum::equal_time, mat *ll = nullptr);
 swim::static_data static_response(Batch &b, int k, vec3 q, bool linear, bool include_bragg,
                                   bool sites, bool moments);
 swim::susceptibility_data susceptibility(spin_waves &sw, Batch *b, int k, vec3 q,

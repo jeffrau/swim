@@ -905,6 +905,51 @@ Both calls also accept a path. Each segment includes both endpoints.
 A shared waypoint occurs twice, with the direction of each segment in
 `.approach`. The two projections can differ at Q = 0.
 
+## First energy moment
+
+What changes if a magnon costs a different energy at Q and −Q?
+Take a chain in a field along z with a Dzyaloshinskii–Moriya exchange
+on each bond. At Q = (¼, 0, 0) the energy loss and gain peaks sit at
+1.125 and −0.875. Each contributes its signed energy times its area.
+
+```python
+import numpy as np
+import swim as sw
+
+cell = sw.unit_cell(a1=[1, 0, 0], sites=[[0, 0, 0]])
+chain = sw.spin_model(cell, fields=[[0, 0, 1]], order=[[0, 0, 1]])
+d = .125
+chain.add_exchange(0, 0, [1, 0, 0], [[0, d, 0], [-d, 0, 0], [0, 0, 0]])
+
+q = np.array([.25, 0, 0])
+calc = sw.calculation(chain, spin=.5, grid=4, kbt=.5)
+first = calc.first_moment(q)
+fsum = calc.first_moment(q, symmetrized=True)
+reverse = calc.first_moment(-q)
+np.testing.assert_allclose(fsum.total, (first.total + reverse.total.T) / 2, atol=1e-13)
+print(f"{first.total[0, 0].real:.8f}")  # 0.17799248
+print(f"{fsum.total[0, 1].imag:.8f}")   # 0.01121329
+```
+
+The default result is ordered. The quantum f-sum uses the transpose at
+the opposite momentum, so even its xy entry can have an imaginary part.
+The example includes the first nonlinear correction. As a separate
+check in linear theory, weight both sets of bare poles by their energies.
+`gain_energies` already carries the minus sign.
+
+```python
+linear = sw.calculation(chain, spin=.5, grid=4, kbt=.5, linear=True)
+poles = linear.harmonic_modes(q)
+loss = poles.energies[0] * poles.weights[0]
+gain = poles.gain_energies[0] * poles.gain_weights[0]
+np.testing.assert_allclose(linear.first_moment(q).total, loss + gain, atol=1e-13)
+```
+
+This check uses the chain's single band. For several bands, sum over
+all of them. The [direct calculation](../docs/python.md#first-energy-moment)
+needs no energy range or linewidth. See the [sum rule and independent
+checks](../docs/first_moment.md).
+
 ## Ordered moments
 
 To find how much of the spin remains along the ordered direction, average
