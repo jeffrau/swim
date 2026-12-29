@@ -5,7 +5,7 @@ const palette_options=[...Object.keys(palettes).map(k=>[k,titleCase(k).replace(/
   ['sea','Ocean'],['gray','Greyscale'],['diverging','Blue–red']];
 let limits={},logarithmic=false,plane_view='cartesian',show_zones=true;
 const contribution_names=['Total','TT','LL','TL','Connected','Bragg'];
-const observables={dynamic:'Inelastic spectrum',equal_time:'Equal-time structure factor',susceptibility:'Static susceptibility'};
+const observables={dynamic:'Inelastic spectrum',equal_time:'Equal-time structure factor',first_moment:'First moment',susceptibility:'Static susceptibility'};
 const components={perpendicular:'Transverse to Q',trace:'Trace',xx:'xx',yy:'yy',zz:'zz',
   xy:'Re xy',xz:'Re xz',yz:'Re yz',im_xy:'Im xy',im_xz:'Im xz',im_yz:'Im yz'};
 const off_diagonal=p=>is_static(p)&&['xy','xz','yz'].includes(p.component?.slice(-2));
@@ -14,17 +14,23 @@ const signed_scale=()=>contribution===3||[result,Comparison.data].some(d=>d&&
 const scale_units=p=>is_static(p)?p.observable+(p.moments===false?'_spin':'_moment'):'';
 function measurement_label(p) {
   if (!is_static(p)) return (powder_integral(p)?'Integrated · ':'')+projections[p.channel];
-  const part=p.observable==='equal_time'?(p.include_bragg?' + Bragg':' · Bragg excluded'):'';
+  const part=p.observable==='first_moment'?(p.symmetrized?' · Symmetrized':' · Ordered'):
+    p.observable==='equal_time'?(p.include_bragg?' + Bragg':' · Bragg excluded'):'';
   return observables[p.observable]+part+' · '+components[p.component??'perpendicular']+
     (p.moments===false?' · Spins':' · Moments');
 }
 function static_options(p) {
   if (!is_static(p)) return field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection'));
-  const chi=p.observable==='susceptibility';
+  const chi=p.observable==='susceptibility',first=p.observable==='first_moment';
   return field('Component',choose('component',Object.entries(components),p.component??'perpendicular','Component'))+
     '<div class="field"><span>Operators</span>'+switches('operators',[['moments','Moments'],['spins','Spins']],p.moments===false?'spins':'moments')+'</div>'+
-    (chi?'':'<div class="field"><span>Bragg peaks</span>'+switches('bragg',[['off','Exclude'],['on','Include']],p.include_bragg?'on':'off')+'</div>')+
-    '<p class="hint">'+(chi?'Isothermal response per meV. Requires a positive bare gap. Quartic iteration is unavailable.':
+    (first?'<div class="field"><span>Form</span>'+switches('moment_form',[['ordered','Ordered'],['symmetrized','Symmetrized']],p.symmetrized?'symmetrized':'ordered')+'</div>':
+      chi?'':'<div class="field"><span>Bragg peaks</span>'+switches('bragg',[['off','Exclude'],['on','Include']],p.include_bragg?'on':'off')+'</div>')+
+    '<p class="hint">'+(first?
+      (p.symmetrized?tex('F('+bold('Q')+') = [M_1('+bold('Q')+') + M_1^{\\mathsf T}(-'+bold('Q')+')]/2'):
+        tex('M_1 = \\int_{-\\infty}^{\\infty} E\\,S('+bold('Q')+',E)\\,dE'))+
+      '. Includes energy gain and loss before broadening. Requires a positive bare gap. Quartic iteration is unavailable.':
+      chi?'Isothermal response per meV. Requires a positive bare gap. Quartic iteration is unavailable.':
       'All energy transfers, including connected weight at zero.'+(p.include_bragg?' Bragg weight can require a double grid sum.':''))+
       (p.moments===false?' Spins omit the site maps. With different local axes the projection need not represent a lab measurement.':'')+
       ((p.component??'perpendicular')==='perpendicular'?' Trace perpendicular to '+tex(bold('Q'))+'. At zero use '+tex('+x')+'.':'')+'</p>';
@@ -582,6 +588,7 @@ function calculationAction(act,key) {
     }
     case 'powder_output':return calculationInput('powder_integrated',key==='integral');
     case 'bragg':return calculationInput('include_bragg',key==='on');
+    case 'moment_form':return calculationInput('symmetrized',key==='symmetrized');
     case 'operators':return calculationInput('moments',key==='moments');
     case 'sc':return QuarticUI.select(key);
     case 'sc_csv':return QuarticUI.csv();
@@ -921,6 +928,7 @@ function showCalculation() {
     if (plane) {
       if (!stat) parameters.splice(4,0,'Integrated over '+p.lo+' – '+p.hi+' meV');
       if (p.observable==='susceptibility') parameters.push('Response per meV');
+      if (p.observable==='first_moment') parameters.push(moment_units(p));
       parameters.push(solver_count(result.solves));
     }
     if (p.domains) {
@@ -938,7 +946,7 @@ function showCalculation() {
       (compare&&!result.linear_modes?'<p class="hint">This saved run predates linear band overlays. Run it again to include them.</p>':'')+
       (result.linear_modes?.some(row=>row.some(Number.isNaN))?'<p class="hint">Linear bands are omitted at momenta where the harmonic spectrum is unstable or unavailable.</p>':'')+
       (p.pinning?'<p class="hint">Pinning '+tex('\\eta = '+quantity(p.pinning))+' meV · Check low-energy features against smaller pinning.</p>':'')+
-      (result.negative&&stat&&!contribution?'<p class="error">Negative response ('+decimal(result.negative)+'). Check the bare gap, pinning and size of the corrections.</p>':
+      (result.negative&&p.observable==='first_moment'?'':result.negative&&stat&&!contribution?'<p class="error">Negative response ('+decimal(result.negative)+'). Check the bare gap, pinning and size of the corrections.</p>':
       result.negative && !contribution?'<p class="hint">The total intensity reaches '+decimal(result.negative)+
         '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':'');
     if (path||plane) {
@@ -950,7 +958,7 @@ function showCalculation() {
       const details=p.kind==='path'?'':
         '<p>'+tex(magnitude+' = '+quantity(p.powder.min))+' to '+tex(quantity(p.powder.max)+'\\,'+inverse_angstrom)+'</p>';
       patch(panel,block('Calculation',title+metadata+
-        '<p class="hint">'+(stat?(p.observable==='susceptibility'?'Response per meV · ':''):
+        '<p class="hint">'+(stat?(p.observable==='first_moment'?moment_units(p)+' · ':p.observable==='susceptibility'?'Response per meV · ':''):
           'Energy window '+p.lo+' – '+p.hi+' meV · ')+
         result.solves.toLocaleString()+' grid points</p>'+warnings)+site_results(result)+(details?block('Coordinates',details):''));
     }
@@ -986,7 +994,8 @@ function saveCSV(result) {
   const rows=[(frame?frame.columns+',distance_A^-1'+(split?',segment':''):plane?columns:'Q_A^-1')+
     (is_static(p)?'':plane||powder_integral(p)?',lo_meV,hi_meV':',energy_meV')+(p.temperature?',kBT_meV':'')+
     (is_static(p)?','+p.observable+'_'+(p.moments===false?'spin':'moment')+'_'+(p.component??'perpendicular')+
-      (p.observable==='susceptibility'?'_per_meV':p.include_bragg?'_total':'_connected'):',total')+
+      (p.observable==='first_moment'?(p.symmetrized?'_symmetrized_meV':'_ordered_meV'):
+        p.observable==='susceptibility'?'_per_meV':p.include_bragg?'_total':'_connected'):',total')+
     ',TT,LL,TL'+(channels.length===6?',connected,bragg':'')];
   function flush() {
     if (rows.length) chunks.push(new Blob([rows.join('\n')+'\n']));
@@ -1094,7 +1103,7 @@ function nearest(axis,value) {
   return value-axis[i]<axis[j]-value?i:j;
 }
 const map_top=27;
-function colour_bar({ctx,w,label,suffix,result,skipBar},left,right,top,bottom,scale,signed) {
+function colour_bar({ctx,w,label,suffix,result,skipBar,share},left,right,top,bottom,scale,signed) {
   const tick=v=>v!==0&&(Math.abs(v)<.01||Math.abs(v)>=1e4)?v.toExponential(1).replace('e+','e'):String(Number(v.toPrecision(3)));
   const bar=Math.round(right)+(w<460?7:15),width=11;
   top=Math.round(top);bottom=Math.round(bottom);
@@ -1107,7 +1116,7 @@ function colour_bar({ctx,w,label,suffix,result,skipBar},left,right,top,bottom,sc
   stops.forEach((rgb,i)=>gradient.addColorStop(i/(stops.length-1),'rgb('+rgb.join(',')+')'));
   ctx.fillStyle=gradient;
   ctx.fillRect(bar,top,width,height);
-  draw_tex(ctx,is_static(result.plan)?result.plan.observable:'I',bar+width/2,top-14,14);
+  draw_tex(ctx,map_symbol(result.plan,share),bar+width/2,top-14,share?.both_forms?12:14);
   // Draw the frame and ticks on top of the gradient.
   ctx.strokeStyle='#000';ctx.lineWidth=1;
   ctx.strokeRect(bar+.5,top+.5,width-1,height-1);
@@ -1242,7 +1251,7 @@ function draw_plane(view,planning) {
         note='\nGrid '+math_coord(at.map(v=>Math.abs(v)<1e-12?0:v));
       } else note=' · interpolated';
     }
-    return math_coord(q,'Q')+unit+note+'\n'+tex((p.observable==='susceptibility'?'\\chi':is_static(p)?'S':'I')+' = '+quantity(decimal(result.channels[contribution][index])));
+    return math_coord(q,'Q')+unit+note+'\n'+tex(map_tex(p)+' = '+quantity(decimal(result.channels[contribution][index])));
   };
 }
 // Overlay focus and touch targets on the actual canvas ticks. Match by path
@@ -1327,6 +1336,19 @@ function line_limits(p) {
   if (hi>0||!lo) hi+=pad;
   return [lo,hi];
 }
+function map_symbol(p,share) {
+  if (share?.both_forms) return 'both_forms';
+  return p.observable==='first_moment'&&p.symmetrized?'symmetrized':is_static(p)?p.observable:'I';
+}
+function map_tex(p) {
+  return {I:'I',equal_time:'S',first_moment:'M_1',symmetrized:'F',susceptibility:'\\chi'}[map_symbol(p)];
+}
+function moment_units(p) {
+  return tex(p.moments===false?'\\mathrm{meV}\\,\\mathrm{spin}^2':'\\mathrm{meV}\\,\\mu_{\\mathrm B}^2');
+}
+function moment_axis(p,share) {
+  return map_symbol(p,share)+(p.moments===false?'_spin':'_moment');
+}
 function line_label(p) {
   const unit=p.moments===false?'spin²':'moment²';
   return powder_integral(p)?'Integrated intensity':p.observable==='susceptibility'?'Susceptibility ('+unit+'/meV)':'Equal time ('+unit+')';
@@ -1359,7 +1381,10 @@ function draw_line_result({result:data,ctx,w,h,label,line,suffix,skipY,share}) {
   }
   ctx.strokeStyle='#222';ctx.lineWidth=1;ctx.strokeRect(left,top,right-left,bottom-top);
   ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
-  if (!skipY) label(line_label(p),0,0,small);
+  if (!skipY) {
+    if (p.observable==='first_moment') draw_tex(ctx,moment_axis(p,share),0,0,size);
+    else label(line_label(p),0,0,small);
+  }
   ctx.restore();
   ctx.save();ctx.beginPath();ctx.rect(left-1,top-1,right-left+2,bottom-top+2);ctx.clip();
   ctx.strokeStyle=ctx.fillStyle='#b62321';ctx.lineWidth=1.9;ctx.lineJoin='round';ctx.beginPath();

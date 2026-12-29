@@ -41,7 +41,7 @@ function energy_cut(suffix,options) {
   function position() {
     if (!geometry) return;
     const {x}=result;
-    const side=x[selected]===x[selected+1]?-1:x[selected]===x[selected-1]?1:0;
+    const side=PlotStyle.cut_side(x,selected);
     cursor.style.left=geometry.X(x[selected])+side*2+'px';
   }
   function update() {

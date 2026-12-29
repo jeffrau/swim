@@ -34,7 +34,8 @@ function check_quartic(p) {
   const {ensure}=Model;
   ensure(p.self_consistent===undefined||p.self_consistent===''||p.self_consistent==='quartic',
     'Choose Off or Quartic for self-consistency.');
-  ensure(p.observable!=='susceptibility'||!p.self_consistent,'Static susceptibility excludes quartic self-consistency.');
+  ensure(!bare_response(p)||!p.self_consistent,
+    (p.observable==='first_moment'?'First moment':'Static susceptibility')+' excludes quartic self-consistency.');
   ensure(!p.linear||!p.self_consistent,'Quartic self-consistency requires nonlinear spin waves.');
   const {mu,mixing,mf_iter,mf_tol,quartic_solver}=quartic_options(p);
   ensure(typeof quartic_solver==='string'&&Object.hasOwn(quartic_methods,quartic_solver),'Choose a quartic solver.');
@@ -155,9 +156,9 @@ function validatePlan(p,dimension) {
   if (p.linear===undefined) p.linear=false;
   if (p.domains!=null) domain_tools().validate(p.domains);
   ensure(typeof p.linear==='boolean','Choose linear or nonlinear spin waves.');
-  ensure(p.observable===undefined||['dynamic','equal_time','susceptibility'].includes(p.observable),'Choose a measurement observable.');
+  ensure(p.observable===undefined||p.observable==='dynamic'||is_static(p),'Choose a measurement observable.');
   ensure(p.component===undefined||static_components.includes(p.component),'Choose a static component.');
-  for (const flag of ['include_bragg','moments','resume_quartic'])
+  for (const flag of ['include_bragg','moments','symmetrized','resume_quartic'])
     ensure(p[flag]===undefined||typeof p[flag]==='boolean','Invalid static response option.');
   check_quartic(p);
   if (p.self_consistent) Object.assign(p,quartic_options(p));
@@ -588,12 +589,15 @@ function spectrum_cell(m,p) {
 // Group lifted path points by periodic grid node too. In particular the
 // expensive Bragg sum is then requested from just one prepared worker.
 const static_components=['perpendicular','trace','xx','yy','zz','xy','xz','yz','im_xy','im_xz','im_yz'];
-function is_static(p) {return p?.observable==='equal_time'||p?.observable==='susceptibility';}
+// First moment and susceptibility require the bare harmonic grid even
+// in nonlinear mode. Keep the suspended iteration settings across both.
+function bare_response(p) {return p?.observable==='first_moment'||p?.observable==='susceptibility';}
+function is_static(p) {return p?.observable==='equal_time'||bare_response(p);}
 function powder_integral(p) {return p?.kind==='powder'&&!is_static(p)&&p.powder_integrated===true;}
 function line_result(p) {return powder_integral(p)||is_static(p)&&p.kind!=='plane';}
 function static_plan(p,observable) {
   const next={...p,observable};
-  if (observable==='susceptibility') {
+  if (bare_response(next)) {
     if (p.self_consistent) next.resume_quartic=true;
     delete next.self_consistent;
   } else if (p.resume_quartic) {
@@ -713,6 +717,7 @@ async function spectrumRun(m,p,job,progress) {
   const swim=globalThis.swim??globalThis.vertex;
   const stat=is_static(p),Solver=stat?globalThis.swim_static:swim?.solver;
   ensure(Solver,'Reload Studio with the current solver bundle.');
+  ensure(p.observable!=='first_moment'||Solver.supports_first_moment,'Reload Studio with the first moment solver.');
   check_grid(m,p);
   const route=p.kind==='path'?path_layout(m,p):null;
   const path=route?pathSamples(m,p,route):null;
@@ -733,6 +738,7 @@ async function spectrumRun(m,p,job,progress) {
     observable:p.observable,grid:[1,1,1].map((v,i)=>grid[i]??v),
     rotations:(route||layout).group.map(d=>d.R),pinning:p.pinning??0,
     component:p.component??'perpendicular',moments:p.moments!==false,
+    symmetrized:p.observable==='first_moment'&&!!p.symmetrized,
     include_bragg:p.observable==='equal_time'&&!!p.include_bragg
   });
   if (quartic) {

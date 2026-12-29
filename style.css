@@ -281,7 +281,7 @@ aside.energy-below .energy-jump {display:flex}
   .axis-window button {left:0;top:calc(var(--top) + 12px)}
 }
 :is(#map-cursor,#map-cursor-b) {position:absolute;width:0;border-left:1.5px dashed white;box-shadow:0 0 1px #000;pointer-events:none}
-:is(#map-cursor,#map-cursor-b)::before {content:"";position:absolute;left:-6px;top:-6px;width:9px;height:9px;border-radius:50%;background:#c72828;border:1.5px solid white;box-shadow:0 0 0 1px #0007}
+:is(#map-cursor,#map-cursor-b)::before {content:"";position:absolute;left:-7px;top:-10px;border:6px solid transparent;border-top:9px solid #b62321}
 :is(#cut-panel,#cut-panel-b) {flex:0 0 clamp(160px,28dvh,340px);display:flex;flex-direction:column;border-top:1px solid var(--line);padding:8px 0}
 :is(#cut-frame,#cut-frame-b) {position:relative;flex:1;min-height:0}
 :is(#cut,#cut-b) {cursor:crosshair}

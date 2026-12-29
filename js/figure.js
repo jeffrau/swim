@@ -31,7 +31,7 @@ const PlotFigure=(()=>{
         view.cut.symbol='Q';
         view.cut.label='= ('+frame.axes.map(i=>fmt(q[i])).join(', ')+')';
         view.cut.inverse=frame.basis==='cartesian';
-        if (!view.cut.inverse) view.cut.label+=' '+frame.label.toLowerCase()+' r.l.u.';
+        if (!view.cut.inverse) view.cut.label+=' r.l.u.';
       } else if (view.cut.radial) {
         view.cut.label=view.limits.map(fmt).join(' – ')+' meV';
       } else {
@@ -88,7 +88,7 @@ const PlotFigure=(()=>{
     const n=h<85?2:4;
     return Array.from({length:n+1},(_,i)=>view.scale.tick(i/n));
   }
-  function bar(g,view,x,t,b,marks) {
+  function bar(g,view,x,t,b,marks,share) {
     const w=5.5;
     g.image([x,t],[w,0],[0,b-t],(_,h)=>{
       const rgb=new Uint8Array(3*h);
@@ -96,7 +96,7 @@ const PlotFigure=(()=>{
       return {w:1,h,rgb};
     });
     g.box(x,t,x+w,b);
-    g.math(is_static(view.data.plan)?view.data.plan.observable:'I',x+w/2,t-7,8);
+    g.math(map_symbol(view.data.plan,share),x+w/2,t-7,share?.both_forms?7:8);
     marks.forEach((v,i)=>{
       const y=b-i*(b-t)/(marks.length-1);
       g.line(x+w,y,x+w+2.5,y);g.text(fmt(v),x+w+4,y,7.5,0);
@@ -153,7 +153,8 @@ const PlotFigure=(()=>{
     horizontal(g,X,bottom,xt);vertical(g,Y,left,yt,skipY);
     plane_axis(g,labels[0],(left+right)/2,bottom+21,2*Math.min((left+right)/2-x,x+w-(left+right)/2)-5);
     if (!skipY) plane_axis(g,labels[1],left-pad+8,(top+bottom)/2,h-22,true);
-    if (opts.bar&&!skipBar) bar(g,view,right+8,top,bottom,marks);
+    if (opts.bar&&!skipBar) bar(g,view,right+8,top,bottom,marks,box.share);
+    return top;
   }
   function hatch(g,x,y,w,h) {
     if (w<=0||h<=0) return;
@@ -200,7 +201,7 @@ const PlotFigure=(()=>{
         if (clip) g.end();
       });
     PlotStyle.bands(view.data,opts,view.cut.index,X,Y,1,(pts,dash,phase,weight)=>{
-      if (!cut) g.path(pts,halo,weight+.35,dash,false,phase,true);
+      if (!cut) g.path(pts,halo,weight+.25,dash,false,phase,true);
       g.path(pts,ink,weight,dash,false,phase,true);
     },cut?[t,b]:null);
   }
@@ -247,14 +248,28 @@ const PlotFigure=(()=>{
       g.math('powder',(l+r)/2,b+21,9);
     }
     vertical(g,Y,l,marks,box.skipY);
-    const title=line?line_label(data.plan):'Energy (meV)';
-    if (!box.skipY) g.text(title,x+8,(t+b)/2,Math.min(8.5,(h-5)/width(title,1)),.5,true);
+    if (!box.skipY) {
+      if (data.plan.observable==='first_moment') {
+        const key=moment_axis(data.plan,box.share);
+        g.math(key,x+8,(t+b)/2,Math.min(9,1000*(h-5)/plot_tex.symbols[key].bounds[2]),true);
+      } else {
+        const title=line?line_label(data.plan):'Energy (meV)';
+        g.text(title,x+8,(t+b)/2,Math.min(8.5,(h-5)/width(title,1)),.5,true);
+      }
+    }
     // Keep actual zero modes visible on the frame, up to its outer edge.
     g.box(l,t,r,b);
     g.clip(l,t-.275,r-l,b-t+.55);
     if (line) curve(g,data.x,Y,X,i=>view.values[i],{ink:'#b62321',weight:.85});
     else if (view.kind==='path') overlays(g,view,opts,X,Y,t,b);
     g.end();
+    // Point to this panel's sampled Q without obscuring the spectrum.
+    // At a break keep the whole marker on the selected side of the join.
+    if (opts.part==='both'&&view.cut&&!view.cut.radial) {
+      const i=view.cut.index,at=X(data.x[i]),centre=at+3*PlotStyle.cut_side(data.x,i);
+      g.path([[at,t-.6],[centre-3,t-5.1],[centre+3,t-5.1]],'#b62321',0,[],true);
+    }
+    return t;
   }
   function cut_plot(g,view,opts,box) {
     const {x,y,h}=box;
@@ -296,6 +311,7 @@ const PlotFigure=(()=>{
         g.path([[at,Y-3*sign],[at-2.7,Y+1.5*sign],[at+2.7,Y+1.5*sign]],'#ac2221',0,[],true);
       }
     }
+    return t;
   }
   function build(views,opts) {
     const {w,h,pw,ph,gap,side,share}=layout(views,opts);
@@ -307,13 +323,17 @@ const PlotFigure=(()=>{
     const sameCut=side&&a&&b&&a.radial===b.radial&&a.limits.every((v,i)=>v===b.limits[i]);
     views.forEach((view,i)=>{
       const x=i&&side?pw+18:0,y=i&&!side?ph+gap:0;
-      if(pair) page.text('('+view.letter.toLowerCase()+')',x+5,y+7,9,0);
       const box={x,y:y+(pair?12:0),w:pw,h:height,second:i===1};
       const split=opts.part==='both'?height*.59:0;
-      if(opts.part!=='cut') main_plot(page,view,opts,{...box,h:split||height,share,
+      let top;
+      if(opts.part!=='cut') top=main_plot(page,view,opts,{...box,h:split||height,share,
         skipBar:share?.bar&&!i,skipY:share?.axis&&i===1});
-      if(opts.part!=='plot') cut_plot(page,view,opts,{...box,y:box.y+split,h:height-split,
-        share:{axis:sameCut},skipY:sameCut&&i===1});
+      if(opts.part!=='plot') {
+        const cutTop=cut_plot(page,view,opts,{...box,y:box.y+split,h:height-split,
+          share:{axis:sameCut},skipY:sameCut&&i===1});
+        top??=cutTop;
+      }
+      if(pair) page.text('('+view.letter.toLowerCase()+')',x+5,top-12,9,0);
     });
     return page;
   }

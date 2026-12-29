@@ -17,13 +17,13 @@ const QuarticUI=(()=>{
       ' couples longitudinal and transverse components. Quartic iteration would omit these three-boson terms.';
   }
   function unavailable(p) {
-    if (p.observable==='susceptibility'||p.linear||p.self_consistent||!model.sites.length) return '';
+    if (bare_response(p)||p.linear||p.self_consistent||!model.sites.length) return '';
     const bond=conflict(model);
     return bond?'<details class="cell-info cubic-info"><summary>Self-consistency'+
       '<span>'+tex('H_3\\ne 0')+'</span>'+icon('down')+'</summary><p>'+explain(bond)+'</p></details>':'';
   }
   function choice(p) {
-    if (p.observable==='susceptibility'||!model.sites.length) return '';
+    if (bare_response(p)||!model.sites.length) return '';
     const active=!!p.self_consistent,linear=p.linear&&Examples.linear_suggestion(model);
     if (p.linear&&!linear) return '';
     const bond=conflict(model);
@@ -58,7 +58,7 @@ const QuarticUI=(()=>{
     plan=next;persist();render();
   }
   function select(value) {
-    if (running||plan.observable==='susceptibility') return;
+    if (running||bare_response(plan)) return;
     if (value==='toggle'||(value==='quartic'&&plan.self_consistent)) {
       if (value==='toggle'&&Object.keys(quartic_defaults).some(k=>pending.get(k)?.error)) return;
       expanded=value==='quartic'||!expanded;

@@ -382,7 +382,7 @@ aside.energy-below .energy-jump {display:flex}
   .axis-window button {left:0;top:calc(var(--top) + 12px)}
 }
 :is(#map-cursor,#map-cursor-b) {position:absolute;width:0;border-left:1.5px dashed white;box-shadow:0 0 1px #000;pointer-events:none}
-:is(#map-cursor,#map-cursor-b)::before {content:"";position:absolute;left:-6px;top:-6px;width:9px;height:9px;border-radius:50%;background:#c72828;border:1.5px solid white;box-shadow:0 0 0 1px #0007}
+:is(#map-cursor,#map-cursor-b)::before {content:"";position:absolute;left:-7px;top:-10px;border:6px solid transparent;border-top:9px solid #b62321}
 :is(#cut-panel,#cut-panel-b) {flex:0 0 clamp(160px,28dvh,340px);display:flex;flex-direction:column;border-top:1px solid var(--line);padding:8px 0}
 :is(#cut-frame,#cut-frame-b) {position:relative;flex:1;min-height:0}
 :is(#cut,#cut-b) {cursor:crosshair}
@@ -3155,7 +3155,7 @@ the saved energy range. The bin widths are the only energy factors.</p>
 <p>This gives the connected weight inside the saved range. A finite range
 can miss tails and energy-gain scattering. For masked data use
 <code>cut.integrate</code>, which skips unavailable bins and returns NaN where
-none contribute. See <a href="#api-elastic-scattering-and-static-observables">equal time and susceptibility</a>
+none contribute. See <a href="#api-elastic-scattering-and-static-observables">equal time, susceptibility and the first moment</a>
 for calculations without an energy grid.</p>
 <ul>
 <li><code>coverage()</code> gives the accepted fraction of draws, weighted by energy
@@ -3276,8 +3276,9 @@ choose A or B in the export menu.</p>
 build that produced the selected result, even after a website update.
 Look for the package version, source revision when available, and the
 SHA-256 hash of <code>spin-waves.js</code> for inelastic calculations or
-<code>swim-static.js</code> for equal time and susceptibility. If the saved run
-predates these records, the header says <code>Solver revision not recorded.</code>
+<code>swim-static.js</code> for equal time, susceptibility and the first moment.
+If the saved run predates these records, the header says
+<code>Solver revision not recorded.</code>
 Running the script uses your installed Swim library.</p>
 <p>The <a href="#solver-set-the-spin-length">spin length</a> under <strong>Model → Sites → Spin</strong>
 becomes the <code>spin</code> argument of <code>sw.calculation</code>. For example, entering
@@ -3437,13 +3438,47 @@ For a <strong>Grid cells</strong> plane, export again after changing the lattice
 or grid so the cell boundaries are up to date.</li>
 </ul>
 <h3 id="api-match-a-static-website-result">Match a static website result</h3>
-<p>Use a Python build with <code>calc.static_structure_factor</code> and
-<code>calc.static_susceptibility</code>. Under <a href="#solver-choose-an-observable">Observable</a>,
-<strong>Equal-time structure factor</strong> starts with <strong>Bragg peaks → Exclude</strong>.
-In Python, pass
-<code>include_bragg=False</code> to match. Omitting this argument includes Bragg
-weight. <strong>Static susceptibility</strong> always uses the connected response.
-Both interfaces default to <strong>Moments</strong>. For <strong>Spins</strong>, pass <code>moments=False</code>.</p>
+<p>Choose the Python call that matches the website's
+<a href="#solver-choose-an-observable">Observable</a>. Both interfaces default
+to <strong>Moments</strong>. For <strong>Spins</strong>, pass <code>moments=False</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Website selection</th>
+<th>Python tensor</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Equal-time structure factor, <strong>Exclude</strong> Bragg peaks (default)</td>
+<td><code>calc.static_structure_factor(q, include_bragg=False).connected</code></td>
+</tr>
+<tr>
+<td>Equal-time structure factor, <strong>Include</strong> Bragg peaks</td>
+<td><code>calc.static_structure_factor(q).total</code></td>
+</tr>
+<tr>
+<td>Static susceptibility</td>
+<td><code>calc.static_susceptibility(q).total</code></td>
+</tr>
+<tr>
+<td>First moment, <strong>Ordered</strong> (default)</td>
+<td><code>calc.first_moment(q).total</code></td>
+</tr>
+<tr>
+<td>First moment, <strong>Symmetrized</strong></td>
+<td><code>calc.first_moment(q, symmetrized=True).total</code></td>
+</tr>
+</tbody>
+</table>
+<p>Python includes Bragg peaks by default for equal time. The website
+starts with them excluded. Susceptibility always uses the connected
+response.</p>
+<p>For the <a href="#api-first-energy-moment">first moment</a>, the script passes
+<code>symmetrized=False</code> for <strong>Ordered</strong> and <code>True</code> for <strong>Symmetrized</strong>.
+The array <code>intensity</code> holds the selected component in meV μB² per cell
+for moments in μB. Paths and powder scans give one value per <code>x</code>.
+A plane gives <code>intensity[j, i]</code> at <code>x[i]</code>, <code>y[j]</code>.</p>
 <p>At Q = 0 the website uses +x for <strong>Transverse to Q</strong>.
 This leaves the yy and zz entries. The <a href="#api-first-calculation">first Python example</a>
 uses an 8 × 8 grid, h = 0.5 meV, spin ½ and an identity frame.</p>
@@ -3465,8 +3500,19 @@ With <strong>Moments</strong>, the connected intensity is 1 μB² per cell,
 the total including Bragg is 65 μB² and the transverse susceptibility
 is 4 μB²/meV. The field control uses tesla while the susceptibility
 is still a response to a field in energy units.</p>
-<p>Both Python static calls require exact grid points. The exported
-script handles the website's sampling for you.</p>
+<p>To see what <strong>Form</strong> changes, choose <strong>First moment</strong> and <strong>Im xy</strong>.
+At Γ the spin has a single pole with energy 0.5 meV and imaginary xy
+weight 0.25. Reversing the operator order changes the sign of that
+weight, so the symmetrized result vanishes.</p>
+<pre><code class="language-python"><span class="n">ordered</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">first_moment</span><span class="p">(</span><span class="n">origin</span><span class="p">)</span>
+<span class="n">fsum</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">first_moment</span><span class="p">(</span><span class="n">origin</span><span class="p">,</span> <span class="na">symmetrized</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ordered</span><span class="o">.</span><span class="n">total</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">imag</span><span class="p">)</span>  <span class="c1"># 0.125</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">fsum</span><span class="o">.</span><span class="n">total</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">imag</span><span class="p">)</span>     <span class="c1"># 0.0</span>
+</code></pre>
+<p>These values match <strong>Spins</strong>. With g = 2, <strong>Moments</strong> gives 0.5 meV μB²
+for <strong>Ordered</strong> and zero for <strong>Symmetrized</strong>.</p>
+<p>All three Python calls require exact grid points. The exported script
+handles the website's sampling for you.</p>
 <ul>
 <li><strong>Path.</strong> The script converts magnetic primitive waypoints to Cartesian
 Q and visits each junction once within a segment. A direct <code>sw.path</code>
@@ -3853,7 +3899,10 @@ full spectrum before broadening. Neutron energy loss contributes with
 a positive sign and gain with a negative sign. The factor E removes both
 Bragg peaks and connected fluctuations at zero transfer. With energies
 in meV and moments in μB, the units are meV μB² per magnetic cell.
-There is no form factor, bin width or extra factor of 2π.</p>
+There is no form factor, bin width or extra factor of 2π.
+On the website, choose <a href="#solver-choose-an-observable"><strong>First moment</strong></a>.
+The <a href="#api-match-a-static-website-result">Python export</a> keeps the selected
+<strong>Form</strong>.</p>
 <p>For the <a href="#api-static-susceptibility">polarized spin above</a>, the ordered
 tensor has an imaginary xy component. Use <code>symmetrized=True</code> for the
 quantum f-sum, half the thermal expectation of the double commutator.</p>
@@ -8131,16 +8180,31 @@ grid and scan to compare different quantities.</p>
 <td><strong>Static susceptibility</strong></td>
 <td>Equilibrium response to a weak field at fixed temperature, in squared moments per meV with the default operators. This includes the variance of conserved components and excludes Bragg peaks.</td>
 </tr>
+<tr>
+<td><strong>First moment</strong></td>
+<td>Each transition contributes its signed energy times its weight. Neutron energy loss counts positively, gain negatively. Zero transfer, including Bragg scattering, contributes zero.</td>
+</tr>
 </tbody>
 </table>
-<p>Both static choices give a curve for <strong>Path</strong> or <strong>Powder</strong> and a map
-for <strong>Plane</strong>. They use no energy range, bin count or linewidth.
-Selecting <strong>Static susceptibility</strong> suspends
-<a href="#solver-quartic-iteration-on-the-website">quartic iteration</a>. Switching back
-to the spectrum or equal-time calculation restores the previous
-quartic setting if <strong>Nonlinear</strong> is still selected.
-The <a href="#solver-static-susceptibility">susceptibility</a> requires positive bare
-modes. A gap opened by quartic iteration cannot stabilize that calculation.</p>
+<p>Equal time, susceptibility and the first moment give a curve for
+<strong>Path</strong> or <strong>Powder</strong> and a map for <strong>Plane</strong>. Swim evaluates these
+directly, without an energy range, bin count or linewidth.</p>
+<p>For <strong>First moment</strong>, choose <strong>Form</strong> before running.</p>
+<ul>
+<li><strong>Ordered</strong> (default) keeps the order of the two operators. It gives
+M₁(Q) = ∫ dE E S(Q, E) over both signs of energy before broadening.</li>
+<li><strong>Symmetrized</strong> gives F(Q), the average of M₁(Q) and the transpose
+of M₁(−Q). For quantum spins this equals half the expectation of the
+<a href="https://github.com/jeffrau/swim/blob/main/docs/first_moment.md">double commutator</a>.
+To see the difference, compare <strong>Im xy</strong> in the
+<a href="#api-match-a-static-website-result">square ferromagnet</a>.</li>
+</ul>
+<p><a href="#solver-static-susceptibility"><strong>Static susceptibility</strong></a> and
+<a href="#solver-first-energy-moment"><strong>First moment</strong></a> require positive bare modes
+and suspend <a href="#solver-quartic-iteration-on-the-website">quartic iteration</a>.
+A gap opened by quartic iteration cannot stabilize either calculation.
+Switching back to the spectrum or equal-time calculation restores the
+previous quartic setting if <strong>Nonlinear</strong> is still selected.</p>
 <p>To integrate the connected spectrum only within an
 <a href="#api-elastic-scattering-and-static-observables">energy window around zero</a>,
 choose <strong>Inelastic spectrum</strong> and use a plane or
@@ -8170,7 +8234,10 @@ radius. With Bragg peaks included, the sampling can spread a peak
 across several pixels. Use an exact grid point to check its weight.</p>
 <p>Choose <strong>Results → Export → Curve CSV</strong> or <strong>Plane CSV</strong> for numerical
 values. The CSV includes <strong>TT</strong>, <strong>LL</strong> and <strong>TL</strong>, plus separate
-connected and Bragg columns when Bragg peaks are included.
+connected and Bragg columns when Bragg peaks are included. For the first
+moment, the total column names the operators, component and form.
+For example, <code>first_moment_moment_perpendicular_ordered_meV</code> uses
+<strong>Moments</strong>, <strong>Transverse to Q</strong> and <strong>Ordered</strong>.
 See <a href="#api-match-a-static-website-result">matching a static result in Python</a>.</p>
 <h3 id="solver-integrate-a-plane-or-powder-scan">Integrate a plane or powder scan</h3>
 <p>Under <strong>Calculation → Measurement</strong>, choose <strong>Inelastic spectrum</strong>.
@@ -8362,8 +8429,8 @@ in the CSV and Python arrays unchanged.</p>
 and <strong>dashed lines</strong> mark dressed energies. A band can have zero neutron
 intensity. To show the harmonic bands, choose <strong>Bands</strong> in a linear run
 or <strong>LSWT</strong> in an ordinary nonlinear run. With
-<a href="#solver-quartic-iteration-on-the-website">quartic iteration</a> you can show
-both sets of bands together.</p>
+<a href="#solver-quartic-iteration-on-the-website">quartic iteration</a>, Swim uses
+thinner lines when you show both sets of bands together.</p>
 <p><strong>Continuum</strong> shades the region between the lowest and highest energies
 for creating two magnons at each Q. Swim takes the extrema of
 εᵢ(q) + εⱼ(Q − q) over all band pairs and internal grid momenta.
@@ -8378,9 +8445,10 @@ with pale grey shading on light maps and white cuts.
 <a href="#solver-export-a-plot">PDF and PNG exports</a> use the same conventions.
 These overlays leave the calculated intensity unchanged.</p>
 <h3 id="solver-export-a-plot">Export a plot</h3>
-<p>On the <a href="#solver-compare-notebook-07">K₂IrCl₆ path</a>, select (001) in the
-spectrum. Open <strong>Results → Export → Export plot…</strong> and choose
-<strong>Spectrum + energy cut</strong> to show the gap in both views.
+<p>On the <a href="#solver-compare-notebook-07">K₂IrCl₆ path</a>, set <strong>Path coordinates</strong>
+to <strong>Conventional</strong> and select (001). Open <strong>Results → Export →
+Export plot…</strong> and choose <strong>Spectrum + energy cut</strong>. A small red
+triangle above the spectrum points down at the selected momentum.
 Turn on both <a href="#solver-bands-and-the-two-magnon-continuum">band overlays</a> to
 compare the dashed dressed bands with the solid harmonic bands.
 The figure uses the selected contribution, colour scale and energy
@@ -8398,7 +8466,9 @@ A single-column figure at 600 dpi is 2025 pixels wide.</li>
 plane. Each cell uses the RGB colour of its sample, with no interpolation
 between samples. At a <a href="#solver-edit-a-momentum-path">path break</a>, the two
 endpoints keep their own colours even though they share a distance.
-Increasing the export resolution leaves the sampling grid unchanged.</p>
+The triangle points to the shared distance from the selected side of
+the break. Increasing the export resolution leaves the sampling grid
+unchanged.</p>
 <p>Choose <strong>APS single column</strong> (3.375 in), <strong>APS two columns</strong> (7 in) or
 <strong>Custom</strong> to enter a width in inches. You can edit the height for any
 width. The preview updates as you change the size, colour bar or
@@ -8407,15 +8477,21 @@ were omitted, increase the width. <strong>Save PDF</strong> or <strong>Save PNG<
 the figure and remembers your choices in this browser. <strong>Reset</strong> restores
 the defaults, including PDF and single-column width.</p>
 <p>For an inelastic path or powder spectrum, choose the spectrum, the
-current cut or both. To export a powder integral as the cut, select
-<strong>Window integral</strong> below the map and set the energy range before
-opening the dialog. A powder run with
+current cut or both. The triangle appears only above a spectrum paired
+with its energy cut. For powder it marks the selected radius |Q|.
+Cut captions use <strong>r.l.u.</strong> for reciprocal lattice coordinates and
+<strong>Å⁻¹</strong> for Cartesian coordinates and powder radii.</p>
+<p>To export a powder integral as the cut, select <strong>Window integral</strong>
+below the map and set the energy range before opening the dialog.
+<strong>Spectrum + integral</strong> has no triangle because the curve covers all
+radii. A powder run with
 <a href="#solver-integrate-a-plane-or-powder-scan"><strong>Output → Integrated</strong></a> already
 gives a single curve. Static curves and momentum planes each export
 as one plot.</p>
 <p>In <a href="#solver-compare-saved-calculations"><strong>Compare</strong></a>, <strong>Both</strong> (default)
-puts A above B for a single column and A to the left of B for two
-columns. For <strong>Custom</strong> widths, the panels sit side by side at 6.75 in
+places <strong>(a)</strong> and <strong>(b)</strong> next to the plot frames. Swim puts A above B
+for a single column and A to the left of B for two columns.
+For <strong>Custom</strong> widths, the panels sit side by side at 6.75 in
 or wider and stack below that width, regardless of screen size.
 The <strong>Colour bar</strong> option follows the <a href="#solver-compare-saved-calculations">comparison layout</a>.
 Choose <strong>A</strong> or <strong>B</strong> to export one run alone. For the data or a
@@ -8507,8 +8583,7 @@ the search too. It does not enumerate continuous degeneracies or unrelated
 minima. At zero effective field, <strong>Include time reversal</strong> adds distinct
 reversed orders to this viewer only.</p>
 <p>To average over domains, open <strong>Calculation → Measurement → Domains</strong>.
-The same controls apply to all three observables on paths, planes and
-powder scans.</p>
+The same controls apply to every observable on paths, planes and powder scans.</p>
 <table>
 <thead>
 <tr>
@@ -8653,8 +8728,8 @@ must also match. Each open direction counts as one grid point.</li>
 <p>Before reuse, Swim checks that the quadratic Hamiltonian is positive
 and that the residual satisfies the tolerance. If either check fails,
 Swim repeats the iteration. If the browser lacks memory to keep the
-solution, the next quartic run solves again. Linear spin waves and
-static susceptibility do not use the quartic solution.</p>
+solution, the next quartic run solves again. Linear spin waves, static
+susceptibility and the first moment do not use the quartic solution.</p>
 <h3 id="solver-compare-notebook-07">Compare notebook 07</h3>
 <p>Open <strong>Examples → Spin-wave models → K₂IrCl₆</strong> and run the supplied path.
 The <a href="#symmetry-type-iii-order-on-the-fcc-lattice">cubic parent</a> has
@@ -8800,6 +8875,10 @@ already includes the normalized populations.</p>
 <td>Static susceptibility curve or plane</td>
 <td>μB²/meV</td>
 </tr>
+<tr>
+<td>First moment curve or plane, either form</td>
+<td>meV μB²</td>
+</tr>
 </tbody>
 </table>
 <p>For bare spins, replace μB² by spin². The website omits the ionic
@@ -8851,8 +8930,9 @@ free space and choose <strong>Save result</strong> to try again.</p>
 <p>Choose <strong>Results → Compare</strong>. The displayed run stays in A. Choose
 another run with the same geometry type for B. Both runs must be
 static or both inelastic. For inelastic powder runs, compare two
-spectra or two integrated curves. When comparing equal time with
-susceptibility, check the units on each plot.</p>
+spectra or two integrated curves. For static results, compare the two
+forms of the first moment or check the <a href="#solver-units-in-plots-and-exports">units</a>
+when comparing different observables.</p>
 <p>For an inelastic example, compare the linear and quartic paths in
 <a href="#solver-compare-notebook-07">notebook 07</a>. The spectra share a colour scale.
 Paths and powder spectra also share an energy range. Hatching marks

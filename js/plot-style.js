@@ -4,7 +4,8 @@ const PlotStyle=(()=>{
   const close=(a,b)=>Math.abs(a-b)<=1e-11*Math.max(1,Math.abs(a),Math.abs(b));
   function comparison(a,b) {
     const same_units=scale_units(a.plan)===scale_units(b.plan);
-    if (line_result(a.plan)) return {axis:same_units,bar:false};
+    const both_forms=same_units&&a.plan.observable==='first_moment'&&!!a.plan.symmetrized!==!!b.plan.symmetrized;
+    if (line_result(a.plan)) return {axis:same_units,bar:false,both_forms};
     // Matching keys use one set of limits, palette and scale in Results.
     const bar=same_units&&scale_key(a)===scale_key(b);
     if (a.plan.kind!=='plane') return {axis:true,bar};
@@ -14,7 +15,7 @@ const PlotStyle=(()=>{
     // displayed vertical coordinate has the same name and endpoints.
     const bounds=p=>[0,1].map(i=>p.corners.map(q=>q[i])).map(x=>[Math.min(...x),Math.max(...x)]);
     const [[x0,x1],[y0,y1]]=bounds(u),[[s0,s1],[t0,t1]]=bounds(v);
-    return {bar,axis:bar&&u.labels[1]===v.labels[1]&&close(y0,t0)&&close(y1,t1)&&close(x1-x0,s1-s0)};
+    return {bar,both_forms:bar&&both_forms,axis:bar&&u.labels[1]===v.labels[1]&&close(y0,t0)&&close(y1,t1)&&close(x1-x0,s1-s0)};
   }
   // Map one sample to RGB. Interpolation here is only within the palette.
   function colour(rgb,i,stops,value,stride=3) {
@@ -112,8 +113,14 @@ const PlotStyle=(()=>{
       }
     }
     if (options.continuum&&options.onsets) rows(data.onsets,[1.5,2],.4);
-    if (options.linear) rows(data.linear_modes,[],.65);
-    if (options.overlay) rows(data.modes,data.plan.self_consistent?dashed:[],.7);
+    // Reduce the weight only when both sets are present in this panel.
+    const both=options.linear&&options.overlay&&data.linear_modes?.length&&data.modes?.length;
+    if (options.linear) rows(data.linear_modes,[],both ? .44 : .56);
+    if (options.overlay) rows(data.modes,data.plan.self_consistent?dashed:[],both ? .48 : .56);
+  }
+  // A path break has two different samples at the same distance.
+  function cut_side(x,i) {
+    return x[i]===x[i+1]?-1:x[i]===x[i-1]?1:0;
   }
   // The continuum is the envelope of the two-particle energies, including
   // any inner gaps. Close each segment separately, even for adjacent Qs
@@ -187,11 +194,11 @@ const PlotStyle=(()=>{
       ctx.beginPath();
       for(const [x,y] of points) ctx.lineTo(x,y);
       if (!cut) {
-        ctx.lineWidth=weight+.85;ctx.strokeStyle=colour==='#ffffff'?'#0009':'#fffc';ctx.stroke();
+        ctx.lineWidth=weight+.56;ctx.strokeStyle=colour==='#ffffff'?'#0009':'#fffc';ctx.stroke();
       }
       ctx.lineWidth=weight;ctx.strokeStyle=colour;ctx.stroke();
     },cut);
     ctx.restore();
   }
-  return {comparison,colour,spectrum,ink,bands,continuum,canvas};
+  return {comparison,colour,spectrum,ink,bands,cut_side,continuum,canvas};
 })();

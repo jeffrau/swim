@@ -17,16 +17,20 @@ function python_script(m,input,build=globalThis.swim_build) {
   const stat=node?S.is_static(p):is_static(p);
   const integrated=node?S.powder_integral(p):powder_integral(p);
   const chi=p.observable==='susceptibility',component=p.component??'perpendicular';
-  const bragg=!chi&&!!p.include_bragg;
-  const response='calc.'+(chi?'static_susceptibility':'static_structure_factor');
-  const options='moments='+(p.moments===false?'False':'True')+(chi?'':', include_bragg='+(bragg?'True':'False'));
-  const part=!chi&&!bragg?'connected':'total';
-  const ylabel=integrated?'Integrated intensity':(chi?'Susceptibility':'Equal time')+' ('+(p.moments===false?'spin':'moment')+'²'+(chi?'/meV':'')+')';
+  const first=p.observable==='first_moment',equal=p.observable==='equal_time';
+  const bool=b=>b?'True':'False';
+  const response='calc.'+(first?'first_moment':chi?'static_susceptibility':'static_structure_factor');
+  const options='moments='+bool(p.moments!==false)+(first?', symmetrized='+bool(p.symmetrized):
+    equal?', include_bragg='+bool(p.include_bragg):'');
+  const part=equal&&!p.include_bragg?'connected':'total';
+  const unit=p.moments===false?'spin²':'moment²';
+  const ylabel=integrated?'Integrated intensity':
+    first?(p.symmetrized?'Symmetrized first moment':'First moment')+' (meV · '+unit+')':
+    (chi?'Susceptibility':'Equal time')+' ('+unit+(chi?'/meV':'')+')';
   const grid=M.grid_lengths(m,p),vectors=M.momentum_cell(m.cell).vectors.slice(0,m.cell.dimension);
   // JSON quotes are valid Python strings. User labels never become identifiers.
   const py=v=>Array.isArray(v)?'['+v.map(py).join(', ')+']':JSON.stringify(v);
   const rows=a=>'[\n'+a.map(row=>'    '+py(row)+',').join('\n')+'\n]';
-  const bool=b=>b?'True':'False';
   const lines=['# Swim • '+(path?'Momentum path':plane?'Momentum plane':'Powder average'),
     ...python_build(build,stat),
     'import numpy as np','import swim as sw','', 'name = '+py(m.name),
@@ -374,7 +378,8 @@ function python_script(m,input,build=globalThis.swim_build) {
     'for i in reversed(breaks):',
     '    labels[i-1:i+1] = [labels[i-1] + " | " + labels[i]]',
     'ticks = np.delete(ticks, breaks)');
-  const colour=stat&&['xy','xz','yz'].includes(component.slice(-2))?'cmap="RdBu_r"':'cmap="cubehelix_r", vmin=0';
+  const colour=stat&&['xy','xz','yz'].includes(component.slice(-2))?'cmap="RdBu_r"':
+    first?'cmap="cubehelix_r", vmin=min(0, intensity.min())':'cmap="cubehelix_r", vmin=0';
   lines.push('','if __name__ == "__main__":','    import matplotlib.pyplot as plt','',
     '    fig, ax = plt.subplots(layout="constrained")',
     ...(stat&&split?['    for n in np.unique(segment):',
