@@ -1850,10 +1850,12 @@ earlier run. Try the [13 × 13 K₂IrCl₆ plane](#momentum-planes-on-the-websit
 | Single Z domain | 169 | 72 | 16 |
 | Domain average, equal populations | 169 | 116 | 23 |
 
-Choose **Off** (`"symmetry_reuse": false` in a saved plan) for a direct
-check, especially near a [soft mode](#soft-modes-and-numerical-precision)
-where small rounding differences can affect the gap.
+Choose **Off** (`"symmetry_reuse": false` in a saved plan) to check
+small intensity differences near a [soft mode](#soft-modes-and-numerical-precision).
 Swim still groups periodic copies, giving 72 or 116 direct solves here.
+
+On a path, Swim reads the [harmonic and dressed band energies](#bands-and-the-two-magnon-continuum)
+at each requested momentum, even when it reuses a symmetry-related response.
 Both settings keep every pixel, every powder direction and both
 endpoints of a [path break](#edit-a-momentum-path). Each sample keeps
 its full Q for the neutron projection and its own basis phases under
