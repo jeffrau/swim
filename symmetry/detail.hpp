@@ -51,5 +51,11 @@ matrix chemical_lattice(const hamiltonian &,const matrix &,double);
 orbit detect_axial(const hamiltonian &,const matrix &,double);
 bool preserves_cluster(const hamiltonian &,const matrix &,double);
 std::vector<int> declared_operations(const hamiltonian &,double);
+// The web editor can ask for structured choices without parsing diagnostics.
+struct doublet_ambiguity : error {
+  std::map<int,std::vector<std::string>> choices;
+  using error::error;
+};
+std::vector<member> input_order(const recovered_cell &,const supercell_data &);
 std::vector<operation> supercell_operations(const crystal &,const matrix &,const std::vector<vector> &);
 }

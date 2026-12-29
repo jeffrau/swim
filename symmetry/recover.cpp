@@ -490,6 +490,7 @@ struct assignments {
     // A key belongs in the error only if it occurs in a complete solution.
     // This also avoids materializing an exponential list for uncoupled sites.
     std::ostringstream ambiguity,retry;
+    std::map<int,std::vector<std::string>> choices;
     int count=0;
     for(int i=0;i<int(seeds.size());++i) {
       std::vector<std::string> possible;
@@ -505,6 +506,7 @@ struct assignments {
       std::iter_swap(order.begin(),at);
       if(possible.size()>1) {
         ++count;
+        choices.emplace(first[i],possible);
         ambiguity<<"\n  "<<describe(i);
         for(auto &label:possible) ambiguity<<"  "<<label;
       }
@@ -514,10 +516,13 @@ struct assignments {
       else retry<<std::quoted(answer.orbits[i].doublet);
     }
     if(count>1) ambiguity<<"\nBonds can restrict which choices work together.";
-    if(count)
-      throw error("doublets","Ambiguous doublets. Compatible choices by orbit"+ambiguity.str()+
+    if(count) {
+      doublet_ambiguity problem("doublets","Ambiguous doublets. Compatible choices by orbit"+ambiguity.str()+
                   "\nSpecify doublets by input site and retry. One compatible assignment is doublets={"+
                   retry.str()+"}.");
+      problem.choices=std::move(choices);
+      throw problem;
+    }
     return answer;
   }
 };
@@ -554,10 +559,9 @@ void recovered_cell::append(const crystal &updated) {
   parent=updated;
 }
 
-std::vector<bond> recovered_cell::expand(const std::vector<bond> &links) const {
+std::vector<member> detail::input_order(const recovered_cell &cell,const supercell_data &layout) {
+  const auto &[parent,transform,sites,primitive]=cell;
   const int d=parent.dimension;
-  // Match the generic integer supercell output to the original sites.
-  auto layout=supercell(d,parent.vectors,primitive.positions,links,{},transform,int(sites.size()));
   const matrix inverse=transform.transpose().cast<double>().inverse();
   const int n=int(primitive.positions.size());
   std::vector<member> images;
@@ -573,6 +577,14 @@ std::vector<bond> recovered_cell::expand(const std::vector<bond> &links) const {
     }
     if(j==int(sites.size())) throw error("sites","Incomplete input site mapping");
   }
+  return images;
+}
+
+std::vector<bond> recovered_cell::expand(const std::vector<bond> &links) const {
+  const int d=parent.dimension;
+  // Match the generic integer supercell output to the original sites.
+  auto layout=supercell(d,parent.vectors,primitive.positions,links,{},transform,int(sites.size()));
+  const auto images=detail::input_order(*this,layout);
   for(auto &b:layout.links) {
     auto &a=images[b.a],&z=images[b.b];
     b={a.site,z.site,b.shift+z.shift-a.shift};

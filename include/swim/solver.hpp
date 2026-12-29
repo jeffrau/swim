@@ -41,6 +41,9 @@ struct settings {
   string quartic_sum = "auto";    // auto selects FFT for dipoles, direct keeps the reference
   string statistics = "quantum"; // classical uses equipartition at positive k_B T
   string broadening = "legacy";  // window projects onto positive energies before broadening at T=0
+#ifdef SWIM_STUDIO
+  void (*iteration)(int, double) = nullptr;
+#endif
   bool refine_green = false;     // repeat sensitive cubic sums in host extended precision
 };
 
@@ -196,6 +199,10 @@ public:
   solver(const solver &) = delete;
   solver &operator=(const solver &) = delete;
 
+#ifdef SWIM_STUDIO
+  // Internal access to the prepared grid for projected poles and band overlays.
+  spin_waves &prepared_modes();
+#endif
   static const char *backend();
   const vector<vec3> &sites() const;
   matd order() const;

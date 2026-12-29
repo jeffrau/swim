@@ -181,6 +181,9 @@ struct solver::state {
                             anomalous[k].cwiseAbs().maxCoeff()});
       }
       history.residuals.push_back(residual);
+#ifdef SWIM_STUDIO
+      if (options.iteration) options.iteration(step+1, residual);
+#endif
       if (residual <= options.mf_tol) {
         // Keep the modes, covariance and Hamiltonian from this same solve.
         trial->dressed = true;
@@ -209,6 +212,13 @@ solver::solver(const heisenberg_model &model, const vector<vec3> &order, setting
 }
 
 solver::~solver() = default;
+
+#ifdef SWIM_STUDIO
+spin_waves &solver::prepared_modes() {
+  if (!data->grid_ready) throw std::logic_error("Prepare the grid first.");
+  return data->sw;
+}
+#endif
 
 const char *solver::backend() {
 #if defined(__EMSCRIPTEN__)

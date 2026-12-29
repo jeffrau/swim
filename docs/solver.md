@@ -1232,9 +1232,37 @@ This sets one spin length for the whole model, including sites generated
 by symmetry. **Spin direction** changes the selected site's unit vector.
 
 When **Doublet** is available, it applies to the selected orbit. Changing
-it projects the g tensor and reference exchanges onto the allowed
-components and leaves the shared spin length unchanged.
+it projects the g tensor, single-ion anisotropy and reference exchanges
+onto the allowed components and leaves the shared spin length unchanged.
 **Find minimum** and **Domains** are under **Model → Magnetic order**.
+
+### Set single-ion anisotropy
+
+Select a site under **Model → Sites** and choose **Single-ion anisotropy
+→ Add**. Enter the symmetric matrix K in Sᵢᵀ K Sᵢ, in meV. **Spin**
+shows the solver spin axes. **Local** shows the same tensor in the
+site's **Local axes**. Switching views leaves the interaction unchanged.
+
+- In **Unconstrained** mode you edit six entries on one site. For
+  example, editing Kxy also sets Kyx.
+- In **Symmetry** mode you edit the independent entries allowed by
+  site symmetry. Shaded entries follow automatically. The edit applies
+  to the entire Wyckoff orbit and every magnetic copy. See the
+  [four local easy axes on 16d](symmetry.md#single-ion-anisotropy).
+
+To reproduce the [spin-3/2 example](python.md#single-ion-anisotropy),
+open **Examples → Starting lattices → Chain ferromagnet**.
+
+1. Under **Exchanges**, remove J1 to leave independent ions.
+2. In **Sites**, set **Spin S** to `3/2`. Keep the spin along +z and set
+   **Field** to (0, 0, 1.6) meV. Add the anisotropy in **Spin** axes
+   and set only Kzz to −0.18 meV.
+3. Run the inelastic path at zero temperature with pinning off.
+   **Linear** gives a flat band at 2.14 meV. **Nonlinear** with
+   **Self-consistency → Off** shifts the peak to 1.96 meV.
+
+For a quantum spin-½ doublet, omit this interaction. A symmetric K
+contributes only a constant.
 
 ### Choose an observable
 
@@ -1243,7 +1271,7 @@ grid and scan to compare different quantities.
 
 | Observable | What the result shows |
 | --- | --- |
-| **Inelastic spectrum** (default) | Connected scattering as a function of energy on a path or powder scan, or integrated over an energy window on a plane. |
+| **Inelastic spectrum** (default) | Energy-resolved scattering on a path, an energy integral on a plane, or either output for powder. All three give connected scattering. |
 | **Equal-time structure factor** | Connected fluctuations summed over all energy transfers, including zero. Choose **Bragg peaks → Include** to add the product of the ordered moments. |
 | **Static susceptibility** | Equilibrium response to a weak field at fixed temperature, in squared moments per meV with the default operators. This includes the variance of conserved components and excludes Bragg peaks. |
 
@@ -1258,7 +1286,8 @@ modes. A gap opened by quartic iteration cannot stabilize that calculation.
 
 To integrate the connected spectrum only within an
 [energy window around zero](python.md#elastic-scattering-and-static-observables),
-choose **Inelastic spectrum** on a plane.
+choose **Inelastic spectrum** and use a plane or
+[integrated powder scan](#integrate-a-plane-or-powder-scan).
 
 Under **Operators**, keep **Moments** for laboratory measurements.
 **Spins** uses the input spin axes before applying the site moment
@@ -1292,6 +1321,44 @@ values. The CSV includes **TT**, **LL** and **TL**, plus separate
 connected and Bragg columns when Bragg peaks are included.
 See [matching a static result in Python](python.md#match-a-static-website-result).
 
+### Integrate a plane or powder scan
+
+Under **Calculation → Measurement**, choose **Inelastic spectrum**.
+A **Plane** always gives a map integrated over the selected energy
+window. For **Powder**, choose **Output** based on what you want to keep.
+
+| Output | Result | How to change the window |
+| --- | --- | --- |
+| **Spectrum** (default) | Energy versus momentum magnitude | Select **Window integral** below the map and crop the energy range. The full spectrum stays available. |
+| **Integrated** | One intensity per momentum magnitude | Set **Integration window** before running. Run again to change it. |
+
+For example, set **From** to 0.1 meV, **To** to 0.4 meV and **Points**
+to 30. Swim sums the densities sampled at 0.10, 0.11, …, 0.39 meV
+and multiplies by 0.01 meV. The interval includes the lower edge and
+excludes the upper edge.
+The integral uses the sampled spectrum and the chosen broadening δ.
+Increase **Points** at fixed limits to check convergence.
+
+A cropped spectrum keeps its original samples. A bin that straddles a
+window edge contributes only its overlap width times its density.
+Running a new window sets a new energy grid. To compare the two outputs
+directly, use identical limits, point count and broadening, then take
+the full window in **Spectrum**.
+
+In nonlinear calculations, including quartic iteration, Swim calls
+[`solver.bands`](#frequency-samples-and-energy-bands) once per distinct
+grid node. Linear calculations sum the sampled pole contributions.
+For neutron intensity, both apply the projection at each requested
+momentum before averaging over powder directions. Static observables
+have no energy window.
+
+For integrated powder, **Results → Export → Curve CSV** writes
+`Q_A^-1,lo_meV,hi_meV,total,TT,LL,TL`. At positive temperature,
+`kBT_meV` follows `hi_meV`. **Spectrum CSV** keeps the energy-resolved
+values even when the lower plot shows a window integral. The
+[Python export](python.md#python-scripts-from-the-website) also follows
+the output chosen before the run.
+
 ### Momentum planes on the website
 
 A new plane starts in Cartesian XY through Q = 0. Both axes run from
@@ -1308,7 +1375,8 @@ indices with the largest projected area. Hover over a pixel for its full Q.
 The run header shows the calculation settings. **Site averages** and
 **Plane coordinates** appear below the map on narrow screens.
 **Export → Plane CSV** writes all three components in the current view,
-either Qx, Qy, Qz in Å⁻¹ or h, k, l. The
+either Qx, Qy, Qz in Å⁻¹ or h, k, l. For an inelastic plane,
+`lo_meV` and `hi_meV` give the integration limits. The
 [Python script](python.md#python-scripts-from-the-website) keeps the
 original sampling order.
 
@@ -1346,7 +1414,8 @@ Open **Lattice → Supercell** to preview the cell and initial spins.
   cell. For example, (½, 0) and (0, ⅓) give six copies. The editor copies
   the original order. Set the desired directions in **Sites**.
 
-**Apply supercell** remaps bonds and copies the frames and fields.
+**Apply supercell** remaps bonds and copies the frames, fields and
+single-ion tensors.
 In **Symmetry** mode the **Parent cell** retains the space or layer
 group, Wyckoff positions and independent exchanges. Edit a coefficient
 once to update all its images. **Magnetic cell** shows the enlarged
@@ -1457,11 +1526,13 @@ equations. K₂IrCl₆ starts with **Quartic** enabled and a 0.1 meV initial shi
 
 The website checks each active bond for three-boson terms in both
 directions. For spins nᵢ and nⱼ it requires Jᵢⱼ nⱼ parallel to nᵢ and
-Jᵢⱼᵀ nᵢ parallel to nⱼ, allowing a zero vector. A stationary order can
-still fail this check because torques from different bonds can cancel.
+Jᵢⱼᵀ nᵢ parallel to nⱼ, allowing a zero vector. For
+[single-ion anisotropy](#set-single-ion-anisotropy), Kᵢ nᵢ must also
+be parallel to nᵢ or zero. A stationary order can still fail this check
+because torques from different interactions can cancel.
 Open **Solver settings → Self-consistency (H₃ ≠ 0)** to find the first
-conflicting bond. If an edit invalidates an active quartic calculation,
-the switch shows the conflict. Choose **Off** to resume ordinary nonlinear
+conflicting site or bond. If an edit invalidates an active quartic
+calculation, the switch shows the conflict. Choose **Off** to resume ordinary nonlinear
 calculations. The [Python and C++
 iteration](#quartic-self-consistency) allows cubic terms in the model
 and omits them from the calculation.
@@ -1541,17 +1612,35 @@ the interactions while each spin direction remains independent.
 The draft and project JSON remember the original group. Swim checks
 your edits against it when you switch back. If the fit fails, your edits
 stay intact. Correct the edit, use **Undo** or, for generic spins, try
-**Find another group**. The website editor keeps the specified doublets.
-To test possible assignments from tensors, use the
-[doublet search](python.md#doublet-search) in Python.
+**Find another group**. Restoring the group keeps its declared doublets.
 
-For a cell built by hand, **Symmetry** searches standard settings from
-Moyo. Each candidate must reproduce the lattice, sites, explicit site
-axes, magnetic response and every directed exchange, including the
-transpose on reversed bonds. The search uses the supplied basis and
-tries a limited set of origins, so it may find a subgroup.
-For a search over primitive bases and origins use
-[`sw.symmetry.recover` in Python](symmetry.md#recover-the-cubic-parent).
+When there is no remembered group, **Lattice → Symmetry** looks for
+chemical translations inside the magnetic cell. It tries different
+primitive bases and origins. For example, Swim can recover the
+[one-site cubic parent of K₂IrCl₆](symmetry.md#recover-the-cubic-parent)
+while keeping all four magnetic sites, their indices, spin directions
+and fields. The exchange controls then refer to the parent.
+
+Swim checks the rebuilt positions, local axes, moment tensors and
+directed exchanges, including transposes on reversed bonds. If the
+parent cannot reproduce an explicit axis, a zero bond or a particular
+site image, Swim also tries subgroups in the supplied basis. If no
+group fits, the draft stays unchanged.
+
+### Find doublets on the website
+
+To test which doublets fit an existing layer or crystal, choose
+**Lattice → Unconstrained → Find doublets**. Swim checks the moment
+tensors and exchanges in the specified axes. A unique fit restores
+the symmetry controls. If several assignments fit, choose a key for
+each listed site and click **Apply**. Each site represents a whole
+orbit. Swim checks the choices together because exchange can couple
+the orbits. **Cancel** leaves the unconstrained model as it was.
+
+For example, the ytterbium titanate preset gives `G4g`. In K₂IrCl₆
+both `G6g` and `G7g` fit the tensors. Deciding between them requires
+additional information about the ion. See the
+[Python search options](python.md#doublet-search).
 
 ### Units in plots and exports
 
@@ -1565,7 +1654,7 @@ With moment maps in μB and energy in meV, use these units.
 | Result | Units per magnetic cell |
 | --- | --- |
 | Inelastic path or powder spectrum | μB²/meV |
-| Inelastic plane or integrated energy cut | μB² |
+| Inelastic plane, integrated powder curve or window integral | μB² |
 | Equal-time curve or plane | μB² |
 | Static susceptibility curve or plane | μB²/meV |
 
@@ -1583,6 +1672,13 @@ An offline preview with an embedded project keeps its own draft and last
 viewed result. On first opening it, **Results** stays empty until you
 run the project or select a saved calculation from **History**.
 
+The number under **Swim** is the package version currently loaded in
+the browser. Hover over it to see the source revision when available.
+Each new run records these details and the SHA-256 hashes of the four
+worker bundles. Search **History** by version or revision to find runs
+from a particular build. Reopening a result preserves its original
+record. Runs saved without build information remain unversioned.
+
 Each entry shows an estimate of the saved data size, including the
 spectra and inputs. Browser storage overhead and compression can change
 the actual disk usage. Runs saved before the linear comparison was
@@ -1597,7 +1693,7 @@ added need a new calculation to include those bands.
   or **Plane CSV**.
 - To repeat the calculation in Python, choose **Export → Python script
   (.py)**. **Save → Python script (.py)** uses the current draft. See
-  [how to plot the exported arrays](python.md#python-scripts-from-the-website).
+  [which build the script records](python.md#python-scripts-from-the-website).
 
 History lives in IndexedDB for this site and browser profile. It does
 not sync across devices. Clearing site data or browser eviction can
@@ -1608,8 +1704,9 @@ free space and choose **Save result** to try again.
 
 Choose **Results → Compare**. The displayed run stays in A. Choose
 another run with the same geometry type for B. Both runs must be
-static or both inelastic. When comparing equal time with susceptibility,
-check the units on each plot.
+static or both inelastic. For inelastic powder runs, compare two
+spectra or two integrated curves. When comparing equal time with
+susceptibility, check the units on each plot.
 
 For an inelastic example, compare the linear and quartic paths in
 [notebook 07](#compare-notebook-07). The spectra share a colour scale.
@@ -1628,9 +1725,11 @@ unchanged.
 
 ## Browser
 
-The JavaScript interface below computes inelastic spectra. The website
-uses a separate worker for [equal-time correlations and static
-susceptibility](#choose-an-observable).
+For inelastic spectra in your own page, load the standalone `swim.js`
+library. The Swim website builds two [calculation workers](#website-calculation-workers)
+from the same CPU solver sources.
+
+### Standalone spectrum worker
 
 Run `make -C web worker -j4` with Emscripten, Eigen, GNU Make and Python 3.
 Set `EIGEN=/path/to/eigen3` on the command line if needed. Load
@@ -1681,12 +1780,35 @@ the model, grid or frequency settings.
   take its imaginary part, sum over a and b and contract with the
   identity or I − q̂q̂ᵀ.
 
+### Website calculation workers
+
+In the development repository, run `make -C web/studio workers -j4`
+to rebuild both workers from the current checkout. They link the same
+compiled C++ solver objects. Each worker prepares its own model and
+has its own WebAssembly memory.
+
+| File in `web/studio` | Calculation |
+| --- | --- |
+| `spin-waves.js` | Inelastic spectra, including quartic iteration and comparison bands |
+| `swim-static.js` | [Equal-time structure factor and static susceptibility](#choose-an-observable) |
+
+For the full editor, run `make -C web/studio -j4`. This also builds the
+symmetry and minimization modules and the offline reference. In addition
+to the standalone dependencies, install the nlohmann JSON headers and
+the Python packages `markdown-it-py`, `beautifulsoup4` and `Pygments`.
+Reload the page after rebuilding.
+
+After rebuilding an individual worker, run `make -C web/studio bundle`
+to refresh `build-info.js` before using the editor. This file records
+the version from `pyproject.toml`, the Git revision when available and
+the SHA-256 hash of each of the four bundles. A `-dirty` suffix means
+the checkout had edits to tracked files at build time. Builds from a
+source archive can still identify the worker files by their hashes.
+
 ### Quartic settings in the website worker
 
-The website bundles a separate worker in `spin-waves.js`.
-Load that bundle for this example. The standalone `swim.js` build
-above has a different set of options. For an ordinary calculation
-omit `self_consistent`. Quartic iteration requires `custom` model text,
+Load the website's `spin-waves.js` for this example. For an ordinary
+calculation omit `self_consistent`. Quartic iteration requires `custom` model text,
 `linear: false` (the default) and the [bond check](#quartic-iteration-on-the-website).
 
 This module script runs a ferromagnetic chain with unit exchange in a
@@ -1782,14 +1904,21 @@ are zero-based, positions are Cartesian, and bond offsets are cell indices.
 3. For each site write the position (3), frame including g (9), field in
    energy units (3) and unit order vector in spin coordinates (3).
 4. For every directed exchange write the two site numbers, offset (3)
-   and exchange matrix (9). Include the reverse with the transposed matrix.
+   and exchange matrix (9). For distinct spins include the reverse
+   with the transposed matrix. For Sᵢᵀ K Sᵢ write **one** entry with
+   both indices equal to i, zero offset and matrix 2K.
 
-The bridge checks stationary order for this input. The browser accepts 1–8
-sites, up to 4096 directed exchanges, up to 1 MiB of model text and 2–2048
-frequencies. It caps L at 256. For n sites and N = Lᵈ cells it additionally
+The bridge checks stationary order for this input. The standalone
+`swim.js` worker accepts 1–8 sites, up to 4096 directed exchanges,
+up to 1 MiB of model text and 2–2048 frequencies. It caps L at 256.
+For n sites and N = Lᵈ cells it additionally
 requires N n² ≤ 262144 and N n⁴ ≤ 2000000 to limit the tables and residues
-within a 1 GiB wasm32 heap. Actual memory use depends on the spectrum and
-the browser. These guards apply only to the browser interface.
+within a 1 GiB wasm32 heap.
+
+The website's spectrum worker checks the sizes of the grid tables and
+response arrays against its heap limit. The website builds allow up to
+4 GiB per calculation worker. Actual capacity depends on the browser,
+available memory and the number of simultaneous workers.
 
 The spectrum worker uses the serial double-precision CPU solver with
 fixed order and omits Ewald dipoles. To relax the order first, use

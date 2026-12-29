@@ -388,6 +388,15 @@ stores one directed term 2K per site to account for the overall ½.
 Use `spin=1.5` on the calculation for a spin-3/2 ion. For the spin-½
 doublet used earlier, a symmetric K contributes only a constant.
 
+To make the same edit in the [website editor](solver.md#set-single-ion-anisotropy),
+select any site of this ordinary-spin orbit, choose **Single-ion
+anisotropy → Add → Local** and set Kzz to −0.12 meV. Leave Kxx at
+zero. In **Spin** view the easy axes point along four different
+⟨111⟩ directions. The [exported script](python.md#python-scripts-from-the-website)
+uses one `crystal.add_single_ion` call for the orbit. With the default
+axes, its solver coefficients are `J` = `Γxy` = −0.04 meV, equivalent
+to the local Kzz of −0.12 meV.
+
 For `i == j` at zero translation the basis enforces symmetry under
 interchange of the two spin components. Even in space group 1 it has
 only six independent real entries. A nonzero translation can allow all nine.
@@ -1290,8 +1299,50 @@ The browser uses `tolerance=1.e-7` by default for these checks.
 The earlier `domain_orbit` request gives the same result as `detect`.
 Only the browser's fixed-basis `recover` accepts `skip`.
 
+### Restore the input site order
+
+Use `recover_parent` with `layout: true` when you want to expand the
+parent and recover the original site numbers and periodic images.
+For example, take the [four fcc copies](#parent-operations-in-a-magnetic-cell)
+above, reverse their order and translate one site by a magnetic cell.
+Only the lattice and sites are needed for this example.
+
+```javascript
+const sites = magnetic.positions.map(p => ({
+  position: [...p], frame: ir.sites[0].frame
+})).reverse();
+sites[1].position[0] += 1;
+const recovered = request("recover_parent", {
+  dimension: 3, vectors: magnetic.vectors, sites, bonds: [], layout: true
+});
+console.log(recovered.group_number, recovered.layout.length);  // 225 4
+const copies = request("supercell", {
+  dimension: 3, vectors: recovered.vectors, positions: [[0, 0, 0]],
+  transform: recovered.input_transform, max_cells: 4
+});
+const restored = [];
+recovered.layout.forEach(({index, shift}, i) => {
+  restored[index] = copies.positions[i].map((x, k) => x - shift[k]);
+});
+console.log(restored[1], sites[1].position);  // both [1.5, 0.5, 0]
+```
+
+The two maps use different units for `shift`.
+
+| Starting site | Destination site | Units of `shift` |
+| --- | --- | --- |
+| Input site `j` | Parent site `input_sites[j].i` | Primitive parent translations |
+| Generated site `j` | Input site `layout[j].index` | Magnetic cell translations |
+
+`layout` lists all parent sites in each copy before moving to the next
+copy. For a generated bond from `a` to `b`, replace the endpoints with
+`layout[a].index` and `layout[b].index`. Add `layout[b].shift` and
+subtract `layout[a].shift` from the bond shift. Omitting `layout: true`
+leaves the array out of the reply.
+
 ### Search for doublets in the browser
 
+In the editor use [**Find doublets**](solver.md#find-doublets-on-the-website).
 The v1 `recover_parent` and `detect` requests also accept
 `doublets: "auto"` or a map from original site indices to keys.
 Use `null` for an axial spin and an optional boolean `kramers` to
@@ -1302,12 +1353,27 @@ const ising = request("expand_orbits", {
   ...group, orbits: [{letter: "d", doublet: "Eg"}]
 });
 const input = {dimension: 3, vectors: ising.vectors, sites: ising.sites, bonds: []};
+const reply = swim_symmetry.request({
+  version: 1, op: "recover_parent", ...input, doublets: "auto"
+});
+if (!reply.ok && reply.error.choices) {
+  for (const {site, keys} of reply.error.choices)
+    console.log(site, keys);  // 0 ["G4g", "G5g+G6g", "Eg"]
+}
+```
+
+Here all three doublets fit. The raw reply has `ok: false` and
+`error.field` equal to `"doublets"`. Use `error.choices` to present
+one list per ambiguous orbit. Each `site` is a zero-based input index.
+The helper above throws only the message, so use `swim_symmetry.request`
+directly to read these lists. A choice in one orbit can restrict
+another. Retry with the selected keys together.
+
+For this example, knowing that the ion has a non-Kramers doublet
+selects `Eg`. You can supply the key or restrict the search.
+
+```javascript
 const fitIsing = request("recover_parent", {...input, doublets: {0: "Eg"}});
 console.log(fitIsing.orbits[0].doublet);  // Eg
 console.log(request("detect", {...input, kramers: false}).operations.length);  // 48
 ```
-
-Here `doublets: "auto"` alone is ambiguous. The raw response has
-`ok: false` with `error.field` equal to `"doublets"`. Read the
-choices in `error.message` and retry with the site keys. The
-`request` helper above throws the message on failure.

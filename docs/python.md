@@ -509,6 +509,11 @@ If several assignments fit, `ValueError` lists the viable choices by
 orbit and gives one complete assignment. Couplings between orbits can
 constrain their choices jointly. See [how to resolve an ambiguity](symmetry.md#which-doublet-fits).
 
+On the website, [**Find doublets**](solver.md#find-doublets-on-the-website)
+starts the same search as `doublets="auto"`. Selecting a key for a
+representative site corresponds to passing a dictionary such as
+`doublets={0: "Eg"}`.
+
 ### Magnetic supercells
 
 ```text
@@ -690,6 +695,7 @@ E(S − 1) − E(S) = h − (2S − 1) Kzz. The harmonic energy is h − 2S Kzz.
 Normal ordering supplies the remaining Kzz in the nonlinear result.
 Even when `single.diagram_path` reports `"harmonic"`, this static shift
 survives. See the [C++ example and approximation orders](solver.md#single-ion-anisotropy).
+You can also [run this example on the website](solver.md#set-single-ion-anisotropy).
 
 The directed exchange sum has a factor of ½. The call stores **one**
 entry with matrix 2K, equivalent to `model.add_exchange(i, i, [0, 0, 0], 2*K)`.
@@ -1647,6 +1653,22 @@ powder = calc3.run(shells)
 print(powder.intensity().values.shape)  # (4, 70)
 ```
 
+To keep one integrated value per shell, pass `energy_window`. Here the
+bins are 0.1 meV wide. The window includes half of each end bin and
+two full bins. Integrating the saved spectrum gives the same values.
+
+```python
+window = (1.45, 1.75)
+curve = calc3.run(shells, energy_window=window).intensity()
+print(curve.values.shape)  # (4,)
+np.testing.assert_allclose(curve.values, powder.integrate(*window).values)
+```
+
+To reproduce a [website powder scan](solver.md#integrate-a-plane-or-powder-scan),
+use its [Python export](#python-scripts-from-the-website). The website
+samples directions at fixed radii. `sw.powder` averages grid points
+within shells of finite width.
+
 ## Form factors and kinematics
 
 ```text
@@ -2010,9 +2032,10 @@ print(layer.values.shape)  # (5, 5)
 
 **Plots, CSV files and exported Python arrays use the same
 [per-cell normalization](normalization.md#units-and-energy-bins).**
-An inelastic path or powder scan gives density per meV. An inelastic
-plane gives the integral over its energy window. Divide by the window
-width in meV to compare with a mean density.
+An inelastic path or powder **Spectrum** gives density per meV.
+An inelastic plane or [**Integrated** powder scan](solver.md#integrate-a-plane-or-powder-scan)
+gives the integral over its energy window. Divide by the window width
+in meV to compare with a mean density.
 
 On the [Swim website](https://jeffrau.github.io/swim/), choose **Save →
 Python script (.py)** for the current draft. To reproduce a completed
@@ -2020,6 +2043,15 @@ calculation, open it in **Results** and choose **Export → Python script
 (.py)**. This uses the inputs saved with the run, even if you have since
 edited the model. During a [comparison](solver.md#compare-saved-calculations),
 choose A or B in the export menu.
+
+The comments at the top of the script identify the browser build.
+**Save** records the current build. **Results → Export** records the
+build that produced the selected result, even after a website update.
+Look for the package version, source revision when available, and the
+SHA-256 hash of `spin-waves.js` for inelastic calculations or
+`swim-static.js` for equal time and susceptibility. If the saved run
+predates these records, the header says `Solver revision not recorded.`
+Running the script uses your installed Swim library.
 
 The [spin length](solver.md#set-the-spin-length) under **Model → Sites → Spin**
 becomes the `spin` argument of `sw.calculation`. For example, entering
@@ -2052,14 +2084,19 @@ Both colour maps come with Matplotlib. **Plot PNG** preserves your browser
 palette. To change the script's colours, edit `cmap` in `ax.pcolormesh`.
 The colour limits only affect the plot. Negative values remain in `intensity`.
 
-The script calls the selected [observable](solver.md#choose-an-observable).
+On the website, both spectra and [static observables](solver.md#choose-an-observable)
+use a WebAssembly build of the CPU solver.
+When comparing results, use the same Swim revision and allow for
+floating-point rounding.
+
 For a static run, `intensity` contains the selected tensor component,
 summed over TT, LL and TL. For equal time this is the connected response
 by default. **Bragg peaks → Include** adds the Bragg weight. The script
 reproduces **Total** even if you display one **Contribution** in Results.
 
-For a map `intensity` has shape `(len(y), len(x))`. Static paths and
-powder runs give a one-dimensional curve with no `y` array. Use
+For a map `intensity` has shape `(len(y), len(x))`. Integrated powder
+scans, static paths and static powder scans give a one-dimensional
+curve with no `y` array. Use
 `plt.plot(spectrum.x, spectrum.intensity)` for those. To read the existing
 numbers or individual contributions without a new calculation, export CSV.
 
@@ -2067,7 +2104,7 @@ numbers or individual contributions without a new calculation, export CSV.
 | --- | --- | --- |
 | Path | Distance along the path in Å⁻¹ | Energy in meV for inelastic spectra only |
 | Plane | Coordinate along u | Coordinate along v for all observables |
-| Powder | Momentum magnitude in Å⁻¹ | Energy in meV for inelastic spectra only |
+| Powder | Momentum magnitude in Å⁻¹ | Energy in meV only for **Output → Spectrum** |
 
 For a plane, the script stores `origin`, `u` and `v` in Cartesian Å⁻¹.
 The momentum at `intensity[j, i]` is `origin + x[i]*u + y[j]*v`.
@@ -2083,13 +2120,23 @@ or `sw.layer_group`. Each Wyckoff representative has one `crystal.add_orbit`
 call. Each independent bond has one `crystal.add_exchange` call. Edit the
 named `coefficients` to change all symmetry-related bonds together.
 
+For [single-ion anisotropy](#single-ion-anisotropy), a symmetry model
+uses `crystal.add_single_ion(i, coefficients=...)` once per affected
+orbit. An unconstrained model uses `model.add_single_ion(i, K)` at
+each affected site. Both forms use K in the model's spin axes, even
+if you edited it in **Local** view. Each call stores 2K in the
+directed exchange list.
+
 For magnetic supercells, install a Python build with the native symmetry
 extension and [`spin_model.supercell`](#magnetic-supercells). The script
 restores any custom parent site ordering and calls `parent.supercell`
-in the same sequence as the editor. It removes bonds across open edges
-only after the final expansion, then sets the fields and order of the
-individual copies. **Unconstrained** models keep explicit sites and
-exchange matrices.
+in the same sequence as the editor. If the editor
+[recovered a parent](solver.md#edit-a-model-and-restore-symmetry) from
+an explicit magnetic cell, the script also puts the expanded sites
+back in the original order and adjusts bond shifts for translated
+images. It removes bonds across open edges only after the final
+expansion, then sets each site's field and spin direction.
+**Unconstrained** models keep explicit sites and exchange matrices.
 
 For example, the [K₂IrCl₆ script](symmetry.md#type-iii-order-on-the-fcc-lattice)
 builds the cubic parent from space group 225, Wyckoff position 4a and one
@@ -2106,16 +2153,21 @@ For inelastic spectra, the script also matches these sampling choices.
 
 - **Energy sampling.** The browser takes one sample at the lower edge
   of each bin. The script matches it with `calc.nraw = bins` and
-  `omega = calc.edges[:-1]`. A plane integrates over `[lo, hi)`.
+  `omega = calc.edges[:-1]`. For planes and integrated powder,
+  `energy_window=(lo, hi)` sums the sampled density over `[lo, hi)`
+  with the bin widths included. The script sets `lo` and `hi` from
+  **Integration window**.
 - **Paths.** Periodic symmetry supercells use the parent crystal's
   conventional `hkl` coordinates for ordering vectors and waypoints.
   Other paths use primitive coordinates. The script keeps
   one copy of each junction and uses the laboratory x direction for
   neutron projection at zero momentum. Domain averages use the same
   [symmetry checks](#domains) as other paths.
-- **Planes and powder.** The script requests `sw.point` spectra with
-  `keep="sites"` so it can apply the browser's interpolation, phases
-  and projection at each sample. Powder averages use Fibonacci directions.
+- **Planes and powder.** The script calls `calc.run` with `sw.point` and
+  `keep="sites"` at each distinct grid node. It applies the browser's
+  momentum sampling, phases and projection to the site tensors.
+  Powder averages use equally weighted Fibonacci directions at each
+  radius, including the two endpoints of the radial range.
   For a **Grid cells** plane, export again after changing the lattice
   or grid so the cell boundaries are up to date.
 

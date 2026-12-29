@@ -244,6 +244,13 @@ json domains(const json &q,const std::string &kind) {
     result["acute"]=c.frame.acute;
     result["orbits"]=orbits(c.orbits);
     if(parent) {
+      if(q.value("layout",false)) {
+        const auto layout=supercell(c.dimension,parent->primitive.vectors,parent->primitive.positions,
+                                    {},{},parent->transform,int(parent->sites.size()));
+        result["layout"]=list(detail::input_order(*parent,layout),[](const member &m)->json{
+          return {{"index",m.site},{"shift",idx(m.shift)}};
+        });
+      }
       result["input_transform"]=mat(parent->transform.cast<double>());
       result["input_sites"]=list(parent->sites,mapped);
       result["frames"]=list(parent->primitive.frames,mat);
@@ -342,6 +349,12 @@ json request(const json &q) {
 extern "C" EMSCRIPTEN_KEEPALIVE const char *swim_request(const char *text) {
   static std::string output;
   try { output=json{{"ok",true},{"result",request(json::parse(text))}}.dump(); }
+  catch(const detail::doublet_ambiguity &e) {
+    json choices=json::array();
+    for(const auto &[site,keys]:e.choices) choices.push_back({{"site",site},{"keys",keys}});
+    output=json{{"ok",false},{"error",{{"code","invalid_input"},{"field",e.field},{"index",e.item},
+                                       {"message",e.what()},{"choices",choices}}}}.dump();
+  }
   catch(const error &e) {
     output=json{{"ok",false},{"error",{{"code","invalid_input"},{"field",e.field},{"index",e.item},
                                        {"message",e.what()}}}}.dump();

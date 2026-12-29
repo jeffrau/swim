@@ -238,6 +238,14 @@ struct Node {
   int offset;       // first coefficient in the shared array
   bool raw;
   int size() const { return raw ? count : orders; }
+  bool descend(double lo, double hi) const {
+    return std::max(lo - center, center - hi) < 4.01 * radius;
+  }
+};
+
+struct Tile {
+  complex ws[tile];
+  double lo, hi, *dst;
 };
 
 int terms(double distance, double radius) {
@@ -294,6 +302,7 @@ struct CpuSums::Impl {
   vector<double> energies;
   std::unique_ptr<double[]> data;
   size_t capacity = 0;
+  bool streaming = false;
   vector<complex> grid;
   vector<double> values;
   // Per-leaf static sums, reduced in fixed energy order after the parallel
@@ -318,6 +327,8 @@ struct CpuSums::Impl {
   void residues(int index, double *v, double &energy, complex *work) const;
   void leaf(const Node &b, double *scratch, complex *work, double *stat);
   void translate(const Node &parent);
+  void stream(Node &b, int offset, Tile *begin, Tile *end, double *scratch,
+              complex *work);
   void prepare(int q, size_t count, double delta, int channel);
   void visit(const Node &b, double lo, double hi, const complex *ws,
              double *dst) const;
@@ -362,16 +373,16 @@ bool CpuSums::Impl::partition(size_t cut_bytes) {
     if (q <= p)
       pairs.push_back({q, p, mq, sw.ineg(p)});
   }
-  const size_t per_branch = pairs.size() * n * n;
-  const size_t poles = (temperature > 0. && diagrams != diagram_set::density ? 4 : 2) * per_branch;
+  const uint64_t per_branch = uint64_t(pairs.size()) * n * n;
+  const uint64_t poles = (temperature > 0. && diagrams != diagram_set::density ? 4 : 2) * per_branch;
   if (poles > size_t(std::numeric_limits<int>::max()) / 2)
     return false;
   const int total = int(poles);
   branch = int(per_branch);
-  const size_t base_bytes = size_t(sw.nk) * n * leg_stride() * sizeof(double) +
+  const uint64_t base_bytes = uint64_t(sw.nk) * n * leg_stride() * sizeof(double) +
                             pairs.size() * sizeof(Pair) +
                             2 * poles * sizeof(int) +
-                            size_t(threads) * block * stride * sizeof(double);
+                            uint64_t(threads) * block * stride * sizeof(double);
   if (base_bytes > budget)
     return false;
   // A short sweep consumes the unsorted pairs in bounded blocks.
@@ -451,7 +462,9 @@ bool CpuSums::Impl::partition(size_t cut_bytes) {
   leaves = int(nodes.size());
   if (!leaves)
     return false;
+  int levels = 0;
   for (int start = 0, end = leaves; end - start > 1;) {
+    ++levels;
     for (int i = start; i < end; i += fanout) {
       const int last = std::min(end, i + fanout);
       const double lo = nodes[i].center - nodes[i].radius;
@@ -466,10 +479,16 @@ bool CpuSums::Impl::partition(size_t cut_bytes) {
     start = end;
     end = int(nodes.size());
   }
-  const size_t needed = size_t(offset) * stride;
-  const size_t static_size = temperature > 0. && only == all ? size_t(leaves)*stride : 0;
-  const size_t workspace = base_bytes + nodes.size() * sizeof(Node) +
-                           size_t(offset) * sizeof(double) +
+  // Large trees stream one sibling group per level. Static thermal
+  // samples then take the direct sum, without a retained residue tree.
+#ifdef SWIM_STUDIO
+  streaming = uint64_t(offset) * (stride + 1) * sizeof(double) > (32u << 20);
+#endif
+  const int rows = streaming ? orders * (1 + fanout * levels) : offset;
+  const uint64_t needed = uint64_t(rows) * stride;
+  const size_t static_size = !streaming && temperature > 0. && only == all ? size_t(leaves)*stride : 0;
+  const uint64_t workspace = base_bytes + nodes.size() * sizeof(Node) +
+                           uint64_t(rows) * sizeof(double) +
                            (needed + static_size) * sizeof(double) +
                            histogram.size() * sizeof(int);
   if (workspace > budget)
@@ -480,7 +499,7 @@ bool CpuSums::Impl::partition(size_t cut_bytes) {
     data.reset(new double[needed]);
     capacity = needed;
   }
-  energies.resize(offset);
+  energies.resize(rows);
   zero.assign(static_size, 0.);
   permutation.resize(total);
 #pragma omp parallel for num_threads(chunks) if (chunks > 1)
@@ -764,7 +783,14 @@ void CpuSums::Impl::prepare(int q, size_t count, double delta, int channel) {
   const double d = std::abs(delta);
   if (direct || !(d >= 1e-100 && d <= 1e100))
     return;
-  if (leaves && (width == d || (temperature > 0. && width < d)) && (q == k || (only == all && q == mk)) &&
+  // Keep each worker's initial summation order independent of whether
+  // its previous job was -q. Still reuse the tree within a single sweep.
+#ifdef SWIM_STUDIO
+  const bool reverse = channel != all && only == all && q == mk;
+#else
+  const bool reverse = only == all && q == mk;
+#endif
+  if (leaves && (width == d || (temperature > 0. && width < d)) && (q == k || reverse) &&
       (only == all || only == channel))
     return;
   // The innermost SIMD products index a block with signed ints.
@@ -793,6 +819,8 @@ void CpuSums::Impl::prepare(int q, size_t count, double delta, int channel) {
     pack();
     profile.split("cpu.pack");
   }
+  if (streaming)
+    return; // Build and consume coefficients together in evaluate().
 #pragma omp parallel num_threads(threads) if (threads > 1)
   {
     vector<double> scratch(size_t(block) * stride);
@@ -831,7 +859,7 @@ void CpuSums::Impl::visit(const Node &b, double lo, double hi,
                           const complex *ws, double *dst) const {
   const double distance = std::max(lo - b.center, b.center - hi);
   const bool leaf = &b < nodes.data() + leaves;
-  if (!leaf && distance < 4.01 * b.radius) {
+  if (!leaf && b.descend(lo, hi)) {
     for (int i = b.first; i < b.first + b.count; ++i)
       visit(nodes[i], lo, hi, ws, dst);
     return;
@@ -870,8 +898,12 @@ bool CpuSums::Impl::cut(int q, const vector<double> &ws, double delta) {
   if (direct || temperature != 0. || ws.empty() || ws.size() > 12 ||
       size_t(n)*n > size_t(std::numeric_limits<int>::max()) / (16*block))
     return false;
+  // A short cut uses its own reduction. Reusing a tree from the previous
+  // full sweep would make the answer depend on worker assignment.
+#ifndef SWIM_STUDIO
   if (leaves && only == all && (q == k || q == mk) && width == delta)
     return true;
+#endif
   grid.clear();
   zero.clear();
   leaves = 0;
@@ -882,13 +914,13 @@ bool CpuSums::Impl::cut(int q, const vector<double> &ws, double delta) {
   layout();
 
   const int count = int(ws.size()), tiles = (count + tile - 1) / tile;
-  const size_t pitch = size_t(tiles) * 2 * tile * stride;
+  const uint64_t pitch = uint64_t(tiles) * 2 * tile * stride;
   // Keep the reduction independent of the worker count. Larger sums
   // distribute additional blocks among the same partials.
   constexpr int chunk = 8 * block;
-  const size_t capacity = (size_t(32) << 20) / (pitch * sizeof(double));
+  const uint64_t capacity = (uint64_t(32) << 20) / (pitch * sizeof(double));
   if (!capacity) return false;
-  const int chunks = int(std::min(capacity, (2*size_t(sw.nk)*n*n + chunk-1)/chunk));
+  const int chunks = int(std::min(capacity, (2*uint64_t(sw.nk)*n*n + chunk-1)/chunk));
   if (!partition((chunks+1)*pitch*sizeof(double))) return false;
   if (!legs) pack();
   const int total = 2 * branch;
@@ -937,12 +969,36 @@ bool CpuSums::Impl::cut(int q, const vector<double> &ws, double delta) {
   return true;
 }
 
+// Serial Wasm worker. All children are needed for the parent moments, but
+// only nearby frequency tiles need their individual contributions. Preserve
+// the original left-to-right summation order within each tile. Later siblings
+// reuse the slots occupied by a completed child's descendants.
+void CpuSums::Impl::stream(Node &b, int offset, Tile *begin, Tile *end,
+                           double *scratch, complex *work) {
+  b.offset = offset;
+  if (&b < nodes.data() + leaves) {
+    leaf(b, scratch, work, nullptr);
+  } else {
+    auto middle = std::partition(begin, end, [&](const Tile &t) {
+      return b.descend(t.lo, t.hi);
+    });
+    for (int i = 0; i < b.count; ++i)
+      stream(nodes[b.first + i], offset + (i + 1) * orders, begin, middle,
+             scratch, work);
+    translate(b);
+    begin = middle;
+  }
+  for (auto t = begin; t != end; ++t)
+    visit(b, t->lo, t->hi, t->ws, t->dst);
+}
+
 void CpuSums::Impl::evaluate(int count) {
   solver_profile::Timer profile;
   const int tiles = (count + tile - 1) / tile;
   const size_t required = size_t(tiles) * 2 * tile * stride;
   if (values.size() < required)
     values.resize(required);
+  vector<Tile> pending(streaming ? tiles : 0);
 #pragma omp parallel for num_threads(threads) if (threads > 1 && tiles > 1)    \
     schedule(static)
   for (int i = 0; i < tiles; ++i) {
@@ -955,7 +1011,20 @@ void CpuSums::Impl::evaluate(int count) {
     }
     double *dst = values.data() + size_t(i) * 2 * tile * stride;
     std::fill_n(dst, 2 * tile * stride, 0.);
-    visit(nodes.back(), lo, hi, ws, dst);
+    if (streaming) {
+      auto &t = pending[i];
+      std::copy_n(ws, tile, t.ws);
+      t.lo = lo;
+      t.hi = hi;
+      t.dst = dst;
+    } else
+      visit(nodes.back(), lo, hi, ws, dst);
+  }
+  if (streaming) {
+    vector<double> scratch(size_t(block) * stride);
+    vector<complex> work(3 * n);
+    stream(nodes.back(), 0, pending.data(), pending.data() + tiles,
+           scratch.data(), work.data());
   }
   profile.split("cpu.evaluate");
 }
