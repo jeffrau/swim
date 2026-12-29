@@ -1417,19 +1417,18 @@ and is available in **Symmetry** mode.
 | --- | --- | --- |
 | **Primitive** or **Supercell** | h, k, l in the reciprocal basis of the current cell | `"primitive"` |
 | **Conventional** | H, K, L in the parent group's conventional basis | `"hkl"` for a model built from that crystal |
-| **Cartesian** in Å⁻¹ | Laboratory Q components in Å⁻¹ | `"inverse_angstrom"` |
-| **Cartesian** in 2π per model length unit | Laboratory Q components in units of 2π/ℓ, where ℓ is one model unit in Å | Multiply each entry by 2π for `"cartesian"` |
+| **Cartesian** | Laboratory Q components in Å⁻¹ | `"inverse_angstrom"` |
 
 For example, open [K₂IrCl₆](#compare-notebook-07) and find the (010)
 waypoint. Switch from **Conventional** to **Supercell**. The numbers
 change from `[0 1 0]` to `[0 -1 -1/2]`. In **Cartesian** the same point
-is `[0 0.650231… 0]` Å⁻¹, since ℓ = 9.663 Å.
+is `[0 0.650231… 0]` Å⁻¹ for the cubic lattice constant of 9.663 Å.
 
 Swim stores wavevectors in the current cell's reciprocal basis.
 Switching coordinates preserves the physical momenta, grid and exact
 path samples. In **Results**, use **Path coordinates** to change the
-momentum readout and the first three columns of the CSV without
-rerunning the calculation. The path distance stays in Å⁻¹. The
+waypoint labels, linked cut readout and first three columns of the CSV
+without rerunning the calculation. The path distance stays in Å⁻¹. The
 [Python export](python.md#python-scripts-from-the-website) specifies
 its own frame. [Planes](#momentum-planes-on-the-website) have separate
 controls.

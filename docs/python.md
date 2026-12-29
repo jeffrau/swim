@@ -1401,10 +1401,10 @@ Every momentum has three components. Multiply a row vector by
 `(0.5, 0, 0)` in `"hkl"`, `(4, 0, 0)` in `"grid"` and `(π, 0, 0)` in
 `"cartesian"`.
 
-When copying [website waypoints](solver.md#ordering-vectors-and-waypoints)
-to `sw.path`, use `frame="inverse_angstrom"` for Cartesian values in Å⁻¹.
-For values displayed in 2π per model length unit, multiply the entries by
-`2*np.pi` and use `frame="cartesian"`.
+The website's **Cartesian** coordinates always give laboratory Q in Å⁻¹.
+Copy [waypoints](solver.md#ordering-vectors-and-waypoints) directly into
+`sw.path(points, frame="inverse_angstrom")`. Python's `frame="cartesian"`
+uses radians per model length unit.
 
 Individual spectra, `calc.static_structure_factor`,
 `calc.static_susceptibility`, `calc.stability`, quasiparticles and
