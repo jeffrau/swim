@@ -43,6 +43,15 @@ and 04, three in 03, four in 05–07 and one in 08. In 05 and 06 divide
 by four for the weight per rare-earth ion or by two for the weight per
 formula unit. Notebook 07 already makes the per-Ir conversion.
 
+When comparing with the [website presets](../docs/solver.md#set-a-magnetic-field),
+check g separately from the number of spins. Notebooks 01–04 and 07
+use unit moment scales. The corresponding website examples set g = 2,
+so their moment intensities are four times larger at the same
+normalization, projection and solver settings. For 02 and 04 the
+notebook field h is an energy. With h in meV, the website field is
+`h / (2 * 0.05788382)` tesla. This preserves the canting and excitation
+energies. Notebooks 05 and 06 use the material g tensors.
+
 The neutron spectra use the nonlinear solver. Notebook 01 also runs
 `linear=True` for a direct comparison. The dashed harmonic curves in
 02, 04 and 06 and the mode weights in 03 provide a reference for the

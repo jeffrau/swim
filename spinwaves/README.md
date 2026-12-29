@@ -383,7 +383,14 @@ evaluate each distinct momentum directly.
 
 **Geometry.** Specify `a1` for a chain, add `a2` for a layer and `a3` for a 3D cell. Each primitive translation and site position has three Cartesian components. One length unit equals `angstrom_per_unit` Å. Inspect `cell.a1`, `cell.a2` and `cell.a3` directly. Unused axes are `None`. The solver includes perpendicular padding in the reciprocal basis for low-dimensional cells.
 
-**Moments.** Give one 3 × 3 frame per site. Its columns map local spin components into the Cartesian magnetic moment, including the g tensor. Frames default to the identity. Fields are Cartesian vectors in energy units before applying the frame. Convert a laboratory field in tesla to an energy first. The order consists of unit vectors in the local spin basis.
+**Moments.** Give one 3 × 3 frame per site. Its columns map local spin components into the Cartesian magnetic moment, including the g tensor. Frames default to the identity. The order consists of unit vectors in the local spin basis.
+
+**Fields.** For energies in meV, set `fields = 0.05788382 * field_tesla`
+with one laboratory vector per site in a NumPy array. Swim applies
+`model.cell.frames[i].T @ model.fields[i]` once. For a 5 T field
+along z and g = 2 the stored z component is 0.2894191 meV and the
+Zeeman energy is 0.5788382 meV. The [website](../docs/solver.md#set-a-magnetic-field)
+accepts tesla and its Python export includes the conversion.
 
 **Neighbours.** `cell.neighbours()` gives the nearest shell. Pass 2 for the next distinct distance, 3 for the third, and so on. You can also call `sw.neighbours(cell, 2)` as in C++. Both forms accept the spelling `neighbors`. On the square lattice the second shell contains the diagonals.
 

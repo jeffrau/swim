@@ -649,8 +649,8 @@ integer translations or by one or more ordering wavevectors.
 The second starts with an empty cell. When adding sites individually,
 supply an order for every site or assign the full array afterwards.
 
-- `model.fields` contains one Cartesian field per site in energy units
-  before applying the moment frame. The default is zero.
+- `model.fields` contains one [laboratory field](#magnetic-fields) per
+  site in energy units before applying the moment frame. The default is zero.
 - `model.order` contains one **unit vector in local spin coordinates** per
   site. The spin length is a separate calculation setting.
 - Both arrays have shape `(n, 3)` when supplied. Assign the complete array
@@ -670,6 +670,34 @@ components must be zero.
 For the square lattice above, two bonds give four directed terms.
 To check which symmetry constraints fit a cell and its exchanges in the
 browser, see [Edit a model and restore symmetry](solver.md#edit-a-model-and-restore-symmetry).
+
+### Magnetic fields
+
+The [website](solver.md#set-a-magnetic-field) takes magnetic fields in
+tesla. In Python, supply the laboratory vector μB B in the same
+energy units as the exchange. At site `i` the solver uses
+`F.T @ model.fields[i]`, where `F = model.cell.frames[i]` maps the
+spin to a laboratory moment.
+Put the g tensor in the frame. Keep the field in laboratory axes even
+when you use `spin_basis="local"`.
+
+For example, a 5 T field along z gives a 0.5788382 meV gap for an
+isolated spin with isotropic g = 2.
+
+```python
+mu_b = 0.05788382  # meV/T
+field_tesla = np.array([[0., 0., 5.]])
+chain = sw.unit_cell(a1=[1, 0, 0], sites=[[0, 0, 0]], frames=[2 * np.eye(3)])
+polarized = sw.spin_model(chain, fields=mu_b * field_tesla, order=[[0, 0, 1]])
+print(f"{polarized.fields[0, 2]:.7f}")  # 0.2894191 meV
+pole = sw.calculation(polarized, grid=1).harmonic_modes([0, 0, 0])
+np.testing.assert_allclose(pole.energies, [0.5788382])
+```
+
+The project JSON stores the converted field energies. Divide
+`model.fields` by `mu_b` to recover the displayed fields in tesla.
+For an isotropic ion at fixed Zeeman energy h, enter `h / (g * mu_b)`
+in the website's field control.
 
 ## Single-ion anisotropy
 
@@ -2058,6 +2086,12 @@ becomes the `spin` argument of `sw.calculation`. For example, entering
 `5/2` exports `spin=2.5`. The same length applies to every site. The rows
 of `order` give unit directions.
 
+To change the applied field in the exported script, edit `field_tesla`.
+Each row is a laboratory vector in tesla. The script multiplies it by
+`0.05788382` to set [`model.fields` in meV](#magnetic-fields). The **Square
+in a field** preset gives a stored z component of 3.6 meV. Its g = 2
+then gives h = 7.2 meV.
+
 Save the file as `spectrum.py` beside your notebook. With the
 [Python interface](../spinwaves/README.md#installation) installed, run
 `python3 spectrum.py` to calculate and plot the result. Importing the
@@ -2182,8 +2216,8 @@ weight. **Static susceptibility** always uses the connected response.
 Both interfaces default to **Moments**. For **Spins**, pass `moments=False`.
 
 At Q = 0 the website uses +x for **Transverse to Q**.
-This leaves the yy and zz entries. Try the [square ferromagnet](#first-calculation)
-with its 8 × 8 grid, field of 0.5 meV and spin ½.
+This leaves the yy and zz entries. The [first Python example](#first-calculation)
+uses an 8 × 8 grid, h = 0.5 meV, spin ½ and an identity frame.
 
 ```python
 origin = sw.point((0, 0, 0), frame="cartesian", approach=(1, 0, 0))
@@ -2197,6 +2231,15 @@ Including the Bragg peak raises the first value to 16.25. The second
 value sums responses to two perpendicular fields. Choose **zz** for
 the response to a field along z alone, here zero. For **Im xy**, use
 `corr.connected[0, 1].imag`, here +0.25.
+
+To compare with **Starting lattices → Square ferromagnet**, set
+the exchange to −1 meV on all three diagonal entries and use the
+same grid and spin. Keep g = 2 and enter `0.25 / 0.05788382` T
+along z (about 4.319 T). Choose **Spins** for the numbers above.
+With **Moments**, the connected intensity is 1 μB² per cell,
+the total including Bragg is 65 μB² and the transverse susceptibility
+is 4 μB²/meV. The field control uses tesla while the susceptibility
+is still a response to a field in energy units.
 
 Both Python static calls require exact grid points. The exported
 script handles the website's sampling for you.

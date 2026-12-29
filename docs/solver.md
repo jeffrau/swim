@@ -41,6 +41,11 @@ matrix. Add [single-ion anisotropy](#single-ion-anisotropy) once per site.
 `swim::solver` keeps the order fixed. To relax the spin directions in
 Python before calculating spectra, use [`model.minimize`](python.md#minimization).
 
+`model.fields[i]` is a laboratory vector in energy units. For a
+[website field in tesla](#set-a-magnetic-field) and energies in meV,
+store `0.05788382 * B`. The solver applies the transpose of the site
+moment frame once to obtain the field in spin coordinates.
+
 The solver copies the model and builds grid tables as needed. Reuse the instance
 for successive points. Make one call at a time
 on an instance. The returned spectra own their arrays.
@@ -1224,6 +1229,18 @@ and the compass-model gap. For standard command-line spectra, use
 
 ## Swim website
 
+### Start a model
+
+Choose **New** in the header for an empty 2D cell and a fresh
+calculation plan. **Undo** returns to the previous draft. Saved runs
+stay in [**Results → History**](#reopen-a-calculation).
+
+Under **Model → Lattice**, choose 2D or 3D and switch to **Symmetry**
+before adding sites. Swim starts with a group that fits the empty
+lattice. Choose the layer or space group you want. You can also stay
+in **Unconstrained** mode to enter sites and bonds individually.
+For a worked example, see [the K₂IrCl₆ parent](#compare-notebook-07).
+
 ### Set the spin length
 
 Open **Model → Sites → Spin**, directly below the site list. Enter a
@@ -1235,6 +1252,34 @@ When **Doublet** is available, it applies to the selected orbit. Changing
 it projects the g tensor, single-ion anisotropy and reference exchanges
 onto the allowed components and leaves the shared spin length unchanged.
 **Find minimum** and **Domains** are under **Model → Magnetic order**.
+
+### Set a magnetic field
+
+Under **Lattice** or **Sites**, enter **Field** in tesla (T) along
+the laboratory x, y and z axes. **Global** applies the vector to
+every site. **Local** lets you vary the field from site to site.
+Both use the same laboratory axes, even
+when the site's local spin axes are rotated. Returning to **Global**
+copies the selected site's field to all sites.
+
+The saved project stores μB B in meV, with μB = 0.05788382 meV/T.
+The [Python export](python.md#magnetic-fields) makes this conversion
+explicit in `0.05788382 * field_tesla`. For isotropic g the Zeeman
+energy is h = g μB B. For example, **Square in a field** has g = 2.
+Its 62.19355 T field along z gives a stored field of 3.6 meV and
+h = 7.2 meV, 90% of saturation. Use the unrounded value
+`3.6 / 0.05788382` to reproduce the field.
+
+Newly loaded **Starting lattices** and spin-only **Spin-wave models**
+use g = 2, including K₂IrCl₆ and Lu₂V₂O₇. Yb₂Ti₂O₇ and Er₂Ti₂O₇
+use their material g tensors. Sites you add to a blank model start
+with an identity moment frame. Opening a saved project keeps its frames
+and field energies.
+
+At fixed h, replacing an identity frame by g = 2 keeps the spin
+directions and excitation energies unchanged. Each moment contributes
+one factor of g, so the [moment intensity](#units-in-plots-and-exports)
+is four times as large. Spin correlations are unchanged.
 
 ### Set single-ion anisotropy
 
@@ -1254,9 +1299,10 @@ To reproduce the [spin-3/2 example](python.md#single-ion-anisotropy),
 open **Examples → Starting lattices → Chain ferromagnet**.
 
 1. Under **Exchanges**, remove J1 to leave independent ions.
-2. In **Sites**, set **Spin S** to `3/2`. Keep the spin along +z and set
-   **Field** to (0, 0, 1.6) meV. Add the anisotropy in **Spin** axes
-   and set only Kzz to −0.18 meV.
+2. In **Sites**, set **Spin S** to `3/2`. Keep the spin along +z and the
+   preset g = 2. Set the z component of **Field** to `0.8 / 0.05788382` T
+   (about 13.82079 T) for h = 1.6 meV. Add the anisotropy in **Spin**
+   axes and set only Kzz to −0.18 meV.
 3. Run the inelastic path at zero temperature with pinning off.
    **Linear** gives a flat band at 2.14 meV. **Nonlinear** with
    **Self-consistency → Off** shifts the peak to 1.96 meV.
@@ -1415,7 +1461,8 @@ Open **Lattice → Supercell** to preview the cell and initial spins.
   the original order. Set the desired directions in **Sites**.
 
 **Apply supercell** remaps bonds and copies the frames, fields and
-single-ion tensors.
+single-ion tensors. Subscripts distinguish copies of a site. For
+example, two copies of A are labelled A₁ and A₂.
 In **Symmetry** mode the **Parent cell** retains the space or layer
 group, Wyckoff positions and independent exchanges. Edit a coefficient
 once to update all its images. **Magnetic cell** shows the enlarged
@@ -1561,8 +1608,25 @@ bonds. Saved models built in the tetragonal setting keep their original
 sites and exchange parameters. Open a fresh example to edit the cubic
 parent.
 
-The example starts in **Nonlinear** with **Quartic** enabled, pinning off,
-an initial shift of 0.1 meV and mixing of 0.5.
+To build the same magnetic order by hand, start with **New**.
+
+1. Under **Lattice**, choose 3D and **Symmetry**. Select space group
+   225, set a = 1 and the length unit to 9.663 Å. Add the 4a orbit.
+2. Under **Sites**, set **Spin S** to `1/2` and the spin direction to
+   `[0 0 1]`. Under **g tensor**, set gₓₓ to 2. Cubic symmetry fixes
+   the other diagonal entries. The manually added site starts with g = 1.
+3. Under **Exchanges**, use the [nearest-neighbour orbit](symmetry.md#type-iii-order-on-the-fcc-lattice)
+   with J = 0.79, Γxx = 0.10 and Γyz = 0 meV on the reference bond
+   parallel to the first primitive translation.
+4. Under **Lattice → Supercell → Ordering vector**, enter
+   `[1/4 3/4 1/2]` and the Cartesian axis `[0 0 1]`. Choose
+   **Apply supercell**. Rotation about z leaves all four spins along z.
+   In **Sites**, choose **Flip spin** for A₃ and A₄ to obtain +,+,−,−.
+
+These steps build the model. To use the supplied path and calculation
+plan, open the **K₂IrCl₆** preset. It starts in **Nonlinear** with
+**Quartic** enabled, pinning off, an initial shift of 0.1 meV and
+mixing of 0.5.
 At zero temperature on the supplied 12³ grid, look for
 **50 iterations**, a **0.655303 meV** gap in **Dressed bands** at (001)
 and a spin reduction of **0.09224** per site. Check **Linear spin-wave
@@ -1574,7 +1638,9 @@ return to the example settings.
 For an equal-time check in the initial Z domain, change only
 **Observable** to **Equal-time structure factor**. With **Moments**,
 **Transverse to Q** and Bragg peaks excluded, the first of 43 points
-is (001) with a connected weight of **1.727921**.
+is (001) with a connected weight of **6.911683 μB²** per magnetic cell.
+Select **Spins** instead for **1.727921** in spin units. The factor
+of four comes from g = 2.
 
 Return to **Inelastic spectrum**. Under **Calculation → Measurement →
 Domains**, select **Domain average** and run again. The 48 spatial
@@ -1595,10 +1661,11 @@ count each junction once.
 
 The intensities are averaged with the chosen populations. The energies
 remain distinct. For a comparison with the notebook, start with the band
-energies. The website uses 0.07 meV Lorentzian broadening. The notebook
-uses a 0.005 meV Lorentzian width and a Gaussian resolution with
-σ = 0.07 meV, averages over finite momentum windows and includes the
-Ir⁴⁺ form factor.
+energies. The website uses g = 2 and 0.07 meV Lorentzian broadening.
+The notebook uses unit moment frames and reports weight per Ir.
+It uses a 0.005 meV Lorentzian width and a Gaussian resolution with
+σ = 0.07 meV, averages over finite momentum windows and includes
+the Ir⁴⁺ form factor.
 
 ### Edit a model and restore symmetry
 
@@ -1901,8 +1968,9 @@ are zero-based, positions are Cartesian, and bond offsets are cell indices.
 1. Write dimension, length unit, site count and directed exchange count.
 2. Give one Cartesian three-vector per primitive translation. Use x for a
    chain and xy for a layer.
-3. For each site write the position (3), frame including g (9), field in
-   energy units (3) and unit order vector in spin coordinates (3).
+3. For each site write the position (3), frame including g (9), laboratory
+   field in energy units (3) and unit order vector in spin coordinates (3).
+   In meV, use `0.05788382 * B` for a field B in tesla.
 4. For every directed exchange write the two site numbers, offset (3)
    and exchange matrix (9). For distinct spins include the reverse
    with the transposed matrix. For Sᵢᵀ K Sᵢ write **one** entry with

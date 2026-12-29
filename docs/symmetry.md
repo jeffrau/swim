@@ -540,9 +540,9 @@ default nonlinear solver.
 
 `c.unit_cell()` exports just the cell. `c.model(fields=..., order=...)`
 exports a new explicit model with the cell, frames and exchanges.
-Fields are Cartesian vectors in energy units. Orders are unit vectors
-in solver coordinates. Both arrays have shape `(number of sites, 3)`.
-Re-export after editing the crystal.
+Fields are [laboratory vectors in energy units](python.md#magnetic-fields).
+Orders are unit vectors in solver coordinates. Both arrays have shape
+`(number of sites, 3)`. Re-export after editing the crystal.
 
 In the titanate notebooks, `c.model(spin_basis="local")` rotates the generated
 exchanges and moment frames into the local triads. The order can then
@@ -800,15 +800,17 @@ generates the other nearest neighbours.
 
 ```python
 fcc = sw.space_group(225, a=1., angstrom_per_unit=9.663)
-fcc.add_orbit("a")
+fcc.add_orbit("a", g={"gxx": 2.})
 j, k = .74, .15  # meV
 fcc.add_exchange(0, 0, [1, 0, 0], form="cartesian",
                  coefficients={"xx": j+k, "yy": j})
 chemical = fcc.model()
 ```
 
-[Notebook 07](../notebooks/07_k2ircl6.ipynb) supplies the same exchange
-as `tensor=np.diag([j+k, j, j])`.
+The cubic 4a site has one independent g component. Setting `gxx` to 2
+gives 2 on all three diagonal entries, as in the [website example](solver.md#compare-notebook-07).
+[Notebook 07](../notebooks/07_k2ircl6.ipynb) uses unit moment frames
+and supplies the same exchange as `tensor=np.diag([j+k, j, j])`.
 The [website export](python.md#python-scripts-from-the-website) writes this
 same bond as `coefficients={"J": 0.79, "Γxx": 0.1, "Γyz": 0}`. Here `"J"`
 is the trace divided by three, J + K/3. The traceless part adds
@@ -840,6 +842,8 @@ ir = sw.calculation(
 print(len(ir.symmetries()), len(ir.domains()))  # 48 3
 gap = ir.quasiparticles([0, 0, 1]).energies.min()
 print(round(float(gap), 6))  # 0.655303 meV
+weight = ir.static_structure_factor([0, 0, 1], include_bragg=False).intensity()
+print(f"{weight:.6f}")  # 6.911683 μB² per magnetic cell
 ```
 
 This reproduces the [website preset](solver.md#compare-notebook-07)

@@ -10,7 +10,17 @@ result. There is no volume factor.
 
 The table assumes energies in meV and site frames that map spins to
 moments in units of $\mu_B$. Identity frames give spin correlations.
-Swim supplies no extra factor of $g=2$ or $S(S+1)$.
+The solver uses these frames directly, with no extra factor of $g=2$
+or $S(S+1)$.
+
+The website's [spin-only presets](solver.md#set-a-magnetic-field),
+including K₂IrCl₆ and Lu₂V₂O₇, set $g=2$ explicitly. At fixed spin
+Hamiltonian this multiplies the moment intensity by four relative to
+unit frames. It leaves the spin intensity unchanged. This factor is
+independent of the number of spins in the cell. For an applied field
+compare at the same $h=g\mu_B B$, with $\mu_B=0.05788382$ meV/T.
+Er₂Ti₂O₇ and Yb₂Ti₂O₇ have anisotropic moment tensors, so a single
+scale factor does not describe their intensities.
 
 | Output | Units per magnetic cell | How to use it |
 | --- | --- | --- |
