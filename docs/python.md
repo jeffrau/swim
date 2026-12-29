@@ -2158,8 +2158,9 @@ plt.show()
 
 For a static plane showing an off-diagonal component such as **Re xy**,
 the script uses `cmap="RdBu_r"` and omits `vmin=0` so both signs are visible.
-Both colour maps come with Matplotlib. **Plot PNG** preserves your browser
-palette. To change the script's colours, edit `cmap` in `ax.pcolormesh`.
+Both colour maps come with Matplotlib. To keep the browser palette, use
+[**Results → Export → Export plot…**](solver.md#export-a-plot) for a PDF
+or PNG. To change the script's colours, edit `cmap` in `ax.pcolormesh`.
 The colour limits only affect the plot. Negative values remain in `intensity`.
 
 On the website, both spectra and [static observables](solver.md#choose-an-observable)

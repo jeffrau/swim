@@ -1538,11 +1538,43 @@ scale in black. Select **Cubehelix** to reverse the direction. **Batlow**
 and **Batlow (rev.)** give two more choices. All four work offline.
 
 Signed maps such as **TL** and **Re xy** start with **Blue–red**.
-Swim remembers their colour scale separately. **Export → Plot PNG** keeps
-the current colours. The [Python script](python.md#python-scripts-from-the-website)
+Swim remembers their colour scale separately. [PDF and PNG plots](#export-a-plot)
+keep the current colours. The [Python script](python.md#python-scripts-from-the-website)
 uses Matplotlib's `cubehelix_r` for intensity maps and `RdBu_r` for
 off-diagonal static components. Changing the palette leaves the values
 in the CSV and Python arrays unchanged.
+
+### Export a plot
+
+On the [K₂IrCl₆ path](#compare-notebook-07), select (001) in the
+spectrum. Open **Results → Export → Export plot…** and choose the
+spectrum with its energy cut to show the gap in both views.
+
+- **PDF** (default) keeps axes, text and band lines as vectors. The
+  intensity map is a raster image.
+- **PNG** renders the entire figure at **600 dpi** (default) or **300 dpi**.
+  A single-column figure at 600 dpi is 2025 pixels wide.
+
+Choose **APS single column** (3.375 in), **APS two columns** (7 in) or
+**Custom** to enter a width in inches. You can edit the height for any
+width. The preview updates as you change the size, colour bar or
+available overlays. Swim remembers your choices. **Reset** restores
+the defaults.
+
+For an inelastic path or powder spectrum, choose the spectrum, the
+current cut or both. To export a powder integral as the cut, select
+**Window integral** below the map and set the energy range before
+opening the dialog. A powder run with
+[**Output → Integrated**](#integrate-a-plane-or-powder-scan) already
+gives a single curve. Static curves and momentum planes each export
+as one plot.
+
+In [**Compare**](#compare-saved-calculations), **Both** (default)
+puts A above B for a single column and A to the left of B for two
+columns. The figure size determines the arrangement, even on a phone.
+Choose **A** or **B** to export one run alone. For the data or a
+[Python script](python.md#python-scripts-from-the-website), choose
+the corresponding entry directly from **Export**.
 
 ### Magnetic supercells on the website
 
@@ -1931,6 +1963,7 @@ added need a new calculation to include those bands.
   edit either JSON project in Swim.
 - To keep the numerical data as well, export **Spectrum CSV**, **Curve CSV**
   or **Plane CSV**.
+- To save a figure, choose [**Export → Export plot…**](#export-a-plot).
 - To repeat the calculation in Python, choose **Export → Python script
   (.py)**. **Save → Python script (.py)** uses the current draft. See
   [which build the script records](python.md#python-scripts-from-the-website).
@@ -1966,7 +1999,8 @@ on both matching paths. Other routes keep independent cursors. The
 cuts start on the same intensity scale. **Fit cut** adjusts only its
 own panel.
 
-**Export** offers CSV, PNG and Python scripts separately for A and B.
+Use [**Export plot…**](#export-a-plot) for a combined PDF or PNG,
+or choose one run. CSV and Python exports remain separate for A and B.
 **Open** shows either run alone. **Done** returns to A. The draft stays
 unchanged.
 
