@@ -115,6 +115,75 @@ function replay(parent,steps) {
   }
   return m;
 }
+// Retain the last construction, not a second editable Hamiltonian. A
+// symmetry model already carries the full chain of parent transformations.
+// An explicit cell only needs the original topology and wrapped positions.
+function step_of(m) {
+  return m.symmetry?m.symmetry.supercells?.at(-1):m.cell.supercell;
+}
+function record(parent,next,shape,method,axis,basis) {
+  if (!next.symmetry) {
+    next.cell.supercell={
+      ...(shape.q?{q:clone(shape.q)}:{transform:clone(shape.rows)}),
+      parent:{cell:clone(parent.cell),sites:parent.sites.map(({name,position})=>({name,position:clone(position)})),
+        links:parent.groups.map(g=>clone(g.links))}
+    };
+  }
+  const step=step_of(next);
+  step.method=method;
+  if (shape.q) {
+    if (axis) step.axis=clone(axis);
+    if (basis) step.basis=basis;
+  }
+  if (parent.cell.open) step.open=parent.cell.open.slice();
+  return next;
+}
+function previous(m) {
+  const S=typeof module!=='undefined'?require('./symmetry.js'):Symmetry;
+  const step=step_of(m);
+  ensure(step,'No stored supercell construction.');
+  const parent=clone(m);
+  const changed='Independent edits no longer match the original repetition. No changes were applied.';
+  if (m.symmetry) {
+    parent.symmetry.supercells.pop();
+    if (!parent.symmetry.supercells.length) delete parent.symmetry.supercells;
+    parent.sites=[];
+    delete parent.cell.open;
+    S.rebuild(parent);
+    // Recovered cells can interleave sites or choose translated images.
+    parent.sites.forEach((s,i)=>{
+      const original=m.sites[step.layout?.[i].index??i];
+      s.order=clone(original.order);s.field=clone(original.field);
+    });
+  } else {
+    const {cell,sites,links}=step.parent;
+    ensure(sites.length&&m.sites.length%sites.length===0&&links.length===m.groups.length,changed);
+    parent.cell=clone(cell);
+    parent.sites=sites.map(({name,position},i)=>({...parent.sites[i],name,position:clone(position)}));
+    parent.groups.forEach((g,i)=>g.links=clone(links[i]));
+    M.validate(parent);
+  }
+  if (step.open) parent.cell.open=step.open.slice();
+  const shape=geometry(parent,step.q?'vector':'matrix',step.q||step.transform);
+  if (!m.symmetry) {
+    // Explicit sites and bonds can be edited independently. Never silently
+    // collapse inequivalent copies or restore obsolete interaction lists.
+    const original=build(parent,shape);
+    const signature=x=>JSON.stringify([x.cell.vectors,x.sites.map(({order,field,...s})=>s),x.groups]);
+    ensure(signature(original)===signature(m),changed);
+  }
+  return {parent,step,rows:shape.rows};
+}
+function change_plan(before,after,plan,rows) {
+  const boundary=typeof module!=='undefined'?require('./scattering.js').boundary_plan:boundary_plan;
+  const closed=cell=>({dimension:cell.dimension,vectors:cell.vectors});
+  if (rows.every((r,i)=>r.every((x,j)=>x===M.identity[i][j])))
+    return boundary(before.cell,after.cell,plan);
+  // Map the full periodic path first. Open strips and slabs have their
+  // own reduced paths and boundary_plan retains the corresponding bulk path.
+  const bulk=boundary(before.cell,closed(before.cell),plan);
+  return boundary(closed(after.cell),after.cell,remapPlan(bulk,rows,after));
+}
 function remapPlan(plan,rows,copy) {
   const next=clone(plan);
   const q=v=>rows.map(row=>dot(row,v));
@@ -129,6 +198,6 @@ function remapPlan(plan,rows,copy) {
   }
   return next;
 }
-return {geometry,build,replay,remapPlan};
+return {geometry,build,replay,remapPlan,step_of,record,previous,change_plan};
 })();
 if (typeof module!=='undefined') module.exports=Supercell;

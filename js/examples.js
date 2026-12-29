@@ -111,7 +111,7 @@ const Examples=(()=>{
       supercells:[{q:[[.25,.75,.5]]}],order:[up,up,down,down],
       bonds:[[0,0,[1,0,0],[.79,.10,0]]],
       quartic:{mu:.1,mixing:.5,pinning:0},linear_reference:{pinning:1e-9},
-      spin:.5,plan:{path:[['(001)',0,0,1],['(000)',0,0,0],['(010)',0,-1,-.5],['(110)',-1,-1,0],
+      spin:.5,plan:{path_basis:'conventional',path:[['(001)',0,0,1],['(000)',0,0,0],['(010)',0,-1,-.5],['(110)',-1,-1,0],
         ['(000)',0,0,0],['(½½½)',-.5,-.5,.5]],L:12,hi:3.2,nw:320,delta:.07,self_consistent:'quartic',
         plane:{basis:'cartesian',sampling:'cells',origin:[0,0,0],u:[1,0,0],v:[0,1,0],
           min:-iridium_extent,max:iridium_extent,n:75},

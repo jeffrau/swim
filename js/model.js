@@ -3,6 +3,7 @@ const Model = (() => {
 // Vista's arithmetic reader with square roots for lattice coordinates.
 function readNumber(text) {
   const source = String(text).replace(/−/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/')
+    .replace(/pi/gi,'π').replace(/([0-9.)])\s*π/g,'$1*π')
     .replace(/square\s+root(?:\s+of)?|sqrt/gi, '√').replace(/\s+/g, '');
   let at = 0;
   const peek = () => source[at];
@@ -17,6 +18,7 @@ function readNumber(text) {
     return value;
   }
   function factor() {
+    if (peek() === 'π') { at++; return Math.PI; }
     if (peek() === "√") { at++; return Math.sqrt(factor()); }
     if (peek() === '+') { at++; return factor(); }
     if (peek() === '-') { at++; return -factor(); }

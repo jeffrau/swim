@@ -230,7 +230,9 @@ function latticePanel() {
   const dims=switches('dim',[[1,'1D'],[2,'2D'],[3,'3D']],d);
   const mode=d===1?'':switches('constraint',[['free','Unconstrained'],['sym','Symmetry']],model.symmetry?'sym':'free');
   const reset=btn('resetCell',icon('undo')+'Reset','small','title="Restore lattice vectors and length unit. Keep sites and exchanges."');
-  const enlarge=model.sites.length?plus('supercell','Supercell'):'';
+  const enlarge=!model.sites.length?'':Supercell.step_of(model)?
+    '<div class="row supercell-actions">'+btn('editSupercell',icon('edit')+'Edit supercell','small')+
+    plus('supercell','Supercell')+'</div>':plus('supercell','Supercell');
   const exchange=block('Exchanges',groupList(),plus('addGroup','Add exchange'));
   const length='<div class="cell-controls">'+
     '<div class="row">'+field('Length unit','<span class="inline">'+num('units',model.units,'Length unit')+' Å</span>')+
@@ -326,45 +328,114 @@ function orderSection() {
     btn('reverseSite:'+site,icon('flipSpin')+'Flip spin','small')+'</div>'+
     '<div id="direction" title="Enter three components or paste a vector. Press Enter to normalize.">'+axisLabels()+direction+'</div>');
 }
-function supercellRows(d,rows,waves) {
-  const cols=(waves?'hkl':'abc').slice(0,d);
+// Only the view changes. Store every order vector and waypoint in the
+// reciprocal basis of the cell that will be passed to the solver.
+const cartesian_basis=b=>b==='cartesian'||b==='scaled';
+function momentum_headers(frame,symbol) {
+  if (cartesian_basis(frame.basis)) return [...'xyz'].map(k=>symbol+k);
+  return [...(frame.basis==='conventional'?'HKL':'hkl')];
+}
+function momentum_units(m,frame) {
+  if (frame.basis==='cartesian') return reciprocal_unit;
+  if (frame.basis==='scaled') return tex('2\\pi/('+quantity(fmt(m.units))+'\\,\\mathrm{\\char"00C5})');
+  return 'r.l.u.';
+}
+function momentum_switch(action,m,frame) {
+  const items=[['primitive',frame.current]];
+  if (m.symmetry) items.push(['conventional','Conventional']);
+  items.push(['lab','Cartesian']);
+  const cart=cartesian_basis(frame.basis);
+  return '<div class="momentum-switch">'+switches(action,items,cart?'lab':frame.basis)+
+    (cart?'<div class="row"><span>Units</span>'+switches(action,[
+      ['cartesian',reciprocal_unit],['scaled',momentum_units(m,{basis:'scaled'})]],frame.basis)+'</div>':'')+'</div>';
+}
+function edit_momentum(frame,q,values,offset) {
+  const display=frame.show(q);
+  for (const [key,x] of Object.entries(values)) display[Number(key.split('.').pop())-offset]=x;
+  const h=frame.read(display);
+  ensure(Model.triple(h),'Enter finite momentum components.');
+  return h;
+}
+function supercellRows(d,rows,frame) {
+  const waves=!!frame,cols=(waves?momentum_headers(frame,'k'):[...'abc']).slice(0,d);
   const fields=rows.map((row,i)=>{
     const symbol=waves?bold('k')+(rows.length>1?'_{'+(i+1)+'}':''):bold('abc'[i])+"'";
     const path=waves?(i?'draft.extra.'+(i-1):'draft.vector'):'draft.matrix.'+i;
     const label=waves?'Ordering vector '+(i+1):'New '+'abc'[i];
-    const inputs=row.slice(0,d).map((x,j)=>num(path+'.'+j,x,label+' · '+cols[j])).join('');
+    const v=waves?frame.show(row):row;
+    const inputs=v.slice(0,d).map((x,j)=>num(path+'.'+j,x,label+' · '+cols[j])).join('');
     const action=waves?(i?tool('removeWave:'+(i-1),'trash','Remove ordering vector '+(i+1)):
       tool('addWave','plus','Add ordering vector')):'';
     return '<div class="vector">'+tex(symbol)+inputs+action+'</div>';
   }).join('');
   return '<div class="supercell-grid'+(waves?' waves':'')+'" style="--dim:'+d+'">'+axisLabels(cols)+fields+'</div>';
 }
+function open_supercell(editing) {
+  const previous=editing?Supercell.previous(model):null;
+  const step=previous?.step;
+  const matrix=clone(previous?.rows||[[2,0,0],[0,1,0],[0,0,1]]);
+  const diagonal=matrix.every((r,i)=>r.every((x,j)=>i===j?x>0:x===0));
+  const method=step?.q?'vector':diagonal&&step?.method!=='matrix'?'repeat':'matrix';
+  tab='lattice';
+  draft={mode:'supercell',method,previous,matrix,
+    repeat:diagonal?matrix.map((row,i)=>row[i]):[2,1,1],
+    vector:clone(step?.q?.[0]||[.5,0,0]),extra:clone(step?.q?.slice(1)||[]),
+    axis:clone(step?.axis||[0,1,0]),wave_basis:step?.basis||(step?.q&&model.symmetry?'conventional':'primitive'),
+    open:model.cell.open?.slice()||Array(model.cell.dimension).fill(false)};
+  $('panel').scrollTop=0;render();view.fit();
+}
+function finish_supercell(next,rows) {
+  const before=draft.previous;
+  if (before) {
+    const inverse=Model.transpose(Model.reciprocal({vectors:before.rows}));
+    rows=JSON.stringify(rows)===JSON.stringify(before.rows)?Model.identity:Symmetry.product(rows,inverse);
+  }
+  const nextPlan=validatePlan(Supercell.change_plan(model,next,plan,rows),next.cell.dimension);
+  draft=null;site=group=0;
+  replace(next,false,nextPlan);view.fit();
+}
 function supercellPanel() {
+  const previous=draft.previous,base=previous?.parent||model;
   const d=model.cell.dimension,repeat=draft.method==='repeat',waves=draft.method==='vector';
   const options=[['repeat','Repeats'],['vector','Ordering vector']];
   if (d>1) options.push(['matrix','Matrix']);
   const method=switches('cellMethod',options,draft.method);
   const values=waves?[draft.vector,...draft.extra]:draft[draft.method];
   const single=waves&&values.length===1;
-  const controls=(repeat?'':supercellRows(d,waves?values:values.slice(0,d),waves))+edge_controls(draft.open,d,repeat);
+  const frame=waves&&Coordinates.reciprocal(base,draft.wave_basis);
+  const controls=(repeat?'':supercellRows(d,waves?values:values.slice(0,d),frame))+edge_controls(draft.open,d,repeat);
   const hint=repeat?'Copy the existing order along each translation.':
     !waves?'Enter the new translations as integer rows in the current lattice basis.':
-    single?'Enter '+tex(bold('k'))+' in primitive reciprocal units. Fractions work.':
-    'Use the smallest common cell. Spin directions are copied for you to edit.';
+    !single?'Use the smallest common cell. Spin directions are copied for you to edit.':
+    frame.basis==='primitive'?'Enter '+tex(bold('k'))+' in current cell reciprocal units. Fractions work.':
+    frame.current+' '+math_coord(values[0].slice(0,d),'k')+' r.l.u.';
   let description='',preview='';
   draft.preview=null;
   try {
-    const shape=Supercell.geometry(model,draft.method,values);
-    const n=shape.reps.length;
+    const shape=Supercell.geometry(base,draft.method,values);
+    const n=shape.reps.length,seed=single?draft.axis:null;
     draft.rows=shape.rows;
-    draft.preview=Supercell.build(model,shape,single?draft.axis:null);
+    const same=previous&&JSON.stringify(shape.rows)===JSON.stringify(previous.rows)&&
+      (!shape.q&&!previous.step.q||shape.q&&shape.q.length===previous.step.q?.length&&
+        shape.q.every((v,i)=>norm(sub(v,previous.step.q[i]))<=32*Number.EPSILON*Math.max(1,norm(v))));
+    const keep=same&&(!single||!draft.reseed);
+    if (keep) {
+      draft.preview=clone(model);
+      const step=Supercell.step_of(draft.preview);
+      if (waves&&draft.wave_basis!==(step.basis??(model.symmetry?'conventional':'primitive'))) step.basis=draft.wave_basis;
+      if (!waves&&draft.method!==step.method) step.method=draft.method;
+    }
+    else draft.preview=Supercell.record(base,Supercell.build(base,shape,seed),shape,draft.method,seed,frame?.basis);
     if (draft.open.some(Boolean)) draft.preview.cell.open=draft.open.slice();
     else delete draft.preview.cell.open;
     const id=starterId();
-    if (id) draft.preview.name=Model.lattices[id][0]+' supercell';
-    if (single) description=n===2?
+    if (id&&!previous) draft.preview.name=Model.lattices[id][0]+' supercell';
+    if (single&&!keep) description=n===2?
       '<p class="hint">Reverse the spins in the translated cell.</p>':
       '<p class="hint">Rotate spins by '+tex('2\\pi\\,\\mathbf{k}\\cdot\\mathbf{T}')+' about the Cartesian axis below.</p>'+axisLabels()+vector('draft.axis',draft.axis,'u');
+    if (same&&single) description=field('Spin directions',switches('reseed',
+      [['keep','Keep'],['seed','Regenerate']],keep?'keep':'seed'))+description;
+    if (previous&&!keep) description+='<p class="hint">Rebuilds from the first copy’s spins and fields. Replaces the last supercell step.</p>';
     const count=draft.preview.sites.length;
     const vectors=shape.rows.slice(0,d).map((row,i)=>'<span>'+tex(bold('abc'[i])+"' = "+tuple(row))+'</span>').join('');
     const periodic=Model.periodic_axes(draft.preview.cell);
@@ -378,9 +449,9 @@ function supercellPanel() {
     if (single && !norm(draft.axis)) description=axisLabels()+vector('draft.axis',draft.axis,'u');
     preview='<p class="error">'+esc(err.message)+'</p>';
   }
-  return block('Magnetic supercell',method+
+  return block(previous?'Edit supercell':'Magnetic supercell',method+(waves?momentum_switch('wave_basis',base,frame):'')+
     '<p class="hint">'+hint+'</p>'+
-    controls+description)+preview;
+    controls+description,previous?btn('removeSupercell','Remove','small','title="Return to the previous cell using the first copy’s spins and fields"'):'')+preview;
 }
 function linkTitle(l) {
   return esc(model.sites[l.a].name)+' → '+esc(model.sites[l.b].name)+' &nbsp; '+math_coord(l.shift)+
@@ -469,7 +540,7 @@ function modelFooter() {
     '<span class="status">'+(saved?icon('check')+'Saved locally':'In memory')+'</span></div>'+btn('calculate','Plan calculation '+icon('arrow'),'primary');
   const {mode,index,shell,preview}=draft;
   const cancel=mode==='supercell'?'cancelSupercell':mode==='wyckoff'?'cancelOrbit':'cancelGroup';
-  const apply=mode==='supercell'?btn('applySupercell','Apply supercell','primary',preview?'':'disabled'):
+  const apply=mode==='supercell'?btn('applySupercell',draft.previous?'Update supercell':'Apply supercell','primary',preview?'':'disabled'):
     mode==='wyckoff'?btn('commitOrbit','Add position','primary',preview?'':'disabled'):
     mode==='link' && index!=null?btn('applyLink','Apply bond','primary'):
     btn('commitGroup','Add exchange','primary',mode==='shell'&&shell<0?'disabled':'');
@@ -639,6 +710,8 @@ function handleAction(action) {
   if (act==='resetCell') for (const key of ['cell.vectors','symmetry.params','units']) pending.delete(key);
   if (act==='plane_axes') pending.delete('plane.axes');
   if (act==='plane_basis'&&pending.has('plane.axes')) return guard_inputs();
+  if (act==='path_basis'&&[...pending.keys()].some(g=>/^path\.\d+$/.test(g))) return guard_inputs();
+  if (act==='wave_basis'&&[...pending.keys()].some(g=>/^draft\.(vector|extra)/.test(g))) return guard_inputs();
   if (act==='coords'&&pending.has('position')) return guard_inputs();
   if (act==='resetField') pending.delete('sites.'+site+'.field');
   if (act==='resetFrame') pending.delete('sites.'+site+'.frame');
@@ -763,13 +836,14 @@ function handleAction(action) {
     });
     case 'resetField':return edit(m=>Model.set_field(m,site,[0,0,0]));
     case 'resetFrame':return edit(m=>m.sites[site].frame=clone(Model.identity));
-    case 'supercell':
-      tab='lattice';
-      draft={mode:'supercell',method:'repeat',repeat:[2,1,1],vector:[.5,0,0],axis:[0,1,0],
-        extra:[],matrix:[[2,0,0],[0,1,0],[0,0,1]],
-        open:model.cell.open?.slice()||Array(model.cell.dimension).fill(false)};
-      $('panel').scrollTop=0;render();view.fit();return;
+    case 'supercell':return open_supercell(false);
+    case 'editSupercell':return open_supercell(true);
+    case 'removeSupercell':return finish_supercell(draft.previous.parent,Model.identity);
+    case 'reseed':draft.reseed=k==='seed';render();view.fit();return;
     case 'cellMethod':draft.method=k;render();view.fit();return;
+    case 'wave_basis':
+      draft.wave_basis=k==='lab'?(cartesian_basis(draft.wave_basis)?draft.wave_basis:'scaled'):k;
+      return render();
     case 'addWave':
       draft.extra.push([0,0,0]);render();view.fit();
       $('panel').querySelector('[data-set="draft.extra.'+(draft.extra.length-1)+'.0"]').select();return;
@@ -783,13 +857,7 @@ function handleAction(action) {
         pending.delete(key);pending.set(next,entry);
       }
       draft.extra.splice(i,1);render();view.fit();return;
-    case 'applySupercell': {
-      const next=draft.preview,copied=draft.method!=='vector'||draft.extra.length>0;
-      const mapped=Supercell.remapPlan(plan,draft.rows,copied?next:null);
-      const nextPlan=validatePlan(boundary_plan(model.cell,next.cell,mapped));
-      draft=null;site=group=0;
-      replace(next,false,nextPlan);view.fit();return;
-    }
+    case 'applySupercell':return finish_supercell(draft.preview,draft.rows);
     case 'reverseSite':return edit(m=>m.sites[i].order=mul(m.sites[i].order,-1));
     case 'addGroup': {
       ensure(model.sites.length,'Add at least one basis site first.');
@@ -890,6 +958,12 @@ function inputChanged(el,values) {
     if (draft) {Object.assign(draft,update);return render();}
     return edit(m=>Object.assign(m.groups[group],update));
   }
+  if (/^draft\.(vector|extra)\./.test(path)) {
+    const i=path.startsWith('draft.extra.')?Number(path.split('.')[2]):-1;
+    const v=edit_momentum(Coordinates.reciprocal(draft.previous?.parent||model,draft.wave_basis),i<0?draft.vector:draft.extra[i],values,0);
+    if (i<0) draft.vector=v;else draft.extra[i]=v;
+    render();view.fit();return;
+  }
   if (path.startsWith('draft.')) {
     if (path.startsWith('draft.link.')) first=null;
     for (const [key,v] of Object.entries(values)) setValue(draft,key.slice(6),el.tagName==='SELECT'?Number(v):v);
@@ -914,7 +988,9 @@ function inputChanged(el,values) {
 function read_direction(text,el) {
   const ratio=text.trim().replace(/^\[(.*)\]$|^\((.*,.*)\)$/,'$1$2').trim();
   const parts=ratio.includes(',')?ratio.split(','):ratio.split(/\s+/);
-  if (parts.length!==3&&!(el.closest('.supercell-grid')&&parts.length===model.cell.dimension)) return;
+  const row=el.closest('.path-row');
+  if (row && parts.length!==row.querySelectorAll('input.num').length && parts.length!==3) return;
+  if (!row && parts.length!==3&&!(el.closest('.supercell-grid')&&parts.length===model.cell.dimension)) return;
   const v=parts.map(readNumber);
   if (v.every(Number.isFinite)) return v;
 }
@@ -925,6 +1001,7 @@ function input_group(path) {
   if (!path) return;
   if (/^(triad|local_order)\./.test(path)) return path.split('.')[0];
   if (path.startsWith('domains.axis.')) return 'domains.axis';
+  if (/^path\.\d+\.[123]$/.test(path)) return path.slice(0,-2);
   if (/^plane\.(origin|u|v)\./.test(path)) return 'plane.axes';
   if (/^cell\.vectors\./.test(path)) return 'cell.vectors';
   if (/^symmetry\.params\./.test(path)) return 'symmetry.params';
@@ -1021,7 +1098,7 @@ document.addEventListener('focusout',e=>{
   const el=e.target;
   if (!el.matches('input[data-set]')||!el.isConnected) return;
   const group=input_group(el.dataset.set);
-  if (el.closest('.vector,.repeat-grid') && pending.get(group)?.fields[el.dataset.set]) {
+  if (el.matches('.num') && el.closest('.vector,.repeat-grid,.path-row') && pending.get(group)?.fields[el.dataset.set]) {
     const vector=read_direction(el.value,el);
     if (vector) fill_vector(el,vector);
   }
@@ -1030,7 +1107,13 @@ document.addEventListener('focusout',e=>{
 });
 function fill_vector(el,values) {
   if (el.closest('.sym-cell')) return false;
-  const inputs=[...el.closest('.vector,.repeat-grid').querySelectorAll('input[data-set]')];
+  const row=el.closest('.vector,.repeat-grid,.path-row');
+  const inputs=[...row.querySelectorAll('input.num[data-set]')];
+  if (row.matches('.path-row') && values.length===3 && inputs.length<3) {
+    const axes=inputs.map(x=>Number(x.dataset.set.split('.').pop())-1);
+    if (values.some((x,i)=>!axes.includes(i)&&x!==0)) return false;
+    values=axes.map(i=>values[i]);
+  }
   if (el.closest('.supercell-grid')&&values.slice(inputs.length).some(Boolean)) return false;
   if (inputs.some((input,i)=>input.disabled&&values[i]!==0)) return false;
   inputs.forEach((input,i)=>{
@@ -1039,7 +1122,7 @@ function fill_vector(el,values) {
   return true;
 }
 $('panel').addEventListener('paste',e=>{
-  if (!e.target.closest('.vector,.repeat-grid')) return;
+  if (!e.target.matches('.num')||!e.target.closest('.vector,.repeat-grid,.path-row')) return;
   const values=read_direction(e.clipboardData.getData('text'),e.target);
   if (!values||!fill_vector(e.target,values)) return;
   e.preventDefault();

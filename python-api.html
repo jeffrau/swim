@@ -360,6 +360,14 @@ aside.energy-below .energy-jump {display:flex}
 .repeat-grid .katex {text-align:center}
 .supercell-grid :is(.axis-labels,.vector) {grid-template-columns:24px repeat(var(--dim),minmax(0,1fr)) var(--action,0px);gap:6px}
 .supercell-grid.waves {--action:var(--target)}
+.momentum-switch {margin:8px 0}
+.momentum-switch>.switch {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.momentum-switch>.switch button {padding-inline:3px;min-width:0}
+.momentum-switch>.row {margin-top:6px;font-size:14px}
+@media (max-width:400px) {
+  .momentum-switch>.switch {display:flex}
+  .momentum-switch>.switch button {font-size:13px;padding-inline:2px}
+}
 .primitive {display:flex;flex-wrap:wrap;gap:6px 16px}
 .magnetic-step {display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:4px 0 8px;overflow-x:auto}
 .magnetic-step .primitive {gap:3px 14px}
@@ -441,6 +449,10 @@ dialog::backdrop {background:#1d1d1d40}
 .pair {display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .path-row {display:grid;grid-template-columns:1fr repeat(var(--coords,3),1.25fr) var(--target);gap:6px;align-items:center;padding:2px 0}
 .path-row input {width:100%}
+@media(max-width:480px) {
+  .path-row {grid-template-columns:minmax(62px,1.35fr) repeat(var(--coords,3),minmax(0,1fr)) var(--target);gap:4px}
+  #panel .path-row input:first-child {padding-inline:3px}
+}
 .path-row.muted {text-align:center;margin-top:4px}
 #visibility .inline:has(.gestures) {gap:7px;min-width:var(--target)}
 #placement {width:min(95vw,555px)}
@@ -460,7 +472,7 @@ dialog::backdrop {background:#1d1d1d40}
 .cell-controls .field .num,.conventional .field>input.num {width:72px}
 .cell-controls .boundary .inline {gap:8px;margin:0}
 .cell-controls .boundary label {gap:4px}
-.cell-controls>.action {margin-top:8px}
+.cell-controls>.action,.cell-controls>.supercell-actions {margin-top:8px}
 .conventional {display:flex;align-items:center;gap:6px 12px;margin-block:8px;font-size:15px}
 .conventional .field {gap:4px}
 .sym-cell [data-primitive]:not([value="0"]) {color:var(--ink)}
@@ -493,6 +505,7 @@ dialog::backdrop {background:#1d1d1d40}
   .field>select[data-set=channel] {width:auto;flex:1;font-size:15px}
   .cell-controls {display:grid;grid-template-columns:1fr auto;gap:8px}
   .cell-controls>.row {display:contents}
+  .cell-controls>.supercell-actions {display:flex;grid-column:1/-1;margin-top:0}
   .cell-controls>.action {margin-top:0}
   .cell-controls .boundary {grid-row:2;grid-column:1/-1;justify-content:start}
   #solver-settings summary {font-size:15px}
@@ -747,7 +760,15 @@ dialog::backdrop {background:#1d1d1d40}
 
 /* A path uses the whole plot width, with the two linked readouts below. */
 .run-meta {display:flex;flex-wrap:wrap;gap:2px 0;font-size:14px;color:var(--muted)}
-.run-meta>span {white-space:nowrap}
+.run-meta>span {white-space:nowrap;max-width:100%}
+.run-meta>span:has(+span select) {white-space:normal}
+.run-meta>span:has(+span select)::after {display:none}
+.run-meta>span:has(select) {margin-left:0.4em}
+@media(max-width:850px) {
+  .run-meta>span:has(select) {margin-left:0}
+  .run-meta>span:has(+span select) {margin-right:5px}
+}
+.run-meta select {font:inherit;min-height:0;max-width:100%;border:0;background:var(--selected);color:var(--ink);padding:1px 4px}
 .run-meta>span:not(:last-child)::after {content:'·';margin-inline:7px}
 #run-header,#run-info {display:flex;align-items:center;gap:20px;min-width:0}
 #run-header {padding:12px 0 4px;justify-content:space-between}
@@ -1565,6 +1586,10 @@ a whole number of cycles. The basis of that lattice need not be unique.
 Swim checks commensurability at the supplied precision, independently
 of the calculation grid. Use <code>1/3</code> for a third instead of a short
 decimal approximation. An unresolved period raises <code>ValueError</code>.</p>
+<p>In the <a href="#symmetry-type-iii-order-on-the-fcc-lattice">FCC example</a>,
+<code>chemical.supercell(q=[1, 0, .5])</code> uses cubic coordinates. These match
+<strong>Conventional</strong> on the website. Swim passes the equivalent <strong>Primitive</strong>
+values <code>[1/4 3/4 1/2]</code> to the native symmetry library.</p>
 <p><strong>Choose the spin directions.</strong> In <code>neel</code>, a half turn about x takes
 the second spin from +z to −z. With <code>axis=None</code>, the default, each copy
 inherits the parent's order. All four spins in <code>both</code> therefore point
@@ -2456,7 +2481,7 @@ HDF5 recipes preserve <code>self_consistent</code> and the iteration settings.</
 </tr>
 <tr>
 <td><code>"primitive"</code></td>
-<td>Coefficients of the reciprocal primitive vectors, the rows of <code>calc.basis</code>.</td>
+<td>Coefficients in the reciprocal basis of the current cell, the rows of <code>calc.basis</code>. After enlargement these are the supercell coordinates.</td>
 </tr>
 <tr>
 <td><code>"grid"</code></td>
@@ -2476,6 +2501,10 @@ HDF5 recipes preserve <code>self_consistent</code> and the iteration settings.</
 <code>ValueError</code> if the scale is missing. For the example above, X is
 <code>(0.5, 0, 0)</code> in <code>"hkl"</code>, <code>(4, 0, 0)</code> in <code>"grid"</code> and <code>(π, 0, 0)</code> in
 <code>"cartesian"</code>.</p>
+<p>When copying <a href="#solver-ordering-vectors-and-waypoints">website waypoints</a>
+to <code>sw.path</code>, use <code>frame="inverse_angstrom"</code> for Cartesian values in Å⁻¹.
+For values displayed in 2π per model length unit, multiply the entries by
+<code>2*np.pi</code> and use <code>frame="cartesian"</code>.</p>
 <p>Individual spectra, <code>calc.static_structure_factor</code>,
 <code>calc.static_susceptibility</code>, <code>calc.stability</code>, quasiparticles and
 self-energies require grid points.
@@ -3244,10 +3273,11 @@ of each bin. The script matches it with <code>calc.nraw = bins</code> and
 <code>energy_window=(lo, hi)</code> sums the sampled density over <code>[lo, hi)</code>
 with the bin widths included. The script sets <code>lo</code> and <code>hi</code> from
 <strong>Integration window</strong>.</li>
-<li><strong>Paths.</strong> Periodic symmetry supercells use the parent crystal's
-conventional <code>hkl</code> coordinates for ordering vectors and waypoints.
-Other paths use primitive coordinates. The script keeps
-one copy of each junction and uses the laboratory x direction for
+<li><strong>Paths.</strong> The script writes periodic symmetry supercells in the parent
+crystal's conventional <code>hkl</code> coordinates, including ordering vectors
+and waypoints. Other paths use <code>primitive</code> coordinates. Check <code>frame</code>
+in <code>sw.path</code> when comparing the script with a CSV in another basis.
+The script keeps one copy of each junction and uses the laboratory x direction for
 neutron projection at zero momentum. Domain averages use the same
 <a href="#api-domains">symmetry checks</a> as other paths.</li>
 <li><strong>Planes and powder.</strong> The script calls <code>calc.run</code> with <code>sw.point</code> and
@@ -5995,11 +6025,16 @@ same bond as <code>coefficients={"J": 0.79, "Γxx": 0.1, "Γyz": 0}</code>. Here
 is the trace divided by three, J + K/3. The traceless part adds
 (0.10, −0.05, −0.05) meV to the diagonal. Both forms give
 (0.89, 0.74, 0.74) meV on the reference bond.</p>
-<p>The type-III wavevector (1, 0, ½) is in conventional cubic coordinates.
-The phase on a parent translation is its dot product with the Cartesian
-wavevector divided by 2π, in cycles. The four distinct phases give a
-four-site cell.</p>
-<pre><code class="language-python"><span class="n">layout</span> <span class="o">=</span> <span class="n">chemical</span><span class="o">.</span><span class="nf">supercell</span><span class="p">(</span><span class="na">q</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mf">.5</span><span class="p">],</span> <span class="na">full_output</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<p>On the <a href="#solver-ordering-vectors-and-waypoints">website</a>, select
+<strong>Conventional</strong> and enter the type-III wavevector <code>[1 0 1/2]</code>. To check the
+<strong>Primitive</strong> reading, take the phase advance in cycles along each
+FCC translation. Python's <code>chemical.supercell</code> takes the original cubic
+coordinates and performs this conversion internally.</p>
+<pre><code class="language-python"><span class="n">hkl</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="nf">array</span><span class="p">([</span><span class="mf">1.</span><span class="p">,</span> <span class="mf">0.</span><span class="p">,</span> <span class="mf">.5</span><span class="p">])</span>
+<span class="n">q</span> <span class="o">=</span> <span class="n">hkl</span> <span class="o">@</span> <span class="n">chemical</span><span class="o">.</span><span class="n">cell</span><span class="o">.</span><span class="n">hkl_basis</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">chemical</span><span class="o">.</span><span class="n">cell</span><span class="o">.</span><span class="n">vectors</span> <span class="o">@</span> <span class="n">q</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span><span class="o">*</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span><span class="p">))</span>  <span class="c1"># [0.25 0.75 0.5 ]</span>
+
+<span class="n">layout</span> <span class="o">=</span> <span class="n">chemical</span><span class="o">.</span><span class="nf">supercell</span><span class="p">(</span><span class="na">q</span><span class="o">=</span><span class="n">hkl</span><span class="p">,</span> <span class="na">full_output</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">layout</span><span class="o">.</span><span class="n">phases</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">])</span>  <span class="c1"># [0.   0.25 0.5  0.75]</span>
 <span class="n">type_iii</span> <span class="o">=</span> <span class="n">layout</span><span class="o">.</span><span class="n">model</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">type_iii</span><span class="o">.</span><span class="n">exchanges</span><span class="p">))</span>  <span class="c1"># 48 directed exchanges</span>
@@ -6342,9 +6377,10 @@ gives the translation phase in cycles. An explicit transform has no waves.</p>
 <h3 id="symmetry-parent-operations-in-a-magnetic-cell">Parent operations in a magnetic cell</h3>
 <p>Use <code>supercell_operations</code> to find the operations of a declared space or
 layer group that preserve the enlarged translations. For the
-<a href="#symmetry-type-iii-order-on-the-fcc-lattice">K₂IrCl₆ cell</a>, the browser request
-takes (¼, ¾, ½) in primitive coordinates. The equivalent Python call is
-<code>chemical.supercell(q=[1, 0, .5])</code> in cubic coordinates.</p>
+<a href="#symmetry-type-iii-order-on-the-fcc-lattice">K₂IrCl₆ cell</a>, the website converts
+<strong>Conventional</strong> (1, 0, ½) to <strong>Primitive</strong> (¼, ¾, ½) before calling
+<code>supercell</code>. Pass the primitive values directly in a version 1 request.
+The equivalent Python call is <code>chemical.supercell(q=[1, 0, .5])</code>.</p>
 <pre><code class="language-javascript"><span class="kd">const</span><span class="w"> </span><span class="nx">fcc</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="nx">dimension</span><span class="o">:</span><span class="w"> </span><span class="mf">3</span><span class="p">,</span><span class="w"> </span><span class="nx">group_number</span><span class="o">:</span><span class="w"> </span><span class="mf">225</span><span class="p">,</span><span class="w"> </span><span class="nx">params</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nx">a</span><span class="o">:</span><span class="w"> </span><span class="mf">1</span><span class="p">},</span>
 <span class="w">             </span><span class="nx">orbits</span><span class="o">:</span><span class="w"> </span><span class="p">[{</span><span class="nx">letter</span><span class="o">:</span><span class="w"> </span><span class="s2">"a"</span><span class="p">}]};</span>
 <span class="kd">const</span><span class="w"> </span><span class="nx">ir</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"expand_orbits"</span><span class="p">,</span><span class="w"> </span><span class="nx">fcc</span><span class="p">);</span>
@@ -7842,6 +7878,55 @@ have no energy window.</p>
 values even when the lower plot shows a window integral. The
 <a href="#api-python-scripts-from-the-website">Python export</a> also follows
 the output chosen before the run.</p>
+<h3 id="solver-ordering-vectors-and-waypoints">Ordering vectors and waypoints</h3>
+<p>Choose coordinates under <strong>Lattice → Supercell → Ordering vector</strong>
+when setting a magnetic period, or under <strong>Waypoints</strong> when entering a
+path. <strong>Primitive</strong> becomes <strong>Supercell</strong> after enlarging a symmetry
+model. <strong>Conventional</strong> stays tied to the parent space or layer group
+and is available in <strong>Symmetry</strong> mode.</p>
+<table>
+<thead>
+<tr>
+<th>Website coordinates</th>
+<th>What to enter</th>
+<th>Python path <code>frame</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Primitive</strong> or <strong>Supercell</strong></td>
+<td>h, k, l in the reciprocal basis of the current cell</td>
+<td><code>"primitive"</code></td>
+</tr>
+<tr>
+<td><strong>Conventional</strong></td>
+<td>H, K, L in the parent group's conventional basis</td>
+<td><code>"hkl"</code> for a model built from that crystal</td>
+</tr>
+<tr>
+<td><strong>Cartesian</strong> in Å⁻¹</td>
+<td>Laboratory Q components in Å⁻¹</td>
+<td><code>"inverse_angstrom"</code></td>
+</tr>
+<tr>
+<td><strong>Cartesian</strong> in 2π per model length unit</td>
+<td>Laboratory Q components in units of 2π/ℓ, where ℓ is one model unit in Å</td>
+<td>Multiply each entry by 2π for <code>"cartesian"</code></td>
+</tr>
+</tbody>
+</table>
+<p>For example, open <a href="#solver-compare-notebook-07">K₂IrCl₆</a> and find the (010)
+waypoint. Switch from <strong>Conventional</strong> to <strong>Supercell</strong>. The numbers
+change from <code>[0 1 0]</code> to <code>[0 -1 -1/2]</code>. In <strong>Cartesian</strong> the same point
+is <code>[0 0.650231… 0]</code> Å⁻¹, since ℓ = 9.663 Å.</p>
+<p>Swim stores wavevectors in the current cell's reciprocal basis.
+Switching coordinates preserves the physical momenta, grid and exact
+path samples. In <strong>Results</strong>, use <strong>Path coordinates</strong> to change the
+momentum readout and the first three columns of the CSV without
+rerunning the calculation. The path distance stays in Å⁻¹. The
+<a href="#api-python-scripts-from-the-website">Python export</a> specifies
+its own frame. <a href="#solver-momentum-planes-on-the-website">Planes</a> have separate
+controls.</p>
 <h3 id="solver-momentum-planes-on-the-website">Momentum planes on the website</h3>
 <p>A new plane starts in Cartesian XY through Q = 0. Both axes run from
 −2π/ℓ to +2π/ℓ in Å⁻¹, where ℓ is the length of one model unit in Å.
@@ -7880,8 +7965,8 @@ directions along the primitive axes.</li>
 <li><strong>Matrix</strong> in two or three dimensions takes integer rows in the
 current direct basis. The square-lattice rows (1, 1) and (−1, 1)
 give two copies with the original spin directions.</li>
-<li><strong>Ordering vector</strong> takes k in primitive reciprocal units. With one
-vector of period two the editor reverses the entire translated spin.
+<li><strong>Ordering vector</strong> takes k in the <a href="#solver-ordering-vectors-and-waypoints">selected coordinates</a>.
+With one vector of period two the editor reverses the entire translated spin.
 For longer periods it converts the laboratory axis (initially +y)
 to solver spin coordinates and rotates each copy by 2π k·T.
 These directions are starting values for editing or minimization.</li>
@@ -7915,6 +8000,23 @@ apply a supercell first. See the <a href="#guide-find-the-triangular-order">tria
 <a href="#symmetry-parent-operations-in-a-magnetic-cell">parent operations</a>.
 The <a href="#api-python-scripts-from-the-website">Python export</a> uses
 <a href="#api-magnetic-supercells"><code>model.supercell</code></a> to repeat the parent.</p>
+<h3 id="solver-edit-a-supercell">Edit a supercell</h3>
+<p>Open <strong>Model → Lattice → Edit supercell</strong> to see the parent cell and
+settings for the last step. <strong>Update supercell</strong> replaces that step.
+<strong>Remove</strong> returns to the previous cell using the first copy's spins
+and fields. To enlarge the current cell again, choose <strong>+ Supercell</strong>.</p>
+<p>Open <a href="#solver-compare-notebook-07">K₂IrCl₆</a> and choose <strong>Edit supercell</strong>.
+The <strong>Conventional</strong> ordering vector is <code>[1 0 1/2]</code>.
+Leave <strong>Spin directions → Keep</strong> selected to preserve the four edited
+spins (+,+,−,−) and their local fields. To try a two-site cell, enter
+<code>[1 0 0]</code> and choose <strong>Update supercell</strong>. <strong>Undo</strong> restores the four sites.</p>
+<p>With a single ordering vector, <strong>Regenerate</strong> sets the spin directions
+again even if the vector is unchanged. Regenerating or changing the
+construction rebuilds the cell from the first copy's spins and fields.
+You lose spin and field edits specific to later copies.</p>
+<p>You can edit existing <strong>Symmetry</strong> supercells and new <strong>Unconstrained</strong>
+supercells whose repeated sites and bonds still match. Older explicit
+models without a saved construction have no step to reopen.</p>
 <h3 id="solver-relax-the-order-on-the-website">Relax the order on the website</h3>
 <p>Use <strong>Model → Magnetic order → Find minimum</strong> after changing an exchange,
 applying a field or opening a boundary. Swim tries five starts in the
@@ -8052,8 +8154,8 @@ space group 225, one Ir orbit (4a) and one nearest-neighbour exchange.
 The ordering vector (¼, ¾, ½) in the primitive basis is (1, 0, ½) in
 cubic coordinates. It gives four magnetic sites and 24 nearest-neighbour
 bonds. Saved models built in the tetragonal setting keep their original
-sites and exchange parameters. Open a fresh example to edit the cubic
-parent.</p>
+sites and exchange parameters. Open a fresh example and choose
+<a href="#solver-edit-a-supercell"><strong>Edit supercell</strong></a> to inspect the cubic ordering vector.</p>
 <p>To build the same magnetic order by hand, start with <strong>New</strong>.</p>
 <ol>
 <li>Under <strong>Lattice</strong>, choose 3D and <strong>Symmetry</strong>. Select space group
@@ -8064,8 +8166,9 @@ the other diagonal entries. The manually added site starts with g = 1.</li>
 <li>Under <strong>Exchanges</strong>, use the <a href="#symmetry-type-iii-order-on-the-fcc-lattice">nearest-neighbour orbit</a>
 with J = 0.79, Γxx = 0.10 and Γyz = 0 meV on the reference bond
 parallel to the first primitive translation.</li>
-<li>Under <strong>Lattice → Supercell → Ordering vector</strong>, enter
-<code>[1/4 3/4 1/2]</code> and the Cartesian axis <code>[0 0 1]</code>. Choose
+<li>Under <strong>Lattice → Supercell → Ordering vector</strong>, choose <strong>Conventional</strong>
+and enter <code>[1 0 1/2]</code>. Switch to <strong>Primitive</strong> to check that the same
+vector reads <code>[1/4 3/4 1/2]</code>. Set the Cartesian axis to <code>[0 0 1]</code>. Choose
 <strong>Apply supercell</strong>. Rotation about z leaves all four spins along z.
 In <strong>Sites</strong>, choose <strong>Flip spin</strong> for A₃ and A₄ to obtain +,+,−,−.</li>
 </ol>

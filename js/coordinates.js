@@ -8,6 +8,41 @@ const Coordinates=(()=>{
   const apply=(a,x)=>a.map(r=>dot(r,x));
   const product=(a,b)=>a.map(r=>apply(transpose(b),r));
   const transform=(left,x,right)=>product(product(left,x),transpose(right));
+  // Model vectors are direct lattice rows. A reciprocal coordinate is the
+  // phase in cycles along one such row. Pass through the lab frame without
+  // folding Q, including for lifted points and repeated magnetic cells.
+  function reciprocal(m,requested='primitive',path=false) {
+    const cell=path?M.momentum_cell(m.cell):m.cell;
+    const basis=requested==='conventional'&&!m.symmetry?'primitive':requested;
+    const current=m.symmetry?.supercells?'Supercell':path&&m.cell.open?'Periodic':'Primitive';
+    const axes=path?M.periodic_axes(m.cell):[0,1,2].slice(0,cell.dimension);
+    if (basis==='primitive') return {basis,current,label:current,axes,
+      show:q=>q.slice(),read:q=>q.slice(),columns:'h,k,l'};
+    let target,label,columns;
+    if (basis==='conventional') {
+      const {params,setting}=m.symmetry;
+      const geo=S.geometry(cell.dimension,S.byModel(m),params,setting);
+      // x_prim = C x_conv for fractional positions, so A_conv = Cᵀ A_prim.
+      target=product(transpose(geo.fromConventional),geo.vectors);
+      label='Conventional';
+      columns='H_conventional,K_conventional,L_conventional';
+    } else {
+      M.ensure(basis==='scaled'||basis==='cartesian','Choose a reciprocal coordinate system.');
+      const scale=basis==='scaled'?1:2*Math.PI/m.units;
+      target=identity.map(r=>mul(r,scale));
+      label='Cartesian';
+      columns=['x','y','z'].map(k=>'Q'+k+(basis==='scaled'?'_2pi_per_unit':'_A^-1')).join(',');
+    }
+    const forward=product(target,transpose(M.reciprocal(cell)));
+    const backward=product(cell.vectors,transpose(M.reciprocal({vectors:target})));
+    // Zero cancellations to roundoff only. Do not snap to a momentum grid.
+    const convert=(A,q)=>A.map(row=>{
+      const x=dot(row,q),scale=row.reduce((s,a,i)=>s+Math.abs(a*q[i]),0);
+      return Math.abs(x)<=16*Number.EPSILON*scale?0:x;
+    });
+    return {basis,current,label,columns,axes:[0,1,2].slice(0,cell.dimension),
+      show:q=>convert(forward,q),read:q=>convert(backward,q)};
+  }
   const spin=(m,i)=>product(M.site_axes(m.sites[i]),m.spin_axes||identity);
   const moment=(m,i)=>transform(M.site_axes(m.sites[i]),m.sites[i].frame,spin(m,i));
   const matrix=v=>[v.slice(0,3),v.slice(3,6),v.slice(6,9)];
@@ -96,6 +131,6 @@ const Coordinates=(()=>{
       s.anisotropy=M.symmetric(transform(transpose(A),tensor,transpose(A)));
     }
   }
-  return {anisotropy,set_anisotropy,spin,moment,apply,transform,spherical,update,g_controls,exchange,matrix};
+  return {reciprocal,anisotropy,set_anisotropy,spin,moment,apply,transform,spherical,update,g_controls,exchange,matrix};
 })();
 if (typeof module!=='undefined') module.exports=Coordinates;

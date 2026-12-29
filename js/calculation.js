@@ -214,7 +214,7 @@ function grid_note(m,p) {
     '<p>Grid lengths divide the corresponding primitive reciprocal axes into equal steps. Their product is the number of internal momenta.</p>'+
     '<p>Each worker also needs temporary arrays. Their size depends on the bands, observable and temperature. Check the peak heap size in Results.</p>'+
     '<p>Each worker can grow within the 4 GiB wasm32 address space. Available memory may be lower. Fewer workers reduce total memory use.</p>'+sampling+
-    (p.kind==='path'?'<p>Each length must be divisible by the waypoint denominators on its axis.</p>':
+    (p.kind==='path'?'<p>Each length must be divisible by the waypoint denominators in the current periodic cell, whichever input coordinates you use.</p>':
       p.kind==='plane'&&p.plane.sampling==='cells'?
       '<p>Each pixel uses the nearest grid point in Cartesian space. Basis phases use the grid point and neutron polarization uses the requested '+tex(bold('Q'))+'.</p>':
       '<p>Off-grid samples use linear interpolation along each periodic axis. Basis phases and neutron projection use the requested '+tex(bold('Q'))+'. Increase '+tex('L')+' to check convergence.</p>')+'</details>';
@@ -249,19 +249,23 @@ function measurePanel(summary,domain_error) {
   const p=plan;
   let html=block('Measurement',measurement_settings(p,domain_error))+(is_static(p)?'':energy_panel(p));
   if (p.kind==='path') {
-    const axes=model.cell.open?Model.periodic_axes(model.cell):[0,1,2];
+    const frame=Coordinates.reciprocal(model,p.path_basis,true),{axes}=frame;
+    const cols=momentum_headers(frame,'Q');
     const layout=' style="--coords:'+axes.length+'"';
-    const rows=p.path.map(([name,...point],i)=>'<div class="path-row"'+layout+'>'+textBox('path.'+i+'.0',name,'Label '+(i+1))+
-      axes.map(j=>num('path.'+i+'.'+(j+1),point[j],'Point '+(i+1)+' '+'hkl'[j])).join('')+
-      tool('remove:'+i,'trash','Remove point '+(i+1))+'</div>').join('');
+    const rows=p.path.map(([name,...point],i)=>{
+      const shown=frame.show(point);
+      return '<div class="path-row"'+layout+'>'+textBox('path.'+i+'.0',name,'Label '+(i+1))+
+        axes.map(j=>num('path.'+i+'.'+(j+1),shown[j],'Point '+(i+1)+' '+cols[j])).join('')+
+        tool('remove:'+i,'trash','Remove point '+(i+1))+'</div>';
+    }).join('');
     const markers=zone_geometry?.points.map(({row},i)=>btn('zone_point:'+i,math_name(row[0]),'',
-      'title="'+esc(coord(row.slice(1)))+'" aria-label="Append '+esc(row[0])+'"')).join('');
+      'title="'+esc(coord(axes.map(j=>frame.show(row.slice(1))[j])))+'" aria-label="Append '+esc(row[0])+'"')).join('');
     const L=suggested_grid(p);
-    html+=block('Waypoints',
+    html+=block('Waypoints',momentum_switch('path_basis',model,frame)+
       (markers?'<div class="zone-points">'+markers+'</div>':'')+
-      (rows?'<div class="path-row muted"'+layout+'><span>Label</span>'+axes.map(i=>'<span>'+tex('hkl'[i])+'</span>').join('')+'</div>'+rows:
+      (rows?'<div class="path-row muted"'+layout+'><span>Label</span>'+axes.map(i=>'<span>'+tex(component(cols[i]))+'</span>').join('')+'</div>'+rows:
         '<p class="hint">Click points in the Brillouin zone or enter coordinates below.</p>')+
-      '<div class="row">'+plus('waypoint','Add point')+'<span class="muted">'+(model.cell.open?'Periodic axes':'Primitive')+' r.l.u.</span></div>'+
+      '<div class="row">'+plus('waypoint','Add point')+'<span class="muted">'+frame.label+' · '+momentum_units(model,frame)+'</span></div>'+
       grid_controls(model,p)+
       (L?btn('fit_grid','Use compatible grid '+grid_label(model,L),'small'):'')+grid_note(model,p),
       '<div class="inline">'+(model.cell.open&&axes.length===2?
@@ -384,13 +388,47 @@ $('plot-tools').onchange=e=>{
   else $('panel').onchange(e);
 };
 
+// A display choice in Results belongs to that pane only. Keep the saved
+// calculation and its original coordinates available to Edit and History.
+const path_views=new WeakMap();
+function result_frame(data) {
+  if (!path_views.has(data))
+    path_views.set(data,Coordinates.reciprocal(data.model,data.plan.path_basis,true));
+  return path_views.get(data);
+}
+function path_coordinates(data,label='') {
+  const frame=result_frame(data),m=data.model;
+  const items=[['primitive',frame.current+' hkl']];
+  if (m.symmetry) items.push(['conventional','Conventional HKL']);
+  items.push(['scaled','Cartesian (2π / '+fmt(m.units)+' Å)'],['cartesian','Cartesian (Å⁻¹)']);
+  return choose(label==='B'?'b_path_view':'path_view',items,frame.basis,'Path coordinates'+(label?' '+label:''));
+}
+document.addEventListener('change',e=>{
+  const key=e.target.dataset.set;
+  if (key!=='path_view'&&key!=='b_path_view') return;
+  const data=key==='b_path_view'?Comparison.data:result;
+  path_views.set(data,Coordinates.reciprocal(data.model,e.target.value,true));
+  render();
+});
+
 function edited_plan(values) {
-  const next=clone(plan);
+  const next=clone(plan),fields=Object.keys(values);
+  const match=/^path\.(\d+)\.[123]$/.exec(fields[0]);
+  if (match) {
+    const row=next.path[+match[1]];
+    const frame=Coordinates.reciprocal(model,next.path_basis,true);
+    const h=edit_momentum(frame,row.slice(1),values,1);
+    ensure(!h.some((v,i)=>model.cell.open?.[i] && v!==0),
+      'The wave vector must lie in the periodic subspace. Edit the full row or press Escape to undo.');
+    row.splice(1,3,...h);
+    return validatePlan(next,model.cell.dimension);
+  }
   for (const [key,v] of Object.entries(values))
     setValue(next,key,key==='temperature'&&temperature_unit==='K'?v*kb_mev_per_k:v);
   return validatePlan(next,model.cell.dimension);
 }
 function calculationInput(path,value,values={[path]:value}) {
+  if (path==='path_view'||path==='b_path_view') return;
   if (workspace==='results'&&path==='part') return calculationAction('channel',value);
   if (workspace==='results') {
     const data=path.startsWith('b_')?Comparison.data:result;
@@ -483,6 +521,8 @@ function calculationAction(act,key) {
       return render();
     case 'fit_cut':return (key==='b'?Comparison.other:Cut).fit();
     case 'reset_cut':return (key==='b'?Comparison.other:Cut).auto();
+    case 'path_basis':
+      return calculationInput('path_basis',key==='lab'?(cartesian_basis(plan.path_basis)?plan.path_basis:'scaled'):key);
     case 'clear_path':plan={...plan,path:[]};persist();return render();
     case 'slab_path':return calculationInput('path',slab_path(model.cell,plan));
     case 'zone_reset':ZoneView.reset();return drawPlot();
@@ -714,7 +754,13 @@ function showCalculation() {
     } catch (e) {problem=e;$('counts').textContent='Check inputs';}
     plane_ready=!!summary;
     patch(panel,measurePanel(summary,domain_error));
-    if (problem?.fields) field_error(problem.fields,problem);
+    if (problem?.fields) {
+      // Grid errors refer to primitive components. Other systems mix them.
+      const frame=plan.kind==='path'&&Coordinates.reciprocal(model,plan.path_basis,true);
+      const fields=problem.fields.flatMap(key=>frame&&frame.basis!=='primitive'&&key.startsWith('path.')?
+        frame.axes.map(j=>key.slice(0,-1)+(j+1)):[key]);
+      field_error([...new Set(fields)],problem);
+    }
     else if (problem?.message) message(problem);
     // Blurring an input commits it between mousedown and click. Keep the
     // original button alive until the browser delivers that click.
@@ -733,7 +779,8 @@ function showCalculation() {
     foot.innerHTML=RunHistory.button()+btn('plan','Plan calculation '+icon('arrow'),'primary');
   } else {
     const p=result.plan,stat=is_static(p),path=!stat&&p.kind==='path';
-    const stale=JSON.stringify([model,plan])!==JSON.stringify([result.model,p]);
+    const stale=JSON.stringify([model,{...plan,path_basis:undefined}])!==
+      JSON.stringify([result.model,{...p,path_basis:undefined}]);
 
     const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
     const second=Comparison.data;
@@ -788,6 +835,7 @@ function showCalculation() {
     }
     const title='<div class="run-name"><h2>'+math_title(result.model.name)+'</h2><span class="muted">'+
       (p.linear?'LSWT':'NLSWT')+' · '+measurement_label(p)+'</span></div>';
+    if (p.kind==='path') parameters.push(path_coordinates(result));
     const metadata='<div class="run-meta">'+parameters.map(s=>'<span>'+s+'</span>').join('')+'</div>';
     const warnings=QuarticUI.report(result)+RunHistory.notice()+(stale?'<p class="hint">This run uses different inputs from the current draft.</p>':'')+precisionNote(result.model,p)+
       (compare&&!result.linear_modes?'<p class="hint">This saved run predates linear band overlays. Run it again to include them.</p>':'')+
@@ -831,7 +879,9 @@ function saveCSV(result) {
   const chunks=[];
   const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
   const columns=plane_view==='cartesian'?'Qx_A^-1,Qy_A^-1,Qz_A^-1':'h,k,l';
-  const rows=[(p.kind==='path'?'h,k,l,distance_A^-1':plane?columns:'Q_A^-1')+
+  const frame=p.kind==='path'?result_frame(result):null;
+  const momenta=frame&&Array.from(points,(q,i)=>[...frame.show(Model.grid_rlu(q,p.L)),x[i]]);
+  const rows=[(frame?frame.columns+',distance_A^-1':plane?columns:'Q_A^-1')+
     (is_static(p)?'':plane||powder_integral(p)?',lo_meV,hi_meV':',energy_meV')+(p.temperature?',kBT_meV':'')+
     (is_static(p)?','+p.observable+'_'+(p.moments===false?'spin':'moment')+'_'+(p.component??'perpendicular')+
       (p.observable==='susceptibility'?'_per_meV':p.include_bragg?'_total':'_connected'):',total')+
@@ -842,7 +892,7 @@ function saveCSV(result) {
   }
   for (let j=0;j<(y?.length??1);j++) for(let i=0;i<x.length;i++) {
     const index=j*x.length+i;
-    const axis=p.kind==='path'?[...Model.grid_rlu(points[i],p.L),x[i]]:plane?Plane.point(plane,x[i],y[j]):[x[i]];
+    const axis=frame?momenta[i]:plane?Plane.point(plane,x[i],y[j]):[x[i]];
     rows.push([...axis,...(is_static(p)?[]:plane||powder_integral(p)?[p.lo,p.hi]:[y[j]]),...(p.temperature?[p.temperature]:[]),...channels.map(c=>c[index])].join(','));
     if (rows.length>=4096) flush();
   }
@@ -1100,15 +1150,19 @@ function tick_rows(ctx,ticks,X,size) {
 }
 function waypoint_labels(X,bottom,result,suffix,rows) {
   const bar=$('waypoints'+suffix),info=$('waypoint-info'+suffix),ticks=result.ticks;
-  const axes=Model.periodic_axes(result.model.cell);
-  const basis=axes.length===result.model.cell.dimension?'Primitive':'Periodic';
-  const at=i=>axes.map(axis=>result.plan.path[i][axis+1]);
-  const coordinates=axes.map(i=>'hkl'[i]).join(',');
+  const frame=result_frame(result),{axes,label:basis}=frame;
+  const at=i=>{
+    const q=frame.show(result.plan.path[i].slice(1));
+    return axes.map(axis=>q[axis]);
+  };
+  const coords=momentum_headers(frame,'Q');
+  const coordinates=axes.map(i=>component(coords[i])).join(',');
+  const units=frame.basis==='cartesian'?'Å⁻¹':frame.basis==='scaled'?'2π / '+fmt(result.model.units)+' Å':'r.l.u.';
   const labels=ticks.map(([name,v],i)=>{
     const x=X(v),q=at(i);
     const half=Math.max(1,Math.min(20,i?(x-X(ticks[i-1][1]))/2:Infinity,
       i+1<ticks.length?(X(ticks[i+1][1])-x)/2:Infinity));
-    const label=(name||'Point')+' · waypoint '+(i+1)+' · Q = '+coord(q)+' · '+basis+' r.l.u.';
+    const label=(name||'Point')+' · waypoint '+(i+1)+' · Q = '+coord(q)+' · '+basis+' '+units;
     const dy=rows[i]===1?18:0;
     return '<button aria-label="'+esc(label)+'" data-tick="'+i+'" style="top:'+dy+'px;left:'+x+'px;width:'+2*half+'px"></button>';
   });
@@ -1117,7 +1171,7 @@ function waypoint_labels(X,bottom,result,suffix,rows) {
   function show(button) {
     const q=at(+button.dataset.tick);
     const i=+button.dataset.tick;
-    info.innerHTML=(rows[i]<0?math_name(ticks[i][0])+' · ':'')+math_coord(q,'Q')+' <span>'+basis+' '+tex('('+coordinates+')')+' · r.l.u.</span>';
+    info.innerHTML=(rows[i]<0?math_name(ticks[i][0])+' · ':'')+math_coord(q,'Q')+' <span>'+basis+' '+tex('('+coordinates+')')+' · '+momentum_units(result.model,frame)+'</span>';
     info.hidden=false;
     const x=parseFloat(button.style.left),left=Math.max(2,Math.min(x-info.offsetWidth/2,bar.clientWidth-info.offsetWidth-2));
     info.style.left=left+'px';info.style.top=bottom-info.offsetHeight-5+'px';
@@ -1129,6 +1183,7 @@ function waypoint_labels(X,bottom,result,suffix,rows) {
     button.onfocus=button.onclick=()=>show(button);
     button.onblur=hide_waypoint;
   }
+  if (bar.contains(document.activeElement)) show(document.activeElement);
   bar.onpointerleave=e=>{if (e.pointerType!=='touch') hide_waypoint();};
   bar.onkeydown=e=>{if (e.key==='Escape') hide_waypoint();};
 }

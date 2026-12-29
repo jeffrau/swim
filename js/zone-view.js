@@ -149,8 +149,8 @@ const ZoneView=(()=>{
       if (i!==hover) {hover=i;redraw();}
       if (!hit) $('readout').textContent='';
       else {
-        const axes=Model.periodic_axes(model.cell);
-        $('readout').innerHTML=math_name(hit.row[0])+'  '+math_coord(axes.map(j=>hit.row[j+1]),'Q')+' r.l.u.';
+        const frame=Coordinates.reciprocal(model,plan.path_basis,true),q=frame.show(hit.row.slice(1));
+        $('readout').innerHTML=math_name(hit.row[0])+'  '+math_coord(frame.axes.map(j=>q[j]),'Q')+' '+momentum_units(model,frame);
       }
     }
     // Zoom around the pointer (or the midpoint of a pinch), so even an

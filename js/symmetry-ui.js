@@ -118,7 +118,7 @@ function magnetic_cell(base) {
     if (!q) return tex('T = \\begin{pmatrix}'+transform.slice(0,d).map(v=>v.slice(0,d).join('&')).join('\\\\')+'\\end{pmatrix}');
     return q.map((v,i)=>{
       const wave='<span>Primitive '+tex(bold('k')+' = '+tuple(v.slice(0,d)))+'</span>';
-      const parent=norm(sub(v,hkl[i]))<1e-10?'':'<span>Parent '+tex('hkl = '+tuple(hkl[i].slice(0,d)))+'</span>';
+      const parent=norm(sub(v,hkl[i]))<1e-10?'':'<span>Conventional '+tex('HKL = '+tuple(hkl[i].slice(0,d)))+'</span>';
       return '<div class="primitive">'+wave+parent+'</div>';
     }).join('');
   });

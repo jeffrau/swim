@@ -259,6 +259,14 @@ aside.energy-below .energy-jump {display:flex}
 .repeat-grid .katex {text-align:center}
 .supercell-grid :is(.axis-labels,.vector) {grid-template-columns:24px repeat(var(--dim),minmax(0,1fr)) var(--action,0px);gap:6px}
 .supercell-grid.waves {--action:var(--target)}
+.momentum-switch {margin:8px 0}
+.momentum-switch>.switch {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.momentum-switch>.switch button {padding-inline:3px;min-width:0}
+.momentum-switch>.row {margin-top:6px;font-size:14px}
+@media (max-width:400px) {
+  .momentum-switch>.switch {display:flex}
+  .momentum-switch>.switch button {font-size:13px;padding-inline:2px}
+}
 .primitive {display:flex;flex-wrap:wrap;gap:6px 16px}
 .magnetic-step {display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:4px 0 8px;overflow-x:auto}
 .magnetic-step .primitive {gap:3px 14px}
@@ -340,6 +348,10 @@ dialog::backdrop {background:#1d1d1d40}
 .pair {display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .path-row {display:grid;grid-template-columns:1fr repeat(var(--coords,3),1.25fr) var(--target);gap:6px;align-items:center;padding:2px 0}
 .path-row input {width:100%}
+@media(max-width:480px) {
+  .path-row {grid-template-columns:minmax(62px,1.35fr) repeat(var(--coords,3),minmax(0,1fr)) var(--target);gap:4px}
+  #panel .path-row input:first-child {padding-inline:3px}
+}
 .path-row.muted {text-align:center;margin-top:4px}
 #visibility .inline:has(.gestures) {gap:7px;min-width:var(--target)}
 #placement {width:min(95vw,555px)}
@@ -359,7 +371,7 @@ dialog::backdrop {background:#1d1d1d40}
 .cell-controls .field .num,.conventional .field>input.num {width:72px}
 .cell-controls .boundary .inline {gap:8px;margin:0}
 .cell-controls .boundary label {gap:4px}
-.cell-controls>.action {margin-top:8px}
+.cell-controls>.action,.cell-controls>.supercell-actions {margin-top:8px}
 .conventional {display:flex;align-items:center;gap:6px 12px;margin-block:8px;font-size:15px}
 .conventional .field {gap:4px}
 .sym-cell [data-primitive]:not([value="0"]) {color:var(--ink)}
@@ -392,6 +404,7 @@ dialog::backdrop {background:#1d1d1d40}
   .field>select[data-set=channel] {width:auto;flex:1;font-size:15px}
   .cell-controls {display:grid;grid-template-columns:1fr auto;gap:8px}
   .cell-controls>.row {display:contents}
+  .cell-controls>.supercell-actions {display:flex;grid-column:1/-1;margin-top:0}
   .cell-controls>.action {margin-top:0}
   .cell-controls .boundary {grid-row:2;grid-column:1/-1;justify-content:start}
   #solver-settings summary {font-size:15px}
@@ -646,7 +659,15 @@ dialog::backdrop {background:#1d1d1d40}
 
 /* A path uses the whole plot width, with the two linked readouts below. */
 .run-meta {display:flex;flex-wrap:wrap;gap:2px 0;font-size:14px;color:var(--muted)}
-.run-meta>span {white-space:nowrap}
+.run-meta>span {white-space:nowrap;max-width:100%}
+.run-meta>span:has(+span select) {white-space:normal}
+.run-meta>span:has(+span select)::after {display:none}
+.run-meta>span:has(select) {margin-left:0.4em}
+@media(max-width:850px) {
+  .run-meta>span:has(select) {margin-left:0}
+  .run-meta>span:has(+span select) {margin-right:5px}
+}
+.run-meta select {font:inherit;min-height:0;max-width:100%;border:0;background:var(--selected);color:var(--ink);padding:1px 4px}
 .run-meta>span:not(:last-child)::after {content:'·';margin-inline:7px}
 #run-header,#run-info {display:flex;align-items:center;gap:20px;min-width:0}
 #run-header {padding:12px 0 4px;justify-content:space-between}

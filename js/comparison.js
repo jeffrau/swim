@@ -79,6 +79,7 @@ const Comparison=(()=>{
       p.domains?plural(p.domains.weights.filter(Boolean).length,'domain')+
         (p.domains.weights.every(v=>v===p.domains.weights[0])?'':' · '+p.domains.weights.map(decimal).join(' ∶ ')):'',
       p.pinning?'Pinning '+tex('\\eta = '+quantity(p.pinning))+' meV':''];
+    if (p.kind==='path') meta.push(path_coordinates(data,label));
     if (data.negative&&!contribution) meta.push('Negative intensity '+decimal(data.negative));
     return '<div class="row"><h2><b>'+label+'</b>'+math_title(m.name)+'</h2>'+
       btn(label==='A'?'end_compare':'open_b','Open','small','aria-label="Open calculation '+label+' alone"')+
