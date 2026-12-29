@@ -14,7 +14,7 @@ const signed_scale=()=>contribution===3||[result,Comparison.data].some(d=>d&&
   (off_diagonal(d.plan)||(is_static(d.plan)&&d.negative&&contribution===0)));
 const scale_units=p=>is_static(p)?p.observable+(p.moments===false?'_spin':'_moment'):'';
 function measurement_label(p) {
-  if (!is_static(p)) return projections[p.channel];
+  if (!is_static(p)) return (powder_integral(p)?'Integrated · ':'')+projections[p.channel];
   const part=p.observable==='equal_time'?(p.include_bragg?' + Bragg':' · Bragg excluded'):'';
   return observables[p.observable]+part+' · '+components[p.component??'perpendicular']+
     (p.moments===false?' · Spins':' · Moments');
@@ -83,6 +83,8 @@ function measurement_settings(p,domain_error) {
     '<div class="field"><span>Spin waves</span>'+switches('theory',[['linear','Linear'],['nonlinear','Nonlinear']],p.linear?'linear':'nonlinear')+'</div>'+
     QuarticUI.choice(p)+
     static_options(p)+
+    (p.kind==='powder'&&!is_static(p)?'<div class="field"><span>Output</span>'+
+      switches('powder_output',[['spectrum','Spectrum'],['integral','Integrated']],powder_integral(p)?'integral':'spectrum')+'</div>':'')+
     '<div class="field"><span>'+(kelvin?'Temperature':'Temperature '+tex('k_{\\mathrm B}T'))+
     '</span><span class="inline">'+num('temperature',displayed,'Temperature',false,String)+
     choose('temperature_unit',[['K','K'],['meV','meV']],temperature_unit,'Temperature units')+'</span></div>'+
@@ -111,7 +113,7 @@ function energy_panel(p) {
   const grid='<div class="energy-grid">'+input('lo','From','Lower energy in meV')+
     input('hi','To','Upper energy in meV, excluded')+input('nw','Points','Energy points')+
     input('delta','Broadening '+tex('\\delta'),'Broadening in meV')+'</div>';
-  const title=p.kind==='plane'?'Integration window':'Energy';
+  const title=p.kind==='plane'||powder_integral(p)?'Integration window':'Energy';
   return block(title+' <small>(meV)</small>',grid+
     '<p class="hint energy-bound">The upper limit is excluded.</p>',
     '<output class="muted" id="energy-step" aria-live="polite">'+energy_step(p)+'</output>');
@@ -342,7 +344,7 @@ function axis_controls() {
 }
 function axis_fields(suffix,prefix,range) {
   const axis=$('axis-window'+suffix),colour=$('colour-window'+suffix);
-  axis.hidden=workspace!=='results'||!result||result.plan.kind==='plane'||is_static(result.plan);
+  axis.hidden=workspace!=='results'||!result||result.plan.kind==='plane'||line_result(result.plan);
   colour.hidden=workspace!=='results'||!result?.y;
   if (axis.hidden) axis.replaceChildren();
   else patch(axis,num(prefix+'y_max',energy_limits[1],'Y max',false,String)+
@@ -453,6 +455,7 @@ function calculationAction(act,key) {
       for (const k of pending.keys()) if (k.startsWith('domains.weights.')) pending.delete(k);
       return calculationInput('domains.weights',plan.domains.weights.map(()=>1));
     }
+    case 'powder_output':return calculationInput('powder_integrated',key==='integral');
     case 'bragg':return calculationInput('include_bragg',key==='on');
     case 'operators':return calculationInput('moments',key==='moments');
     case 'sc':return QuarticUI.select(key);
@@ -513,7 +516,7 @@ function calculationAction(act,key) {
     }
     case 'run_python': {
       const data=key==='b'?Comparison.data:result;
-      return save_python(data.model,data.plan);
+      return save_python(data.model,data.plan,data.build??null);
     }
     case 'run_inputs':return download(slug(result.model.name)+'.json',
       JSON.stringify({version:3,model:result.model,plan:result.plan},null,2),'application/json');
@@ -576,7 +579,7 @@ async function run() {
     if (job.cancelled) throw Error('Calculation stopped.');
     const data=await spectrumRun(job.model,job.plan,job,progress);
     if (job.cancelled) throw Error('Calculation stopped.');
-    const snapshot={model:job.model,plan:job.plan,...data};
+    const snapshot={model:job.model,plan:job.plan,...data,build:globalThis.swim_build};
     const total=data.channels[0];
     const peak=total.reduce((a,b)=>Math.max(a,Math.abs(b)),0);
     const lowest=total.reduce((a,b)=>Math.min(a,b),0);
@@ -751,18 +754,18 @@ function showCalculation() {
       (result.onsets||second?.onsets?'<label class="inline overlay-choice" title="Dashed thresholds for individual band pairs" '+(Cut.continuum?'':'hidden')+'>'+
         '<input type="checkbox" id="show-onsets" '+(Cut.onsets?'checked':'')+'> Onsets</label>':'')+'</div>':'';
     patch($('plot-tools'),selector+overlay+(plane?switches('plane_view',plane_bases,plane_view):'')+
-      (static_line(p)?'':intensity_controls())+'<button id="export-plot" aria-label="Export" popovertarget="exports-menu">'+icon('save')+'<span>Export</span>'+icon('down')+'</button>');
+      (line_result(p)?'':intensity_controls())+'<button id="export-plot" aria-label="Export" popovertarget="exports-menu">'+icon('save')+'<span>Export</span>'+icon('down')+'</button>');
     chart.setAttribute('aria-label',contribution_names[contribution]+' · '+geometries[p.kind]);
     if (second) {
       Comparison.layout();
       patch($('exports-menu'),['A','B'].map((name,i)=>{
         const k=i?':b':'';
-        return btn('csv'+k,name+' · '+(plane?'Plane':stat?'Curve':'Spectrum')+' CSV')+
+        return btn('csv'+k,name+' · '+(plane?'Plane':line_result(p)?'Curve':'Spectrum')+' CSV')+
           btn('image'+k,name+' · Plot PNG')+btn('run_python'+k,name+' · Python script (.py)');
       }).join(''));
       axis_controls();Cut.setup();requestAnimationFrame(drawPlot);return;
     }
-    patch($('exports-menu'),btn('csv',icon('save')+(plane?'Plane CSV':stat?'Curve CSV':'Spectrum CSV'))+btn('image',icon('save')+'Plot PNG')+
+    patch($('exports-menu'),btn('csv',icon('save')+(plane?'Plane CSV':line_result(p)?'Curve CSV':'Spectrum CSV'))+btn('image',icon('save')+'Plot PNG')+
       (result.residuals?btn('sc_csv',icon('save')+'Convergence CSV'):'')+
       btn('run_python',icon('save')+'Python script (.py)')+btn('run_inputs',icon('save')+'Model and plan (.json)'));
     const spin=tex('S = '+quantity(fmt(result.model.spin)));
@@ -828,7 +831,7 @@ function saveCSV(result) {
   const plane=p.kind==='plane'?Plane.convert(result.model,p.plane,plane_view):null;
   const columns=plane_view==='cartesian'?'Qx_A^-1,Qy_A^-1,Qz_A^-1':'h,k,l';
   const rows=[(p.kind==='path'?'h,k,l,distance_A^-1':plane?columns:'Q_A^-1')+
-    (is_static(p)?'':p.kind==='plane'?',lo_meV,hi_meV':',energy_meV')+(p.temperature?',kBT_meV':'')+
+    (is_static(p)?'':plane||powder_integral(p)?',lo_meV,hi_meV':',energy_meV')+(p.temperature?',kBT_meV':'')+
     (is_static(p)?','+p.observable+'_'+(p.moments===false?'spin':'moment')+'_'+(p.component??'perpendicular')+
       (p.observable==='susceptibility'?'_per_meV':p.include_bragg?'_total':'_connected'):',total')+
     ',TT,LL,TL'+(channels.length===6?',connected,bragg':'')];
@@ -839,7 +842,7 @@ function saveCSV(result) {
   for (let j=0;j<(y?.length??1);j++) for(let i=0;i<x.length;i++) {
     const index=j*x.length+i;
     const axis=p.kind==='path'?[...Model.grid_rlu(points[i],p.L),x[i]]:plane?Plane.point(plane,x[i],y[j]):[x[i]];
-    rows.push([...axis,...(is_static(p)?[]:p.kind==='plane'?[p.lo,p.hi]:[y[j]]),...(p.temperature?[p.temperature]:[]),...channels.map(c=>c[index])].join(','));
+    rows.push([...axis,...(is_static(p)?[]:plane||powder_integral(p)?[p.lo,p.hi]:[y[j]]),...(p.temperature?[p.temperature]:[]),...channels.map(c=>c[index])].join(','));
     if (rows.length>=4096) flush();
   }
   flush();
@@ -882,7 +885,7 @@ function draw_chart(chart,result,cut,suffix) {
   }
   if (!result) {label('Run a calculation to see its result here.',w/2,h/2,18,'#6d6d6d');return;}
   drawData({ctx,w,h,label,line,chart,result,cut,suffix});
-  if (!is_static(result.plan)) cut.draw();
+  if (!line_result(result.plan)) cut.draw();
 }
 
 // Plane and powder previews.
@@ -1139,7 +1142,7 @@ document.addEventListener('pointerdown',e=>{
 });
 // The horizontal coordinate is accumulated physical distance along a path
 // or the scattering radius for powder. There is no energy axis or cut.
-function draw_static_curve({result:data,ctx,w,h,label,line,suffix}) {
+function draw_line_result({result:data,ctx,w,h,label,line,suffix}) {
   const {x,ticks,channels,plan:p}=data,values=channels[contribution];
   const small=w<480?12:14,size=w>500?16:small;
   ctx.font=canvas_font(size);
@@ -1174,7 +1177,7 @@ function draw_static_curve({result:data,ctx,w,h,label,line,suffix}) {
   ctx.strokeStyle='#222';ctx.lineWidth=1;ctx.strokeRect(left,top,right-left,bottom-top);
   ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
   const unit=p.moments===false?'spin²':'moment²';
-  label(p.observable==='susceptibility'?'Susceptibility ('+unit+'/meV)':'Equal time ('+unit+')',0,0,small);
+  label(powder_integral(p)?'Integrated intensity':p.observable==='susceptibility'?'Susceptibility ('+unit+'/meV)':'Equal time ('+unit+')',0,0,small);
   ctx.restore();
   ctx.save();ctx.beginPath();ctx.rect(left-1,top-1,right-left+2,bottom-top+2);ctx.clip();
   ctx.strokeStyle=ctx.fillStyle='#b62321';ctx.lineWidth=1.9;ctx.lineJoin='round';ctx.beginPath();
@@ -1190,7 +1193,7 @@ function draw_static_curve({result:data,ctx,w,h,label,line,suffix}) {
 
 function drawData(view) {
   const {result,cut,suffix}=view;
-  if (static_line(result.plan)) return draw_static_curve(view);
+  if (line_result(result.plan)) return draw_line_result(view);
   if (result.plan.kind==='plane') return draw_plane(view,false);
   const {ctx,w,h,label,line}=view;
   const {x,y,ticks,plan:p}=result;

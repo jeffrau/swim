@@ -24,14 +24,31 @@ function start(d,n) {
 }
 let incompatible=null;
 function constraint_status() {
-  if (incompatible?.model!==model) return '';
+  if (!model.sites.length||model.cell.dimension===1) return '';
+  if (incompatible?.model!==model)
+    return '<div class="row recovery">'+btn('constraint:doublets','Find doublets','small')+'</div>';
+  if (incompatible.choices) {
+    const rows=incompatible.choices.map(({site,keys})=>field(esc(model.sites[site].name),
+      choose('recovery.'+site,[['','Choose doublet'],...keys.map(k=>[k,k])],'','Doublet for '+model.sites[site].name)));
+    return '<div role="status" class="recovery"><p class="hint">Several doublets fit. Choose a representative for each ambiguous orbit.</p>'+
+      rows.join('')+'<div class="row">'+btn('constraint:retry','Apply','small')+
+      btn('constraint:cancel','Cancel','small')+'</div></div>';
+  }
   return '<div role="status"><p class="error">'+esc(incompatible.message)+' Model unchanged.</p>'+
     '<div class="row">'+(incompatible.search?btn('constraint:search','Find another group','small'):'')+
-    btn('constraint:new','New symmetry model','small')+'</div></div>';
+    (incompatible.retry?btn('constraint:doublets','Find doublets','small')+btn('constraint:cancel','Cancel','small'):btn('constraint:new','New symmetry model','small'))+'</div></div>';
 }
 function constrain(k) {
   const d=model.cell.dimension;
+  const hints=k==='retry'?{...incompatible.hints}:null;
+  if (hints) {
+    for (const {site} of incompatible.choices) {
+      const field=$('panel').querySelector('[data-set="recovery.'+site+'"]');
+      if (field.value) hints[site]=field.value;
+    }
+  }
   incompatible=null;
+  if (k==='cancel') return render();
   if (k==='free') {
     if (model.symmetry) return replace(S.detach(model,true));
     return render();
@@ -39,12 +56,15 @@ function constrain(k) {
   if (model.symmetry) return;
   if (k==='new') return start(d,d===2?61:221);
   const source=k==='sym'&&model.source_symmetry;
+  const doublets=hints||(k==='doublets'?'auto':undefined);
   let next;
   try {
-    next=source?Constraints.restore(model):Constraints.search(model);
+    next=source?Constraints.restore(model):Constraints.search(model,doublets);
   } catch (e) {
     const prefix=source?'Group '+source.number+' · ':'';
-    incompatible={model,message:prefix+e.message,search:source&&!source.orbits.some(o=>o.doublet)};
+    incompatible={model,message:prefix+e.message,choices:e.choices,hints,
+      search:!!(source&&!source.orbits.some(o=>o.doublet))};
+    if (doublets&&!e.choices) incompatible.retry=true;
     return render();
   }
   resetSelection();group=0;pickedBond=null;

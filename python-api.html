@@ -160,6 +160,8 @@ button.action,button.small {font-size:14px;padding:4px 10px;min-height:28px;gap:
 header {background:#131313; color:white; display:flex; gap:40px; padding:0 20px; min-height:56px; align-items:center;flex:none}
 .brand {display:flex;gap:8px;align-items:center;font-size:25px;font-weight:600;letter-spacing:-.7px}
 .brand img {width:40px}
+.brand span {line-height:1.05}
+.brand small {display:block;color:#c4c4c4;font-size:11px;font-weight:500;letter-spacing:.35px;margin-top:2px}
 nav,.files {display:flex;align-items:stretch;gap:28px;align-self:stretch}
 nav a {display:flex; align-items:center; font-size:15px;position:relative;padding-inline:2px;color:#c5c5c5}
 nav a[aria-current],nav a:hover {color:white}
@@ -1518,6 +1520,10 @@ not optimize independent changes of pseudospin basis.</p>
 <p>If several assignments fit, <code>ValueError</code> lists the viable choices by
 orbit and gives one complete assignment. Couplings between orbits can
 constrain their choices jointly. See <a href="#symmetry-which-doublet-fits">how to resolve an ambiguity</a>.</p>
+<p>On the website, <a href="#solver-find-doublets-on-the-website"><strong>Find doublets</strong></a>
+starts the same search as <code>doublets="auto"</code>. Selecting a key for a
+representative site corresponds to passing a dictionary such as
+<code>doublets={0: "Eg"}</code>.</p>
 <h3 id="api-magnetic-supercells">Magnetic supercells</h3>
 <pre><code class="language-text"><span class="n">model</span><span class="o">.</span><span class="nf">supercell</span><span class="p">(</span><span class="na">transform</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">q</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">axis</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">full_output</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </code></pre>
@@ -1699,7 +1705,8 @@ on the calculation. The default is ½.</p>
 E(S − 1) − E(S) = h − (2S − 1) Kzz. The harmonic energy is h − 2S Kzz.
 Normal ordering supplies the remaining Kzz in the nonlinear result.
 Even when <code>single.diagram_path</code> reports <code>"harmonic"</code>, this static shift
-survives. See the <a href="#solver-single-ion-anisotropy">C++ example and approximation orders</a>.</p>
+survives. See the <a href="#solver-single-ion-anisotropy">C++ example and approximation orders</a>.
+You can also <a href="#solver-set-single-ion-anisotropy">run this example on the website</a>.</p>
 <p>The directed exchange sum has a factor of ½. The call stores <strong>one</strong>
 entry with matrix 2K, equivalent to <code>model.add_exchange(i, i, [0, 0, 0], 2*K)</code>.
 Use either call once. Existing saved exchange lists keep their convention.
@@ -2724,6 +2731,18 @@ additional window.</p>
 <span class="n">powder</span> <span class="o">=</span> <span class="n">calc3</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">shells</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">powder</span><span class="o">.</span><span class="nf">intensity</span><span class="p">()</span><span class="o">.</span><span class="n">values</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>  <span class="c1"># (4, 70)</span>
 </code></pre>
+<p>To keep one integrated value per shell, pass <code>energy_window</code>. Here the
+bins are 0.1 meV wide. The window includes half of each end bin and
+two full bins. Integrating the saved spectrum gives the same values.</p>
+<pre><code class="language-python"><span class="n">window</span> <span class="o">=</span> <span class="p">(</span><span class="mf">1.45</span><span class="p">,</span> <span class="mf">1.75</span><span class="p">)</span>
+<span class="n">curve</span> <span class="o">=</span> <span class="n">calc3</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">shells</span><span class="p">,</span> <span class="na">energy_window</span><span class="o">=</span><span class="n">window</span><span class="p">)</span><span class="o">.</span><span class="nf">intensity</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">curve</span><span class="o">.</span><span class="n">values</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>  <span class="c1"># (4,)</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">curve</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">powder</span><span class="o">.</span><span class="nf">integrate</span><span class="p">(</span><span class="o">*</span><span class="n">window</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">)</span>
+</code></pre>
+<p>To reproduce a <a href="#solver-integrate-a-plane-or-powder-scan">website powder scan</a>,
+use its <a href="#api-python-scripts-from-the-website">Python export</a>. The website
+samples directions at fixed radii. <code>sw.powder</code> averages grid points
+within shells of finite width.</p>
 <h2 id="api-form-factors-and-kinematics">Form factors and kinematics</h2>
 <pre><code class="language-text"><span class="n">sw</span><span class="o">.</span><span class="n">ions</span>
 <span class="n">sw</span><span class="o">.</span><span class="nf">ion</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">g</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
@@ -3065,15 +3084,24 @@ coordinate to obtain a plane. This example uses <a href="#api-momentum-windows-a
 <h2 id="api-python-scripts-from-the-website">Python scripts from the website</h2>
 <p><strong>Plots, CSV files and exported Python arrays use the same
 <a href="https://github.com/jeffrau/swim/blob/main/docs/normalization.md#units-and-energy-bins">per-cell normalization</a>.</strong>
-An inelastic path or powder scan gives density per meV. An inelastic
-plane gives the integral over its energy window. Divide by the window
-width in meV to compare with a mean density.</p>
+An inelastic path or powder <strong>Spectrum</strong> gives density per meV.
+An inelastic plane or <a href="#solver-integrate-a-plane-or-powder-scan"><strong>Integrated</strong> powder scan</a>
+gives the integral over its energy window. Divide by the window width
+in meV to compare with a mean density.</p>
 <p>On the <a href="index.html">Swim website</a>, choose <strong>Save →
 Python script (.py)</strong> for the current draft. To reproduce a completed
 calculation, open it in <strong>Results</strong> and choose <strong>Export → Python script
 (.py)</strong>. This uses the inputs saved with the run, even if you have since
 edited the model. During a <a href="#solver-compare-saved-calculations">comparison</a>,
 choose A or B in the export menu.</p>
+<p>The comments at the top of the script identify the browser build.
+<strong>Save</strong> records the current build. <strong>Results → Export</strong> records the
+build that produced the selected result, even after a website update.
+Look for the package version, source revision when available, and the
+SHA-256 hash of <code>spin-waves.js</code> for inelastic calculations or
+<code>swim-static.js</code> for equal time and susceptibility. If the saved run
+predates these records, the header says <code>Solver revision not recorded.</code>
+Running the script uses your installed Swim library.</p>
 <p>The <a href="#solver-set-the-spin-length">spin length</a> under <strong>Model → Sites → Spin</strong>
 becomes the <code>spin</code> argument of <code>sw.calculation</code>. For example, entering
 <code>5/2</code> exports <code>spin=2.5</code>. The same length applies to every site. The rows
@@ -3100,13 +3128,17 @@ the script uses <code>cmap="RdBu_r"</code> and omits <code>vmin=0</code> so both
 Both colour maps come with Matplotlib. <strong>Plot PNG</strong> preserves your browser
 palette. To change the script's colours, edit <code>cmap</code> in <code>ax.pcolormesh</code>.
 The colour limits only affect the plot. Negative values remain in <code>intensity</code>.</p>
-<p>The script calls the selected <a href="#solver-choose-an-observable">observable</a>.
-For a static run, <code>intensity</code> contains the selected tensor component,
+<p>On the website, both spectra and <a href="#solver-choose-an-observable">static observables</a>
+use a WebAssembly build of the CPU solver.
+When comparing results, use the same Swim revision and allow for
+floating-point rounding.</p>
+<p>For a static run, <code>intensity</code> contains the selected tensor component,
 summed over TT, LL and TL. For equal time this is the connected response
 by default. <strong>Bragg peaks → Include</strong> adds the Bragg weight. The script
 reproduces <strong>Total</strong> even if you display one <strong>Contribution</strong> in Results.</p>
-<p>For a map <code>intensity</code> has shape <code>(len(y), len(x))</code>. Static paths and
-powder runs give a one-dimensional curve with no <code>y</code> array. Use
+<p>For a map <code>intensity</code> has shape <code>(len(y), len(x))</code>. Integrated powder
+scans, static paths and static powder scans give a one-dimensional
+curve with no <code>y</code> array. Use
 <code>plt.plot(spectrum.x, spectrum.intensity)</code> for those. To read the existing
 numbers or individual contributions without a new calculation, export CSV.</p>
 <table>
@@ -3131,7 +3163,7 @@ numbers or individual contributions without a new calculation, export CSV.</p>
 <tr>
 <td>Powder</td>
 <td>Momentum magnitude in Å⁻¹</td>
-<td>Energy in meV for inelastic spectra only</td>
+<td>Energy in meV only for <strong>Output → Spectrum</strong></td>
 </tr>
 </tbody>
 </table>
@@ -3146,13 +3178,22 @@ for Bragg peaks, tensor components and sampling.</p>
 or <code>sw.layer_group</code>. Each Wyckoff representative has one <code>crystal.add_orbit</code>
 call. Each independent bond has one <code>crystal.add_exchange</code> call. Edit the
 named <code>coefficients</code> to change all symmetry-related bonds together.</p>
+<p>For <a href="#api-single-ion-anisotropy">single-ion anisotropy</a>, a symmetry model
+uses <code>crystal.add_single_ion(i, coefficients=...)</code> once per affected
+orbit. An unconstrained model uses <code>model.add_single_ion(i, K)</code> at
+each affected site. Both forms use K in the model's spin axes, even
+if you edited it in <strong>Local</strong> view. Each call stores 2K in the
+directed exchange list.</p>
 <p>For magnetic supercells, install a Python build with the native symmetry
 extension and <a href="#api-magnetic-supercells"><code>spin_model.supercell</code></a>. The script
 restores any custom parent site ordering and calls <code>parent.supercell</code>
-in the same sequence as the editor. It removes bonds across open edges
-only after the final expansion, then sets the fields and order of the
-individual copies. <strong>Unconstrained</strong> models keep explicit sites and
-exchange matrices.</p>
+in the same sequence as the editor. If the editor
+<a href="#solver-edit-a-model-and-restore-symmetry">recovered a parent</a> from
+an explicit magnetic cell, the script also puts the expanded sites
+back in the original order and adjusts bond shifts for translated
+images. It removes bonds across open edges only after the final
+expansion, then sets each site's field and spin direction.
+<strong>Unconstrained</strong> models keep explicit sites and exchange matrices.</p>
 <p>For example, the <a href="#symmetry-type-iii-order-on-the-fcc-lattice">K₂IrCl₆ script</a>
 builds the cubic parent from space group 225, Wyckoff position 4a and one
 nearest-neighbour exchange. <code>parent.supercell(q=[1, 0, .5])</code> gives four
@@ -3166,16 +3207,21 @@ domain populations. Python chooses the backend and thread count.</p>
 <ul>
 <li><strong>Energy sampling.</strong> The browser takes one sample at the lower edge
 of each bin. The script matches it with <code>calc.nraw = bins</code> and
-<code>omega = calc.edges[:-1]</code>. A plane integrates over <code>[lo, hi)</code>.</li>
+<code>omega = calc.edges[:-1]</code>. For planes and integrated powder,
+<code>energy_window=(lo, hi)</code> sums the sampled density over <code>[lo, hi)</code>
+with the bin widths included. The script sets <code>lo</code> and <code>hi</code> from
+<strong>Integration window</strong>.</li>
 <li><strong>Paths.</strong> Periodic symmetry supercells use the parent crystal's
 conventional <code>hkl</code> coordinates for ordering vectors and waypoints.
 Other paths use primitive coordinates. The script keeps
 one copy of each junction and uses the laboratory x direction for
 neutron projection at zero momentum. Domain averages use the same
 <a href="#api-domains">symmetry checks</a> as other paths.</li>
-<li><strong>Planes and powder.</strong> The script requests <code>sw.point</code> spectra with
-<code>keep="sites"</code> so it can apply the browser's interpolation, phases
-and projection at each sample. Powder averages use Fibonacci directions.
+<li><strong>Planes and powder.</strong> The script calls <code>calc.run</code> with <code>sw.point</code> and
+<code>keep="sites"</code> at each distinct grid node. It applies the browser's
+momentum sampling, phases and projection to the site tensors.
+Powder averages use equally weighted Fibonacci directions at each
+radius, including the two endpoints of the radial range.
 For a <strong>Grid cells</strong> plane, export again after changing the lattice
 or grid so the cell boundaries are up to date.</li>
 </ul>
@@ -5525,6 +5571,14 @@ the same local axes gives the same interaction. The exported model
 stores one directed term 2K per site to account for the overall ½.
 Use <code>spin=1.5</code> on the calculation for a spin-3/2 ion. For the spin-½
 doublet used earlier, a symmetric K contributes only a constant.</p>
+<p>To make the same edit in the <a href="#solver-set-single-ion-anisotropy">website editor</a>,
+select any site of this ordinary-spin orbit, choose <strong>Single-ion
+anisotropy → Add → Local</strong> and set Kzz to −0.12 meV. Leave Kxx at
+zero. In <strong>Spin</strong> view the easy axes point along four different
+⟨111⟩ directions. The <a href="#api-python-scripts-from-the-website">exported script</a>
+uses one <code>crystal.add_single_ion</code> call for the orbit. With the default
+axes, its solver coefficients are <code>J</code> = <code>Γxy</code> = −0.04 meV, equivalent
+to the local Kzz of −0.12 meV.</p>
 <p>For <code>i == j</code> at zero translation the basis enforces symmetry under
 interchange of the two spin components. Even in space group 1 it has
 only six independent real entries. A nonzero translation can allow all nine.
@@ -6361,8 +6415,60 @@ site images. Without an order the value is <code>null</code>.</li>
 <p>The browser uses <code>tolerance=1.e-7</code> by default for these checks.
 The earlier <code>domain_orbit</code> request gives the same result as <code>detect</code>.
 Only the browser's fixed-basis <code>recover</code> accepts <code>skip</code>.</p>
+<h3 id="symmetry-restore-the-input-site-order">Restore the input site order</h3>
+<p>Use <code>recover_parent</code> with <code>layout: true</code> when you want to expand the
+parent and recover the original site numbers and periodic images.
+For example, take the <a href="#symmetry-parent-operations-in-a-magnetic-cell">four fcc copies</a>
+above, reverse their order and translate one site by a magnetic cell.
+Only the lattice and sites are needed for this example.</p>
+<pre><code class="language-javascript"><span class="kd">const</span><span class="w"> </span><span class="nx">sites</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">magnetic</span><span class="p">.</span><span class="nx">positions</span><span class="p">.</span><span class="nx">map</span><span class="p">(</span><span class="nx">p</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">({</span>
+<span class="w">  </span><span class="nx">position</span><span class="o">:</span><span class="w"> </span><span class="p">[...</span><span class="nx">p</span><span class="p">],</span><span class="w"> </span><span class="nx">frame</span><span class="o">:</span><span class="w"> </span><span class="nx">ir</span><span class="p">.</span><span class="nx">sites</span><span class="p">[</span><span class="mf">0</span><span class="p">].</span><span class="nx">frame</span>
+<span class="p">})).</span><span class="nx">reverse</span><span class="p">();</span>
+<span class="nx">sites</span><span class="p">[</span><span class="mf">1</span><span class="p">].</span><span class="nx">position</span><span class="p">[</span><span class="mf">0</span><span class="p">]</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="mf">1</span><span class="p">;</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">recovered</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"recover_parent"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">dimension</span><span class="o">:</span><span class="w"> </span><span class="mf">3</span><span class="p">,</span><span class="w"> </span><span class="nx">vectors</span><span class="o">:</span><span class="w"> </span><span class="nx">magnetic</span><span class="p">.</span><span class="nx">vectors</span><span class="p">,</span><span class="w"> </span><span class="nx">sites</span><span class="p">,</span><span class="w"> </span><span class="nx">bonds</span><span class="o">:</span><span class="w"> </span><span class="p">[],</span><span class="w"> </span><span class="nx">layout</span><span class="o">:</span><span class="w"> </span><span class="kc">true</span>
+<span class="p">});</span>
+<span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">recovered</span><span class="p">.</span><span class="nx">group_number</span><span class="p">,</span><span class="w"> </span><span class="nx">recovered</span><span class="p">.</span><span class="nx">layout</span><span class="p">.</span><span class="nx">length</span><span class="p">);</span><span class="w">  </span><span class="c1">// 225 4</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">copies</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"supercell"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">dimension</span><span class="o">:</span><span class="w"> </span><span class="mf">3</span><span class="p">,</span><span class="w"> </span><span class="nx">vectors</span><span class="o">:</span><span class="w"> </span><span class="nx">recovered</span><span class="p">.</span><span class="nx">vectors</span><span class="p">,</span><span class="w"> </span><span class="nx">positions</span><span class="o">:</span><span class="w"> </span><span class="p">[[</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">]],</span>
+<span class="w">  </span><span class="nx">transform</span><span class="o">:</span><span class="w"> </span><span class="nx">recovered</span><span class="p">.</span><span class="nx">input_transform</span><span class="p">,</span><span class="w"> </span><span class="nx">max_cells</span><span class="o">:</span><span class="w"> </span><span class="mf">4</span>
+<span class="p">});</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">restored</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[];</span>
+<span class="nx">recovered</span><span class="p">.</span><span class="nx">layout</span><span class="p">.</span><span class="nx">forEach</span><span class="p">(({</span><span class="nx">index</span><span class="p">,</span><span class="w"> </span><span class="nx">shift</span><span class="p">},</span><span class="w"> </span><span class="nx">i</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">restored</span><span class="p">[</span><span class="nx">index</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">copies</span><span class="p">.</span><span class="nx">positions</span><span class="p">[</span><span class="nx">i</span><span class="p">].</span><span class="nx">map</span><span class="p">((</span><span class="nx">x</span><span class="p">,</span><span class="w"> </span><span class="nx">k</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">x</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="nx">shift</span><span class="p">[</span><span class="nx">k</span><span class="p">]);</span>
+<span class="p">});</span>
+<span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">restored</span><span class="p">[</span><span class="mf">1</span><span class="p">],</span><span class="w"> </span><span class="nx">sites</span><span class="p">[</span><span class="mf">1</span><span class="p">].</span><span class="nx">position</span><span class="p">);</span><span class="w">  </span><span class="c1">// both [1.5, 0.5, 0]</span>
+</code></pre>
+<p>The two maps use different units for <code>shift</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Starting site</th>
+<th>Destination site</th>
+<th>Units of <code>shift</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Input site <code>j</code></td>
+<td>Parent site <code>input_sites[j].i</code></td>
+<td>Primitive parent translations</td>
+</tr>
+<tr>
+<td>Generated site <code>j</code></td>
+<td>Input site <code>layout[j].index</code></td>
+<td>Magnetic cell translations</td>
+</tr>
+</tbody>
+</table>
+<p><code>layout</code> lists all parent sites in each copy before moving to the next
+copy. For a generated bond from <code>a</code> to <code>b</code>, replace the endpoints with
+<code>layout[a].index</code> and <code>layout[b].index</code>. Add <code>layout[b].shift</code> and
+subtract <code>layout[a].shift</code> from the bond shift. Omitting <code>layout: true</code>
+leaves the array out of the reply.</p>
 <h3 id="symmetry-search-for-doublets-in-the-browser">Search for doublets in the browser</h3>
-<p>The v1 <code>recover_parent</code> and <code>detect</code> requests also accept
+<p>In the editor use <a href="#solver-find-doublets-on-the-website"><strong>Find doublets</strong></a>.
+The v1 <code>recover_parent</code> and <code>detect</code> requests also accept
 <code>doublets: "auto"</code> or a map from original site indices to keys.
 Use <code>null</code> for an axial spin and an optional boolean <code>kramers</code> to
 filter the doublets. The same options work with <code>domain_orbit</code>.</p>
@@ -6370,14 +6476,26 @@ filter the doublets. The same options work with <code>domain_orbit</code>.</p>
 <span class="w">  </span><span class="p">...</span><span class="nx">group</span><span class="p">,</span><span class="w"> </span><span class="nx">orbits</span><span class="o">:</span><span class="w"> </span><span class="p">[{</span><span class="nx">letter</span><span class="o">:</span><span class="w"> </span><span class="s2">"d"</span><span class="p">,</span><span class="w"> </span><span class="nx">doublet</span><span class="o">:</span><span class="w"> </span><span class="s2">"Eg"</span><span class="p">}]</span>
 <span class="p">});</span>
 <span class="kd">const</span><span class="w"> </span><span class="nx">input</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="nx">dimension</span><span class="o">:</span><span class="w"> </span><span class="mf">3</span><span class="p">,</span><span class="w"> </span><span class="nx">vectors</span><span class="o">:</span><span class="w"> </span><span class="nx">ising</span><span class="p">.</span><span class="nx">vectors</span><span class="p">,</span><span class="w"> </span><span class="nx">sites</span><span class="o">:</span><span class="w"> </span><span class="nx">ising</span><span class="p">.</span><span class="nx">sites</span><span class="p">,</span><span class="w"> </span><span class="nx">bonds</span><span class="o">:</span><span class="w"> </span><span class="p">[]};</span>
-<span class="kd">const</span><span class="w"> </span><span class="nx">fitIsing</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"recover_parent"</span><span class="p">,</span><span class="w"> </span><span class="p">{...</span><span class="nx">input</span><span class="p">,</span><span class="w"> </span><span class="nx">doublets</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="mf">0</span><span class="o">:</span><span class="w"> </span><span class="s2">"Eg"</span><span class="p">}});</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">reply</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">swim_symmetry</span><span class="p">.</span><span class="nx">request</span><span class="p">({</span>
+<span class="w">  </span><span class="nx">version</span><span class="o">:</span><span class="w"> </span><span class="mf">1</span><span class="p">,</span><span class="w"> </span><span class="nx">op</span><span class="o">:</span><span class="w"> </span><span class="s2">"recover_parent"</span><span class="p">,</span><span class="w"> </span><span class="p">...</span><span class="nx">input</span><span class="p">,</span><span class="w"> </span><span class="nx">doublets</span><span class="o">:</span><span class="w"> </span><span class="s2">"auto"</span>
+<span class="p">});</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">reply</span><span class="p">.</span><span class="nx">ok</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">reply</span><span class="p">.</span><span class="nx">error</span><span class="p">.</span><span class="nx">choices</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="p">{</span><span class="nx">site</span><span class="p">,</span><span class="w"> </span><span class="nx">keys</span><span class="p">}</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nx">reply</span><span class="p">.</span><span class="nx">error</span><span class="p">.</span><span class="nx">choices</span><span class="p">)</span>
+<span class="w">    </span><span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">site</span><span class="p">,</span><span class="w"> </span><span class="nx">keys</span><span class="p">);</span><span class="w">  </span><span class="c1">// 0 ["G4g", "G5g+G6g", "Eg"]</span>
+<span class="p">}</span>
+</code></pre>
+<p>Here all three doublets fit. The raw reply has <code>ok: false</code> and
+<code>error.field</code> equal to <code>"doublets"</code>. Use <code>error.choices</code> to present
+one list per ambiguous orbit. Each <code>site</code> is a zero-based input index.
+The helper above throws only the message, so use <code>swim_symmetry.request</code>
+directly to read these lists. A choice in one orbit can restrict
+another. Retry with the selected keys together.</p>
+<p>For this example, knowing that the ion has a non-Kramers doublet
+selects <code>Eg</code>. You can supply the key or restrict the search.</p>
+<pre><code class="language-javascript"><span class="kd">const</span><span class="w"> </span><span class="nx">fitIsing</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">(</span><span class="s2">"recover_parent"</span><span class="p">,</span><span class="w"> </span><span class="p">{...</span><span class="nx">input</span><span class="p">,</span><span class="w"> </span><span class="nx">doublets</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="mf">0</span><span class="o">:</span><span class="w"> </span><span class="s2">"Eg"</span><span class="p">}});</span>
 <span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">fitIsing</span><span class="p">.</span><span class="nx">orbits</span><span class="p">[</span><span class="mf">0</span><span class="p">].</span><span class="nx">doublet</span><span class="p">);</span><span class="w">  </span><span class="c1">// Eg</span>
 <span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">request</span><span class="p">(</span><span class="s2">"detect"</span><span class="p">,</span><span class="w"> </span><span class="p">{...</span><span class="nx">input</span><span class="p">,</span><span class="w"> </span><span class="nx">kramers</span><span class="o">:</span><span class="w"> </span><span class="kc">false</span><span class="p">}).</span><span class="nx">operations</span><span class="p">.</span><span class="nx">length</span><span class="p">);</span><span class="w">  </span><span class="c1">// 48</span>
 </code></pre>
-<p>Here <code>doublets: "auto"</code> alone is ambiguous. The raw response has
-<code>ok: false</code> with <code>error.field</code> equal to <code>"doublets"</code>. Read the
-choices in <code>error.message</code> and retry with the site keys. The
-<code>request</code> helper above throws the message on failure.</p>
 </div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#symmetry-check-an-exchange-matrix-from-a-paper">Check an exchange matrix from a paper</a><a class="line-item" href="#symmetry-choose-the-lattice">Choose the lattice</a><a class="line-item" href="#symmetry-from-a-wyckoff-site-to-the-primitive-cell">From a Wyckoff site to the primitive cell</a><a class="line-item" href="#symmetry-choose-a-spin-or-a-doublet">Choose a spin or a doublet</a><a class="line-item" href="#symmetry-axes-and-moments">Axes and moments</a><a class="line-item" href="#symmetry-from-one-bond-to-all-its-images">From one bond to all its images</a><a class="line-item" href="#symmetry-export-and-calculate">Export and calculate</a><a class="line-item" href="#symmetry-little-groups-and-spin-patterns">Little groups and spin patterns</a><a class="line-item" href="#symmetry-inspect-spatial-domains">Inspect spatial domains</a><a class="line-item" href="#symmetry-recover-a-group-from-an-explicit-model">Recover a group from an explicit model</a><a class="line-item" href="#symmetry-type-iii-order-on-the-fcc-lattice">Type-III order on the FCC lattice</a><a class="line-item" href="#symmetry-use-the-library-from-c">Use the library from C++</a><a class="line-item" href="#symmetry-browser-requests">Browser requests</a></details></aside></article>
 <article id="solver"><div class="stage"><div class="stage-head row"><h1>Swim solver</h1></div><div class="prose">
 <p>The C++ solver and JavaScript worker return the full complex spin response
@@ -7495,9 +7613,35 @@ positive number or a fraction such as <code>5/2</code> in <strong>Spin S · All 
 This sets one spin length for the whole model, including sites generated
 by symmetry. <strong>Spin direction</strong> changes the selected site's unit vector.</p>
 <p>When <strong>Doublet</strong> is available, it applies to the selected orbit. Changing
-it projects the g tensor and reference exchanges onto the allowed
-components and leaves the shared spin length unchanged.
+it projects the g tensor, single-ion anisotropy and reference exchanges
+onto the allowed components and leaves the shared spin length unchanged.
 <strong>Find minimum</strong> and <strong>Domains</strong> are under <strong>Model → Magnetic order</strong>.</p>
+<h3 id="solver-set-single-ion-anisotropy">Set single-ion anisotropy</h3>
+<p>Select a site under <strong>Model → Sites</strong> and choose <strong>Single-ion anisotropy
+→ Add</strong>. Enter the symmetric matrix K in Sᵢᵀ K Sᵢ, in meV. <strong>Spin</strong>
+shows the solver spin axes. <strong>Local</strong> shows the same tensor in the
+site's <strong>Local axes</strong>. Switching views leaves the interaction unchanged.</p>
+<ul>
+<li>In <strong>Unconstrained</strong> mode you edit six entries on one site. For
+example, editing Kxy also sets Kyx.</li>
+<li>In <strong>Symmetry</strong> mode you edit the independent entries allowed by
+site symmetry. Shaded entries follow automatically. The edit applies
+to the entire Wyckoff orbit and every magnetic copy. See the
+<a href="#symmetry-single-ion-anisotropy">four local easy axes on 16d</a>.</li>
+</ul>
+<p>To reproduce the <a href="#api-single-ion-anisotropy">spin-3/2 example</a>,
+open <strong>Examples → Starting lattices → Chain ferromagnet</strong>.</p>
+<ol>
+<li>Under <strong>Exchanges</strong>, remove J1 to leave independent ions.</li>
+<li>In <strong>Sites</strong>, set <strong>Spin S</strong> to <code>3/2</code>. Keep the spin along +z and set
+<strong>Field</strong> to (0, 0, 1.6) meV. Add the anisotropy in <strong>Spin</strong> axes
+and set only Kzz to −0.18 meV.</li>
+<li>Run the inelastic path at zero temperature with pinning off.
+<strong>Linear</strong> gives a flat band at 2.14 meV. <strong>Nonlinear</strong> with
+<strong>Self-consistency → Off</strong> shifts the peak to 1.96 meV.</li>
+</ol>
+<p>For a quantum spin-½ doublet, omit this interaction. A symmetric K
+contributes only a constant.</p>
 <h3 id="solver-choose-an-observable">Choose an observable</h3>
 <p>Open <strong>Calculation → Measurement → Observable</strong>. Keep the same model,
 grid and scan to compare different quantities.</p>
@@ -7511,7 +7655,7 @@ grid and scan to compare different quantities.</p>
 <tbody>
 <tr>
 <td><strong>Inelastic spectrum</strong> (default)</td>
-<td>Connected scattering as a function of energy on a path or powder scan, or integrated over an energy window on a plane.</td>
+<td>Energy-resolved scattering on a path, an energy integral on a plane, or either output for powder. All three give connected scattering.</td>
 </tr>
 <tr>
 <td><strong>Equal-time structure factor</strong></td>
@@ -7533,7 +7677,8 @@ The <a href="#solver-static-susceptibility">susceptibility</a> requires positive
 modes. A gap opened by quartic iteration cannot stabilize that calculation.</p>
 <p>To integrate the connected spectrum only within an
 <a href="#api-elastic-scattering-and-static-observables">energy window around zero</a>,
-choose <strong>Inelastic spectrum</strong> on a plane.</p>
+choose <strong>Inelastic spectrum</strong> and use a plane or
+<a href="#solver-integrate-a-plane-or-powder-scan">integrated powder scan</a>.</p>
 <p>Under <strong>Operators</strong>, keep <strong>Moments</strong> for laboratory measurements.
 <strong>Spins</strong> uses the input spin axes before applying the site moment
 frames. If the axes differ between sites, a sum of spin components
@@ -7561,6 +7706,54 @@ across several pixels. Use an exact grid point to check its weight.</p>
 values. The CSV includes <strong>TT</strong>, <strong>LL</strong> and <strong>TL</strong>, plus separate
 connected and Bragg columns when Bragg peaks are included.
 See <a href="#api-match-a-static-website-result">matching a static result in Python</a>.</p>
+<h3 id="solver-integrate-a-plane-or-powder-scan">Integrate a plane or powder scan</h3>
+<p>Under <strong>Calculation → Measurement</strong>, choose <strong>Inelastic spectrum</strong>.
+A <strong>Plane</strong> always gives a map integrated over the selected energy
+window. For <strong>Powder</strong>, choose <strong>Output</strong> based on what you want to keep.</p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th>Result</th>
+<th>How to change the window</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Spectrum</strong> (default)</td>
+<td>Energy versus momentum magnitude</td>
+<td>Select <strong>Window integral</strong> below the map and crop the energy range. The full spectrum stays available.</td>
+</tr>
+<tr>
+<td><strong>Integrated</strong></td>
+<td>One intensity per momentum magnitude</td>
+<td>Set <strong>Integration window</strong> before running. Run again to change it.</td>
+</tr>
+</tbody>
+</table>
+<p>For example, set <strong>From</strong> to 0.1 meV, <strong>To</strong> to 0.4 meV and <strong>Points</strong>
+to 30. Swim sums the densities sampled at 0.10, 0.11, …, 0.39 meV
+and multiplies by 0.01 meV. The interval includes the lower edge and
+excludes the upper edge.
+The integral uses the sampled spectrum and the chosen broadening δ.
+Increase <strong>Points</strong> at fixed limits to check convergence.</p>
+<p>A cropped spectrum keeps its original samples. A bin that straddles a
+window edge contributes only its overlap width times its density.
+Running a new window sets a new energy grid. To compare the two outputs
+directly, use identical limits, point count and broadening, then take
+the full window in <strong>Spectrum</strong>.</p>
+<p>In nonlinear calculations, including quartic iteration, Swim calls
+<a href="#solver-frequency-samples-and-energy-bands"><code>solver.bands</code></a> once per distinct
+grid node. Linear calculations sum the sampled pole contributions.
+For neutron intensity, both apply the projection at each requested
+momentum before averaging over powder directions. Static observables
+have no energy window.</p>
+<p>For integrated powder, <strong>Results → Export → Curve CSV</strong> writes
+<code>Q_A^-1,lo_meV,hi_meV,total,TT,LL,TL</code>. At positive temperature,
+<code>kBT_meV</code> follows <code>hi_meV</code>. <strong>Spectrum CSV</strong> keeps the energy-resolved
+values even when the lower plot shows a window integral. The
+<a href="#api-python-scripts-from-the-website">Python export</a> also follows
+the output chosen before the run.</p>
 <h3 id="solver-momentum-planes-on-the-website">Momentum planes on the website</h3>
 <p>A new plane starts in Cartesian XY through Q = 0. Both axes run from
 −2π/ℓ to +2π/ℓ in Å⁻¹, where ℓ is the length of one model unit in Å.
@@ -7574,7 +7767,8 @@ indices with the largest projected area. Hover over a pixel for its full Q.</p>
 <p>The run header shows the calculation settings. <strong>Site averages</strong> and
 <strong>Plane coordinates</strong> appear below the map on narrow screens.
 <strong>Export → Plane CSV</strong> writes all three components in the current view,
-either Qx, Qy, Qz in Å⁻¹ or h, k, l. The
+either Qx, Qy, Qz in Å⁻¹ or h, k, l. For an inelastic plane,
+<code>lo_meV</code> and <code>hi_meV</code> give the integration limits. The
 <a href="#api-python-scripts-from-the-website">Python script</a> keeps the
 original sampling order.</p>
 <h3 id="solver-colour-scales-and-exports">Colour scales and exports</h3>
@@ -7607,7 +7801,8 @@ These directions are starting values for editing or minimization.</li>
 cell. For example, (½, 0) and (0, ⅓) give six copies. The editor copies
 the original order. Set the desired directions in <strong>Sites</strong>.</li>
 </ul>
-<p><strong>Apply supercell</strong> remaps bonds and copies the frames and fields.
+<p><strong>Apply supercell</strong> remaps bonds and copies the frames, fields and
+single-ion tensors.
 In <strong>Symmetry</strong> mode the <strong>Parent cell</strong> retains the space or layer
 group, Wyckoff positions and independent exchanges. Edit a coefficient
 once to update all its images. <strong>Magnetic cell</strong> shows the enlarged
@@ -7740,11 +7935,13 @@ iteration at zero and positive temperature.</p>
 equations. K₂IrCl₆ starts with <strong>Quartic</strong> enabled and a 0.1 meV initial shift.</p>
 <p>The website checks each active bond for three-boson terms in both
 directions. For spins nᵢ and nⱼ it requires Jᵢⱼ nⱼ parallel to nᵢ and
-Jᵢⱼᵀ nᵢ parallel to nⱼ, allowing a zero vector. A stationary order can
-still fail this check because torques from different bonds can cancel.
+Jᵢⱼᵀ nᵢ parallel to nⱼ, allowing a zero vector. For
+<a href="#solver-set-single-ion-anisotropy">single-ion anisotropy</a>, Kᵢ nᵢ must also
+be parallel to nᵢ or zero. A stationary order can still fail this check
+because torques from different interactions can cancel.
 Open <strong>Solver settings → Self-consistency (H₃ ≠ 0)</strong> to find the first
-conflicting bond. If an edit invalidates an active quartic calculation,
-the switch shows the conflict. Choose <strong>Off</strong> to resume ordinary nonlinear
+conflicting site or bond. If an edit invalidates an active quartic
+calculation, the switch shows the conflict. Choose <strong>Off</strong> to resume ordinary nonlinear
 calculations. The <a href="#solver-quartic-self-consistency">Python and C++
 iteration</a> allows cubic terms in the model
 and omits them from the calculation.</p>
@@ -7828,16 +8025,30 @@ the interactions while each spin direction remains independent.</p>
 <p>The draft and project JSON remember the original group. Swim checks
 your edits against it when you switch back. If the fit fails, your edits
 stay intact. Correct the edit, use <strong>Undo</strong> or, for generic spins, try
-<strong>Find another group</strong>. The website editor keeps the specified doublets.
-To test possible assignments from tensors, use the
-<a href="#api-doublet-search">doublet search</a> in Python.</p>
-<p>For a cell built by hand, <strong>Symmetry</strong> searches standard settings from
-Moyo. Each candidate must reproduce the lattice, sites, explicit site
-axes, magnetic response and every directed exchange, including the
-transpose on reversed bonds. The search uses the supplied basis and
-tries a limited set of origins, so it may find a subgroup.
-For a search over primitive bases and origins use
-<a href="#symmetry-recover-the-cubic-parent"><code>sw.symmetry.recover</code> in Python</a>.</p>
+<strong>Find another group</strong>. Restoring the group keeps its declared doublets.</p>
+<p>When there is no remembered group, <strong>Lattice → Symmetry</strong> looks for
+chemical translations inside the magnetic cell. It tries different
+primitive bases and origins. For example, Swim can recover the
+<a href="#symmetry-recover-the-cubic-parent">one-site cubic parent of K₂IrCl₆</a>
+while keeping all four magnetic sites, their indices, spin directions
+and fields. The exchange controls then refer to the parent.</p>
+<p>Swim checks the rebuilt positions, local axes, moment tensors and
+directed exchanges, including transposes on reversed bonds. If the
+parent cannot reproduce an explicit axis, a zero bond or a particular
+site image, Swim also tries subgroups in the supplied basis. If no
+group fits, the draft stays unchanged.</p>
+<h3 id="solver-find-doublets-on-the-website">Find doublets on the website</h3>
+<p>To test which doublets fit an existing layer or crystal, choose
+<strong>Lattice → Unconstrained → Find doublets</strong>. Swim checks the moment
+tensors and exchanges in the specified axes. A unique fit restores
+the symmetry controls. If several assignments fit, choose a key for
+each listed site and click <strong>Apply</strong>. Each site represents a whole
+orbit. Swim checks the choices together because exchange can couple
+the orbits. <strong>Cancel</strong> leaves the unconstrained model as it was.</p>
+<p>For example, the ytterbium titanate preset gives <code>G4g</code>. In K₂IrCl₆
+both <code>G6g</code> and <code>G7g</code> fit the tensors. Deciding between them requires
+additional information about the ion. See the
+<a href="#api-doublet-search">Python search options</a>.</p>
 <h3 id="solver-units-in-plots-and-exports">Units in plots and exports</h3>
 <p>Plots, CSV files and Python exports report <strong>per magnetic cell</strong>.
 Count the sites in the model after any supercell expansion. To quote
@@ -7857,7 +8068,7 @@ already includes the normalized populations.</p>
 <td>μB²/meV</td>
 </tr>
 <tr>
-<td>Inelastic plane or integrated energy cut</td>
+<td>Inelastic plane, integrated powder curve or window integral</td>
 <td>μB²</td>
 </tr>
 <tr>
@@ -7881,6 +8092,12 @@ your draft. After a reload, <strong>Results</strong> reopens the last run you vi
 An offline preview with an embedded project keeps its own draft and last
 viewed result. On first opening it, <strong>Results</strong> stays empty until you
 run the project or select a saved calculation from <strong>History</strong>.</p>
+<p>The number under <strong>Swim</strong> is the package version currently loaded in
+the browser. Hover over it to see the source revision when available.
+Each new run records these details and the SHA-256 hashes of the four
+worker bundles. Search <strong>History</strong> by version or revision to find runs
+from a particular build. Reopening a result preserves its original
+record. Runs saved without build information remain unversioned.</p>
 <p>Each entry shows an estimate of the saved data size, including the
 spectra and inputs. Browser storage overhead and compression can change
 the actual disk usage. Runs saved before the linear comparison was
@@ -7895,7 +8112,7 @@ edit either JSON project in Swim.</li>
 or <strong>Plane CSV</strong>.</li>
 <li>To repeat the calculation in Python, choose <strong>Export → Python script
 (.py)</strong>. <strong>Save → Python script (.py)</strong> uses the current draft. See
-<a href="#api-python-scripts-from-the-website">how to plot the exported arrays</a>.</li>
+<a href="#api-python-scripts-from-the-website">which build the script records</a>.</li>
 </ul>
 <p>History lives in IndexedDB for this site and browser profile. It does
 not sync across devices. Clearing site data or browser eviction can
@@ -7904,8 +8121,9 @@ free space and choose <strong>Save result</strong> to try again.</p>
 <h3 id="solver-compare-saved-calculations">Compare saved calculations</h3>
 <p>Choose <strong>Results → Compare</strong>. The displayed run stays in A. Choose
 another run with the same geometry type for B. Both runs must be
-static or both inelastic. When comparing equal time with susceptibility,
-check the units on each plot.</p>
+static or both inelastic. For inelastic powder runs, compare two
+spectra or two integrated curves. When comparing equal time with
+susceptibility, check the units on each plot.</p>
 <p>For an inelastic example, compare the linear and quartic paths in
 <a href="#solver-compare-notebook-07">notebook 07</a>. The spectra share a colour scale.
 Paths and powder spectra also share an energy range. Hatching marks

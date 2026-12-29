@@ -111,13 +111,30 @@ function construction(m) {
 }
 // The parent acts on the independent couplings. Only its compatible
 // operations and translations act on an order in this magnetic cell.
+function copy_order(m) {
+  const layout=m.symmetry.supercells?.[0].layout;
+  if (!layout) return null;
+  return m.sites.map((_,i)=>i-i%layout.length+layout[i%layout.length].index);
+}
+function time_actions(m) {
+  const first=context(m)[0],order=copy_order(m),time=[];
+  m.sites.forEach((_,i)=>time[order?order[i]:i]=first.time[i%first.time.length]);
+  return time;
+}
 function cell_operations(m) {
   if (!m.symmetry.supercells) return context(m);
   if (!actions.has(m)) {
+    const order=copy_order(m),time=time_actions(m);
     const ops=request('supercell_operations',{...input(m),vectors:m.cell.vectors,
-      positions:m.sites.map(s=>s.position)});
-    const first=context(m)[0],time=m.sites.map((s,i)=>first.time[i%first.time.length]);
-    actions.set(m,ops.map(({r,w,...op})=>({...op,R:r,W:w,time})));
+      positions:m.sites.map((s,i)=>order?m.sites[order[i]].position:s.position)});
+    actions.set(m,ops.map(({r,w,sites,spin,...op})=>{
+      const mapped=[],rotations=[];
+      for (const [k,{i,shift}] of sites.entries()) {
+        const j=order?order[k]:k;
+        mapped[j]={i:order?order[i]:i,shift};rotations[j]=spin[k];
+      }
+      return {...op,R:r,W:w,time,sites:mapped,spin:rotations};
+    }));
   }
   return actions.get(m);
 }
@@ -184,6 +201,10 @@ function evaluate({basis,members},values) {
   const links=members.map(({link},i)=>({...link,J:tensors[i]}));
   return {J:links[0].J,links};
 }
+function single_ion(m,i) {
+  const base=parent(m),a=base.sites.findIndex(t=>t.orbit===i);
+  return analyse({a,b:a,shift:[0,0,0]},context(base));
+}
 function project(basis,tensor) {
   return request('project',{basis:basis.map(b=>b.tensor),tensor});
 }
@@ -208,8 +229,20 @@ function rebuild(m) {
     ensure(Array.isArray(s.supercells)&&s.supercells.length,'Invalid magnetic cell history.');
     if (!s.orbits.length) delete s.supercells;
     else {
-      const base=primitive(m),expanded=cells().replay(base,s.supercells);
-      const size=base.sites.length,copies=expanded.sites.length/size;
+      const base=primitive(m),first=s.supercells[0],layout=first.layout;
+      if (layout) ensure(Array.isArray(layout)&&layout.length&&Number.isSafeInteger(first.parent_size)&&
+        first.parent_size>0&&layout.length%first.parent_size===0,'Invalid recovered cell layout.');
+      if (layout && base.sites.length>first.parent_size) {
+        const n=first.parent_size,updated=[];
+        let next=layout.length;
+        for (let i=0;i<layout.length;i+=n) {
+          updated.push(...layout.slice(i,i+n));
+          for (let j=n;j<base.sites.length;j++) updated.push({index:next++,shift:[0,0,0]});
+        }
+        first.layout=updated;first.parent_size=base.sites.length;
+      }
+      const expanded=cells().replay(base,s.supercells);
+      const size=first.layout?.length||base.sites.length,copies=expanded.sites.length/size;
       const oldSize=m.sites.length/copies,shared=!M.local_fields(m)&&m.sites[0]?.field;
       // Adding or removing a whole Wyckoff orbit changes the stride of
       // every copy. Keep order and local fields attached to their site.
@@ -248,8 +281,12 @@ function rebuild(m) {
     const links=bond.members.map(({a,b,shift,tensor})=>({a,b,shift,J:tensor}));
     return {name:s.terms[i].name,J:links[0].J,links};
   });
-  M.validate(m);
   register(m,args,result);
+  for (const [i,o] of s.orbits.entries()) if (o.anisotropy!==undefined) {
+    const {links}=evaluate(single_ion(m,i),o.anisotropy);
+    for (const {a,J} of links) m.sites[a].anisotropy=M.symmetric(J);
+  }
+  M.validate(m);
   return m;
 }
 function addExchange(m,analysis,name,values) {
@@ -259,11 +296,23 @@ function addExchange(m,analysis,name,values) {
 }
 function removeOrbit(m,i) {
   const map=[];
+  const first=m.symmetry.supercells?.[0];
+  if (first?.layout) {
+    const indices=new Map();
+    first.layout=first.layout.filter(t=>m.sites[t.index].orbit!==i);
+    first.layout.map(t=>t.index).sort((a,b)=>a-b).forEach((id,k)=>indices.set(id,k));
+    for (const row of first.layout) row.index=indices.get(row.index);
+  }
   let count=0;
   m.sites=m.sites.filter((s,j)=>{
     if(s.orbit===i) return false;
     map[j]=count++;return true;
   });
+  if (first?.layout) {
+    map.length=0;count=0;
+    parent(m).sites.forEach((s,j)=>{if (s.orbit!==i) map[j]=count++;});
+    first.parent_size=count;
+  }
   m.symmetry.orbits.splice(i,1);
   for (const o of m.symmetry.orbits) for (const member of o.members||[]) member.index=map[member.index];
   m.symmetry.terms=m.symmetry.terms.filter(({ref})=>{
@@ -279,11 +328,11 @@ function create(d,number,spin=.5) {
 }
 function detach(model,remember=false) {
   const m=M.clone(model);
-  const op=context(model)[0];
+  const time=time_actions(model);
   if (remember) m.source_symmetry=m.symmetry;
   delete m.symmetry;
   m.sites.forEach((s,i)=>{
-    if (model.symmetry.orbits[s.orbit].doublet) s.time=op.time[i%op.time.length];
+    if (model.symmetry.orbits[s.orbit].doublet) s.time=time[i];
     delete s.orbit;delete s.offset;
   });
   const names=new Set(m.groups.map(g=>g.name));
@@ -310,9 +359,12 @@ function set_doublet(m,i,key) {
   const orbit=m.symmetry.orbits[i],ref=m.sites.find(s=>s.orbit===i);
   const g=product(ref.frame,transpose(m.spin_axes||identity)),prior=parent(m).groups,terms=m.symmetry.terms;
   if (key) orbit.doublet=key;else delete orbit.doublet;
+  const K=parent(m).sites.find(s=>s.orbit===i).anisotropy;
+  delete orbit.anisotropy;
   delete orbit.g;
   m.symmetry.terms=[];rebuild(m);
   orbit.g=project(moment_basis(m,i),g);
+  if (K) orbit.anisotropy=project(single_ion(m,i).basis,K);
   for (const [k,term] of terms.entries()) {
     const l=prior[k].links[0];
     if (m.sites[l.a].orbit===i||m.sites[l.b].orbit===i)
@@ -321,6 +373,6 @@ function set_doublet(m,i,key) {
   m.symmetry.terms=terms;
   return rebuild(m);
 }
-return {shared,request,angle,apply,product,spin_map,time_map,site_info,set_doublet,project,tables,centering,byModel,fields,defaults,fixed_gamma,parameter_slots,entry,create,expand,geometry,context,analyse,available,imageBasis,evaluate,addExchange,removeOrbit,rebuild,detach,moment_basis,parent,construction,cell_operations,group_analysis,magnetic_analysis};
+return {shared,request,single_ion,time_actions,angle,apply,product,spin_map,time_map,site_info,set_doublet,project,tables,centering,byModel,fields,defaults,fixed_gamma,parameter_slots,entry,create,expand,geometry,context,analyse,available,imageBasis,evaluate,addExchange,removeOrbit,rebuild,detach,moment_basis,parent,construction,cell_operations,group_analysis,magnetic_analysis};
 })();
 if (typeof module!=='undefined') module.exports=Symmetry;

@@ -85,12 +85,31 @@ function build(m,{rows,reps,vectors,positions,links,phases,q},axis) {
 }
 // Retain copy order for nested cells. A spiral seeds the initial build
 // only, never a rebuild after the user has edited magnetic directions.
+// A recovered crystal can use arbitrary input site indices and translated
+// images. The native recovery supplies this permutation in copy-major order.
+function reorder(m,layout) {
+  const sites=[];
+  ensure(layout.length===m.sites.length,'Incomplete magnetic site mapping.');
+  for (const [i,{index,shift,name}] of layout.entries()) {
+    ensure(Number.isInteger(index)&&index>=0&&index<layout.length&&!sites[index]&&
+      M.triple(shift)&&shift.every(Number.isSafeInteger),'Invalid magnetic site mapping.');
+    const t=m.sites[i];
+    sites[index]={...t,name:name??t.name,position:M.sub(t.position,shift)};
+  }
+  m.sites=sites;
+  for (const g of m.groups) for (const l of g.links) {
+    const a=layout[l.a],b=layout[l.b];
+    l.a=a.index;l.b=b.index;l.shift=M.add(l.shift,M.sub(b.shift,a.shift));
+  }
+  M.validate(m);
+}
 function replay(parent,steps) {
   let m=parent;
   for (const step of steps) {
     ensure(step&&!!step.q!==!!step.transform,'Choose ordering vectors or an integer transform.');
     const shape=geometry(m,step.q?'vector':'matrix',step.q||step.transform);
     m=build(m,shape);
+    if (step.layout) reorder(m,step.layout);
   }
   return m;
 }

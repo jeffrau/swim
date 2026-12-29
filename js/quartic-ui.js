@@ -11,6 +11,8 @@ const QuarticUI=(()=>{
   }
   function explain(bond) {
     const {group,link:{a,b}}=bond;
+    if (bond.onsite) return 'Single-ion anisotropy on '+esc(model.sites[a].name)+
+      ' couples longitudinal and transverse components.';
     return math_name(group.name)+' on '+esc(model.sites[a].name)+'–'+esc(model.sites[b].name)+
       ' couples longitudinal and transverse components. Quartic iteration would omit these three-boson terms.';
   }

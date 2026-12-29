@@ -30,6 +30,22 @@ function identify(m,s,ids,letter) {
   return rows[0];
 }
 
+function fit_ions(m,next) {
+  const base=S.parent(next),layout=next.symmetry.supercells?.[0].layout;
+  for (const [i,o] of next.symmetry.orbits.entries()) {
+    const a=base.sites.findIndex(s=>s.orbit===i),site=m.sites[layout?layout[a].index:a];
+    const K=site.anisotropy;
+    if (!K) delete o.anisotropy;
+    else if (!base.sites[a].anisotropy||!same_tensor(K,base.sites[a].anisotropy))
+      o.anisotropy=S.project(S.single_ion(next,i).basis,K);
+  }
+  S.rebuild(next);
+  for (const [i,s] of m.sites.entries()) {
+    const K=next.sites[i].anisotropy;
+    ensure(s.anisotropy?K&&same_tensor(K,s.anisotropy):!K,'Single-ion anisotropy on '+s.name+' does not obey the group.');
+  }
+}
+
 function fit_sites(m,next) {
   const s=next.symmetry;
   ensure(m.sites.length===next.sites.length,'The number of sites changed.');
@@ -99,6 +115,7 @@ function fit(m,symmetry) {
   S.rebuild(next);
   ensure(near(m.cell.vectors,next.cell.vectors),'The lattice vectors changed.');
   fit_sites(m,next);
+  fit_ions(m,next);
   fit_bonds(m,next,prior);
   return S.rebuild(next);
 }
@@ -119,11 +136,12 @@ function restore_supercell(m,symmetry) {
   S.rebuild(next);
   ensure(near(m.cell.vectors,next.cell.vectors),'The magnetic lattice vectors changed.');
   ensure(m.sites.length===next.sites.length,'The number of magnetic sites changed.');
-  const op=S.context(next)[0];
+  fit_ions(m,next);
+  const time=S.time_actions(next);
   for (const [i,site] of m.sites.entries()) {
     const t=next.sites[i];
     ensure(site.name===t.name&&near(site.position,t.position)&&same_tensor(site.frame,t.frame)&&
-      (!site.axes||near(site.axes,t.axes))&&near(site.time||identity.map(v=>mul(v,-1)),op.time[i%op.time.length]),
+      (!site.axes||near(site.axes,t.axes))&&near(site.time||identity.map(v=>mul(v,-1)),time[i]),
       'Site '+site.name+' no longer matches its parent image.');
   }
   const bonds=new Map();
@@ -164,10 +182,79 @@ function restore(m) {
 // Recovery uses the full editor bond list, including any cut edges, so the
 // same model can later be closed again. A valid Hamiltonian can have display
 // axes or explicit zero bonds that require a lower-symmetry representation.
-function search(m) {
+function recover_parent(m,args,doublets) {
+  const found=S.request('recover_parent',{...args,layout:true,doublets});
+  const {group_number:number,orbits,input_transform:transform,input_sites,layout,frames}=found;
+  const setting=placement(found),symmetry={number,orbits,params:params(found),terms:[],
+    ...(Object.keys(setting).length?{setting}:{})};
+  const original=frames.map((_,i)=>m.sites[input_sites.findIndex(t=>t.i===i)]);
+  for (const o of orbits) for (const member of o.members) member.name=original[member.index].name;
+  if (near(transform,identity)&&!doublets) return fit(m,symmetry);
+  const base=S.rebuild({...clone(m),sites:[],groups:[],cell:{dimension:m.cell.dimension},symmetry});
+  for (const [i,o] of orbits.entries()) {
+    const j=base.sites.findIndex(t=>t.orbit===i);
+    if (original[j].axes) o.axes=clone(original[j].axes);
+  }
+  S.rebuild(base);
+  for (const [i,o] of orbits.entries()) {
+    const j=base.sites.findIndex(t=>t.orbit===i);
+    o.g=S.project(S.moment_basis(base,i),product(frames[j],transpose(m.spin_axes||identity)));
+  }
+  S.rebuild(base);
+  const names=new Map();
+  for (const g of m.groups) for (const link of g.links) {
+    const a=input_sites[link.a],b=input_sites[link.b];
+    const shift=add(sub(b.shift,a.shift),S.apply(transpose(transform),link.shift));
+    names.set(M.key({a:a.i,b:b.i,shift}),g.name);
+  }
+  const unique=new Map();
+  for (const {a,b,shift,tensor} of found.directed_bonds) {
+    if (a===b&&!shift.some(Boolean)) continue;
+    const link={a,b,shift},id=M.key(link);
+    if (!unique.has(id)) unique.set(id,{name:names.get(id)||'J',J:tensor,links:[link]});
+  }
+  fit_bonds({groups:[...unique.values()]},base,[]);
+  const next=clone(m);
+  delete next.source_symmetry;
+  if (!near(transform,identity)) {
+    for (const row of layout) row.name=m.sites[row.index].name;
+    symmetry.supercells=[{transform,layout,parent_size:base.sites.length}];
+  }
+  next.symmetry=symmetry;
+  S.rebuild(next);
+  // Verify every translated image, including explicitly present zero bonds.
+  ensure(near(m.cell.vectors,next.cell.vectors),'The recovered translations changed.');
+  fit_ions(m,next);
+  const time=S.time_actions(next);
+  for (const [i,t] of next.sites.entries()) {
+    const site=m.sites[i];
+    ensure(site.name===t.name&&near(site.position,t.position)&&same_tensor(site.frame,t.frame)&&
+      (!site.axes||near(site.axes,t.axes))&&
+      (doublets&&!site.time||near(site.time||identity.map(v=>mul(v,-1)),time[i])),
+      'The axes or moment tensor at '+site.name+' do not match the parent.');
+  }
+  const links=new Map(m.groups.flatMap(g=>g.links.map(l=>[M.key(l),{...l,J:M.matrix(g.J)}])));
+  for (const g of next.groups) for (const l of g.links) {
+    const t=links.get(M.key(l));
+    ensure(t&&same_tensor(l.J,t.a===l.a&&near(t.shift,l.shift)?t.J:transpose(t.J)),
+      'An exchange is inconsistent with the recovered parent.');
+    links.delete(M.key(l));
+  }
+  ensure(!links.size,'The recovered model omits an exchange.');
+  return next;
+}
+function search(m,doublets) {
   const bonds=m.groups.flatMap(g=>g.links.map(l=>({...l,tensor:M.matrix(g.J)})));
+  for (const [a,t] of m.sites.entries()) if (t.anisotropy)
+    bonds.push({a,b:a,shift:[0,0,0],tensor:t.anisotropy.map(row=>mul(row,2))});
   const args={dimension:m.cell.dimension,vectors:m.cell.vectors,sites:m.sites,
     spin_axes:m.spin_axes,bonds,tolerance:1e-11};
+  try { return recover_parent(m,args,doublets); }
+  catch (error) {
+    if (doublets) throw error;
+    // Display axes, explicit zeros or a nonstandard choice of primitive
+    // images can require the original fixed-basis subgroup.
+  }
   let previous;
   for (let skip=0;;skip++) {
     let recovered;

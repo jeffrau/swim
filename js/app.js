@@ -1,5 +1,9 @@
 "use strict";
 const $=id=>document.getElementById(id);
+if (globalThis.swim_build) {
+  $('version').textContent=swim_build.version;
+  if (swim_build.revision) $('version').closest('.brand').title='Studio revision '+swim_build.revision;
+}
 const {add,sub,mul,norm,unit,dot,clone,ensure,format:fmt,readNumber,cartesian,fractional}=Model;
 const icons={
  history:'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2',
@@ -260,7 +264,21 @@ function spinSection(doublet='') {
     '<p class="hint">Changing the doublet projects '+tex('g')+' and reference exchanges onto the allowed components.</p>':''));
 }
 function siteProperties(response,doublet='') {
-  return spinSection(doublet)+response+axesSection()+orderSection()+fieldSection();
+  return spinSection(doublet)+response+axesSection()+anisotropySection()+orderSection()+fieldSection();
+}
+let local_anisotropy=false;
+function anisotropySection() {
+  const s=model.sites[site],title='Single-ion anisotropy';
+  if (!s.anisotropy) return block(title,'',plus('add_ion','Add'));
+  const {tensor,items}=Coordinates.anisotropy(model,site,local_anisotropy);
+  const body='<div class="row"><span>'+tex('\\mathbf S^{\\mathsf T} K \\mathbf S')+
+    ' <small>· meV</small></span>'+switches('ion_axes',[['solver','Spin'],['local','Local']],local_anisotropy?'local':'solver')+'</div>'+
+    '<div class="tensor-view matrix">'+tensor.map((row,i)=>row.map((x,j)=>{
+      const key='xyz'[i]+'xyz'[j],linked=items?!items.some(t=>t.indices===key):j<i;
+      return num('anisotropy.'+key,Math.abs(x)<1e-15?0:x,'K '+key,linked);
+    }).join('')).join('')+'</div>';
+  return block(title+ (items?' <small>· '+esc(Symmetry.byModel(model).sites.find(w=>w[1]===model.symmetry.orbits[s.orbit].letter).slice(0,2).join(''))+'</small>':''),body,
+    tool('delete_ion','trash','Remove single-ion anisotropy'));
 }
 function fieldSection() {
   const s=model.sites[site],local=Model.local_fields(model);
@@ -643,6 +661,13 @@ function handleAction(action) {
   }
   if (act==='constraint' || model.symmetry && SymmetryUI.actions.includes(act)) return SymmetryUI.action(act,k);
   switch (act) {
+    case 'ion_axes':local_anisotropy=k==='local';return render();
+    case 'add_ion':
+    case 'delete_ion':return edit(m=>{
+      const s=m.sites[site],target=m.symmetry?m.symmetry.orbits[s.orbit]:s;
+      if (act==='delete_ion') delete target.anisotropy;
+      else target.anisotropy=m.symmetry?Symmetry.single_ion(m,s.orbit).basis.map(()=>0):Model.identity.map(row=>row.map(()=>0));
+    });
     case 'find_minimum':return find_minimum();
     case 'toggle_order':return toggle_order();
     case 'stop_minimum':stop_minimum();return show_order_tools();
@@ -849,6 +874,8 @@ function inputChanged(el,values) {
     for (const [key,x] of Object.entries(values)) v[+key.split('.').pop()]=x;
     Model.set_field(m,i,v);
   });
+  if (path.startsWith('anisotropy.')) return edit(m=>Coordinates.set_anisotropy(m,site,local_anisotropy,path.split('.')[1],value));
+  if (path.startsWith('recovery.')) return;
   if (model.symmetry && SymmetryUI.change(path,value)) return;
   if (path.startsWith('manual_coord.')) {
     const target=draft||model.groups[group],view=manual_view(target);

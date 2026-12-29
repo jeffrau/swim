@@ -7,9 +7,8 @@ function classical_cell(model) {
   const order=model.sites.flatMap(s=>M.unit(s.order));
   const field=model.sites.flatMap(s=>M.transpose(s.frame).map(v=>-spin*M.dot(v,s.field)));
   const bonds=[];
-  for (const g of model.groups) for (const link of g.links) {
-    if (M.cut_bond(model.cell,link)) continue;
-    const J=M.matrix(model.symmetry?link.J:g.J).flat().map(x=>x*spin*spin);
+  for (const {link,J:tensor} of M.interactions(model)) {
+    const J=tensor.flat().map(x=>x*spin*spin);
     if (J.every(x=>x===0)) continue;
     const {a,b}=link;
     bonds.push({a:a*3,b:b*3,J});

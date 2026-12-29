@@ -35,8 +35,8 @@ const Comparison=(()=>{
     else other.select(nearest(b.x,result.x[i]),false);
   }
   function start(next) {
-    ensure(next.data.plan.kind===result.plan.kind&&is_static(next.data.plan)===is_static(result.plan),'Choose the same measurement type.');
-    linked=!is_static(result.plan)&&same_route(result,next.data);
+    ensure(next.data.plan.kind===result.plan.kind&&is_static(next.data.plan)===is_static(result.plan)&&line_result(next.data.plan)===line_result(result.plan),'Choose the same measurement type.');
+    linked=!line_result(result.plan)&&same_route(result,next.data);
     if (!record) prior={limits,energy_limits,contribution};
     record=next;
     pending.clear();
@@ -85,7 +85,7 @@ const Comparison=(()=>{
       '</div><div class="run-meta">'+meta.filter(Boolean).map(s=>'<span>'+s+'</span>').join('')+'</div>';
   }
   function layout() {
-    const b=record.data,plane=b.plan.kind==='plane'||is_static(b.plan);
+    const b=record.data,plane=b.plan.kind==='plane'||line_result(b.plan);
     const uneven=linked&&(b.x.length!==result.x.length||b.x.some((v,i)=>Math.abs(v-result.x[i])>1e-9));
     if (pair.hidden) {
       main.classList.add('comparing');

@@ -1,7 +1,7 @@
 "use strict";
 // Keep the editable model representation in a standalone Python script.
 // Both draft and Results exports use the supplied snapshot, never the open editor.
-function python_script(m,input) {
+function python_script(m,input,build=globalThis.swim_build) {
   const node=typeof module!=='undefined';
   const M=node?require('./model.js'):Model;
   const planes=node?require('./plane.js'):Plane;
@@ -14,18 +14,20 @@ function python_script(m,input) {
   const route=path?S.path_layout(m,p):null;
   const group=route?route.group:domains.resolve(m,p);
   const stat=node?S.is_static(p):is_static(p);
+  const integrated=node?S.powder_integral(p):powder_integral(p);
   const chi=p.observable==='susceptibility',component=p.component??'perpendicular';
   const bragg=!chi&&!!p.include_bragg;
   const response='calc.'+(chi?'static_susceptibility':'static_structure_factor');
   const options='moments='+(p.moments===false?'False':'True')+(chi?'':', include_bragg='+(bragg?'True':'False'));
   const part=!chi&&!bragg?'connected':'total';
-  const ylabel=(chi?'Susceptibility':'Equal time')+' ('+(p.moments===false?'spin':'moment')+'²'+(chi?'/meV':'')+')';
+  const ylabel=integrated?'Integrated intensity':(chi?'Susceptibility':'Equal time')+' ('+(p.moments===false?'spin':'moment')+'²'+(chi?'/meV':'')+')';
   const grid=M.grid_lengths(m,p),vectors=M.momentum_cell(m.cell).vectors.slice(0,m.cell.dimension);
   // JSON quotes are valid Python strings. User labels never become identifiers.
   const py=v=>Array.isArray(v)?'['+v.map(py).join(', ')+']':JSON.stringify(v);
   const rows=a=>'[\n'+a.map(row=>'    '+py(row)+',').join('\n')+'\n]';
   const bool=b=>b?'True':'False';
   const lines=['# Swim • '+(path?'Momentum path':plane?'Momentum plane':'Powder average'),
+    ...python_build(build,stat),
     'import numpy as np','import swim as sw','', 'name = '+py(m.name),
     'site_names = '+py(m.sites.map(s=>s.name)), ''];
   const comment=name=>lines.push('','# '+String(name??'Exchange').replace(/[\x00-\x1f\u2028\u2029]/g,' '));
@@ -39,6 +41,9 @@ function python_script(m,input) {
     state();
     lines.push('model = sw.spin_model(cell, fields=fields, order=order)','',
       '# One exchange per bond in local spin coordinates. Swim adds the transpose.');
+    m.sites.forEach((s,i)=>{
+      if (s.anisotropy) lines.push('model.add_single_ion('+i+', '+rows(s.anisotropy)+')');
+    });
     let previous,n=0;
     const tensors=new Map();
     for (const {group,link:l,J} of M.exchanges(m)) {
@@ -85,6 +90,7 @@ function python_script(m,input) {
       // The independent moment tensor is defined at the first site.
       const ref=m.sites[site];
       if (seed.axes) seed.axes=ref.axes;
+      if (seed.anisotropy) seed.anisotropy=sym.project(sym.single_ion(parent,k).basis,ref.anisotropy);
       if (seed.g) seed.g=sym.project(sym.moment_basis(parent,k),
         sym.product(ref.frame,M.transpose(m.spin_axes||M.identity)));
     }
@@ -136,6 +142,10 @@ function python_script(m,input) {
       lines.push('# '+n+letter+' ('+expression+')');
       call('crystal.add_orbit',options);
     }
+    for (const [i,o] of orbits.entries()) if (o.anisotropy) {
+      const {ref,basis}=sym.single_ion(parent,i);
+      call('crystal.add_single_ion',[String(ref.a),'coefficients='+coefficients(basis,o.anisotropy)]);
+    }
     if (terms.length) lines.push('','# Reference bonds use zero-based sites and primitive cell translations.');
     for (const [i,t] of terms.entries()) {
       // A saved term tracks an unwrapped orbit. Python expects the wrapped
@@ -152,10 +162,11 @@ function python_script(m,input) {
       lines.push('model = crystal.model(fields=fields, order=order)','cell = model.cell');
     } else {
       lines.push('parent = crystal.model()');
-      if (indices) lines.push('','# Restore the original site indices and primitive cell images.',
+      function reorder(indices,images) {
+        lines.push('','# Restore the original site indices and cell images.',
         'site_index = np.array('+py(indices)+')', 'site_image = np.array('+rows(images)+')',
         'original_order = np.argsort(site_index)',
-        'positions = (parent.cell.cartesian_positions + site_image @ crystal.vectors)[original_order]',
+        'positions = (parent.cell.cartesian_positions + site_image[:, :parent.cell.dim] @ parent.cell.vectors)[original_order]',
         'cell = sw.unit_cell(parent.cell.vectors, sites=positions, frames=parent.cell.frames[original_order],',
         '                    angstrom_per_unit=crystal.angstrom_per_unit, hkl_basis=parent.cell.hkl_basis)',
         'ordered = sw.spin_model(cell)',
@@ -163,13 +174,20 @@ function python_script(m,input) {
         '    shift = shift + site_image[i] - site_image[j]',
         '    ordered.add_exchange(site_index[i], site_index[j], shift, tensor, reverse=False)',
         'parent = ordered');
+      }
+      if (indices) reorder(indices,images);
       if (steps.length) {
         const construction=sym.construction(m);
         if (!open.length) path_basis=construction.basis;
         lines.push('','# Magnetic cell. Wavevectors use the conventional hkl of the parent crystal.');
         for (const [i,{transform,hkl}] of construction.steps.entries()) {
           const arg=hkl?'q='+py(hkl.length===1?hkl[0]:hkl):py(transform);
-          lines.push((i===steps.length-1?'model':'parent')+' = parent.supercell('+arg+')');
+          const layout=steps[i].layout;
+          lines.push((i===steps.length-1&&!layout?'model':'parent')+' = parent.supercell('+arg+')');
+          if (layout) {
+            reorder(layout.map(t=>t.index),layout.map(t=>M.mul(t.shift,-1)));
+            if (i===steps.length-1) lines.push('model = parent');
+          }
         }
       } else lines.push('model = parent');
       if (open.length) lines.push('','# Cut only the outer faces of the final cell.',
@@ -254,7 +272,7 @@ function python_script(m,input) {
     const a=plane?p.plane:p.powder,axes=M.periodic_axes(m.cell);
     const cells=plane&&a.sampling==='cells';
     lines.push('x = np.linspace('+[a.min,a.max,a.n].join(', ')+')',
-      ...(stat&&!plane?[]:['y = '+(plane?'x':'omega')]),'active = np.array('+py(axes)+', dtype=int)',
+      ...((stat||integrated)&&!plane?[]:['y = '+(plane?'x':'omega')]),'active = np.array('+py(axes)+', dtype=int)',
       'step = calc.step[active]', 'lengths = np.asarray(calc.grid)[active]',
       'direct = np.asarray(vectors)[active]','');
     if (plane) {
@@ -307,9 +325,9 @@ function python_script(m,input) {
       '        intensity[pixel] += weight * project(R @ phased @ R.T, lab)');
     else {
     lines.push(
-      '','intensity = np.zeros((len(y), len(x)))',
+      '',integrated?'intensity = np.zeros(len(x))':'intensity = np.zeros((len(y), len(x)))',
       'for index, requests in sorted(uses.items()):','    point = sw.point(index, frame="grid", approach=(1, 0, 0))',
-      '    cut = calc.run(point, keep="sites"'+(plane?', energy_window=(lo, hi)':'')+')',
+      '    cut = calc.run(point, keep="sites"'+(plane||integrated?', energy_window=(lo, hi)':'')+')',
       '    response = cut.array("sites", row=0).sum(axis=0)',
       '    for pixel, q, phase_q, approach, weight in requests:',
       '        phase = np.exp(-1j * (positions @ phase_q))','        projector = np.eye(3)');
@@ -318,26 +336,38 @@ function python_script(m,input) {
       '        projector -= np.outer(direction, direction)');
     lines.push('        coeff = np.kron(np.outer(phase, phase.conj()), projector)',
       '        value = np.einsum("ij,wij->w", coeff, response).imag',
-      plane?'        intensity[pixel] += weight * value[0]':'        intensity[:, pixel] += weight * value');
+      plane||integrated?'        intensity[pixel] += weight * value[0]':'        intensity[:, pixel] += weight * value');
     }
   }
   const colour=stat&&['xy','xz','yz'].includes(component.slice(-2))?'cmap="RdBu_r"':'cmap="cubehelix_r", vmin=0';
   lines.push('','if __name__ == "__main__":','    import matplotlib.pyplot as plt','',
     '    fig, ax = plt.subplots(layout="constrained")',
-    ...(stat&&!plane?['    ax.plot(x, intensity, color="#b62321")','    ax.set_ylabel('+py(ylabel)+')']:[
+    ...((stat||integrated)&&!plane?['    ax.plot(x, intensity, color="#b62321")','    ax.set_ylabel('+py(ylabel)+')']:[
     '    image = ax.pcolormesh(x, y, intensity, '+colour+', shading="nearest")',
     '    fig.colorbar(image, ax=ax, label='+py(stat?ylabel:'Intensity')+')']),
     '    ax.set_title(name, parse_math=False)');
   if (path) lines.push('    ax.set_xticks('+(stat?'ticks':'cut.axes["ticks"] / cell.angstrom_per_unit')+', labels, parse_math=False)',
     '    ax.set_xlim(x[0], x[-1])');
   if (plane) lines.push('    ax.set(xlabel="Plane coordinate along u", ylabel="Plane coordinate along v")');
-  else if (!stat) lines.push('    ax.set_ylabel("Energy (meV)")');
+  else if (!stat&&!integrated) lines.push('    ax.set_ylabel("Energy (meV)")');
   if (p.kind==='powder') lines.push('    ax.set_xlabel("|Q| (Å⁻¹)")');
   lines.push('    plt.show()','');
   return lines.join('\n');
 }
-function save_python(m,p) {
-  try {download(slug(m.name)+'.py',python_script(m,p),'text/x-python;charset=utf-8');}
+// A saved result may have been computed by an older Studio, or predate
+// provenance entirely. Only emit well-formed fields into executable scripts.
+function python_build(build,stat) {
+  const worker=stat?'swim-static.js':'spin-waves.js';
+  const digest=build?.workers?.[worker];
+  if (!/^[a-zA-Z0-9._+-]+$/.test(build?.version??'')||!/^[a-f0-9]{64}$/.test(digest??''))
+    return ['# Solver revision not recorded.'];
+  const lines=['# Swim Studio '+build.version];
+  if (/^[a-f0-9]{40,64}(-dirty)?$/.test(build.revision??'')) lines.push('# Source revision '+build.revision);
+  lines.push('# '+worker+' SHA256 '+digest);
+  return lines;
+}
+function save_python(m,p,build=globalThis.swim_build) {
+  try {download(slug(m.name)+'.py',python_script(m,p,build),'text/x-python;charset=utf-8');}
   catch(e) {message(e);}
 }
 if (typeof module!=='undefined') module.exports=python_script;

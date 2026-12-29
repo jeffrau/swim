@@ -309,6 +309,11 @@ function validate(m) {
   ensure(Array.isArray(sites) && Array.isArray(groups),'Invalid model.');
   const names=new Set();
   for (const [i,s] of sites.entries()) {
+    if (s.anisotropy!==undefined) {
+      const K=s.anisotropy;
+      ensure(tensor(K)&&K.every((row,i)=>row.every((v,j)=>v===K[j][i]&&Number.isFinite(2*v))),
+        'Use a finite symmetric single-ion tensor.');
+    }
     ensure(named(s.name) && !names.has(s.name),'Give each site a unique name.');
     names.add(s.name);
     ensure(triple(s.position) && triple(cartesian(cell,s.position)) && triple(s.field) && tensor(s.frame),'Invalid site coordinates, field or frame.');
@@ -351,17 +356,26 @@ function* exchanges(m) {
   }
 }
 
+// The undirected energy contains K once. The half-weighted native sum
+// instead receives exactly one on-site entry with tensor 2K.
+function* interactions(m) {
+  yield* exchanges(m);
+  for (const [a,site] of m.sites.entries()) if (site.anisotropy)
+    yield {group:{name:'K'},link:{a,b:a,shift:[0,0,0]},J:site.anisotropy,onsite:true};
+}
+
 function native(m) {
   validate(m);
   ensure(m.sites.length,'Add a site before exporting.');
   const {cell,units,sites,groups}=m;
-  const terms=groups.reduce((n,g)=>n+2*g.links.filter(l=>!cut_bond(cell,l)).length,0);
+  const terms=sites.filter(s=>s.anisotropy).length+groups.reduce((n,g)=>n+2*g.links.filter(l=>!cut_bond(cell,l)).length,0);
   const lines=[];
   const row=(...parts)=>lines.push(parts.flat(Infinity).join(' '));
   row(cell.dimension,units,sites.length,terms);
   row(momentum_cell(cell).vectors.slice(0,cell.dimension));
   for (const s of sites) row(cartesian(cell,s.position),s.frame,s.field,unit(s.order));
-  for (const {link:l,J} of exchanges(m)) {
+  for (const {link:l,J,onsite} of interactions(m)) {
+    if (onsite) {row(l.a,l.b,l.shift,mul(J.flat(),2));continue;}
     row(l.a,l.b,l.shift,J);
     row(l.b,l.a,mul(l.shift,-1),transpose(J));
   }
@@ -381,7 +395,8 @@ function format(x) {
   }
   return String(Number(x.toPrecision(8)));
 }
-return {identity,exchanges,local_fields,set_field,make_axes,site_axes,check_axes,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
+const symmetric=A=>A.map((row,i)=>row.map((v,j)=>v/2+A[j][i]/2));
+return {identity,symmetric,interactions,exchanges,local_fields,set_field,make_axes,site_axes,check_axes,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
   periodic_axes,cut_bond,momentum_cell,reduced_cell,
   readNumber,format,site,template,matrix,dm,gamma,components,compose,transpose,key,flip,distance,findShells,validate,ensure,native,triple};
 })();

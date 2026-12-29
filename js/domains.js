@@ -21,7 +21,8 @@ const Domains=(()=>{
     const sites=m.sites.map(({position,frame,order,field,time},i)=>({
       position:reorder(position),frame,order:unit(order),field,time:ops.length?S.time_map(ops[0],i):time
     }));
-    const bonds=Array.from(M.exchanges(m),({link:{a,b,shift},J})=>({a,b,shift:reorder(shift),tensor:J}));
+    const bonds=Array.from(M.interactions(m),({link:{a,b,shift},J,onsite})=>({a,b,shift:reorder(shift),
+      tensor:onsite?J.map(row=>mul(row,2)):J}));
     const operations=[];
     for (const op of ops) {
       // A slab can move by one common lattice translation along a cut
@@ -146,6 +147,7 @@ const Domains=(()=>{
     const carry=(A,F,B)=>product(A,product(F,transpose(B)));
     const Q=m.cell.dimension===2?[R[0],R[1],M.identity[2]]:R;
     for (const site of m.sites) {
+      if (site.anisotropy) site.anisotropy=M.symmetric(carry(P,site.anisotropy,P));
       site.frame=carry(O,site.frame,P);
       site.field=apply(O,site.field);
       if (site.axes) site.axes=product(site.axes,transpose(O));
@@ -171,6 +173,11 @@ const Domains=(()=>{
     s.terms=[];S.rebuild(m);
     tensors.forEach((F,k)=>{if (F) s.orbits[k].g=S.project(S.moment_basis(m,k),F);});
     const ops=S.context(m);
+    s.orbits.forEach((o,i)=>{
+      if (!o.anisotropy) return;
+      const ref=S.parent(base).sites.find(t=>t.orbit===i);
+      o.anisotropy=S.project(S.single_ion(m,i).basis,carry(P,ref.anisotropy,P));
+    });
     const expected=base.groups.map(g=>carry(P,g.links[0].J,P));
     const refs=S.parent(base).groups;
     terms.forEach((t,k)=>t.values=S.project(S.analyse(refs[k].links[0],ops).basis,expected[k]));

@@ -72,6 +72,30 @@ const Coordinates=(()=>{
     const convert=t=>form==='spherical'?spherical(t):t.map(x=>[x,0]);
     return {items,entries:convert(combine(values)),images:items.map(t=>convert(combine(t.weights)))};
   }
-  return {spin,moment,apply,transform,spherical,update,g_controls,exchange,matrix};
+  function anisotropy(m,index,local) {
+    const s=m.sites[index],A=local?spin(m,index):identity;
+    const tensor=transform(A,s.anisotropy,A);
+    if (!m.symmetry) return {tensor,A};
+    const i=s.orbit,analysis=S.single_ion(m,i),values=m.symmetry.orbits[i].anisotropy;
+    const parent=S.parent(m),layout=m.symmetry.supercells?.[0].layout;
+    const ref=layout?layout.findIndex(t=>t.index===index%layout.length)%parent.sites.length:
+      index%parent.sites.length;
+    const j=analysis.members.findIndex(t=>t.link.a===ref);
+    const columns=S.imageBasis(analysis,j).map(([,v])=>transform(A,matrix(v),A).flat());
+    return {tensor,items:basis(columns,values,'cartesian','K'),values};
+  }
+  function set_anisotropy(m,index,local,indices,x) {
+    const s=m.sites[index],{tensor,A,items,values}=anisotropy(m,index,local);
+    if (items) {
+      const item=items.find(t=>t.indices===indices);
+      M.ensure(item,'This entry follows from site symmetry.');
+      m.symmetry.orbits[s.orbit].anisotropy=update(values,item,x);
+    } else {
+      const [i,j]=[...indices].map(c=>'xyz'.indexOf(c));
+      tensor[i][j]=tensor[j][i]=x;
+      s.anisotropy=M.symmetric(transform(transpose(A),tensor,transpose(A)));
+    }
+  }
+  return {anisotropy,set_anisotropy,spin,moment,apply,transform,spherical,update,g_controls,exchange,matrix};
 })();
 if (typeof module!=='undefined') module.exports=Coordinates;
