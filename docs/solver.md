@@ -1440,19 +1440,51 @@ A new plane starts in Cartesian XY through Q = 0. Both axes run from
 Saved inputs, examples with their own planes and cuts through a slab
 keep their chosen geometry.
 
-**Results** opens in **Cartesian** even for a plane entered in **HKL**.
-Use the switch above the map to change coordinates without recalculating.
-Cartesian preserves distances and angles. For a tilted plane, the labels
-give the two orthogonal directions in the plane. HKL shows the pair of
-indices with the largest projected area. Hover over a pixel for its full Q.
+The **Plane coordinates** panel offers the same choices as
+[waypoints](#ordering-vectors-and-waypoints). **Primitive** or
+**Supercell** uses the current cell. **Conventional** uses the parent
+space or layer group's HKL. **Cartesian** uses laboratory Q in Å⁻¹.
+Changing the basis converts the origin O and both directions u and v.
+The sampled momenta Q = O + s u + t v stay the same.
 
-The run header shows the calculation settings. **Site averages** and
-**Plane coordinates** appear below the map on narrow screens.
-**Export → Plane CSV** writes all three components in the current view,
-either Qx, Qy, Qz in Å⁻¹ or h, k, l. For an inelastic plane,
-`lo_meV` and `hi_meV` give the integration limits. The
-[Python script](python.md#python-scripts-from-the-website) keeps the
-original sampling order.
+To set new directions, choose a shortcut. In **Conventional**, **HK**,
+**HL** and **KL** set u and v to unit steps along the named parent
+axes and keep the origin. Try the cubic (H, K, 1) plane in
+[K₂IrCl₆](#compare-notebook-07).
+
+1. Choose **Equal-time structure factor** and **Plane**. Keep the
+   single Z domain, **Moments**, **Transverse to Q** and Bragg peaks excluded.
+2. Select **Conventional** and click **HK**. Set O to `[0 0 1]`.
+3. Set the range from −1 to 1 and **Pixels per axis** to 13. All 169
+   points fall on the preset 12³ grid. Run the calculation. The centre
+   (001) gives **6.911683 μB²** per magnetic cell, as in the
+   [Python example](symmetry.md#type-iii-order-on-the-fcc-lattice).
+
+If you chose **Conventional** at setup, the map opens in that basis.
+Otherwise it opens in **Cartesian**. In **Results**, use the switch
+above the map to change coordinates without recalculating. For a tilted
+cut, **Cartesian** preserves distances and angles. **Conventional**
+shows the pair of indices with the largest
+projected area. On narrow screens, **Site averages** and **Plane
+coordinates** appear below the map.
+
+Hover over a pixel to read its full Q in the selected basis. With
+**Grid cells**, an off-grid pixel also shows the nearest solver point
+as **Grid** in that basis. The solver grid always follows the current
+cell's reciprocal vectors.
+
+**Export → Plane CSV** writes the displayed coordinates in the first
+three columns. For an inelastic plane, `lo_meV` and `hi_meV` give the
+integration limits.
+
+| View | CSV columns |
+| --- | --- |
+| **Primitive** or **Supercell** | `h,k,l` |
+| **Conventional** | `H_conventional,K_conventional,L_conventional` |
+| **Cartesian** | `Qx_A^-1,Qy_A^-1,Qz_A^-1` |
+
+The [Python script](python.md#python-scripts-from-the-website) keeps
+the original sampling order and evaluates the plane in Cartesian coordinates.
 
 ### Colour scales and exports
 
@@ -1498,7 +1530,7 @@ translations. In **Sites** you can change each copy's spin direction
 and local field independently. To break the parent constraints on the
 bonds, switch to **Unconstrained**.
 
-Paths and HKL planes keep their physical momenta. The solver grid length
+Paths and planes keep their physical momenta. The solver grid length
 stays the same. Review the domain populations if the orbit changes.
 **Undo** restores the original model and plan.
 

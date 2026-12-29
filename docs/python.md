@@ -2150,11 +2150,13 @@ numbers or individual contributions without a new calculation, export CSV.
 | Plane | Coordinate along u | Coordinate along v for all observables |
 | Powder | Momentum magnitude in Å⁻¹ | Energy in meV only for **Output → Spectrum** |
 
-For a plane, the script stores `origin`, `u` and `v` in Cartesian Å⁻¹.
-The momentum at `intensity[j, i]` is `origin + x[i]*u + y[j]*v`.
-Switching the [plane view](solver.md#momentum-planes-on-the-website)
-between Cartesian and HKL changes the map and the CSV coordinates.
-The Python arrays keep the same sampling order.
+For a plane, the script stores `origin`, `u` and `v` in Cartesian Å⁻¹,
+even when you entered the plane in **Conventional** HKL. The momentum
+at `intensity[j, i]` is `origin + x[i]*u + y[j]*v`. Switching the
+[plane view](solver.md#momentum-planes-on-the-website) changes the
+axes, cursor and CSV coordinates. The Python arrays keep the same
+sampling order. To compare the momentum components directly, export
+the CSV in **Cartesian**.
 
 See [matching a static website result](#match-a-static-website-result)
 for Bragg peaks, tensor components and sampling.

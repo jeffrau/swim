@@ -862,6 +862,20 @@ from the prepared order. They are distinct from the four translations
 of its magnetic cell. See [magnetic supercells](python.md#magnetic-supercells)
 for explicit transforms and multiple wavevectors.
 
+To reproduce the [website's (H, K, 1) plane](solver.md#momentum-planes-on-the-website),
+use `"hk0"` for the two cubic directions and set the origin at (001).
+The 13 × 13 samples fall on the 12³ magnetic grid.
+
+```python
+hk = sw.plane("hk0", origin=(0, 0, 1), u_range=(-1, 1, 13), v_range=(-1, 1, 13))
+plane = ir.static_structure_factor(hk, include_bragg=False).intensity()
+print(f"{plane[6, 6]:.6f}")  # 6.911683 μB² per magnetic cell
+```
+
+Here `plane[i, j]` runs over H first and K second. The website's
+[exported script](python.md#python-scripts-from-the-website) uses
+`intensity[j, i]` for the same point.
+
 ### Recover the cubic parent
 
 Suppose you have only the four-site magnetic model. Use `recover`
