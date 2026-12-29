@@ -164,7 +164,7 @@ function validatePlan(p,dimension) {
   for (const flag of ['include_bragg','moments','symmetrized','resume_quartic'])
     ensure(p[flag]===undefined||typeof p[flag]==='boolean','Invalid static response option.');
   ensure(p.form_factor===undefined||typeof p.form_factor==='boolean','Invalid form factor setting.');
-  ensure(p.ion===undefined||p.ion===''||typeof p.ion==='string'&&Object.hasOwn(ion_table,p.ion),'Unknown magnetic ion.');
+  validate_ion(p.ion); // Older plans carried this field.
   check_quartic(p);
   if (p.self_consistent) Object.assign(p,quartic_options(p));
   if (p.temperature===undefined) p.temperature=0;
@@ -614,10 +614,16 @@ const static_components=['perpendicular','trace','xx','yy','zz','xy','xz','yz','
 // in nonlinear mode. Keep the suspended iteration settings across both.
 function bare_response(p) {return p?.observable==='first_moment'||p?.observable==='susceptibility';}
 function is_static(p) {return p?.observable==='equal_time'||bare_response(p);}
-function active_factor(p) {
+function validate_ion(key) {
+  Model.ensure(key===undefined||key===''||typeof key==='string'&&Object.hasOwn(ion_table,key),'Unknown magnetic ion.');
+}
+// Archived runs can still carry the ion on the measurement plan.
+function ion_key(m,p) {return m?.ion??p.ion??'';}
+function active_factor(p,m) {
   if (!p.form_factor||bare_response(p)) return;
-  require_inputs(Object.hasOwn(ion_table,p.ion),'Choose the magnetic ion for the form factor.',['ion']);
-  return ion_table[p.ion];
+  const key=ion_key(m,p);
+  require_inputs(typeof key==='string'&&Object.hasOwn(ion_table,key),'Choose a magnetic ion in Sites.',['ion']);
+  return ion_table[key];
 }
 // Free-ion Landé factors here are independent of the site's moment map.
 function magnetic_weight(ion,radius) {
@@ -834,7 +840,7 @@ async function spectrumRun(m,p,job,progress) {
   ensure(Solver,'Reload Studio with the current solver bundle.');
   ensure(p.observable!=='first_moment'||Solver.supports_first_moment,'Reload Studio with the first moment solver.');
   check_grid(m,p);
-  const ion=active_factor(p);
+  const ion=active_factor(p,m);
   const route=p.kind==='path'?path_layout(m,p):null;
   const path=route?pathSamples(m,p,route):null;
   const layout=path?null:await map_layout(m,p,progress);
@@ -1041,4 +1047,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={active_factor,magnetic_weight,weight_measurement,static_plan,is_static,line_result,powder_integral,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};
+if (typeof module!=='undefined') module.exports={ion_key,active_factor,magnetic_weight,weight_measurement,static_plan,is_static,line_result,powder_integral,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};

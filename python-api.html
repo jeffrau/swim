@@ -245,8 +245,11 @@ aside.above #tabs {box-shadow:0 6px 12px -8px #1323324d}
 .field>input:not([type=color]),.field>select {width:56%}
 .field>.num,.field>input.num:not([type=color]) {width:95px}
 .magnetic-factor {flex-wrap:wrap}
-.magnetic-factor>select[data-set=ion] {width:auto;min-width:104px;flex:1;max-width:44%}
-.field>select[data-set=doublet] {width:auto;max-width:72%}
+.block .row>select[data-set=doublet] {width:auto;min-width:0;max-width:70%}
+.block .row>select[data-set=ion] {width:92px;flex:none}
+.orbit-selected>.inline {gap:4px}
+.orbit-selected .hint {margin:5px 0 0 10px}
+.orbit-selected+.line-item {margin-top:8px}
 .field>.inline {justify-content:flex-end}
 .field .inline .num {width:82px}
 .num {width:100%; text-align:center;padding:4px 3px;min-width:0}
@@ -486,7 +489,7 @@ dialog::backdrop {background:#1d1d1d40}
 .cell-actions .supercell-actions {display:contents}
 .cell-actions button {min-height:var(--control);margin:0}
 .cell-actions p {flex-basis:100%}
-.block>.row>input[data-set=spin] {width:92px}
+.block input[data-set=spin] {width:92px}
 
 .conventional {display:flex;align-items:center;gap:6px 12px;margin-block:8px;font-size:15px}
 .conventional .field {gap:4px}
@@ -579,7 +582,8 @@ dialog::backdrop {background:#1d1d1d40}
   :is(#direction,#local-axes) .vector input:focus {position:relative;z-index:1;max-width:none;width:13ch}
   :is(#direction,#local-axes) .vector input:last-child:focus {justify-self:end}
 }
-.axis-values {display:grid;gap:5px;padding:8px;background:var(--subtle);font-size:15px}
+.axis-values {display:grid;gap:5px;padding:6px 10px;background:var(--subtle);font-size:15px;font-variant-numeric:tabular-nums}
+.axis-values>span {min-width:0;overflow-x:auto;scrollbar-width:thin}
 .exchange-format button {padding-inline:5px}
 .operator-wrap {max-width:100%;overflow:auto;margin-block:12px}
 .operator-matrix {display:grid;grid-template-columns:30px repeat(3,minmax(max-content,1fr));text-align:center;align-items:center}
@@ -3479,10 +3483,10 @@ SHA-256 hash of <code>spin-waves.js</code> for inelastic calculations or
 If the saved run predates these records, the header says
 <code>Solver revision not recorded.</code>
 Running the script uses your installed Swim library.</p>
-<p>The <a href="#solver-set-the-spin-length">spin length</a> under <strong>Model → Sites → Spin</strong>
-becomes the <code>spin</code> argument of <code>sw.calculation</code>. For example, entering
-<code>5/2</code> exports <code>spin=2.5</code>. The same length applies to every site. The rows
-of <code>order</code> give unit directions.</p>
+<p>Under <strong>Model → Sites</strong>, the <a href="#solver-set-the-spin-length">spin length</a>
+in <strong>Spin · All sites</strong> becomes the <code>spin</code> argument of <code>sw.calculation</code>.
+For example, entering <code>5/2</code> exports <code>spin=2.5</code>. The rows of <code>order</code> give
+the individual unit directions.</p>
 <p>To change the applied field in the exported script, edit <code>field_tesla</code>.
 Each row is a laboratory vector in tesla. The script multiplies it by
 <code>0.05788382</code> to set <a href="#api-magnetic-fields"><code>model.fields</code> in meV</a>. The <strong>Square
@@ -3530,10 +3534,11 @@ for an inelastic or equal-time run, the exported <code>intensity</code> already
 includes |F(Q)|² once per sample. The script uses <code>sw.ion</code> for the
 80 tabulated entries. Notebook 07's Ir⁴⁺ fit is outside <code>sw.ions</code>,
 so the script supplies its coefficients to <code>sw.form_factor</code>.</p>
-<p>A saved website plan with <code>"form_factor": true</code> and
-<code>"ion": "yb3+"</code> exports <code>ion = sw.ion("yb3+")</code>. For a direct inelastic
-scan, use <code>calc.run(line, form_factor="yb3+")</code>. For equal time, see
-<a href="#api-form-factors-and-kinematics">how to weight the static intensity</a>.</p>
+<p>For example, choosing Yb³⁺ in <strong>Model → Sites</strong> sets <code>model.ion</code> to
+<code>"yb3+"</code> in the project JSON. Checking <strong>Magnetic form factor</strong> sets
+<code>plan.form_factor</code> to <code>true</code>. The script then uses <code>ion = sw.ion("yb3+")</code>.
+For a direct inelastic scan, use <code>calc.run(line, form_factor="yb3+")</code>.
+For equal time, see <a href="#api-form-factors-and-kinematics">how to weight the static intensity</a>.</p>
 <p>For a static run, <code>intensity</code> contains the selected tensor component,
 summed over TT, LL and TL. For equal time this is the connected response
 by default. <strong>Bragg peaks → Include</strong> adds the Bragg weight. The script
@@ -8518,14 +8523,29 @@ lattice. Choose the layer or space group you want. You can also stay
 in <strong>Unconstrained</strong> mode to enter sites and bonds individually.
 For a worked example, see <a href="#solver-compare-notebook-07">the K₂IrCl₆ parent</a>.</p>
 <h3 id="solver-set-the-spin-length">Set the spin length</h3>
-<p>Open <strong>Model → Sites → Spin</strong>, directly below the site list. Enter a
-positive number or a fraction such as <code>5/2</code> in <strong>Spin S · All sites</strong>.
-This sets one spin length for the whole model, including sites generated
-by symmetry. <strong>Spin direction</strong> changes the selected site's unit vector.</p>
-<p>When <strong>Doublet</strong> is available, it applies to the selected orbit. Changing
-it projects the g tensor, single-ion anisotropy and reference exchanges
-onto the allowed components and leaves the shared spin length unchanged.
-<strong>Find minimum</strong> and <strong>Domains</strong> are under <strong>Model → Magnetic order</strong>.</p>
+<p>Open <strong>Model → Sites</strong>. Under <strong>Spin · All sites</strong>, enter a positive
+number or a fraction such as <code>5/2</code> beside <strong>S =</strong>. This sets one spin
+length for the whole model. <strong>Spin direction</strong> changes the selected
+site's unit vector. <strong>Find minimum</strong> and <strong>Domains</strong> are under
+<strong>Model → Magnetic order</strong>.</p>
+<p><strong>Magnetic ion</strong> selects a common <a href="#solver-magnetic-form-factor">form factor</a>
+for all sites. Where available, the separate <strong>Doublet</strong> row applies
+to the selected orbit and defaults to <strong>Generic spin</strong>. Changing the
+doublet projects the g tensor, single-ion anisotropy and reference
+exchanges onto the allowed components and leaves S unchanged.</p>
+<h3 id="solver-site-symmetry-and-local-axes">Site symmetry and local axes</h3>
+<p>Open <strong>Yb₂Ti₂O₇</strong> and choose <strong>Model → Sites</strong>. Under <strong>Wyckoff
+positions</strong>, the selected 16d orbit shows its site symmetry and
+multiplicity of 16 per conventional cell. <strong>Primitive cell</strong> lists
+the four sites used in the calculation.</p>
+<p>Select the first site, then the second. <strong>Local axes</strong> shows the
+directions at the selected site. Here the local z axis changes from
+[1, 1, 1] to [1, −1, −1], each normalized to unit length.</p>
+<p>Expand <strong>Edit directions</strong> to change the reference axes. Swim generates
+the other sites' <a href="#symmetry-axes-and-moments">local axes</a> by symmetry.
+Under <strong>g tensor</strong>, edit the independent coefficients at the reference
+site. Expand <strong>Tensor at</strong> to inspect the selected site's matrix.
+In <strong>Unconstrained</strong> mode, edit each site's <strong>Site frame</strong> directly.</p>
 <h3 id="solver-set-a-magnetic-field">Set a magnetic field</h3>
 <p>Under <strong>Lattice</strong> or <strong>Sites</strong>, enter <strong>Field</strong> along the laboratory
 x, y and z axes in the <a href="#solver-project-units">selected field unit</a> (T by
@@ -8567,7 +8587,7 @@ to the entire Wyckoff orbit and every magnetic copy. See the
 open <strong>Examples → Starting lattices → Chain ferromagnet</strong>.</p>
 <ol>
 <li>Under <strong>Exchanges</strong>, remove J1 to leave independent ions.</li>
-<li>In <strong>Sites</strong>, set <strong>Spin S</strong> to <code>3/2</code>. Keep the spin along +z and the
+<li>In <strong>Sites</strong>, set S to <code>3/2</code>. Keep the spin along +z and the
 preset g = 2. Set the z component of <strong>Field</strong> to <code>0.8 / 0.05788382</code> T
 (about 13.82079 T) for h = 1.6 meV. Add the anisotropy in <strong>Spin</strong>
 axes and set only Kzz to −0.18 meV.</li>
@@ -8703,17 +8723,22 @@ match. So must S, temperature, pinning and the grid length along
 each axis.</li>
 </ul>
 <h3 id="solver-magnetic-form-factor">Magnetic form factor</h3>
-<p>Under <strong>Calculation → Measurement</strong>, check <strong>Magnetic form factor</strong>
-and choose an ion beside it. The box starts unchecked. This option
-applies to <strong>Inelastic spectrum</strong> and <strong>Equal-time structure factor</strong>
-on paths, planes and powder scans. If you see <strong>Choose ion</strong>, select
-an ion to enable <strong>Run</strong>. <strong>Static susceptibility</strong> and <strong>First moment</strong>
-hide the control and keep your choice for when you switch back.</p>
-<p>The titanate examples suggest Yb³⁺ or Er³⁺, Lu₂V₂O₇ suggests V⁴⁺
-and K₂IrCl₆ suggests Ir⁴⁺. In any project you can choose from the
+<ol>
+<li>In <strong>Model → Sites → Magnetic ion</strong>, choose one ion for all sites.
+This sets the radial form factor. The spin length, doublet and g
+tensor stay unchanged.</li>
+<li>Under <strong>Calculation → Measurement</strong>, check <strong>Magnetic form factor</strong>
+to apply it. The box starts unchecked. Click the ion name or
+<strong>Choose ion</strong> beside the checkbox to go directly to <strong>Sites</strong>.</li>
+</ol>
+<p>This option applies to <strong>Inelastic spectrum</strong> and <strong>Equal-time
+structure factor</strong> on paths, planes and powder scans. <strong>Static
+susceptibility</strong> and <strong>First moment</strong> hide the control and keep
+your choice for when you switch back.</p>
+<p>The titanate presets select Yb³⁺ or Er³⁺, Lu₂V₂O₇ selects V⁴⁺
+and K₂IrCl₆ selects Ir⁴⁺. In any project you can choose from the
 <a href="#api-form-factors-and-kinematics">80 Python entries</a> and the
-four-Gaussian Ir⁴⁺ fit from <a href="https://github.com/jeffrau/swim/blob/main/notebooks/07_k2ircl6.ipynb">notebook 07</a>.
-One ion applies to all sites.</p>
+four-Gaussian Ir⁴⁺ fit from <a href="https://github.com/jeffrau/swim/blob/main/notebooks/07_k2ircl6.ipynb">notebook 07</a>.</p>
 <p>Swim uses the full requested |Q| in Å⁻¹, including the reciprocal
 lattice translation. Each sample gets one factor of
 |F(Q)|² for every projection and channel, including any Bragg weight.
@@ -8722,14 +8747,16 @@ pixels share a solver point. Band energies and ordered moments stay
 the same.</p>
 <p>Try the <a href="#solver-compare-notebook-07">K₂IrCl₆ equal-time calculation</a> in the
 Z domain. The path starts at (001). The distance along the path is
-zero there, but |Q| is 0.650231 Å⁻¹. Selecting Ir⁴⁺ changes the
+zero there, but |Q| is 0.650231 Å⁻¹. Enabling the Ir⁴⁺ factor changes the
 connected intensity from <strong>6.911683</strong> to <strong>6.265958 μB²</strong> per magnetic
 cell. The <a href="#symmetry-iridium-form-factor">Python example</a> compares
 (001) and (003) in two different zones.</p>
 <p>For this run, <strong>Results</strong> and <strong>History</strong> show <strong>Ir⁴⁺ form factor</strong>
-and the CSV filename includes <code>ir4+</code>. In the saved project, <code>plan.ion</code>
-can contain <code>"ir4+"</code> even with the box unchecked. If <code>plan.form_factor</code>
-is <code>false</code> or absent, the factor is off.</p>
+and the CSV filename includes <code>ir4+</code>. The saved project stores the ion
+in <code>model.ion</code> and the checkbox in <code>plan.form_factor</code>. If the checkbox
+value is <code>false</code> or absent, the factor is off. Opening an older project
+moves <code>plan.ion</code> to <code>model.ion</code>. Earlier results remain readable in
+<a href="#solver-reopen-a-calculation">History</a>.</p>
 <h3 id="solver-integrate-a-plane-or-powder-scan">Integrate a plane or powder scan</h3>
 <p>Under <strong>Calculation → Measurement</strong>, choose <strong>Inelastic spectrum</strong>.
 A <strong>Plane</strong> always gives a map integrated over the selected energy
@@ -9319,9 +9346,10 @@ sites and exchange parameters. Open a fresh example and choose
 <p>To build the same magnetic order by hand, start with <strong>New</strong>.</p>
 <ol>
 <li>Under <strong>Lattice</strong>, choose 3D and <strong>Symmetry</strong>. Select space group
-225, set a = 1 and the length unit to 9.663 Å. Add the 4a orbit.</li>
-<li>Under <strong>Sites</strong>, set <strong>Spin S</strong> to <code>1/2</code> and the spin direction to
-<code>[0 0 1]</code>. Under <strong>g tensor</strong>, set gₓₓ to 2. Cubic symmetry fixes
+225, set a = 1 and the length unit to 9.663 Å.</li>
+<li>Under <strong>Sites</strong>, add the 4a orbit. Choose Ir⁴⁺ under <strong>Magnetic ion</strong>,
+set S to <code>1/2</code> and the spin direction to <code>[0 0 1]</code>.
+Under <strong>g tensor</strong>, set gₓₓ to 2. Cubic symmetry fixes
 the other diagonal entries. The manually added site starts with g = 1.</li>
 <li>Under <strong>Exchanges</strong>, use the <a href="#symmetry-type-iii-order-on-the-fcc-lattice">nearest-neighbour orbit</a>
 with J = 0.79, Γxx = 0.10 and Γyz = 0 meV on the reference bond
@@ -9386,8 +9414,8 @@ count each junction once.</p>
 <p>The intensities are averaged with the chosen populations. The energies
 remain distinct. For a comparison with the notebook, start with the band
 energies. The website uses g = 2 and 0.07 meV Lorentzian broadening.
-To use the notebook's Ir⁴⁺ fit, enable
-<a href="#solver-magnetic-form-factor">Magnetic form factor</a> and choose Ir⁴⁺.
+The preset already selects Ir⁴⁺ in <strong>Sites</strong>. Enable
+<a href="#solver-magnetic-form-factor">Magnetic form factor</a> to use the notebook's fit.
 The notebook uses unit moment frames and reports weight per Ir.
 It uses a 0.005 meV Lorentzian width and a Gaussian resolution with
 σ = 0.07 meV and averages over finite momentum windows.</p>

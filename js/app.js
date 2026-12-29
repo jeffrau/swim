@@ -269,13 +269,15 @@ function sitesPanel() {
   if (!s) return list+spinSection();
   const frame=block('Site frame '+tex(bold('F'))+' <small>· '+esc(s.name)+'</small>',
     '<p class="hint">Maps spin to magnetic moment, including '+tex('g')+' factors.</p>'+
-    tensor('sites.'+site+'.frame',s.frame,'Site frame'),btn('resetFrame','Set to identity','small'));
+    tensor('sites.'+site+'.frame',s.frame,'Site frame'));
   return list+siteProperties(frame);
 }
 function spinSection(doublet='') {
   const magnitude=num('spin',model.spin,'Spin S · All sites',!!minimum_job?.visible);
-  return block('Spin '+tex('S')+' <small>· All sites</small>',doublet+(doublet?
-    '<p class="hint">Changing the doublet projects '+tex('g')+' and reference exchanges onto the allowed components.</p>':''),magnitude);
+  const ions=[['','None'],...Object.keys(ion_table).map(key=>[key,ion_label(key)])];
+  const all=' <small>· All sites</small>';
+  const ion='<div class="row"><h2>Magnetic ion'+all+'</h2>'+choose('ion',ions,model.ion??'','Magnetic ion')+'</div>';
+  return block('Spin'+all,doublet+ion,'<label class="inline">'+tex('S =')+magnitude+'</label>');
 }
 function siteProperties(response,doublet='') {
   return spinSection(doublet)+response+axesSection()+anisotropySection()+orderSection()+fieldSection();
@@ -310,8 +312,8 @@ function axesSection() {
   const s=model.sites[site],reference=model.symmetry?model.sites.find(t=>t.orbit===s.orbit):s;
   const axes=Model.site_axes(reference),own=Model.site_axes(s);
   const directions=own.map((v,i)=>'<span>'+tex('\\hat{'+bold('xyz'[i])+'}='+tuple(v.map(rounded_decimal)))+'</span>').join('');
-  const body='<details id="local-axes" '+(axes_open?'open':'')+'><summary>Edit directions</summary>'+
-    '<div class="axis-values">'+directions+'</div>'+
+  const body='<div class="axis-values">'+directions+'</div>'+
+    '<details id="local-axes" '+(axes_open?'open':'')+'><summary>Edit directions</summary>'+
     '<div class="row"><b>Reference · '+esc(reference.name)+'</b><div class="inline">'+
     btn('flip_axes','Flip','small','title="Reverse the local y and z directions"')+
     btn('auto_axes',model.symmetry?'Automatic':'Reset','small')+'</div></div>'+
@@ -724,7 +726,6 @@ function handleAction(action) {
   if (act==='wave_basis'&&[...pending.keys()].some(g=>/^draft\.(vector|extra)/.test(g))) return guard_inputs();
   if (act==='coords'&&pending.has('position')) return guard_inputs();
   if (act==='resetField') pending.delete('sites.'+site+'.field');
-  if (act==='resetFrame') pending.delete('sites.'+site+'.frame');
   if (act==='manual_axes'||act==='manual_form') {
     if (act==='manual_axes') manual_local=k==='local';else manual_form=k;
     return render();
@@ -843,7 +844,6 @@ function handleAction(action) {
       set_axes(m,[x,mul(y,-1),mul(z,-1)]);
     });
     case 'resetField':return edit(m=>Model.set_field(m,site,[0,0,0]));
-    case 'resetFrame':return edit(m=>m.sites[site].frame=clone(Model.identity));
     case 'supercell':return open_supercell(false);
     case 'editSupercell':return open_supercell(true);
     case 'removeSupercell':return finish_supercell(draft.previous.parent,Model.identity);
@@ -1351,6 +1351,9 @@ function readProject(json,legacy=false) {
   if (data.version===2) data.model.spin=data.plan.spin;
   const model=data.model?.symmetry?Symmetry.rebuild(data.model):Model.validate(data.model);
   let plan=validatePlan(data.plan,model.cell.dimension);
+  if (model.ion===undefined&&plan.ion) model.ion=plan.ion;
+  delete plan.ion;
+  validate_ion(model.ion);
   ensure(model.symmetry||![plan.plane,...Object.values(plan.boundary_planes??{})].some(a=>a.basis==='conventional'),
     'Conventional HKL requires a space or layer group.');
   if (plan.kind==='path' && !Model.periodic_axes(model.cell).length)

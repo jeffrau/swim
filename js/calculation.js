@@ -17,14 +17,14 @@ function ion_label(key) {
 }
 function factor_control(p) {
   if (bare_response(p)) return '';
-  const options=Object.keys(ion_table).map(key=>[key,ion_label(key)]);
-  options.unshift(['','Choose ion']);
+  const key=ion_key(model,p);
   return '<div class="field magnetic-factor"><label class="inline"><input type="checkbox" id="magnetic-factor" '+
-    (p.form_factor?'checked':'')+'>Magnetic form factor</label>'+
-    (p.form_factor?choose('ion',options,p.ion??'','Magnetic ion'):'')+'</div>';
+    (p.form_factor?'checked':key?'':'disabled')+'>Magnetic form factor</label>'+
+    btn('edit_ion',key?ion_label(key):'Choose ion','small','title="Edit magnetic ion in Sites"')+'</div>';
 }
-function measurement_label(p) {
-  const factor=p.form_factor&&!bare_response(p)&&Object.hasOwn(ion_table,p.ion)?' · '+ion_label(p.ion)+' form factor':'';
+function measurement_label(p,m) {
+  const key=ion_key(m,p);
+  const factor=p.form_factor&&!bare_response(p)&&Object.hasOwn(ion_table,key)?' · '+ion_label(key)+' form factor':'';
   if (!is_static(p)) return (powder_integral(p)?'Integrated · ':'')+projections[p.channel]+factor;
   const part=p.observable==='first_moment'?(p.symmetrized?' · Symmetrized':' · Ordered'):
     p.observable==='equal_time'?(p.include_bragg?' + Bragg':' · Bragg excluded'):'';
@@ -628,6 +628,16 @@ function calculationInput(path,value,values={[path]:value}) {
 
 function calculationAction(act,key) {
   switch (act) {
+    case 'edit_ion':
+      tab='sites';
+      window.addEventListener('hashchange',()=>{
+        if (workspace!=='model') return;
+        StudioSheet.reveal();
+        const ion=$('panel').querySelector('[data-set=ion]');
+        ion.focus({preventScroll:true});
+        ion.scrollIntoView({block:'center'});
+      },{once:true});
+      location.hash='model';return;
     case 'energy': {
       StudioSheet.reveal();
       const lo=$('panel').querySelector('[data-set="lo"]');
@@ -934,7 +944,7 @@ function showCalculation() {
         summary=plane_sampling(model,plan,innerWidth*innerHeight,true);
         if (summary.solves!==undefined) $('counts').textContent+=' · '+preview_count(summary,plan);
       }
-      active_factor(plan);
+      active_factor(plan,model);
       ensure(model.sites.length,'Add a site to the model first.');
     } catch (e) {problem=e;$('counts').textContent='Check inputs';}
     plane_ready=!!summary;
@@ -1028,7 +1038,7 @@ function showCalculation() {
       parameters.push(kind+' · '+(equal?plural(d.weights.length,'domain')+' · equal weights':populations));
     }
     const title='<div class="run-name"><h2>'+math_title(result.model.name)+'</h2><span class="muted">'+
-      (p.kind==='powder'?'Powder · ':'')+(p.linear?'LSWT':'NLSWT')+' · '+measurement_label(p)+'</span></div>';
+      (p.kind==='powder'?'Powder · ':'')+(p.linear?'LSWT':'NLSWT')+' · '+measurement_label(p,result.model)+'</span></div>';
     const meta=items=>'<div class="run-meta">'+items.map(s=>'<span>'+s+'</span>').join('')+'</div>';
     const summary='<div class="run-summary">'+title+'<div class="run-line-info">'+meta(parameters)+
       '<details id="run-details"'+($('run-details')?.open?' open':'')+'><summary>Run details '+icon('down')+'</summary>'+
@@ -1097,7 +1107,9 @@ function saveCSV(result) {
     if (rows.length>=4096) flush();
   }
   flush();
-  download(slug(result.model.name)+(p.domains?'-domains':'')+(p.linear?'-lswt-':'-')+(is_static(p)?p.observable+'-':'')+(active_factor(p)?p.ion+'-':'')+p.kind+'.csv',new Blob(chunks,{type:'text/csv'}));
+  const ion=active_factor(p,result.model)?ion_key(result.model,p)+'-':'';
+  download(slug(result.model.name)+(p.domains?'-domains':'')+(p.linear?'-lswt-':'-')+
+    (is_static(p)?p.observable+'-':'')+ion+p.kind+'.csv',new Blob(chunks,{type:'text/csv'}));
 }
 
 

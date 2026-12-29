@@ -142,13 +142,18 @@ function preview_cell(values) {
 function orbitIndices(i) {
   return model.sites.flatMap((site,j)=>site.orbit===i?[j]:[]);
 }
-function orbits() {
+function orbits(parameters='') {
   const s=model.symmetry;
   const list=s.orbits.map((o,i)=>{
     const ids=orbitIndices(i),w=S.entry(info(),o.letter);
-    return btn('site:'+ids[0],'<b>'+wyLabel(w)+'</b>'+
-      '<span class="info">'+tex('('+w[2]+')')+'</span>'+plural(ids.length,'site')+arrow,
-      'line-item','aria-pressed="'+(tab==='sites'&&ids.includes(site))+'"');
+    const selected=tab==='sites'&&ids.includes(site);
+    const item=btn('site:'+ids[0],'<b>'+wyLabel(w)+'</b>'+
+      '<span class="info">'+tex('('+w[2]+')')+'</span>'+plural(ids.length,'site')+(selected?'':arrow),
+      'line-item','aria-pressed="'+selected+'"');
+    if (!selected) return item;
+    return '<div class="orbit-selected"><div class="inline">'+item+
+      tool('deleteOrbit','trash','Remove Wyckoff position and its exchanges')+'</div>'+
+      '<p class="hint">Site symmetry '+w[3]+' · '+w[0]+' per conventional cell</p>'+parameters+'</div>';
   }).join('');
   return block('Wyckoff positions',list||'<p class="hint">Add a position to generate its equivalent sites in the primitive cell.</p>',plus('addSite','Add site'));
 }
@@ -172,17 +177,16 @@ function sites() {
       draft.preview=trial;
     } catch (e) {warning=e.message;}
   } else points=orbitIndices(i).map(k=>model.sites[k]);
-  const detail=block(adding?'New Wyckoff position':wyLabel(w)+' '+tex('('+w[2]+')'),
+  const parameters=fields?'<div class="parameters">'+fields+'</div>':'';
+  const detail=adding?block('New Wyckoff position',
     selector+'<p class="hint">'+label(g)+' · Site symmetry '+w[3]+' · '+w[0]+' per conventional cell</p>'+
-    (fields?'<div class="parameters">'+fields+'</div>':'')+
-    (warning?'<p class="error">'+esc(warning)+'</p>':''),
-    adding?'':tool('deleteOrbit','trash','Remove Wyckoff position and its exchanges'));
+    parameters+(warning?'<p class="error">'+esc(warning)+'</p>':'')):orbits(parameters);
   const list=points?block(model.symmetry.supercells?'Magnetic cell':'Primitive cell','<div class="generated-sites"><div class="column-head"><span>Site</span>'+[...'abc'].map(x=>'<span>'+tex(x)+'</span>').join('')+'</div>'+
     points.map(s=>{
       const row=labelOf(s)+s.position.map(x=>'<span>'+tex(quantity(fmt(x)))+'</span>').join('');
       return adding?'<div class="list">'+row+'</div>':btn('site:'+model.sites.indexOf(s),row,'list','aria-pressed="'+(model.sites[site]===s)+'"');
     }).join('')+'</div>','<span class="muted">'+plural(points.length,'site')+'</span>'):'';
-  return (adding?'':orbits())+detail+list+(adding?'':siteProperties(site_response(i),doublet_controls(i)));
+  return detail+list+(adding?'':siteProperties(site_response(i),doublet_controls(i)));
 }
 
 const parameter=name=>tex(component(name));
@@ -198,7 +202,7 @@ function doublet_controls(i) {
   if (!states.length) return '';
   const name=t=>t.label+(t.kramers?' · Kramers':' · Non-Kramers');
   const choices=[['','Generic spin'],...states.map(t=>[t.key,name(t)])];
-  return field('Doublet',choose('doublet',choices,key,'Doublet'));
+  return '<div class="row"><h2>Doublet</h2>'+choose('doublet',choices,key,'Doublet')+'</div>';
 }
 function site_response(i) {
   const selected=model.sites[site],orbit=model.symmetry.orbits[i],ref=model.sites[orbitIndices(i)[0]];
@@ -210,8 +214,7 @@ function site_response(i) {
   const entries=matrix.flat().map(x=>'<span title="'+x+'">'+tex(quantity(rounded(x)))+'</span>').join('');
   return block(tex('g')+' tensor · '+esc(ref.name),'<div class="parameters">'+controls+'</div>'+
       '<details class="g-values"><summary>Tensor at '+esc(selected.name)+'</summary>'+
-      '<div class="tensor-view" aria-label="Site g tensor">'+entries+'</div></details>'+
-      (orbit.g?btn('identity_moment',orbit.doublet?'Reset':'Identity','small'):''),
+      '<div class="tensor-view" aria-label="Site g tensor">'+entries+'</div></details>',
       pair_switch('moment_axes',local_moment));
 }
 const bond=(l,m=model)=>m.sites[l.a].name+' → '+m.sites[l.b].name+'  '+coord(l.shift);
@@ -355,11 +358,10 @@ function change(path,value) {
   else return false;
   return true;
 }
-const actions=['dim','resetCell','addSite','commitOrbit','cancelOrbit','deleteOrbit','addGroup','commitGroup','deleteGroup','tensorDisplay','identity_moment','exchange_axes','exchange_form','moment_axes'];
+const actions=['dim','resetCell','addSite','commitOrbit','cancelOrbit','deleteOrbit','addGroup','commitGroup','deleteGroup','tensorDisplay','exchange_axes','exchange_form','moment_axes'];
 function action(act,k) {
   const d=model.cell.dimension;
   switch (act) {
-    case 'identity_moment':return edit(m=>{delete m.symmetry.orbits[m.sites[site].orbit].g;});
     case 'exchange_axes':local_exchange=k==='local';return render();
     case 'exchange_form':exchange_form=k;return render();
     case 'moment_axes':local_moment=k==='local';return render();

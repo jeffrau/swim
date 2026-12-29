@@ -6,7 +6,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false) {
   const M=node?require('./model.js'):Model;
   const planes=node?require('./plane.js'):Plane;
   const domains=node?require('./domains.js'):Domains;
-  const S=node?require('./scattering.js'):{validatePlan,path_layout};
+  const S=node?require('./scattering.js'):{validatePlan,path_layout,ion_key,active_factor};
   m=M.validate(M.clone(m));
   M.ensure(m.sites.length,'Add a site before exporting.');
   const p=S.validatePlan(M.clone(input),m.cell.dimension);
@@ -380,10 +380,10 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false) {
       plane||integrated?'        intensity[pixel] += weight * value[0]':'        intensity[:, pixel] += weight * value');
     }
   }
-  const ion=(node?S.active_factor:active_factor)(p);
+  const ion=S.active_factor(p,m);
   if (ion) {
     lines.push('','# Common magnetic form factor at the requested |Q| in inverse angstroms.',
-      'ion = '+(ion.source?'sw.form_factor('+py(ion.j0)+', source='+py(ion.source)+')':'sw.ion('+py(p.ion)+')'));
+      'ion = '+(ion.source?'sw.form_factor('+py(ion.j0)+', source='+py(ion.source)+')':'sw.ion('+py(S.ion_key(m,p))+')'));
     if (plane) lines.push('lab_q = origin + x[None, :, None] * u + y[:, None, None] * v',
       'radius = np.linalg.norm(lab_q, axis=-1)');
     else if (path) lines.push('radius = np.linalg.norm(q, axis=-1)'+(stat?' / cell.angstrom_per_unit':''));
