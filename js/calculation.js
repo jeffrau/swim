@@ -12,12 +12,24 @@ const off_diagonal=p=>is_static(p)&&['xy','xz','yz'].includes(p.component?.slice
 const signed_scale=()=>contribution===3||[result,Comparison.data].some(d=>d&&
   (off_diagonal(d.plan)||(is_static(d.plan)&&d.negative&&contribution===0)));
 const scale_units=p=>is_static(p)?p.observable+(p.moments===false?'_spin':'_moment'):'';
+function ion_label(key) {
+  return key[0].toUpperCase()+key.slice(1).replace(/[0-4+]/g,c=>'⁰¹²³⁴⁺'['01234+'.indexOf(c)]);
+}
+function factor_control(p) {
+  if (bare_response(p)) return '';
+  const options=Object.keys(ion_table).map(key=>[key,ion_label(key)]);
+  options.unshift(['','Choose ion']);
+  return '<div class="field magnetic-factor"><label class="inline"><input type="checkbox" id="magnetic-factor" '+
+    (p.form_factor?'checked':'')+'>Magnetic form factor</label>'+
+    (p.form_factor?choose('ion',options,p.ion??'','Magnetic ion'):'')+'</div>';
+}
 function measurement_label(p) {
-  if (!is_static(p)) return (powder_integral(p)?'Integrated · ':'')+projections[p.channel];
+  const factor=p.form_factor&&!bare_response(p)&&Object.hasOwn(ion_table,p.ion)?' · '+ion_label(p.ion)+' form factor':'';
+  if (!is_static(p)) return (powder_integral(p)?'Integrated · ':'')+projections[p.channel]+factor;
   const part=p.observable==='first_moment'?(p.symmetrized?' · Symmetrized':' · Ordered'):
     p.observable==='equal_time'?(p.include_bragg?' + Bragg':' · Bragg excluded'):'';
   return observables[p.observable]+part+' · '+components[p.component??'perpendicular']+
-    (p.moments===false?' · Spins':' · Moments');
+    (p.moments===false?' · Spins':' · Moments')+factor;
 }
 function static_options(p) {
   if (!is_static(p)) return field('Projection',choose('channel',Object.entries(projections),p.channel,'Projection'));
@@ -31,7 +43,7 @@ function static_options(p) {
         tex('M_1 = \\int_{-\\infty}^{\\infty} E\\,S('+bold('Q')+',E)\\,dE'))+
       '. Includes energy gain and loss before broadening. Requires a positive bare gap. Quartic iteration is unavailable.':
       chi?'Isothermal response per '+Units.energy+'. Requires a positive bare gap. Quartic iteration is unavailable.':
-      'All energy transfers, including connected weight at zero.'+(p.include_bragg?' Bragg weight can require a double grid sum.':''))+
+      'All energy transfers, including connected weight at zero.'+(p.include_bragg?' The nonlinear Bragg correction can require a second sum over the full grid.':''))+
       (p.moments===false?' Spins omit the site maps. With different local axes the projection need not represent a lab measurement.':'')+
       ((p.component??'perpendicular')==='perpendicular'?' Trace perpendicular to '+tex(bold('Q'))+'. At zero use '+tex('+x')+'.':'')+'</p>';
 }
@@ -86,7 +98,7 @@ function measurement_settings(p,domain_error) {
   return field('Observable',choose('observable',Object.entries(observables),p.observable??'dynamic','Observable'))+
     '<div class="field"><span>Spin waves</span>'+switches('theory',[['linear','Linear'],['nonlinear','Nonlinear']],p.linear?'linear':'nonlinear')+'</div>'+
     QuarticUI.choice(p)+
-    static_options(p)+
+    static_options(p)+factor_control(p)+
     (p.kind==='powder'&&!is_static(p)?'<div class="field"><span>Output</span>'+
       switches('powder_output',[['spectrum','Spectrum'],['integral','Integrated']],powder_integral(p)?'integral':'spectrum')+'</div>':'')+
     '<div class="field"><span>'+(kelvin?'Temperature (K)':tex('k_{\\mathrm B}T')+' ('+Units.energy+')')+
@@ -733,10 +745,16 @@ function show_progress(job) {
     return;
   }
   bar.max=job.total;bar.value=job.done;
-  $('percent').textContent=Math.floor(100*job.done/job.total)+'%';
+  const percent=100*job.done/job.total;
+  $('percent').textContent=(percent>0&&percent<1?'<1':Math.floor(percent))+'%';
   $('eta').textContent=job.remaining>0?' · '+remaining_time(job.remaining)+' left':'';
-  const unit=job.requested>job.total?'solves · '+job.requested.toLocaleString()+' grid points':'solver points';
-  $('progress-label').textContent=job.done.toLocaleString()+' / '+job.total.toLocaleString()+' '+unit;
+  if (job.bragg&&job.done<=job.bragg) {
+    $('progress-label').textContent='Bragg sum · '+job.done.toLocaleString()+' / '+job.bragg.toLocaleString();
+    return;
+  }
+  const total=job.total-job.bragg,done=job.done-job.bragg;
+  const unit=job.requested>total?'solves · '+job.requested.toLocaleString()+' grid points':'solver points';
+  $('progress-label').textContent=done.toLocaleString()+' / '+total.toLocaleString()+' '+unit;
 }
 async function run() {
   if (running||pending.size) return guard_inputs();
@@ -748,12 +766,15 @@ async function run() {
   QuarticUI.attach(job);
   running=job;render();
   let last=performance.now();
-  async function progress(n,total) {
+  async function progress(n,total,bragg=0) {
     // Exclude each worker's first point (setup), then wait for a full
     // round of completions before showing an initial throughput estimate.
     const now=performance.now(),workers=job.worker_count;
-    if (n===workers) job.first_at=now;
-    if (n>=2*workers) job.remaining=(now-job.first_at)*(total-n)/(n-workers);
+    if (bragg!==job.bragg) {
+      job.bragg=bragg;job.first_at=undefined;job.remaining=undefined;
+    }
+    if (n>=workers&&job.first_at===undefined) {job.first_at=now;job.first_done=n;}
+    if (n>=2*workers&&n>job.first_done) job.remaining=(now-job.first_at)*(total-n)/(n-job.first_done);
     if ((total && (job.total!==total || n===total || n===2*workers)) || now-last>32) {
       job.done=n;job.total=total;show_progress(job);
       await new Promise(resolve=>setTimeout(resolve,0));
@@ -913,6 +934,7 @@ function showCalculation() {
         summary=plane_sampling(model,plan,innerWidth*innerHeight,true);
         if (summary.solves!==undefined) $('counts').textContent+=' · '+preview_count(summary,plan);
       }
+      active_factor(plan);
       ensure(model.sites.length,'Add a site to the model first.');
     } catch (e) {problem=e;$('counts').textContent='Check inputs';}
     plane_ready=!!summary;
@@ -994,6 +1016,7 @@ function showCalculation() {
     if (p.observable==='susceptibility') parameters.push('Response per '+Units.energy);
     if (p.observable==='first_moment') parameters.push(moment_units(p));
     if (result.solves!=null) details.push(solver_count(result.solves,result.requested_points));
+    if (result.bragg_reused) details.push('Bragg sum reused');
     details.push(worker_summary(result));
     if (result.build) details.push('Swim '+esc(result.build.version)+
       (result.build.revision?' · '+esc(result.build.revision.slice(0,10)):''));
@@ -1074,7 +1097,7 @@ function saveCSV(result) {
     if (rows.length>=4096) flush();
   }
   flush();
-  download(slug(result.model.name)+(p.domains?'-domains':'')+(p.linear?'-lswt-':'-')+(is_static(p)?p.observable+'-':'')+p.kind+'.csv',new Blob(chunks,{type:'text/csv'}));
+  download(slug(result.model.name)+(p.domains?'-domains':'')+(p.linear?'-lswt-':'-')+(is_static(p)?p.observable+'-':'')+(active_factor(p)?p.ion+'-':'')+p.kind+'.csv',new Blob(chunks,{type:'text/csv'}));
 }
 
 

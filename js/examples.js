@@ -103,7 +103,7 @@ const Examples=(()=>{
         ['Γ′',1,0,0],['X′',5/3,-1/3,0],['Y′',1.5,0,0],['Γ′',1,0,0]],
         L:72,hi:40,nw:500,delta:.16,pinning:.000334}},
     // Cubic (1,0,1/2) gives four translation phases on the FCC lattice.
-    {id:'k2ircl6',name:'K₂IrCl₆',subtitle:'Type-III antiferromagnet',
+    {id:'k2ircl6',ion:'ir4+',name:'K₂IrCl₆',subtitle:'Type-III antiferromagnet',
       cue:String.raw`Look for the quartic gap at $(001)$. Choose Domains → Domain average for all three orientations.`,
       notes:String.raw`One $Z$ domain of the fcc Heisenberg–Kitaev model, in cubic coordinates. This example assumes isotropic $g=2$. One nearest-neighbour orbit has $J=0.74$ and $K=0.15$ meV. The editor separates the isotropic part $J+K/3=0.79$ meV from the traceless anisotropy. Quartic iteration starts at $\mu=0.1$ meV with pinning off. Compare the lowest dressed band at $(001)$ with the notebook gap of $0.6553$ meV. “Use linear settings” restores the reference with $\eta=10^{-9}$ meV. The harmonic spin reduction is singular as pinning vanishes. Choose Domains → Domain average to combine the $Z$, $X$ and $Y$ intensities. Plane shows $(h,k,0)$ at $1.2\pm0.15$ meV for the same domain.`,
       reference:'Wang et al. · PRX (2025)',url:'https://doi.org/10.1103/PhysRevX.15.021021',
@@ -116,7 +116,7 @@ const Examples=(()=>{
         plane:{basis:'cartesian',sampling:'cells',origin:[0,0,0],u:[1,0,0],v:[0,1,0],
           min:-iridium_extent,max:iridium_extent,n:75},
         windows:{plane:{lo:1.05,hi:1.35,nw:30}}}},
-    {id:'lu',name:'Lu₂V₂O₇',subtitle:'Heisenberg ferromagnet with DM',
+    {id:'lu',ion:'v4+',name:'Lu₂V₂O₇',subtitle:'Heisenberg ferromagnet with DM',
       cue:String.raw`At $\Gamma^\prime$ (cubic $020$), turn on LSWT to compare the optical peaks with the harmonic modes.`,
       notes:String.raw`V⁴⁺ on 16c in $Fd\bar{3}m$. One $[111]$ domain at zero field, with $g = 2$ and nearest-neighbour $J = -8.22$ meV. Indirect DM has magnitude 1.50 meV. On A1 → A2, $\mathbf{D} = (1.50/\sqrt{2})(0,1,-1)$ meV. Set $D_y$ to zero to recover the Heisenberg limit.`,
       reference:'Mena et al.',url:'https://doi.org/10.1103/PhysRevLett.113.047202',
@@ -125,14 +125,14 @@ const Examples=(()=>{
       bonds:[[0,1,zero,[-8.22,1.5/Math.SQRT2,0,0]]],
       spin:.5,plan:{path:[['X′',1.5,.5,1],['Γ′',1,0,1],['X',.5,0,.5],['W',.5,.25,.75],['K',.375,.375,.75],gamma],
         L:32,hi:40,nw:400,delta:.25,pinning:.0001}},
-    {...titanate,id:'yb',name:'Yb₂Ti₂O₇',subtitle:'Splayed ferromagnet',
+    {...titanate,id:'yb',ion:'yb3+',name:'Yb₂Ti₂O₇',subtitle:'Splayed ferromagnet',
       cue:String.raw`Compare domains along the $(000)$–$(2\,{-2}\,0)$–$(200)$–$(000)$ cut.`,
       notes:String.raw`Scheie et al., Fig. 2 path in cubic coordinates. Zero field, one $[001]$ domain, Thompson exchanges $(J_{zz},J_{\pm},J_{\pm\pm},J_{z\pm}) = (0.026,0.074,0.048,-0.159)$ meV. $g_\perp = 4.17$, $g_\parallel = 2.14$. The zero-field nonlinear response can be unstable near $K$.`,
       reference:'Scheie et al.',url:'https://jeffrau.ca/assets/papers/ybtio-2025.pdf#page=3',
       units:10.026,g:trigonal(4.17,2.14),order:[[u,u,v],[-u,u,v],[-u,-u,v],[u,-u,v]],
       bonds:[[0,1,zero,[-.12720885014873082,-.04895331880577406,-.19860442507436546,-.27190663761154815]]],
       spin:.5,plan:{path:scheie,L:32,hi:1.25,nw:250,delta:.012}},
-    {...titanate,id:'er',name:'Er₂Ti₂O₇',subtitle:'ψ₂ order',
+    {...titanate,id:'er',ion:'er3+',name:'Er₂Ti₂O₇',subtitle:'ψ₂ order',
       cue:'Look for the pseudo-Goldstone peak near 0.031 meV at $(220)$.',
       notes:String.raw`16d, $Fd\bar{3}m$. Local $(J_{zz},J_{\pm},J_{\pm\pm},J_{z\pm}) = (-0.025,0.065,0.042,-0.0088)$ meV. $g_\perp = 5.97$, $g_\parallel = 2.45$. The much smaller feature near zero is sensitive to pinning.`,
       reference:'Savary et al.',url:'https://arxiv.org/abs/1204.1320',
@@ -166,6 +166,7 @@ const Examples=(()=>{
     });
     const {path,...settings}=e.plan;
     const plan={...plan_for('square',m.units),...M.clone(settings),path:path.map(q=>[...q])};
+    if (e.ion) plan.ion=e.ion;
     if (plan.self_consistent==='quartic') Object.assign(plan,iteration_settings(plan),e.quartic);
     if (e.quartic) suggestions.set(m,e);
     return {version:3,model:m,plan};

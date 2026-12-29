@@ -380,6 +380,16 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false) {
       plane||integrated?'        intensity[pixel] += weight * value[0]':'        intensity[:, pixel] += weight * value');
     }
   }
+  const ion=(node?S.active_factor:active_factor)(p);
+  if (ion) {
+    lines.push('','# Common magnetic form factor at the requested |Q| in inverse angstroms.',
+      'ion = '+(ion.source?'sw.form_factor('+py(ion.j0)+', source='+py(ion.source)+')':'sw.ion('+py(p.ion)+')'));
+    if (plane) lines.push('lab_q = origin + x[None, :, None] * u + y[:, None, None] * v',
+      'radius = np.linalg.norm(lab_q, axis=-1)');
+    else if (path) lines.push('radius = np.linalg.norm(q, axis=-1)'+(stat?' / cell.angstrom_per_unit':''));
+    else lines.push('radius = x');
+    lines.push('intensity *= ion(radius)**2');
+  }
   if (split) lines.push('segment = np.cumsum(np.r_[True, np.diff(x) == 0])',
     'for i in reversed(breaks):',
     '    labels[i-1:i+1] = [labels[i-1] + " | " + labels[i]]',

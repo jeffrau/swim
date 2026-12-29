@@ -1,4 +1,5 @@
 "use strict";
+const ion_table=typeof module!=='undefined'?require('./ions.js'):magnetic_ions;
 const reuse_tools=typeof module!=='undefined'?require('./momentum-reuse.js'):MomentumReuse;
 const domain_tools=()=>typeof module!=='undefined'?require('./domains.js'):Domains;
 const members=(m,p)=>domain_tools().resolve(m,p);
@@ -162,6 +163,8 @@ function validatePlan(p,dimension) {
   ensure(p.component===undefined||static_components.includes(p.component),'Choose a static component.');
   for (const flag of ['include_bragg','moments','symmetrized','resume_quartic'])
     ensure(p[flag]===undefined||typeof p[flag]==='boolean','Invalid static response option.');
+  ensure(p.form_factor===undefined||typeof p.form_factor==='boolean','Invalid form factor setting.');
+  ensure(p.ion===undefined||p.ion===''||typeof p.ion==='string'&&Object.hasOwn(ion_table,p.ion),'Unknown magnetic ion.');
   check_quartic(p);
   if (p.self_consistent) Object.assign(p,quartic_options(p));
   if (p.temperature===undefined) p.temperature=0;
@@ -611,6 +614,39 @@ const static_components=['perpendicular','trace','xx','yy','zz','xy','xz','yz','
 // in nonlinear mode. Keep the suspended iteration settings across both.
 function bare_response(p) {return p?.observable==='first_moment'||p?.observable==='susceptibility';}
 function is_static(p) {return p?.observable==='equal_time'||bare_response(p);}
+function active_factor(p) {
+  if (!p.form_factor||bare_response(p)) return;
+  require_inputs(Object.hasOwn(ion_table,p.ion),'Choose the magnetic ion for the form factor.',['ion']);
+  return ion_table[p.ion];
+}
+// Free-ion Landé factors here are independent of the site's moment map.
+function magnetic_weight(ion,radius) {
+  const s2=(radius/(4*Math.PI))**2;
+  function radial(c) {
+    let sum=0;
+    for (let i=0;i<c.length-1;i+=2) sum+=c[i]*Math.exp(-c[i+1]*s2);
+    return sum+c.at(-1);
+  }
+  let f=radial(ion.j??ion.j0);
+  if (ion.g&&ion.g!==2) f+=(2/ion.g-1)*s2*radial(ion.j2);
+  return f*f;
+}
+// Domains and powder directions share |Q| at each output sample. Apply
+// the common factor once, outside the periodic-node and quartic caches.
+function weight_measurement(m,p,data,ion) {
+  const {points,x,y,channels}=data;
+  const plane=p.kind==='plane'?plane_tools.convert(m,p.plane,'cartesian'):null;
+  const L=points&&Model.grid_lengths(m,p);
+  const dual=points&&{vectors:Model.reciprocal(Model.momentum_cell(m.cell))};
+  const cols=x.length,rows=plane?1:y?.length??1;
+  for (let i=0;i<(plane?cols*y.length:cols);i++) {
+    const q=plane?Model.norm(plane_tools.point(plane,x[i%cols],y[Math.floor(i/cols)])):
+      points?Model.norm(Model.cartesian(dual,Model.grid_rlu(points[i],L)))*2*Math.PI/m.units:x[i];
+    const weight=magnetic_weight(ion,q);
+    Model.ensure(Number.isFinite(weight),'Form factor outside its numerical range. Check momentum and model units.');
+    for (const c of channels) for (let j=0;j<rows;j++) c[j*cols+i]*=weight;
+  }
+}
 function powder_integral(p) {return p?.kind==='powder'&&!is_static(p)&&p.powder_integrated===true;}
 function line_result(p) {return powder_integral(p)||is_static(p)&&p.kind!=='plane';}
 function static_plan(p,observable) {
@@ -667,6 +703,57 @@ function map_request(layout,p,node) {
     j+=size;
   }
   return {grid,uses,cells};
+}
+// The origin is its own symmetry orbit. Find its slot in the actual
+// submission order, including paths that visit other points before Γ.
+function bragg_index(p,layout,nodes,work) {
+  if (p.observable!=='equal_time'||!p.include_bragg||p.linear||p.self_consistent) return -1;
+  const index=nodes?nodes.findIndex(t=>!t.grid.some(Boolean)):layout.head[0]<0?-1:0;
+  if (index<0) return -1;
+  return work.batches?work.batches.findIndex(batch=>batch.index===index):index;
+}
+// Only the completed raw density and torque columns are reusable. They
+// precede all lab-frame projection, domain weights and form factors.
+let last_bragg;
+async function prepare_bragg(workers,index,solves,progress,config,job) {
+  const owner=workers[index%workers.length];
+  if (!owner.bragg) return progress; // Older offline bundle uses its serial sum.
+  const {size,width}=await owner.bragg({});
+  if (!size) return progress;
+  const {custom,spin,grid,temperature,pinning}=config;
+  const key=JSON.stringify([custom,spin,grid,temperature,pinning]);
+  const cached=last_bragg?.key===key?last_bragg.columns:null;
+  last_bragg=null;
+  if (cached?.length===size*width) {
+    const {columns}=await owner.bragg({columns:cached});
+    last_bragg={key,columns};
+    job.bragg_reused=true;
+    return progress;
+  }
+  const columns=new Float64Array(size*width).fill(NaN);
+  const total=size+solves;
+  let next=0,done=0;
+  await progress(0,total,size);
+  await Promise.all(workers.map(async worker=>{
+    let block=1;
+    while (next<size) {
+      const first=next,count=Math.min(size-next,block);
+      next+=count;
+      const start=performance.now();
+      const reply=await worker.bragg({first,count});
+      Model.ensure(reply.columns.length===width*count,'Incomplete Bragg block.');
+      columns.set(reply.columns,first*width);
+      done+=count;
+      await progress(done,total,size);
+      // Aim for ~125 ms of work per message after the initial setup.
+      const elapsed=Math.max(1,performance.now()-start);
+      block=Math.max(1,Math.min(2*count,Math.round(count*125/elapsed)));
+    }
+  }));
+  // The native reduction sums in grid order independently of scheduling.
+  const finished=await owner.bragg({columns});
+  last_bragg={key,columns:finished.columns};
+  return (n)=>progress(n+size,total,size);
 }
 async function static_response(p,path,layout,nodes,workers,progress,work) {
   const plane=p.kind==='plane',x=(path||layout).x;
@@ -747,6 +834,7 @@ async function spectrumRun(m,p,job,progress) {
   ensure(Solver,'Reload Studio with the current solver bundle.');
   ensure(p.observable!=='first_moment'||Solver.supports_first_moment,'Reload Studio with the first moment solver.');
   check_grid(m,p);
+  const ion=active_factor(p);
   const route=p.kind==='path'?path_layout(m,p):null;
   const path=route?pathSamples(m,p,route):null;
   const layout=path?null:await map_layout(m,p,progress);
@@ -756,7 +844,9 @@ async function spectrumRun(m,p,job,progress) {
   job.requested=work.requested;
   const {available,auto}=worker_settings(m,p);
   // On small jobs avoid spending most of the run starting workers.
-  const limit=Math.min(count,available,job.worker_limit||Math.min(auto,Math.ceil(count/4)));
+  const origin=bragg_index(p,layout,tasks,work);
+  const pieces=origin>=0&&cubic_bond(m)?Math.max(count,grid_count(m,p)):count;
+  const limit=Math.min(pieces,available,job.worker_limit||Math.min(auto,Math.ceil(pieces/4)));
   const {L,lo,hi,nw,delta,temperature}=p;
   const grid=stat||m.cell.open?Model.grid_lengths(m,p):L;
   ensure(stat||!p.linear||swim.supports_linear,'Reload Studio to load the linear solver.');
@@ -819,8 +909,11 @@ async function spectrumRun(m,p,job,progress) {
       work=work.verify(job.allowed.length===workers.length?job.allowed:[]);
       if (work.count!==count) await progress(0,work.count);
     }
-    const data=stat?await static_response(p,path,layout,tasks,workers,progress,work):layout?await map_spectrum(p,layout,workers,progress,work):
+    const report=origin>=0?await prepare_bragg(workers,origin,work.count,progress,config,job):progress;
+    const data=stat?await static_response(p,path,layout,tasks,workers,report,work):layout?await map_spectrum(p,layout,workers,progress,work):
       await path_spectrum(m,p,path,workers,progress,route.group,tasks,work);
+    if (job.bragg_reused) data.bragg_reused=true;
+    if (ion) weight_measurement(m,p,data,ion);
     data.solves=work.count;
     data.requested_points=work.requested;
     if (p.kind==='plane'&&p.plane.sampling==='cells') data.cell_ties='lexicographic';
@@ -948,4 +1041,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={static_plan,is_static,line_result,powder_integral,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};
+if (typeof module!=='undefined') module.exports={active_factor,magnetic_weight,weight_measurement,static_plan,is_static,line_result,powder_integral,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits};

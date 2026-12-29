@@ -244,6 +244,8 @@ aside.above #tabs {box-shadow:0 6px 12px -8px #1323324d}
 .field {display:flex;align-items:center;gap:8px;justify-content:space-between}
 .field>input:not([type=color]),.field>select {width:56%}
 .field>.num,.field>input.num:not([type=color]) {width:95px}
+.magnetic-factor {flex-wrap:wrap}
+.magnetic-factor>select[data-set=ion] {width:auto;min-width:104px;flex:1;max-width:44%}
 .field>select[data-set=doublet] {width:auto;max-width:72%}
 .field>.inline {justify-content:flex-end}
 .field .inline .num {width:82px}
@@ -3115,6 +3117,11 @@ within shells of finite width.</p>
 <p><code>sw.ions</code> lists available names. <code>sw.ion("fe2+")</code> returns a callable
 amplitude F(|Q|) with a <code>.source</code> record. Pass a name or an amplitude
 as <code>form_factor</code> to apply a common |F|² once. Set <code>angstrom_per_unit</code> on the cell.</p>
+<p><code>calc.run</code> applies the factor at each momentum before averaging over
+a window. For <code>corr = calc.static_structure_factor(q)</code>, multiply
+<code>corr.intensity()</code> by the squared amplitude at each momentum. Use
+<code>np.linalg.norm(corr.q, axis=-1) / cell.angstrom_per_unit</code> for the
+radii in Å⁻¹. See the <a href="#symmetry-iridium-form-factor">Ir⁴⁺ example</a>.</p>
 <p>For a custom amplitude, supply three or four Gaussian pairs followed
 by a constant and give a source string. With Q in Å⁻¹ and
 <code>x = (Q / (4π))²</code>, the tuple <code>(A, a, B, b, C, c, D)</code> gives
@@ -3518,6 +3525,11 @@ floating-point rounding.</p>
 by default. Exported scripts keep Python's direct evaluation, so the
 number of solves can differ. In Python you can opt in to
 <a href="#api-symmetry-reuse">symmetry reuse for energy cuts</a>.</p>
+<p>If you enabled <a href="#solver-magnetic-form-factor">Magnetic form factor</a>
+for an inelastic or equal-time run, the exported <code>intensity</code> already
+includes |F(Q)|² once per sample. The script uses <code>sw.ion</code> for the
+80 tabulated entries and <code>sw.form_factor</code> for notebook 07's Ir⁴⁺ fit.
+Ir⁴⁺ is a custom fit outside <code>sw.ions</code>.</p>
 <p>For a static run, <code>intensity</code> contains the selected tensor component,
 summed over TT, LL and TL. For equal time this is the connected response
 by default. <strong>Bragg peaks → Include</strong> adds the Bragg weight. The script
@@ -3935,7 +3947,8 @@ and the <a href="#api-match-a-static-website-result">Python comparison</a>.</p>
 the ordered product ⟨Mᵅ(−Q) Mᵝ(+Q)⟩ per magnetic cell. The first operator
 carries the phase exp(−iQ·r). The order matters for quantum spins, so the
 off-diagonal entries can be imaginary. The calculation uses no energy
-grid, broadening or magnetic form factor.</p>
+grid, broadening or magnetic form factor. To match a website run with
+the factor enabled, see the <a href="#symmetry-iridium-form-factor">equal-time Ir⁴⁺ example</a>.</p>
 <p>With moment frames in μB, the result is in μB² per magnetic cell.
 The <a href="https://github.com/jeffrau/swim/blob/main/docs/normalization.md#fourier-convention">Fourier convention</a> includes
 1/√N for each operator on a grid of N cells. The basis sum includes
@@ -4035,8 +4048,11 @@ Quartic iteration keeps the H₄ terms and omits the H₃ source.</p>
 <p>Both builds evaluate this observable on the CPU. With cubic terms, the
 first Bragg calculation at a reciprocal vector can require a double sum
 over N grid points, O(N²). Swim caches the result for the prepared grid.
-<code>include_bragg=False</code> skips this step. See the <a href="https://github.com/jeffrau/swim/blob/main/docs/equal_time.md">derivation and independent
-checks</a> and the <a href="#solver-static-structure-factor">C++ interface</a>.</p>
+<code>include_bragg=False</code> skips this step. The website can
+<a href="#solver-bragg-sum-progress">share this sum across workers</a> and
+<a href="#solver-reuse-the-bragg-sum">reuse it across scans</a>.
+See the <a href="https://github.com/jeffrau/swim/blob/main/docs/equal_time.md">derivation and independent checks</a> and the
+<a href="#solver-static-structure-factor">C++ interface</a>.</p>
 <h2 id="api-static-susceptibility">Static susceptibility</h2>
 <pre><code class="language-text"><span class="n">calc</span><span class="o">.</span><span class="nf">static_susceptibility</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">frame</span><span class="o">=</span><span class="s2">"hkl"</span><span class="p">,</span> <span class="na">approach</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
                            <span class="na">sites</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="na">moments</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
@@ -6609,6 +6625,24 @@ with the number of grid solves.</p>
 <p>On the CPU this example took 14 solves with Anderson, 15 with Broyden
 and 50 with linear mixing. All three gave <strong>0.655303 meV</strong> at (001).
 The solve counts depend on the model and numerical settings.</p>
+<h3 id="symmetry-iridium-form-factor">Iridium form factor</h3>
+<p>The Z domain gives the same connected equal-time intensity at (001)
+and (003). The two momenta have different lengths, so the
+<a href="#solver-magnetic-form-factor">magnetic form factor</a> gives them
+different weights. Use the Ir⁴⁺ amplitude from
+<a href="https://github.com/jeffrau/swim/blob/main/notebooks/07_k2ircl6.ipynb">notebook 07</a> and keep the preset g = 2.</p>
+<pre><code class="language-python"><span class="n">iridium</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">form_factor</span><span class="p">(</span>
+    <span class="p">(</span><span class="mf">.3969</span><span class="p">,</span> <span class="mf">22.050</span><span class="p">,</span> <span class="mf">.9310</span><span class="p">,</span> <span class="mf">11.768</span><span class="p">,</span> <span class="o">-</span><span class="mf">.7090</span><span class="p">,</span> <span class="mf">3.017</span><span class="p">,</span> <span class="mf">.3857</span><span class="p">,</span> <span class="mf">1.778</span><span class="p">,</span> <span class="o">-</span><span class="mf">.0047</span><span class="p">),</span>
+    <span class="na">source</span><span class="o">=</span><span class="s2">"Kobayashi, Nagao and Ito, Ir4+ (Wang et al., Fig. S15)"</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">corr</span> <span class="o">=</span> <span class="n">ir</span><span class="o">.</span><span class="nf">static_structure_factor</span><span class="p">([[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">]],</span> <span class="na">include_bragg</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">radius</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="nf">norm</span><span class="p">(</span><span class="n">corr</span><span class="o">.</span><span class="n">q</span><span class="p">,</span> <span class="na">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="n">type_iii</span><span class="o">.</span><span class="n">cell</span><span class="o">.</span><span class="n">angstrom_per_unit</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">corr</span><span class="o">.</span><span class="nf">intensity</span><span class="p">()</span><span class="o">.</span><span class="nf">round</span><span class="p">(</span><span class="mi">6</span><span class="p">))</span>                         <span class="c1"># [6.911683 6.911683]</span>
+<span class="nb">print</span><span class="p">((</span><span class="n">corr</span><span class="o">.</span><span class="nf">intensity</span><span class="p">()</span> <span class="o">*</span> <span class="nf">iridium</span><span class="p">(</span><span class="n">radius</span><span class="p">)</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="nf">round</span><span class="p">(</span><span class="mi">6</span><span class="p">))</span>  <span class="c1"># [6.265958 2.830777]</span>
+</code></pre>
+<p>Both lines give μB² per magnetic cell. For an inelastic scan, pass
+<code>form_factor=iridium</code> to <code>ir.run</code>. The returned intensities already
+include the factor.</p>
 <h3 id="symmetry-recover-the-cubic-parent">Recover the cubic parent</h3>
 <p>Suppose you have only the four-site magnetic model. Use <code>recover</code>
 to find the smallest repeating chemical cell and inspect its bonds.</p>
@@ -8606,7 +8640,8 @@ For example, <strong>Im xy</strong> retains the sign of the ordered xy correlati
 chosen before the run. For equal time, <strong>Bragg peaks → Exclude</strong> is the
 default. <strong>Total</strong> then gives the connected sum TT + LL + TL.
 Choose <strong>Include</strong> before running to add the ordered moment product
-to <strong>Total</strong> and see <strong>Connected</strong> and <strong>Bragg</strong> separately.</p>
+to <strong>Total</strong> and see <strong>Connected</strong> and <strong>Bragg</strong> separately. Some
+nonlinear runs then start with a <a href="#solver-bragg-sum-progress">Bragg sum</a>.</p>
 <p>Paths use exact grid points. For a plane, <strong>Match grid</strong> puts every
 sample on the grid when possible. <strong>Grid cells</strong> uses the nearest
 grid point for the tensor and basis phases while keeping the requested
@@ -8625,6 +8660,67 @@ moment, the total column names the operators, component and form.
 For example, <code>first_moment_moment_perpendicular_ordered_meV</code> uses
 <strong>Moments</strong>, <strong>Transverse to Q</strong> and <strong>Ordered</strong>.
 See <a href="#api-match-a-static-website-result">matching a static result in Python</a>.</p>
+<h3 id="solver-bragg-sum-progress">Bragg sum progress</h3>
+<p>For <strong>Equal-time structure factor</strong> with <strong>Bragg peaks → Include</strong>,
+the progress bar can start with <strong>Bragg sum · x / y</strong>. This happens
+when a nonlinear calculation with cubic interactions needs the origin
+of the magnetic grid. A nonzero magnetic reciprocal vector also maps
+to this point. Linear and self-consistent quartic runs skip this stage,
+as do runs with a cached correction.</p>
+<p>The Bragg intensity contains a product of ordered moments. A correction
+of order 1/S in one factor multiplies the leading spin S in the other,
+giving a contribution of order one. Swim includes corrections to both
+the <a href="https://github.com/jeffrau/swim/blob/main/docs/equal_time.md#bragg-tensor-and-the-spin-direction">length and direction of the moment</a>.</p>
+<p>Swim computes this correction once for the origin. On a 4³ grid,
+<strong>Bragg sum · 32 / 64</strong> means that 32 of the 64 internal momenta
+have been processed. Each requires a sum over all 64 points. For N
+grid points the work scales as O(N²), even for a single requested Q.</p>
+<p><strong>Calculation → Solver settings → Workers</strong> limits how many workers
+share the sum. With one worker or several, Swim adds the results in
+the original momentum order. The same progress bar then tracks the
+solver points. You can use <strong>Stop</strong> during the sum.</p>
+<p>For connected fluctuations alone, leave <strong>Bragg peaks → Exclude</strong>
+selected. This skips the sum and keeps the
+<a href="#api-elastic-scattering-and-static-observables">connected weight at zero energy</a>.</p>
+<h3 id="solver-reuse-the-bragg-sum">Reuse the Bragg sum</h3>
+<p>For a quick check, open <strong>Yb₂Ti₂O₇</strong>, keep its nonlinear path and set
+the grid length L to 4. Choose <strong>Equal-time structure factor</strong> and
+<strong>Bragg peaks → Include</strong>. Run once, then enable the
+<a href="#solver-magnetic-form-factor">Yb³⁺ form factor</a> and run again. Look for
+<strong>Bragg sum reused</strong> under <strong>Results → Run details</strong>. Swim recalculates
+the connected response and applies the new weight to both contributions.</p>
+<p>Each page keeps only the most recent completed Bragg sum in memory.
+Reloading the page clears it.</p>
+<ul>
+<li>You can switch between paths, planes and powder scans or change the
+projection, domain average, worker count or symmetry reuse setting.</li>
+<li>The model, including moment frames, fields and spin directions, must
+match. So must S, temperature, pinning and the grid length along
+each axis.</li>
+</ul>
+<h3 id="solver-magnetic-form-factor">Magnetic form factor</h3>
+<p>Under <strong>Calculation → Measurement</strong>, check <strong>Magnetic form factor</strong>
+and choose an ion beside it. The box starts unchecked. This option
+applies to <strong>Inelastic spectrum</strong> and <strong>Equal-time structure factor</strong>
+on paths, planes and powder scans. <strong>Static susceptibility</strong> and
+<strong>First moment</strong> ignore it.</p>
+<p>The titanate examples suggest Yb³⁺ or Er³⁺, Lu₂V₂O₇ suggests V⁴⁺
+and K₂IrCl₆ suggests Ir⁴⁺. In any project you can choose from the
+<a href="#api-form-factors-and-kinematics">80 Python entries</a> and the
+four-Gaussian Ir⁴⁺ fit from <a href="https://github.com/jeffrau/swim/blob/main/notebooks/07_k2ircl6.ipynb">notebook 07</a>.
+One ion applies to all sites.</p>
+<p>Swim evaluates the amplitude at the requested |Q| in Å⁻¹ before
+folding Q into the solver grid. Each sample gets one factor of
+|F(Q)|² for every projection and channel, including any Bragg weight.
+With <strong>Grid cells</strong>, the requested Q sets the factor even when two
+pixels share a solver point. Band energies and ordered moments stay
+the same.</p>
+<p>Try the <a href="#solver-compare-notebook-07">K₂IrCl₆ equal-time calculation</a> in the
+Z domain. The path starts at (001). The distance along the path is
+zero there, but |Q| is 0.650231 Å⁻¹. Selecting Ir⁴⁺ changes the
+connected intensity from <strong>6.911683</strong> to <strong>6.265958 μB²</strong> per magnetic
+cell. The <a href="#symmetry-iridium-form-factor">Python example</a> compares
+(001) and (003) in two different zones.</p>
 <h3 id="solver-integrate-a-plane-or-powder-scan">Integrate a plane or powder scan</h3>
 <p>Under <strong>Calculation → Measurement</strong>, choose <strong>Inelastic spectrum</strong>.
 A <strong>Plane</strong> always gives a map integrated over the selected energy
@@ -9240,9 +9336,10 @@ point. For a separate harmonic calculation, open <strong>Calculation →
 Measurement → Iteration settings</strong> and choose <strong>Use linear settings</strong>.
 This applies 10⁻⁹ meV pinning.
 Select <strong>Quartic</strong> to return to the example settings.</p>
-<p>For an equal-time check in the initial Z domain, change only
-<strong>Observable</strong> to <strong>Equal-time structure factor</strong>. With <strong>Moments</strong>,
-<strong>Transverse to Q</strong> and Bragg peaks excluded, the first of 43 points
+<p>For an equal-time check in the initial Z domain, keep <strong>Magnetic form
+factor</strong> off and set <strong>Observable</strong> to <strong>Equal-time structure factor</strong>.
+With <strong>Moments</strong>, <strong>Transverse to Q</strong> and Bragg peaks excluded,
+the first of 43 points
 is (001) with a connected weight of <strong>6.911683 μB²</strong> per magnetic cell.
 Select <strong>Spins</strong> instead for <strong>1.727921</strong> in spin units. The factor
 of four comes from g = 2.</p>
@@ -9280,10 +9377,11 @@ count each junction once.</p>
 <p>The intensities are averaged with the chosen populations. The energies
 remain distinct. For a comparison with the notebook, start with the band
 energies. The website uses g = 2 and 0.07 meV Lorentzian broadening.
+To use the notebook's Ir⁴⁺ fit, enable
+<a href="#solver-magnetic-form-factor">Magnetic form factor</a> and choose Ir⁴⁺.
 The notebook uses unit moment frames and reports weight per Ir.
 It uses a 0.005 meV Lorentzian width and a Gaussian resolution with
-σ = 0.07 meV, averages over finite momentum windows and includes
-the Ir⁴⁺ form factor.</p>
+σ = 0.07 meV and averages over finite momentum windows.</p>
 <h3 id="solver-edit-a-model-and-restore-symmetry">Edit a model and restore symmetry</h3>
 <p>In <a href="index.html">Swim</a>, open <strong>Examples → Spin-wave
 models → Er₂Ti₂O₇</strong>. Choose <strong>Lattice → Unconstrained</strong> to edit individual
@@ -9364,8 +9462,10 @@ multiplies the first moment by 1,000.</p>
 At positive temperature the CSV gives <code>kBT_ueV</code> even when the temperature
 control uses kelvin. The <a href="#api-python-scripts-from-the-website">Python export</a>
 always uses Å⁻¹ and meV for these quantities.</p>
-<p>For bare spins, replace μB² by spin². The website omits the ionic
-form factor and the absolute cross-section prefactor.
+<p>For bare spins, replace μB² by spin². The optional
+<a href="#solver-magnetic-form-factor">magnetic form factor</a> is dimensionless.
+Plots and exports already include it when selected. Swim omits the
+absolute cross-section prefactor.
 For the <a href="https://github.com/jeffrau/swim/blob/main/docs/normalization.md#example-with-four-yb-ions">Thompson example</a>,
 divide by four to compare per Yb or by two to compare per formula unit.</p>
 <h3 id="solver-reopen-a-calculation">Reopen a calculation</h3>

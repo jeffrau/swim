@@ -84,7 +84,7 @@ function clear_invalid(input) {
   if (input.dataset.tooltip!==undefined) {input.title=input.dataset.tooltip;delete input.dataset.tooltip;}
 }
 function field_error(fields,error,group) {
-  const controls=fields.map(path=>document.querySelector('input[data-set="'+path+'"]')).filter(Boolean);
+  const controls=fields.map(path=>document.querySelector(':is(input,select)[data-set="'+path+'"]')).filter(Boolean);
   if (!controls.length) return message(error);
   for (const el of controls) mark_invalid(el,error);
   // Keep plots unobstructed. Their editable limits carry the same explanation
@@ -1149,6 +1149,7 @@ $('panel').onclick=e=>{
 };
 $('panel').onchange=e=>{
   const el=e.target;
+  if (el.id==='magnetic-factor') return calculationInput('form_factor',el.checked);
   if (el.hasAttribute('data-boundary')) {
     const i=Number(el.dataset.boundary);
     if (draft?.mode==='supercell') {draft.open[i]=el.checked;render();view.fit();return;}

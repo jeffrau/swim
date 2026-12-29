@@ -62,7 +62,7 @@ const RunHistory=(()=>{
   function summary({model:m,plan:p,x,y,residuals,build,quartic_reused}) {
     const field=Model.local_fields(m)?null:m.sites[0].field;
     return {when:Date.now(),build,name:m.name,kind:p.kind,channel:p.channel,linear:p.linear,field,
-      observable:p.observable,powder_integrated:p.powder_integrated,component:p.component,moments:p.moments,include_bragg:p.include_bragg,
+      observable:p.observable,ion:p.ion,form_factor:p.form_factor,powder_integrated:p.powder_integrated,component:p.component,moments:p.moments,include_bragg:p.include_bragg,
       symmetrized:p.symmetrized,
       domains:p.domains?.weights.filter(w=>w>0).length,iterations:residuals?.length,quartic_reused,quartic_solver:p.quartic_solver,mu:p.mu,mixing:p.mixing,
       grid:Model.grid_lengths(m,p).filter((_,i)=>!m.cell.open?.[i]),temperature:p.temperature,
