@@ -193,6 +193,27 @@ struct orbit {
 // All unitary operations of the supplied translation lattice leaving
 // primitive q invariant modulo reciprocal periods. Includes translations.
 std::vector<mapping> little_group(const hamiltonian &model,const vector &q,double tolerance=1.e-7);
+// Fixed unitary operations of the prepared order on this finite grid.
+// Keys are rows, k' = k * action modulo grid. For source site i, the
+// image is sites[i] + offsets[i]. The Cartesian moment rotation is axial.
+inline constexpr double reuse_tolerance=2.e-12;
+struct reuse_operation {
+  Eigen::Matrix3i action;
+  matrix rotation;
+  std::vector<int> sites;
+  std::vector<index> offsets;
+  std::vector<matrix> spin;
+};
+struct reuse_rows {
+  std::vector<int> source,transform;
+};
+std::vector<reuse_operation> reuse_operations(const hamiltonian &model,const index &grid);
+// Pass the operations above for this grid. Restrict their original indices
+// after any solver-specific checks. Direct rows have transform = -1.
+reuse_rows map_reuse(const index &grid,const std::vector<index> &keys,
+                     const std::vector<reuse_operation> &operations,
+                     const std::optional<std::vector<int>> &allowed=std::nullopt);
+
 orbit detect(const hamiltonian &model,double tolerance=1.e-7);
 // Earlier spelling retained for existing clients.
 orbit domain_orbit(const hamiltonian &model,double tolerance=1.e-7);

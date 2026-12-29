@@ -1270,8 +1270,10 @@ np.testing.assert_allclose(shared.array("sites"), direct.array("sites"),
 ```
 
 With the native symmetry module, this cut needs 7 direct solves for
-16 distinct grid momenta. [Symmetry reuse](../docs/python.md#symmetry-reuse)
-is optional. Full spectra always use direct evaluation.
+16 distinct grid momenta. Python uses the [shared planner](../docs/symmetry.md#plan-equivalent-momenta)
+when you request [symmetry reuse](../docs/python.md#symmetry-reuse) on
+an energy cut. Omit the option for a direct check. Full spectra in
+Python always use direct evaluation.
 
 ## Grid, order and coordinates
 

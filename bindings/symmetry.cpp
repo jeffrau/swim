@@ -163,6 +163,18 @@ PYBIND11_MODULE(_swim_symmetry,m) {
       return out;
     },py::call_guard<py::gil_scoped_release>())
     .def("expand",&recovered_cell::expand);
+  py::class_<reuse_operation>(m,"_reuse_operation")
+    .def_readonly("action",&reuse_operation::action)
+    .def_readonly("rotation",&reuse_operation::rotation)
+    .def_readonly("sites",&reuse_operation::sites)
+    .def_readonly("offsets",&reuse_operation::offsets)
+    .def_readonly("spin",&reuse_operation::spin);
+  m.attr("_reuse_tolerance")=reuse_tolerance;
+  m.def("_map_reuse",[](const sy::index &grid,const std::vector<sy::index> &keys,
+                         const std::vector<reuse_operation> &ops) {
+    auto rows=map_reuse(grid,keys,ops);
+    return std::make_pair(std::move(rows.source),std::move(rows.transform));
+  },py::call_guard<py::gil_scoped_release>());
   py::class_<hamiltonian>(m,"hamiltonian")
     .def(py::init([](int d,matrix a,std::vector<vector> p,std::vector<matrix> f,std::vector<vector> fields,
                      std::vector<vector> order,const edges &links,std::vector<matrix> time,
@@ -171,6 +183,7 @@ PYBIND11_MODULE(_swim_symmetry,m) {
       for(auto &[i,j,t,v]:links) h.exchanges.push_back({{i,j,shift(t)},v});
       return h;
     }))
+    .def("_reuse_operations",&reuse_operations,py::call_guard<py::gil_scoped_release>())
     .def("little_group",&little_group,py::call_guard<py::gil_scoped_release>())
     .def("detect",&detect,py::call_guard<py::gil_scoped_release>())
     .def("domain_orbit",&domain_orbit,py::call_guard<py::gil_scoped_release>())

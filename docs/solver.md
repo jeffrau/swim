@@ -708,9 +708,11 @@ See the [Python example](python.md#quartic-self-consistency).
 
 ### Checking a quartic symmetry
 
-[Python symmetry reuse](python.md#symmetry-reuse) can avoid equivalent
-momentum solves in selected energy cuts. A self-consistent calculation
-also checks the converged quartic correction on the entire internal grid.
+The [symmetry planner](symmetry.md#plan-equivalent-momenta) finds
+equivalent momentum requests for [Python energy cuts](python.md#symmetry-reuse).
+For a self-consistent calculation, check each candidate operation against
+the converged quartic correction on the entire internal grid before
+sharing a response.
 
 For the square ferromagnet above, a quarter turn about z maps the only
 site to itself with zero cell shift. The grid indices are rows and the
@@ -1564,6 +1566,9 @@ axes and keep the origin. Try the cubic (H, K, 1) plane in
    (001) gives **6.911683 μB²** per magnetic cell, as in the
    [Python example](symmetry.md#type-iii-order-on-the-fcc-lattice).
 
+The [solver counts](#symmetry-reuse-on-the-website) can be much smaller
+than the 169 pixels in this plane.
+
 If you chose **Conventional** at setup, the map opens in that basis.
 Otherwise it opens in **Cartesian**. In **Results**, use the switch
 above the map to change coordinates without recalculating. For a tilted
@@ -1819,6 +1824,50 @@ outer bounds across all active domains. Site averages describe the
 reference order. Projects and run history retain the domain settings.
 For Python, see
 [selecting rotations and weights](python.md#domains).
+
+### Symmetry reuse on the website
+
+Open **Calculation → Measurement → Solver settings**. **Symmetry reuse**
+starts **On**. It works for [every observable](#choose-an-observable)
+and component on paths, planes and powder scans, including full spectra
+and integrated intensities. The internal momentum sums stay unchanged.
+
+For example, open **Kagome antiferromagnet** with DM and switch to
+**Plane**. The 257 × 257 preview reads **4,976 grid points → 1,281 solves**.
+The first number counts distinct periodic grid points for all 66,049
+pixels. The second counts the responses Swim needs to calculate after
+symmetry checks. Progress counts solves. **Results** shows the actual
+reduction. Large planes may defer counting until the run.
+
+For **Quartic**, the preview marks the estimate with **≈**. Each worker
+must check that the converged correction preserves each operation.
+The final count can increase if a check fails. This applies even when
+Swim [reuses a quartic solution](#reuse-a-quartic-solution) from an
+earlier run. Try the [13 × 13 K₂IrCl₆ plane](#momentum-planes-on-the-website).
+
+| Domains | Pixels | Distinct grid points | Direct solves with reuse |
+| --- | ---: | ---: | ---: |
+| Single Z domain | 169 | 72 | 16 |
+| Domain average, equal populations | 169 | 116 | 23 |
+
+Choose **Off** (`"symmetry_reuse": false` in a saved plan) for a direct
+check, especially near a [soft mode](#soft-modes-and-numerical-precision)
+where small rounding differences can affect the gap.
+Swim still groups periodic copies, giving 72 or 116 direct solves here.
+Both settings keep every pixel, every powder direction and both
+endpoints of a [path break](#edit-a-momentum-path). Each sample keeps
+its full Q for the neutron projection and its own basis phases under
+the selected [sampling rule](#choose-an-observable).
+
+An operation must preserve the Hamiltonian, prepared spin order,
+magnetic cell and whole finite grid. Opposite momenta share a solve
+only if an accepted unitary symmetry relates them.
+[Domain averaging](#magnetic-domains-on-the-website) still uses the
+populations you selected. If Swim cannot verify a mapping, it evaluates
+that point directly.
+
+The [exported Python script](python.md#python-scripts-from-the-website)
+uses direct evaluation.
 
 ### Quartic iteration on the website
 

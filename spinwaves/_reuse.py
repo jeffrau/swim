@@ -3,19 +3,15 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ._spectra import indices
-from .symmetry import _explicit
+from .symmetry import _explicit, _lib
 
 
-# Discovery for the domain editor deliberately has a looser tolerance. Here
-# a match actually substitutes for a solve, including near sharp resonances.
-_tolerance = 2.e-12
 _cache_bytes = 128 * 2**20
 
 
 @dataclass
 class _operation:
-    action: np.ndarray
+    native: object
     rotation: np.ndarray
     inverse: np.ndarray
     offsets: np.ndarray
@@ -34,84 +30,32 @@ class _operation:
         return rotated.swapaxes(-3,-2).reshape(raw.shape)
 
 
-def _grid_action(a, inv, r, grid, dim):
-    # Direct lattice rows transform by T. For integer grid rows the action
-    # is L^-1 T^-T L. Require exact divisibility on *every* generator.
-    t = a @ r.T @ inv
-    if np.max(np.abs(t[:dim] - np.rint(t[:dim]))) > _tolerance:
-        return None
-    if dim < 3 and np.max(np.abs(t[:dim,dim:])) > _tolerance:
-        return None
-    t[dim:] = np.eye(3)[dim:]
-    if np.max(np.abs(t)) > 2**30:
-        return None
-    t = np.rint(t).astype(np.int64)
-    if abs(round(np.linalg.det(t))) != 1:
-        return None
-    b = np.rint(np.linalg.inv(t)).astype(np.int64)
-    if np.max(np.abs(b)) > 2**30 or not np.array_equal(t @ b, np.eye(3)):
-        return None
-    numerator = b.T * grid
-    if (numerator % grid[:,None]).any():
-        return None
-    # Only the action modulo each destination period enters k'.
-    return (numerator // grid[:,None]) % grid
-
-
 def _operations(c, state, grid):
-    order = state.order
-    # Use the supplied magnetic cell. Unlike domain discovery no operation
-    # changing the translation lattice can act on the same finite solver.
-    model = _explicit(c.info, order)
-    if not hasattr(model, "little_group") or (
-            "self_consistent" in c.settings and not hasattr(state, "preserves_quartic")):
+    model = _explicit(c.info, state.order)
+    quartic = "self_consistent" in c.settings
+    if not hasattr(model, "_reuse_operations") or (
+            quartic and not hasattr(state, "preserves_quartic")):
         raise ImportError("Rebuild the native modules to validate symmetry reuse")
-    ops = model.little_group(np.zeros(3), _tolerance)
-    dim = c.info["dim"]
-    a = np.array(indices(c.info, "a"), dtype=float)
-    a[dim:] = np.eye(3)[dim:]
-    inv = np.linalg.inv(a)
-    seen = {tuple((np.eye(3, dtype=int) % grid).flat)}
-    for op in ops:
-        if not op.fixed:
+    # Another translation with this action may preserve the converged
+    # correction even when the first one fails. Only skip after success.
+    tolerance = _lib()._reuse_tolerance
+    seen = set()
+    for op in model._reuse_operations(grid):
+        key = tuple(op.action.flat)
+        if key in seen:
             continue
-        r = op.rotation
-        action = _grid_action(a, inv, r, grid, dim)
-        if action is None or tuple(action.flat) in seen:
+        sites, offsets = np.asarray(op.sites), np.asarray(op.offsets, dtype=np.int64)
+        if quartic and not state.preserves_quartic(
+                op.action, sites, offsets, op.spin, tolerance):
             continue
-        sites = np.array([s.site for s in op.sites])
-        if not np.array_equal(np.sort(sites), np.arange(len(order))):
-            continue
-        offsets = np.array([s.shift for s in op.sites], dtype=np.int64)
-        # The native matcher already checked every bond, field, frame and
-        # prepared spin. An iterative correction can break a bare symmetry.
-        if "self_consistent" in c.settings and not state.preserves_quartic(
-                action, sites, offsets, op.spin, _tolerance):
-            continue
-        seen.add(tuple(action.flat))
+        seen.add(key)
         p = np.argsort(sites)
-        yield _operation(action, r if np.linalg.det(r) > 0 else -r, p, offsets[p])
+        yield _operation(op, op.rotation, p, offsets[p])
 
 
 def _mapping(keys, grid, ops):
-    # Each target takes the earliest directly related request. Search the
-    # requested keys only, without a dense array the size of the full grid.
-    numbers = np.ravel_multi_index(keys.T, grid)
-    source = np.arange(len(keys))
-    transform = np.full(len(keys), -1, dtype=int)
-    ix = np.argsort(numbers)
-    sorted_keys = numbers[ix]
-    for j,op in enumerate(ops):
-        dest = np.ravel_multi_index(((keys @ op.action) % grid).T, grid)
-        rows = ix[np.searchsorted(sorted_keys, dest).clip(max=len(keys)-1)]
-        use = np.flatnonzero((numbers[rows] == dest) & (source[rows] > np.arange(len(keys))))
-        source[rows[use]] = use
-        transform[rows[use]] = j
-    # The accepted subset can be incomplete, e.g. after a tolerance test.
-    # Never transform a transformed row, even if two operations compose.
-    chained = np.flatnonzero(source[source] != source)
-    source[chained] = chained
-    return source, transform
+    source, transform = _lib()._map_reuse(grid, keys, [op.native for op in ops])
+    return np.asarray(source, dtype=int), np.asarray(transform, dtype=int)
 
 
 class reuse:

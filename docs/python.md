@@ -1589,11 +1589,14 @@ use [`cut.integrate`](#plots-and-images).
 
 ## Symmetry reuse
 
-By default (`symmetry_reuse=False`) Swim solves each distinct requested
-momentum directly. Set `symmetry_reuse=True` on `calc.plan` or `calc.run` to reuse site
-responses related by symmetry. Choose `energy_bin_at`, `energy_window`
-or `energy_windows`. This works for points, paths, planes, volumes
-and powder, including momentum windows and domain averages.
+Python solves each distinct requested momentum directly by default
+(`symmetry_reuse=False`). To share site responses, pass
+`symmetry_reuse=True` to `calc.plan` or `calc.run` with `energy_bin_at`,
+`energy_window` or `energy_windows`. This works for points, paths,
+planes, volumes and powder, including momentum windows and domain
+averages. The option applies only to these energy cuts. Full spectra
+and the [static observables](#elastic-scattering-and-static-observables)
+keep their usual evaluation.
 
 Compare the two maps above with the same calculation using symmetry.
 
@@ -1622,17 +1625,19 @@ directions. After a run with reuse requested, `shared.reuse` and
 | `direct_solves` | Number evaluated directly. Subtract this from `solver_points` to count saved solves. |
 | `reuse_reason` | Empty string if any solves were saved. Otherwise the reason for direct evaluation. |
 
-**Which points can share a response?** A unitary operation must preserve
-the Hamiltonian, prepared order, magnetic cell and entire finite grid.
-The native symmetry module checks the mappings at tolerance `2e-12`.
+**Which points can share a response?** The [C++ planner](symmetry.md#plan-equivalent-momenta)
+checks unitary operations at tolerance `2e-12`. Each must preserve the
+Hamiltonian, prepared order, magnetic cell and entire finite grid.
+For example, a quarter turn of a square lattice preserves an 8 × 8
+grid. On an 8 × 12 grid it would send some points off the grid.
 Quartic iteration also requires
 the [converged correction](solver.md#checking-a-quartic-symmetry) to
 respect the operation. Antiunitary operations are excluded. Opposite
 momenta share a solve only if an accepted operation relates them.
 
-Swim transforms the full site response, including spin rotations, site
-permutations and translation phases. Each physical Q keeps its original
-basis phases, neutron projection, form factor and instrument weights.
+Swim starts from a directly evaluated site response and applies the
+rotation, site permutation and translation phases once. Each physical Q
+keeps its basis phases, neutron projection, form factor and instrument weights.
 Averages use the original accumulation order. [Domain averaging](#domains)
 is a separate choice.
 
@@ -1641,7 +1646,7 @@ To test a small difference between symmetry-related points, leave
 does not bound the difference between independently computed spectra
 near a [soft mode](solver.md#soft-modes-and-numerical-precision).
 
-**When does Swim solve directly?** Full spectra, dipolar calculations,
+**When does Python solve an energy cut directly?** Dipolar calculations,
 fewer than two distinct keys, missing native symmetry, ambiguous moment
 frames or no equivalent requests all use direct evaluation. The cache
 holds up to 128 MiB of representative site responses per run. When it is
@@ -2177,6 +2182,11 @@ On the website, both spectra and [static observables](solver.md#choose-an-observ
 use a WebAssembly build of the CPU solver.
 When comparing results, use the same Swim revision and allow for
 floating-point rounding.
+
+The website enables [symmetry reuse](solver.md#symmetry-reuse-on-the-website)
+by default. Exported scripts keep Python's direct evaluation, so the
+number of solves can differ. In Python you can opt in to
+[symmetry reuse for energy cuts](#symmetry-reuse).
 
 For a static run, `intensity` contains the selected tensor component,
 summed over TT, LL and TL. For equal time this is the connected response

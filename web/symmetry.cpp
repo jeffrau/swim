@@ -186,6 +186,26 @@ hamiltonian model(const json &q) {
   for(auto &e:q.at("bonds")) h.add_exchange(parse_link(e),read(e.at("tensor")));
   return h;
 }
+json reuse_request(const json &q) {
+  const auto grid=shift(q.at("grid"),INT_MAX);
+  if(!q.at("keys").is_array()) throw error("keys","Expected an array of grid indices");
+  std::vector<sy::index> keys;
+  keys.reserve(q.at("keys").size());
+  for(const auto &k:q.at("keys")) keys.push_back(shift(k,INT_MAX));
+  std::optional<std::vector<int>> allowed;
+  if(q.contains("allowed")) {
+    if(!q.at("allowed").is_array()) throw error("allowed","Expected an array of operation indices");
+    allowed.emplace();
+    for(const auto &i:q.at("allowed")) allowed->push_back(integer(i,INT_MAX));
+  }
+  const auto ops=reuse_operations(model(q),grid);
+  const auto rows=map_reuse(grid,keys,ops,allowed);
+  return {{"source",rows.source},{"transform",rows.transform},
+          {"operations",list(ops,[](const reuse_operation &op)->json {
+    return {{"action",mat(op.action.cast<double>())},{"rotation",mat(op.rotation)},
+            {"sites",op.sites},{"offsets",list(op.offsets,idx)},{"spin",list(op.spin,mat)}};
+  })}};
+}
 json domains(const json &q,const std::string &kind) {
   auto h=model(q);
   double tol=q.value("tolerance",1.e-7);
@@ -280,6 +300,7 @@ json domains(const json &q,const std::string &kind) {
 json request(const json &q) {
   if(integer(q.at("version"))!=1) throw error("version","Unsupported symmetry protocol");
   auto kind=q.at("op").get<std::string>();
+  if(kind=="reuse_plan") return reuse_request(q);
   if(kind=="supercell") return supercell_request(q);
   if(kind=="spiral_rotations") {
     auto phases=q.at("phases").get<std::vector<std::vector<double>>>();

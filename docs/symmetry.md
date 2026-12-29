@@ -1034,6 +1034,7 @@ and link your target to `swim::symmetry`.
 | Check one spatial rotation | `preserves(h, rotation)` |
 | Find Hamiltonian operations | `detect(h)` |
 | Find the [unitary little group](#little-groups-and-spin-patterns) | `little_group(h, q)` with q in primitive reciprocal coordinates |
+| [Share solves on a finite grid](#plan-equivalent-momenta) | `reuse_operations(h, grid)` and `map_reuse(grid, keys, operations)` |
 | Recover the parent crystal | `recover(h)` |
 | Keep the parent Hamiltonian and the map to the input cell | `recover_parent(h)` |
 | Use the parent's spin actions in the input cell | `fit.detect(h)` with `fit = recover_parent(h)` |
@@ -1107,6 +1108,78 @@ An ambiguous assignment raises `swim::symmetry::error` with
 A `swim::symmetry::error` carries the offending `field` and `item`
 when available. See the [C++ example with ordinary spins](solver.md#standalone-crystal-symmetry)
 for an alternative starting point.
+
+### Plan equivalent momenta
+
+Use `swim::symmetry` to decide which momenta need separate solves.
+The input is the magnetic cell with the **prepared** unit spin
+directions, including any changes from minimization. Supply the fields,
+moment frames and all interactions. This planner covers periodic,
+finite-range models. Keep Ewald calculations direct.
+
+For example, a square ferromagnet in a z field has a fourfold axis.
+On an 8 × 8 grid the first two keys below share a solve. On an 8 × 12
+grid a quarter turn fails the full-grid check.
+
+```cpp
+#include <swim/symmetry.hpp>
+#include <iostream>
+
+namespace sy = swim::symmetry;
+
+int main() {
+    sy::hamiltonian square{2, sy::matrix::Identity()};
+    square.positions = {{0, 0, 0}};
+    square.frames = {sy::matrix::Identity()};
+    square.fields = {{0, 0, .5}};
+    square.order = {{0, 0, 1}};
+    square.add_exchange({0, 0, {1, 0, 0}}, -sy::matrix::Identity());
+    square.add_exchange({0, 0, {0, 1, 0}}, -sy::matrix::Identity());
+
+    const sy::index grid{8, 8, 1};
+    const std::vector<sy::index> keys{{1, 0, 0}, {0, 1, 0}, {1, 1, 0}};
+    const auto ops = sy::reuse_operations(square, grid);
+    const auto rows = sy::map_reuse(grid, keys, ops);
+    for (int source : rows.source) std::cout << source << ' ';  // 0 0 2
+}
+```
+
+Supply one row per distinct periodic solver key, in the order you
+want to visit them. Each index starts at zero and must be below its
+grid length. Inactive lengths are one. Keep the original physical
+momenta separately for basis phases and neutron projections.
+
+`reuse_operations` checks the Hamiltonian, order and entire grid at
+`sy::reuse_tolerance` (2 × 10⁻¹²). Only unitary operations with a
+nontrivial grid action qualify. Opposite momenta can share a solve
+only when such an operation relates them.
+
+Different site translations can give the same grid action. For
+quartic iteration, check each candidate separately. Keep the indices
+passing the [converged symmetry check](solver.md#checking-a-quartic-symmetry).
+Pass that `std::vector<int>` as the fourth argument to `map_reuse`.
+Omit it to allow all operations. An empty vector forces direct solves.
+
+For request i, `rows.transform[i] == -1` means solve it directly.
+Otherwise take the direct response at `keys[rows.source[i]]` and apply
+`ops[rows.transform[i]]` once. Both arrays use zero-based indices.
+The planner returns the mapping. The caller evaluates the responses.
+
+| Operation field | Convention |
+| --- | --- |
+| `action` | Multiply the source grid row on the right and reduce each component modulo the target grid length. |
+| `sites[j]`, `offsets[j]` | Target site and integer cell shift of **source** site j. |
+| `spin[j]` | Rotation on spin components at source site j in solver axes. |
+| `rotation` | Axial rotation det(R) R for laboratory moments under the spatial operation R. |
+
+For a site tensor before basis phases, send block (i, j) to
+(`sites[i]`, `sites[j]`). Rotate its two indices and multiply by
+exp[−2πi k′ · (`offsets[i]` − `offsets[j]`)], where k′ is the **target**
+grid row divided componentwise by the grid lengths. Use `rotation` on
+both indices for moments, or `spin[i]` and `spin[j]` for bare spins.
+Apply the basis phases and projection at the full requested Q.
+The [browser request](#plan-solver-points-in-the-browser) uses the
+same convention.
 
 ## Browser requests
 
@@ -1341,6 +1414,45 @@ are three-component vectors. Keep the site `time` matrices and declared
 The browser uses `tolerance=1.e-7` by default for these checks.
 The earlier `domain_orbit` request gives the same result as `detect`.
 Only the browser's fixed-basis `recover` accepts `skip`.
+
+### Plan solver points in the browser
+
+Use the version 1 `reuse_plan` request with the [explicit model](#fit-a-cell-and-check-operations)
+and the unit spin directions actually used in the solve. List each bond
+once. Put the periodic axes first and set unused grid lengths to one.
+The keys are distinct integer rows with `0 <= keys[i][j] < grid[j]`.
+Use the same [grid and operation conventions](#plan-equivalent-momenta)
+as in C++, including the restriction to finite-range interactions.
+
+On this square ferromagnet a quarter turn relates the first two
+momenta. The diagonal point needs a separate solve.
+
+```javascript
+const identity = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const exchange = [[-1, 0, 0], [0, -1, 0], [0, 0, -1]];
+const square = {
+  dimension: 2, vectors: identity,
+  sites: [{position: [0, 0, 0], frame: identity,
+           field: [0, 0, 0.5], order: [0, 0, 1]}],
+  bonds: [{a: 0, b: 0, shift: [1, 0, 0], tensor: exchange},
+          {a: 0, b: 0, shift: [0, 1, 0], tensor: exchange}],
+  grid: [8, 8, 1],
+  keys: [[1, 0, 0], [0, 1, 0], [1, 1, 0]]
+};
+const plan = request("reuse_plan", square);
+console.log(plan.source);  // [0, 0, 2]
+```
+
+`source[i]` indexes a directly solved row of `keys`. A `transform[i]`
+of −1 means solve row i directly. Otherwise use
+`operations[transform[i]]` to map the source response to row i.
+The indices are zero-based. No row depends on another transformed row.
+
+For quartic iteration, check the operations against the
+[converged correction](solver.md#checking-a-quartic-symmetry). Repeat
+the request with `allowed` set to the indices that passed. This keeps
+the original operation numbers. For example, `allowed: []` gives
+`source` equal to `[0, 1, 2]` here. The planner does not run the solver.
 
 ### Restore the input site order
 
