@@ -3529,14 +3529,14 @@ floating-point rounding.</p>
 by default. Exported scripts keep Python's direct evaluation, so the
 number of solves can differ. In Python you can opt in to
 <a href="#api-symmetry-reuse">symmetry reuse for energy cuts</a>.</p>
-<p>If you enabled <a href="#solver-magnetic-form-factor">Magnetic form factor</a>
+<p>The five <a href="#solver-magnetic-form-factor">material examples</a> enable
+<strong>Magnetic form factor</strong> by default. Whenever this option is on
 for an inelastic or equal-time run, the exported <code>intensity</code> already
 includes |F(Q)|² once per sample. The script uses <code>sw.ion</code> for the
 80 tabulated entries. Notebook 07's Ir⁴⁺ fit is outside <code>sw.ions</code>,
 so the script supplies its coefficients to <code>sw.form_factor</code>.</p>
-<p>For example, choosing Yb³⁺ in <strong>Model → Sites</strong> sets <code>model.ion</code> to
-<code>"yb3+"</code> in the project JSON. Checking <strong>Magnetic form factor</strong> sets
-<code>plan.form_factor</code> to <code>true</code>. The script then uses <code>ion = sw.ion("yb3+")</code>.
+<p>For example, the Yb₂Ti₂O₇ project has <code>model.ion</code> set to <code>"yb3+"</code>
+and <code>plan.form_factor</code> set to <code>true</code>. The script uses <code>ion = sw.ion("yb3+")</code>.
 For a direct inelastic scan, use <code>calc.run(line, form_factor="yb3+")</code>.
 For equal time, see <a href="#api-form-factors-and-kinematics">how to weight the static intensity</a>.</p>
 <p>For a static run, <code>intensity</code> contains the selected tensor component,
@@ -3590,8 +3590,9 @@ time so the line skips the jump.</li>
 Both have <strong>Pixels per axis</strong> entries. In the
 <a href="#solver-momentum-planes-on-the-website">K₂IrCl₆ example with separate ranges</a>,
 <code>x</code> runs from −1 to 1 and <code>y</code> from −0.5 to 0.5. The last column of
-the first row, <code>intensity[0, -1]</code>, gives <strong>1.930398 μB²</strong> per magnetic
-cell at (1, 1, 0.5) in conventional HKL.</p>
+the first row, <code>intensity[0, -1]</code>, gives <strong>1.547937 μB²</strong> per magnetic
+cell at (1, 1, 0.5) in conventional HKL. Turning off the Ir⁴⁺ form
+factor gives <strong>1.930398 μB²</strong>.</p>
 <p>The script stores <code>origin</code>, <code>u</code> and <code>v</code> in Cartesian Å⁻¹ even for HKL
 input. The momentum at <code>intensity[j, i]</code> is <code>origin + x[i]*u + y[j]*v</code>.
 Switching the plane view changes the axes, cursor and CSV coordinates.
@@ -6600,9 +6601,12 @@ cell had no order, so this step supplies all four spin directions.</p>
 <span class="n">weight</span> <span class="o">=</span> <span class="n">ir</span><span class="o">.</span><span class="nf">static_structure_factor</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="na">include_bragg</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="nf">intensity</span><span class="p">()</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">weight</span><span class="si">:</span><span class="s2">.6f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>  <span class="c1"># 6.911683 μB² per magnetic cell</span>
 </code></pre>
-<p>This reproduces the <a href="#solver-compare-notebook-07">website preset</a>
-at (001) with the default Anderson iteration, a 0.1 meV initial shift
-and zero pinning. <strong>Use linear settings</strong> on the website switches to a
+<p>The <a href="#solver-compare-notebook-07">website preset</a> uses the same
+Anderson iteration, 0.1 meV initial shift and zero pinning. It also
+applies the <a href="#symmetry-iridium-form-factor">Ir⁴⁺ form factor</a>, giving
+<strong>6.265958 μB²</strong> at (001). Clear <strong>Magnetic form factor</strong> on the
+website to compare the unweighted intensities here and in the plane below.
+<strong>Use linear settings</strong> on the website switches to a
 separate harmonic reference with 10⁻⁹ meV pinning.</p>
 <p>The enlarged model keeps the cubic <code>hkl_basis</code>, so (0, 0, 1) still
 labels the same physical momentum. The three spatial domains come
@@ -8709,10 +8713,10 @@ selected. This skips the sum and keeps the
 <h3 id="solver-reuse-the-bragg-sum">Reuse the Bragg sum</h3>
 <p>For a quick check, open <strong>Yb₂Ti₂O₇</strong>, keep its nonlinear path and set
 the grid length L to 4. Choose <strong>Equal-time structure factor</strong> and
-<strong>Bragg peaks → Include</strong>. Run once, then enable the
+<strong>Bragg peaks → Include</strong>. Run once, then turn off the
 <a href="#solver-magnetic-form-factor">Yb³⁺ form factor</a> and run again. Look for
 <strong>Bragg sum reused</strong> under <strong>Results → Run details</strong>. Swim recalculates
-the connected response and applies the new weight to both contributions.</p>
+the connected response and removes the form factor from both contributions.</p>
 <p>Each page keeps only the most recent completed Bragg sum in memory.
 Reloading the page clears it.</p>
 <ul>
@@ -8723,20 +8727,53 @@ match. So must S, temperature, pinning and the grid length along
 each axis.</li>
 </ul>
 <h3 id="solver-magnetic-form-factor">Magnetic form factor</h3>
+<p>The five material examples start with <strong>Magnetic form factor</strong> on.
+Their preview plots use the same setting.</p>
+<table>
+<thead>
+<tr>
+<th>Example</th>
+<th>Magnetic ion</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Kagome antiferromagnet (iron jarosite layer)</td>
+<td>Fe³⁺</td>
+</tr>
+<tr>
+<td>K₂IrCl₆</td>
+<td>Ir⁴⁺</td>
+</tr>
+<tr>
+<td>Lu₂V₂O₇</td>
+<td>V⁴⁺</td>
+</tr>
+<tr>
+<td>Yb₂Ti₂O₇</td>
+<td>Yb³⁺</td>
+</tr>
+<tr>
+<td>Er₂Ti₂O₇</td>
+<td>Er³⁺</td>
+</tr>
+</tbody>
+</table>
+<p>Blank projects, starting lattices and the other examples start with the
+factor off. Opening a saved project keeps its original setting.</p>
 <ol>
 <li>In <strong>Model → Sites → Magnetic ion</strong>, choose one ion for all sites.
 This sets the radial form factor. The spin length, doublet and g
 tensor stay unchanged.</li>
 <li>Under <strong>Calculation → Measurement</strong>, check <strong>Magnetic form factor</strong>
-to apply it. The box starts unchecked. Click the ion name or
+to apply it or clear the box for unweighted results. Click the ion name or
 <strong>Choose ion</strong> beside the checkbox to go directly to <strong>Sites</strong>.</li>
 </ol>
 <p>This option applies to <strong>Inelastic spectrum</strong> and <strong>Equal-time
 structure factor</strong> on paths, planes and powder scans. <strong>Static
 susceptibility</strong> and <strong>First moment</strong> hide the control and keep
 your choice for when you switch back.</p>
-<p>The titanate presets select Yb³⁺ or Er³⁺, Lu₂V₂O₇ selects V⁴⁺
-and K₂IrCl₆ selects Ir⁴⁺. In any project you can choose from the
+<p>In any project you can choose from the
 <a href="#api-form-factors-and-kinematics">80 Python entries</a> and the
 four-Gaussian Ir⁴⁺ fit from <a href="https://github.com/jeffrau/swim/blob/main/notebooks/07_k2ircl6.ipynb">notebook 07</a>.</p>
 <p>Swim uses the full requested |Q| in Å⁻¹, including the reciprocal
@@ -8747,9 +8784,10 @@ pixels share a solver point. Band energies and ordered moments stay
 the same.</p>
 <p>Try the <a href="#solver-compare-notebook-07">K₂IrCl₆ equal-time calculation</a> in the
 Z domain. The path starts at (001). The distance along the path is
-zero there, but |Q| is 0.650231 Å⁻¹. Enabling the Ir⁴⁺ factor changes the
-connected intensity from <strong>6.911683</strong> to <strong>6.265958 μB²</strong> per magnetic
-cell. The <a href="#symmetry-iridium-form-factor">Python example</a> compares
+zero there, but |Q| is 0.650231 Å⁻¹. The connected intensity is
+<strong>6.265958 μB²</strong> per magnetic cell with the preset Ir⁴⁺ factor and
+<strong>6.911683 μB²</strong> with the box cleared.
+The <a href="#symmetry-iridium-form-factor">Python example</a> compares
 (001) and (003) in two different zones.</p>
 <p>For this run, <strong>Results</strong> and <strong>History</strong> show <strong>Ir⁴⁺ form factor</strong>
 and the CSV filename includes <code>ir4+</code>. The saved project stores the ion
@@ -8900,8 +8938,8 @@ single Z domain, <strong>Moments</strong>, <strong>Transverse to Q</strong> and 
 <li>Select <strong>Conventional</strong> and click <strong>HK</strong>. Set O to <code>[0 0 1]</code>.</li>
 <li>Keep <strong>Linked</strong>, set the range from −1 to 1 and <strong>Pixels per axis</strong>
 to 13. All 169 points fall on the preset 12³ grid. Run the calculation.
-The centre (001) gives <strong>6.911683 μB²</strong> per magnetic cell, as in the
-<a href="#symmetry-type-iii-order-on-the-fcc-lattice">Python example</a>.</li>
+The centre (001) gives <strong>6.265958 μB²</strong> per magnetic cell with the
+<a href="#symmetry-iridium-form-factor">Ir⁴⁺ form factor</a>.</li>
 </ol>
 <p>The <a href="#solver-symmetry-reuse-on-the-website">solver counts</a> can be much smaller
 than the 169 pixels in this plane.</p>
@@ -9386,12 +9424,12 @@ point. For a separate harmonic calculation, open <strong>Calculation →
 Measurement → Iteration settings</strong> and choose <strong>Use linear settings</strong>.
 This applies 10⁻⁹ meV pinning.
 Select <strong>Quartic</strong> to return to the example settings.</p>
-<p>For an equal-time check in the initial Z domain, keep <strong>Magnetic form
-factor</strong> off and set <strong>Observable</strong> to <strong>Equal-time structure factor</strong>.
-With <strong>Moments</strong>, <strong>Transverse to Q</strong> and Bragg peaks excluded,
-the first of 43 points
-is (001) with a connected weight of <strong>6.911683 μB²</strong> per magnetic cell.
-Select <strong>Spins</strong> instead for <strong>1.727921</strong> in spin units. The factor
+<p>For an equal-time check in the initial Z domain, set <strong>Observable</strong> to
+<strong>Equal-time structure factor</strong>. Keep <strong>Moments</strong>, <strong>Transverse to Q</strong>
+and Bragg peaks excluded. The first of 43 points is (001), with a
+connected weight of <strong>6.265958 μB²</strong> per magnetic cell. Turn off
+<strong>Magnetic form factor</strong> to get <strong>6.911683 μB²</strong>. With the factor
+still off, select <strong>Spins</strong> for <strong>1.727921</strong> in spin units. The factor
 of four comes from g = 2.</p>
 <p>Return to <strong>Inelastic spectrum</strong>. Under <strong>Calculation → Measurement →
 Domains</strong>, select <strong>Domain average</strong> and run again. The 48 spatial
@@ -9427,8 +9465,8 @@ count each junction once.</p>
 <p>The intensities are averaged with the chosen populations. The energies
 remain distinct. For a comparison with the notebook, start with the band
 energies. The website uses g = 2 and 0.07 meV Lorentzian broadening.
-The preset already selects Ir⁴⁺ in <strong>Sites</strong>. Enable
-<a href="#solver-magnetic-form-factor">Magnetic form factor</a> to use the notebook's fit.
+The preset uses the notebook's <a href="#solver-magnetic-form-factor">Ir⁴⁺ form factor</a>.
+If you turned it off for the check above, turn it back on for this comparison.
 The notebook uses unit moment frames and reports weight per Ir.
 It uses a 0.005 meV Lorentzian width and a Gaussian resolution with
 σ = 0.07 meV and averages over finite momentum windows.</p>

@@ -93,11 +93,11 @@ const Examples=(()=>{
       bonds:[[0,1,[0,-1,0],[-1,0,0,0],'J1'],[0,1,[-1,-1,0],[0,.3,0,0],'D2']],
       spin:.5,plan:{path:[['K',5/3,-4/3,0],['Γ',1,-1,0],['M',1.5,-1,0],['K',5/3,-4/3,0]],
         L:120,hi:3.6,nw:360,delta:.025,pinning:.0001}},
-    {id:'kagome_dm',name:'Kagome antiferromagnet',subtitle:'q = 0 order with DM',
+    {id:'kagome_dm',ion:'fe3+',name:'Kagome antiferromagnet',subtitle:'q = 0 order with DM',
       cue:'Out-of-plane DM selects a chirality and lifts the flat mode.',
-      notes:String.raw`$J_1 = 3.34$ meV, $|D^z| = 0.06 J_1$ on nearest neighbours and $J_2 = 0.03 J_1$. The first triangle follows Fig. 10. The extra zone shows how neutron weights change with $\mathbf{Q}$.`,
+      notes:String.raw`A single layer of iron jarosite with Fe³⁺ and $a \simeq 7.30$ Å. $J_1 = 3.34$ meV, $|D^z| = 0.06 J_1$ on nearest neighbours and $J_2 = 0.03 J_1$. The first triangle follows Fig. 10. The extra zone shows how neutron weights change with $\mathbf{Q}$.`,
       reference:'Chernyshev & Zhitomirsky',url:'https://arxiv.org/abs/1508.06632',
-      number:80,letters:'d',params:{a:2},order:coplanar,
+      number:80,letters:'d',params:{a:2},units:7.30/2,order:coplanar,
       bonds:[[0,1,[0,-1,0],[3.34,-.06*3.34,0,0]],[0,1,[-1,-1,0],[.03*3.34,0,0,0]]],
       spin:2.5,plan:{path:[gamma,['X',2/3,-1/3,0],['Y',.5,0,0],gamma,
         ['Γ′',1,0,0],['X′',5/3,-1/3,0],['Y′',1.5,0,0],['Γ′',1,0,0]],
@@ -166,7 +166,10 @@ const Examples=(()=>{
     });
     const {path,...settings}=e.plan;
     const plan={...plan_for('square',m.units),...M.clone(settings),path:path.map(q=>[...q])};
-    if (e.ion) m.ion=e.ion;
+    if (e.ion) {
+      m.ion=e.ion;
+      plan.form_factor=true;
+    }
     if (plan.self_consistent==='quartic') Object.assign(plan,iteration_settings(plan),e.quartic);
     if (e.quartic) suggestions.set(m,e);
     return {version:3,model:m,plan};
