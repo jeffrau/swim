@@ -62,6 +62,15 @@ struct state {
                           e.quartic, e.tadpole, e.three_magnon);
   }
 
+  auto quartic_thermodynamics(vec3 approach) {
+    auto e = locked([&](auto &s) {
+      s.prepare(approach);
+      return s.quartic_thermodynamics();
+    });
+    const auto &g = e.gaussian;
+    return py::make_tuple(g.classical, g.normal_ordering, g.zero_point, g.thermal, e.counterterm);
+  }
+
   auto convergence(vec3 approach) {
     const auto h = locked([&](auto &s) {
       s.prepare(approach);
@@ -258,6 +267,7 @@ PYBIND11_MODULE(SW_MODULE, m) {
     .def_property_readonly("backend", [](const state &) { return swim::solver::backend(); })
     .def("thermodynamics", &state::thermodynamics)
     .def("interacting_thermodynamics", &state::interacting_thermodynamics)
+    .def("quartic_thermodynamics", &state::quartic_thermodynamics)
     .def("site_averages", &state::site_averages)
     .def("perturbative_averages", &state::perturbative_averages)
     .def("convergence", &state::convergence)

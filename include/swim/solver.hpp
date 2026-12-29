@@ -120,6 +120,12 @@ struct interacting_energy_terms {
   double total() const { return harmonic.total() + correction(); }
 };
 
+struct quartic_energy_terms {
+  energy_terms gaussian; // classical energy plus the dressed quadratic free energy
+  double counterterm;
+  double total() const { return gaussian.total() + counterterm; }
+};
+
 struct mode_shifts {
   vector<double> bare, energies, linewidths; // linewidths are half widths
   vector<complex> shifts;
@@ -258,10 +264,13 @@ public:
   energy_terms thermodynamics();
   // Strict order S^0 correction on the bare, stationary harmonic grid.
   interacting_energy_terms interacting_thermodynamics();
+  // Fixed-order Gaussian free energy at the accepted quartic solution. Omits H3.
+  quartic_energy_terms quartic_thermodynamics();
   double zero_point_energy();
   double thermal_free_energy();
   double free_energy() { return thermodynamics().total(); }
   double interacting_free_energy() { return interacting_thermodynamics().total(); }
+  double quartic_free_energy() { return quartic_thermodynamics().total(); }
   // A zero Matsubara frequency, independent of spectral broadening. Harmonic
   // stiffness can be negative even when the corresponding poles are undefined.
   stiffness_data stability(grid indices, stability_level level=stability_level::automatic,

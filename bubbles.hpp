@@ -98,6 +98,8 @@ private:
 
 swim::perturbative_data perturbative_averages(const Batch &state, bool matrices);
 void free_energy_correction(const Batch &state, swim::interacting_energy_terms &out);
+double gaussian_counterterm(const Batch &state, const vector<mat> &normal,
+                            const vector<mat> &anomalous);
 enum class spectral_sum { equal_time, first, symmetrized };
 swim::first_moment_data first_moment(Batch &b, int k, vec3 q, bool linear,
                                       bool sites, bool moments, bool symmetrized);

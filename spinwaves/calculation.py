@@ -58,6 +58,22 @@ class interacting_energy_terms(NamedTuple):
         return self.harmonic + self.correction
 
 
+class quartic_energy_terms(NamedTuple):
+    classical: float
+    normal_ordering: float
+    zero_point: float
+    thermal: float
+    counterterm: float
+
+    @property
+    def gaussian(self):
+        return self.classical + (self.normal_ordering + self.zero_point) + self.thermal
+
+    @property
+    def total(self):
+        return self.gaussian + self.counterterm
+
+
 class mode_shifts(NamedTuple):
     bare: np.ndarray
     energies: np.ndarray
@@ -549,6 +565,7 @@ class calculation:
         interacting=True adds the strict quartic, tadpole and three-magnon
         corrections using the bare modes. Requires stationary, stable order.
         The three-magnon term can require a double grid sum.
+        Use quartic_thermodynamics() for the converged quartic state.
         """
         if type(interacting) is not bool:
             raise ValueError("interacting must be boolean")
@@ -568,6 +585,23 @@ class calculation:
     def free_energy(self, *, approach=(0., 0., 0.), interacting=False):
         """Total per magnetic cell. Pass interacting=True for the leading correction."""
         return self.thermodynamics(approach=approach, interacting=interacting).total
+
+    def quartic_thermodynamics(self, *, approach=None):
+        """Gaussian free energy per magnetic cell for self_consistent='quartic'.
+
+        Uses the converged modes at fixed order and omits H3. The gaussian
+        subtotal includes the classical term and the dressed quadratic terms.
+        Add counterterm once to get total. Dipoles require a nonzero Cartesian
+        approach direction, as in convergence().
+        """
+        if "self_consistent" not in self.settings:
+            raise ValueError("Quartic free energy requires self_consistent='quartic'")
+        terms = self._get_state().quartic_thermodynamics(self._berry_direction(approach))
+        return quartic_energy_terms(*terms)
+
+    def quartic_free_energy(self, *, approach=None):
+        """Total of quartic_thermodynamics() per magnetic cell, including the counterterm."""
+        return self.quartic_thermodynamics(approach=approach).total
 
     def _diagnostics(self, q, frame, approach, method, *args):
         if isinstance(q, dict):

@@ -1331,9 +1331,10 @@ print(sc.quasiparticles(x).energies)  # [2.4522908]
 calc.convergence(*, approach=None)
 ```
 
-`run`, `site_averages`, `quasiparticles` and `self_energy` solve
-automatically. Use `convergence()` to inspect the iteration in quartic
-mode. For dipoles pass a nonzero Cartesian `approach`.
+`run`, `site_averages`, `quasiparticles`, `self_energy` and the
+[quartic free-energy calls](#self-consistent-quartic-free-energy)
+solve automatically. Use `convergence()` to inspect the iteration.
+For dipoles pass a nonzero Cartesian `approach`.
 
 | `solver` key | Default | Meaning |
 | --- | --- | --- |
@@ -1405,6 +1406,8 @@ The same calculation gives access to two dispersions.
   Additional shifts and intrinsic linewidths are zero. `self_energy`
   gives the static normal and anomalous corrections relative to the
   original Hamiltonian, repeated at every requested frequency.
+  Use [`quartic_free_energy()`](#self-consistent-quartic-free-energy)
+  for the free energy of this state.
 - **Original harmonic.** `harmonic_modes`, `harmonic_structure_factor`,
   `thermodynamics()` and transport still use the original harmonic problem.
   These calls can fail if that problem is unstable, even if the quartic
@@ -2986,7 +2989,9 @@ calc.thermal_free_energy(*, approach=(0, 0, 0))
 
 All energies are **per magnetic cell**. Use `calc.free_energy()` for the
 harmonic value or `calc.free_energy(interacting=True)` to include the leading
-interaction correction. To inspect the contributions, call
+interaction correction. For a converged quartic state, use
+[`calc.quartic_free_energy()`](#self-consistent-quartic-free-energy).
+To inspect the bare or perturbative contributions, call
 `thermodynamics` once and read `total` from the result. For dipoles,
 pass a nonzero Cartesian `approach` to specify the limit at $\Gamma$.
 
@@ -3033,6 +3038,51 @@ Start with a small grid when the three-magnon term is active. It sums
 over two independent momenta on the selected CPU or CUDA backend.
 See the [Yb₂Ti₂O₇ example](../spinwaves/README.md#interacting-free-energy),
 [C++ interface](solver.md#interacting-free-energy) and [derivation](free_energy.md).
+
+### Self-consistent quartic free energy
+
+```text
+calc.quartic_thermodynamics(*, approach=None)
+calc.quartic_free_energy(*, approach=None)
+```
+
+With `self_consistent="quartic"`, use `quartic_free_energy()` for the
+variational free energy per magnetic cell. To see how much the counterterm
+contributes, reuse the [6 × 6 square ferromagnet](#quartic-self-consistency).
+
+```python
+fq = sc.quartic_thermodynamics()
+print(fq.gaussian, fq.counterterm, fq.total)
+np.testing.assert_allclose(fq.total, sc.quartic_free_energy())
+```
+
+The Gaussian subtotal is −0.77001416. Adding the counterterm of
++0.00028452 gives −0.76972964 per cell.
+
+| Field | Contribution |
+| --- | --- |
+| `classical` | Energy of the fixed spin configuration. |
+| `normal_ordering` | Dressed quadratic trace term plus the original single-ion constant. |
+| `zero_point`, `thermal` | Zero-point energy and thermal free energy of the converged modes. |
+| `gaussian` | Sum of the four terms above, including `classical`. |
+| `counterterm` | Correction for interaction energy already counted in `gaussian`. |
+| `total` | `gaussian + counterterm`. |
+
+Both calls solve on demand and reuse the converged state. For dipoles,
+pass the same nonzero Cartesian `approach` as for `convergence()`.
+Swim keeps the spin directions fixed and omits cubic interactions.
+At an exact fixed point the counterterm subtracts the expectation of
+the normal-ordered four-boson interaction. Quadratic single-ion terms
+enter the dressed modes once. At finite tolerance Swim also uses the
+final residual to evaluate the energy of the accepted state.
+
+The converged grid must have positive energies. The bare spectrum can
+be unstable, as in the [classical compass model](classical.md#thermal-gap-of-the-square-lattice-compass-ferromagnet).
+With classical statistics `normal_ordering` and `zero_point` vanish.
+`sc.free_energy()` still uses the bare modes. The perturbative
+`interacting=True` option requires a separate calculation with
+`self_consistent=None`. See the [derivation](free_energy.md#self-consistent-quartic-free-energy)
+and [C++ example](solver.md#self-consistent-quartic-free-energy).
 
 ## Berry curvature and thermal Hall conductivity
 

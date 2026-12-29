@@ -158,11 +158,22 @@ shift. The calculation keeps all $40^2$ periodic momenta, including the zone
 center, with `pinning=0`. The gap comes from the thermal quartic terms.
 The cubic vertex vanishes for this order.
 
-Use `quasiparticles()` for the converged energies. Both `harmonic_modes()` and
+The thermal gap makes the [self-consistent free energy](python.md#self-consistent-quartic-free-energy)
+finite. The converged modes contribute only the thermal term in the
+classical calculation.
+
+```python
+fq = calc.quartic_thermodynamics()
+print(fq.classical, fq.thermal, fq.counterterm)  # about -7, 0.105622, -0.00000731
+print(f"{fq.total:.6f}")  # -6.894385 per cell
+```
+
+Use `calc.quartic_free_energy()` for the total alone and
+`calc.quasiparticles()` for the converged energies. Both `harmonic_modes()` and
 `thermodynamics()` use the bare harmonic Hamiltonian. An exact zero mode
-makes the bare thermal covariance divergent. The interacting free energy
-also requires positive bare modes and rejects self-consistent calculations.
-Swim leaves the choice of physical pinning to the caller.
+makes the bare thermal covariance divergent. The perturbative calculation
+`thermodynamics(interacting=True)` requires positive bare modes and
+`self_consistent=None`. Swim leaves the choice of physical pinning to the caller.
 
 ## Classical contractions and spectra
 

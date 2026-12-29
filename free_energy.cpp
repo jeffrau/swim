@@ -3,10 +3,33 @@
 #include <swim/solver.hpp>
 
 namespace bubbles {
+// For the trial shift X = tdM and residual R = C + Sigma_4 - X, the
+// difference <H4 - H_X>/N is (R - X + C):G/2. Only the Wick part
+// Sigma_4 is counted twice. The fixed single-ion contact C enters once.
+// X=0 gives the strict first-order expectation on the bare grid.
+double gaussian_counterterm(const Batch &b, const vector<mat> &normal,
+                            const vector<mat> &anomalous) {
+  auto &sw = b.sw;
+  long double sum = 0.;
+  for (int k=0; k<sw.nk; ++k) {
+    const int mk = sw.ineg(k);
+    const auto &x = sw.tdM[k];
+    for (int a=0; a<sw.ns; ++a)
+      for (int j=0; j<sw.ns; ++j) {
+        complex u = normal[k](a,j) - x(a,j);
+        complex v = anomalous[k](a,j) - x(a,sw.ns+j);
+        if (a == j && b.ion.normal.size()) {
+          u += b.ion.normal[a];
+          v += b.ion.pairing[a];
+        }
+        sum += (u*b.yy[mk](j,a)).real();
+        sum += (v*conj(b.yx[mk](a,j))).real();
+      }
+  }
+  return double(sum/(2.L*sw.nk));
+}
+
 namespace {
-// A normal-ordered quartic monomial contributes twice its expectation
-// when its one-contraction Hamiltonian is averaged again. Single-ion
-// quadratic contact terms occur just once, hence the extra copy here.
 double quartic_energy(const Batch &b) {
   auto &sw = b.sw;
   vector<mat> normal, anomalous;
@@ -25,18 +48,7 @@ double quartic_energy(const Batch &b) {
       anomalous[k] = b.correction(k, zero, true);
     }
   }
-  long double sum = 0.;
-  for (int k=0; k<sw.nk; ++k) {
-    const int mk = sw.ineg(k);
-    b.ion.add(normal[k], false);
-    b.ion.add(anomalous[k], true);
-    for (int a=0; a<sw.ns; ++a)
-      for (int j=0; j<sw.ns; ++j) {
-        sum += (normal[k](a,j)*b.yy[mk](j,a)).real();
-        sum += (anomalous[k](a,j)*conj(b.yx[mk](a,j))).real();
-      }
-  }
-  return double(sum/(2.L*sw.nk));
+  return gaussian_counterterm(b,normal,anomalous);
 }
 
 // Each transverse leg couples to a density on site a. Transform that

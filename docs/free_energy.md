@@ -1,5 +1,8 @@
 # Interacting free energy
 
+For `self_consistent="quartic"`, see the
+[Gaussian free energy](#self-consistent-quartic-free-energy) below.
+
 The option `interacting=True` on
 [thermodynamics and free_energy](python.md#free-energy) includes the leading
 interaction correction per magnetic cell. It evaluates the free energy
@@ -127,7 +130,7 @@ pairs, using storage linear in $N$ at fixed cell size. A vanishing cubic
 vertex removes the double sum. At zero temperature a number-conserving
 harmonic vacuum also has zero three-magnon contribution.
 
-## Checks
+## Checks of the perturbative expansion
 
 * **Displaced oscillator.** For $H_3=-n_2(g a_1^\dagger+g^*a_1)$,
   the exact shift is $-|g|^2\langle n_2^2\rangle/e_1$. The tadpole
@@ -146,3 +149,240 @@ harmonic vacuum also has zero three-magnon contribution.
   tensor back to the bonds and include the field energy. The result
   must equal $F-\tau\,\partial F/\partial\tau$ through the retained order.
   This checks energy constants that a field derivative can miss.
+
+## Self-consistent quartic free energy
+
+Choose `self_consistent="quartic"` and call `calc.quartic_free_energy()`
+or `calc.quartic_thermodynamics()`. The C++ solver has the same two methods.
+All terms are per magnetic cell. The ordered spin directions are held fixed.
+The Gaussian state has zero one-point function. This approximation omits
+all of $H_3$, including any linear source from normal ordering. It requires
+a stable dressed grid. The bare spectrum can be unstable.
+
+The result at the fixed point is the free energy of the dressed quadratic
+Hamiltonian, including the classical and normal-ordering constants, **minus
+the expectation of the normal-ordered four-boson interaction**. Already
+quadratic single-ion terms enter the spectrum once. Subtracting them again
+would give an incorrect molecular field.
+
+### Quadratic convention
+
+Use $N$ momenta, $\tau=k_B T$ and the per-cell energy $e_{\rm cl}$ of the
+ordered spins. Write the retained Hamiltonian as
+
+$$
+H=N(e_{\rm cl}+c_{\rm ion})+Q[M]+Q[C]+V_4 .
+$$
+
+Here $M$ is the bare spin-wave matrix, $V_4$ contains exactly four
+normal-ordered boson operators and $C$ contains the quadratic contacts
+arising at the same order as $V_4$. For any shift $X=(A_X,B_X)$ define
+
+$$
+Q[X]=\sum_{kab}\left[
+ (A_X)_{ab}(k)a^\dagger_{ka}a_{kb}
+ +\frac12\left((B_X)_{ab}(k)a^\dagger_{ka}a^\dagger_{-kb}
+              +{\rm h.c.}\right)\right].
+$$
+
+For a genuine on-site term $\mathbf S_i^T J_i\mathbf S_i/2$ the bare
+constant and the two diagonal contacts, in the circular basis, are
+
+$$
+ c_{\rm ion}=\frac{S}{2}\sum_i J_{-+,i},\qquad
+ (A_C)_{ii}=\frac{J_{zz,i}-J_{+-,i}}{2},\qquad
+ (B_C)_{ii}=-\frac{J_{++,i}}4.
+$$
+
+Sum contributions if a site occurs more than once. The input convention
+for `add_single_ion(i, K)` is $J_i=2K$. See [single-ion normal ordering](equal_time.md#single-ion-anisotropy).
+A translated bond remains a bond when its displacement wraps to zero on
+a short grid. In classical statistics $c_{\rm ion}=0$ and $C=0$.
+
+Take $G=(D,P)$ with $D_{ab}(k)=\langle a^\dagger_{ka}a_{kb}\rangle$
+and $P_{ab}(k)=\langle a_{ka}a_{-kb}\rangle$. The real pairing
+
+$$
+ X:G=\frac{\langle Q[X]\rangle}{N}
+ =\frac1N\operatorname{Re}\sum_{kab}
+ \left[(A_X)_{ab}(k)D_{ab}(k)+(B_X)_{ab}(k)P^*_{ab}(k)\right]
+$$
+
+counts each anomalous contraction and its conjugate with weight $1/2$.
+This convention works also at self-inverse momenta and for nonreciprocal
+bands. In the solver $D_{ab}(k)$ is `yy[-k](b,a)` and $P_{ab}(k)$ is
+`yx[-k](a,b)` with the grid indices wrapped periodically.
+
+### Stationarity
+
+Let $\Phi[G]=\langle V_4\rangle_G/N$ for a centred Gaussian state.
+Write $\Sigma_4[G]$ for the matrix obtained by contracting one pair of
+legs in $V_4$. Each Wick pairing of four legs is a product of two
+contractions. Varying either factor leaves the other as the coefficient
+of the corresponding quadratic operator. Consequently
+
+$$
+ \delta\Phi=\Sigma_4[G]:\delta G,\qquad
+ \Sigma_4[G]:G=2\Phi[G].
+$$
+
+The second relation follows by scaling all contractions together.
+The same argument gives $C:G$ with coefficient one for a quadratic contact.
+
+Let $f_2[M+X]$ be the free energy per cell of $Q[M+X]$, and let $G_X$
+be its covariance. The derivative of the log partition function gives
+$\delta f_2=G_X:\delta X$. Introduce independent $X$ and $G$ in
+
+$$
+ \mathcal F[G,X]=e_{\rm cl}+c_{\rm ion}+f_2[M+X]
+                +\Phi[G]+(C-X):G .
+$$
+
+With $G=G_X$ this is the Gaussian expectation of $H$ per cell minus
+$\tau$ times the entropy per cell. Before eliminating either variable,
+
+$$
+ \delta\mathcal F=(G_X-G):\delta X+
+                (C+\Sigma_4[G]-X):\delta G .
+$$
+
+The stationary equations therefore set $G=G_X$ and
+
+$$
+ \boxed{R=C+\Sigma_4[G_X]-X=0.}
+$$
+
+This is exactly the residual used by the quartic solver. `tdM` holds $X$,
+the normal and anomalous residual arrays hold $R$, and each diagonalization
+uses `tM + tdM`. Bond sums, the momentum-space sum and the Ewald FFT
+evaluate the same contraction. Mixing, Anderson and Broyden change the
+steps taken to the root. The initial shift only seeds the solve. A physical
+pinning field stays in $e_{\rm cl}$ and $M$.
+
+The zero-temperature limit uses the Gaussian ground state of the positive
+quadratic Hamiltonian. The independent-variable derivation avoids assuming
+that every change of the quadratic spectrum changes its vacuum. The joint
+functional is stationary in $G,X$. Judging stability requires variations of
+the physical Gaussian state on the chosen branch. Convergence alone proves
+neither a minimum nor uniqueness.
+
+### Check for an arbitrary exchange bond
+
+For one bond counted once, set $Z=J_{zz}$, $t=J_{+-}$, $w=J_{++}$.
+Use $n_i=\langle a_i^\dagger a_i\rangle$, $p_i=\langle a_i a_i\rangle$,
+$u=\langle a_i^\dagger a_j\rangle$ and $v=\langle a_i a_j\rangle$.
+Wick contraction of the density product and the two transverse spin
+operators through the cubic term in each spin gives
+
+$$
+\begin{aligned}
+ \Phi_{ij}={}&Z(n_i n_j+|u|^2+|v|^2)\\
+ &-\tfrac12\operatorname{Re}\big[
+ t\{2(n_i+n_j)u+p_i^*v+p_jv^*\}\\
+ &\hspace{36mm}{}+w\{2(n_i+n_j)v^*+p_i^*u^*+p_j^*u\}\big].
+\end{aligned}
+$$
+
+Treating a complex contraction and its conjugate as independent when
+taking derivatives gives the four coefficients used in the bond sum,
+
+$$
+\begin{aligned}
+ \partial_u\Phi_{ij}
+ &= Zu^*-\tfrac12t(n_i+n_j)-\tfrac14(w^*p_i+wp_j^*),\\
+ \partial_{v^*}\Phi_{ij}
+ &= Zv-\tfrac14(t^*p_i+tp_j)-\tfrac12w(n_i+n_j),\\
+ \partial_{n_i}\Phi_{ij}
+ &= Zn_j-\operatorname{Re}(tu+wv^*),\\
+ 2\partial_{p_i^*}\Phi_{ij}
+ &= -\tfrac12(tv+wu^*).
+\end{aligned}
+$$
+
+The last factor of two accounts for the two identical on-site legs.
+Reversing the bond supplies the other endpoint. The complex coefficients
+allow for local axes, anisotropic exchange and antisymmetric exchange.
+
+### Spectrum and counterterm
+
+Let $\widetilde A=A_M+A_X$ and let $\epsilon_{k\nu}>0$ be the dressed
+positive energies. The quantum subtotal `gaussian` is
+
+$$
+ f_{\rm G}=e_{\rm cl}+c_{\rm ion}
+ -\frac1{2N}\sum_k\operatorname{Tr}\widetilde A_k
+ +\frac1{2N}\sum_{k\nu}\epsilon_{k\nu}
+ +\frac{\tau}{N}\sum_{k\nu}\log(1-e^{-\epsilon_{k\nu}/\tau}).
+$$
+
+At zero temperature the final term vanishes. The trace subtracts the
+commutator introduced by writing the **dressed** quadratic operator in
+Nambu form. The classical convention instead gives
+
+$$
+ f_{\rm G}^{\rm cl}=e_{\rm cl}
+       +\frac{\tau}{N}\sum_{k\nu}\log(\epsilon_{k\nu}/\tau).
+$$
+
+For either statistic the exact fixed-point value is
+
+$$
+ \boxed{F_{\rm SC}=f_{\rm G}-\Phi[G_X]
+                  =f_{\rm G}-\tfrac12(X-C):G_X.}
+$$
+
+A numerical solve accepts a small residual. Swim evaluates the original
+variational functional on that same state, using
+
+$$
+ \text{counterterm}=\Phi[G_X]+(C-X):G_X
+             =\tfrac12(R-X+C):G_X .
+$$
+
+This last identity holds for any trial shift. Keeping the residual term
+avoids a spurious contribution linear in the remaining error of the
+iteration. The solver contracts the final residual before releasing the
+work arrays and saves one scalar. This costs $O(N n_s^2)$ operations for
+$n_s$ sites per cell and needs no extra diagonalization. The CPU and CUDA
+builds share this final host reduction. The FFT contraction in the quartic
+iteration uses Eigen on CPU and cuFFT on CUDA.
+
+### Limits and checks
+
+Scale $C$ and $V_4$ by a common $\lambda$. When the bare spectrum is
+stable, the first-order change of $f_2$ is $X:G_0$. This cancels the
+subtraction of $Q[X]$ in $\mathcal F$, leaving
+$\lambda(C:G_0+\Phi[G_0])$. This is the [strict quartic correction](#quartic-term).
+The two cubic diagrams are absent at every iteration.
+
+For one ion with $H=-hS^z+K(S^z)^2$, write $n=\langle a^\dagger a\rangle$
+on the number-conserving branch. The quantum solution obeys
+
+$$
+ \epsilon=h-2KS+K+4Kn,\quad
+ n=(e^{\epsilon/\tau}-1)^{-1},\quad
+ F_{\rm SC}=KS^2-hS+\tau\log(1-e^{-\epsilon/\tau})-2Kn^2 .
+$$
+
+The $K$ in the spectrum is the commutator from normal ordering.
+Subtracting $Kn$ again would change the stationary equation.
+Classically $\epsilon=h-2KS+4Kn$ and $n=\tau/\epsilon$. The functional
+along the occupation direction is
+
+$$
+ F(n)=KS^2-hS+(h-2KS)n+2Kn^2-\tau(1+\log n).
+$$
+
+For $S=1$, $K=-0.1$, $h=0.4$ and $\tau=0.15$, the two roots
+$\epsilon=0.3\pm\sqrt{0.03}$ are both positive. The curvature
+$4K+\tau/n^2$ is positive at the higher energy and negative at the lower
+one. The latter state is unstable along this direction.
+
+At a stationary solution and fixed spin directions, varying an independent
+longitudinal field gives $-\partial F_{\rm SC}/\partial h_i=S-n_i$.
+The entropy follows from the dressed oscillators, since the implicit
+variation of the self-consistent state drops out at stationarity. A
+separate check uses the ordered equal-time tensors, including the Bragg
+term, to reconstruct the expectation of the original spin Hamiltonian
+through quartic order. This must give $F_{\rm SC}-\tau\,\partial_\tau F_{\rm SC}$
+on the same branch and finite grid.

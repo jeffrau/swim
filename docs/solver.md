@@ -703,8 +703,9 @@ original quadratic Hamiltonian. Continuous `modes`, `harmonic_structure_factor`,
 [Static susceptibility](#static-susceptibility), the
 [first energy moment](#first-energy-moment) and the
 [interacting free energy](#interacting-free-energy) require a solver
-with self-consistency off.
-See the [Python example](python.md#quartic-self-consistency).
+with self-consistency off. Use
+[`sc.quartic_free_energy()`](#self-consistent-quartic-free-energy) for
+the converged state. See the [Python example](python.md#quartic-self-consistency).
 
 ### Checking a quartic symmetry
 
@@ -1161,6 +1162,36 @@ temperature the analytic weights include the equal-energy limit.
 There is no spectral broadening parameter. Both quantum and classical
 statistics are supported. See the [derivation and checks](free_energy.md)
 and the [Python interface](python.md#free-energy).
+
+### Self-consistent quartic free energy
+
+Reuse the [quartic solver](#quartic-self-consistency) `sc`. For dipoles,
+call `sc.prepare(direction)` first with a nonzero Cartesian direction.
+
+```cpp
+const swim::quartic_energy_terms fq = sc.quartic_thermodynamics();
+const double subtotal = fq.gaussian.total();
+const double correction = fq.counterterm;
+const double energy = fq.total();  // subtotal + correction
+```
+
+`sc.quartic_free_energy()` gives the same total per magnetic cell.
+Both calls require `options.self_consistent = "quartic"` and reuse
+the accepted solution. Its modes must be positive across the grid,
+even when the bare Hamiltonian is unstable.
+
+`fq.gaussian` is a `swim::energy_terms` with the classical energy of the
+fixed order and the dressed quadratic contributions. The quantum
+normal-ordering term uses the dressed trace and the original single-ion
+constant. With classical statistics only `classical` and `thermal` contribute
+to the subtotal. At the fixed point the counterterm subtracts the
+expectation of the normal-ordered four-boson interaction, leaving the
+quadratic single-ion terms counted once. It also accounts for the
+residual at finite tolerance. Cubic interactions are omitted.
+
+`sc.free_energy()` still evaluates the bare harmonic problem.
+See the [derivation](free_energy.md#self-consistent-quartic-free-energy)
+and [Python example](python.md#self-consistent-quartic-free-energy).
 
 ### Direct diagnostics
 

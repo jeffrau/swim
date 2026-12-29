@@ -583,6 +583,8 @@ energy at X changes from 2.5 to about 2.4512. To compare the whole path, plot
 The latter reads the converged dispersion from the result. The spectrum
 includes transverse and longitudinal scattering with zero mixed response.
 
+The same `sc` gives the [free energy of the converged state](#self-consistent-quartic-free-energy).
+
 Check grid convergence separately from the iteration residual. For example,
 doubling both grid lengths to `(32, 16)` gives four times as many momenta.
 For this model the [quartic contraction](../docs/solver.md#quartic-contraction)
@@ -734,8 +736,9 @@ With quantum statistics, `zero_point_energy()` returns the half-sum per magnetic
 their sum with the classical and normal-ordering terms. Set `order` on
 each calculation to supply states along a manifold.
 With classical statistics the normal-ordering and zero-point terms
-vanish. These calls use the bare harmonic energies. To include
-interactions, see [interacting free energy](#interacting-free-energy).
+vanish. These calls use the bare harmonic energies. For interaction effects,
+see the [perturbative correction](#interacting-free-energy) or the
+[self-consistent quartic free energy](#self-consistent-quartic-free-energy).
 
 Both diagnostics accept a vector with an optional `frame`, or a point,
 path, plane or volume on the exact grid. The geometry axes come first.
@@ -1038,6 +1041,28 @@ temperature, field and any pinning fixed.
 This expansion requires positive bare modes. Leave `linear` and
 `self_consistent` at their defaults. See the [individual terms](../docs/python.md#free-energy)
 and the [derivation](../docs/free_energy.md).
+
+## Self-consistent quartic free energy
+
+Reuse the [16 × 8 square ferromagnet](#quartic-self-consistency) to
+compare the bare and self-consistent results per magnetic cell.
+
+```python
+print(sc.free_energy())          # about -0.769258
+print(sc.quartic_free_energy())  # about -0.769539
+```
+
+Use `sc.quartic_thermodynamics()` to inspect the contributions. Its
+`gaussian` subtotal includes the classical energy and the free energy
+of the dressed modes. The `total` adds the `counterterm` once to avoid
+double counting. The iteration holds the order fixed and omits cubic
+interactions. Only the quartic calls can use a stable converged solution
+when the bare modes are unstable.
+
+For the [K₂IrCl₆ example](../docs/symmetry.md#type-iii-order-on-the-fcc-lattice),
+`ir.quartic_free_energy()` gives −2.390973 meV per four-site magnetic cell
+on the 12³ grid. Divide by four for the energy per Ir. See the
+[individual terms](../docs/python.md#self-consistent-quartic-free-energy).
 
 ## Equal-time spin sum rule
 

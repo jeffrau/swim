@@ -95,6 +95,7 @@ struct solver::state {
   const string diagrams;
   const settings options;
   convergence_data history;
+  double counterterm = 0.;
   bubbles::diagram_set active = bubbles::diagram_set::full;
   // Destroy the batch before the tables it references.
   std::unique_ptr<bubbles::Batch> batch;
@@ -207,6 +208,8 @@ struct solver::state {
 #endif
       if (residual <= options.mf_tol) {
         // Keep the modes, covariance and Hamiltonian from this same solve.
+        // Contract the final residual now, before releasing both work arrays.
+        counterterm = bubbles::gaussian_counterterm(*trial,normal,anomalous);
         trial->dressed = true;
         batch = std::move(trial);
         return;
@@ -575,25 +578,29 @@ double solver::zero_point_energy() {
   return data->sw.zero_point_energy();
 }
 
-double solver::thermal_free_energy() {
-  prepare_harmonic(data->direction);
-  if (data->temperature == 0.) return 0.;
-  for (const auto &bands : data->sw.tE)
+namespace {
+double grid_thermal_energy(spin_waves &sw, double temperature) {
+  if (temperature == 0.) return 0.;
+  for (const auto &bands : sw.tE)
     if (bands.front() <= 0.)
       throw std::runtime_error("A thermal zero mode needs explicit regularization. Check pinning.");
-  return data->sw.free_energy(data->temperature);
+  return sw.free_energy(temperature);
 }
 
-energy_terms solver::thermodynamics() {
-  prepare_harmonic(data->direction);
-  const auto &sw = data->sw;
+// Read the prepared state in place. A quartic calculation can be stable
+// even if the bare Hamiltonian cannot be diagonalized.
+energy_terms grid_energy(spin_waves &sw, double temperature, bool dressed) {
   // The field, including any pinning, is stored in units of S.
   double classical = .5 * sw.tJ_ZZ_true_0.sum().real();
   for (const auto &h : sw.local_fields) classical -= h[iZ].real();
+  const double thermal = grid_thermal_energy(sw,temperature);
   if (sw.classical)
-    return {sw.S * sw.S * classical, 0., 0., thermal_free_energy()};
+    return {sw.S * sw.S * classical, 0., 0., thermal};
   double trace = 0.;
-  for (const auto &h : sw.tM) trace += h.topLeftCorner(sw.ns, sw.ns).trace().real();
+  for (int k = 0; k < sw.nk; ++k) {
+    trace += sw.tM[k].topLeftCorner(sw.ns, sw.ns).trace().real();
+    if (dressed) trace += sw.tdM[k].topLeftCorner(sw.ns, sw.ns).trace().real();
+  }
   // Normal ordering a single-ion term also contracts a_i a_i^dagger.
   // Only a genuine on-site term contributes, even on a one-cell grid.
   double onsite = 0.;
@@ -601,7 +608,28 @@ energy_terms solver::thermodynamics() {
     if (is_single_ion(sw.model.exchanges[t]))
       onsite += sw.local_exchanges[t].t(iM, iP).real();
   return {sw.S * sw.S * classical, .5 * (sw.S * onsite - trace / sw.nk),
-          zero_point_energy(), thermal_free_energy()};
+          sw.zero_point_energy(), thermal};
+}
+} // namespace
+
+double solver::thermal_free_energy() {
+  prepare_harmonic(data->direction);
+  return grid_thermal_energy(data->sw,data->temperature);
+}
+
+energy_terms solver::thermodynamics() {
+  prepare_harmonic(data->direction);
+  return grid_energy(data->sw,data->temperature,false);
+}
+
+quartic_energy_terms solver::quartic_thermodynamics() {
+  if (!data->quartic())
+    throw std::invalid_argument("Quartic free energy requires quartic self-consistency.");
+  prepare(data->direction);
+  quartic_energy_terms out{grid_energy(data->sw,data->temperature,true), data->counterterm};
+  if (!std::isfinite(out.total()))
+    throw std::domain_error("Nonfinite quartic free energy. Check order and pinning.");
+  return out;
 }
 
 interacting_energy_terms solver::interacting_thermodynamics() {
