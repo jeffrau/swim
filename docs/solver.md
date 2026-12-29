@@ -1547,19 +1547,26 @@ in the CSV and Python arrays unchanged.
 ### Export a plot
 
 On the [K₂IrCl₆ path](#compare-notebook-07), select (001) in the
-spectrum. Open **Results → Export → Export plot…** and choose the
-spectrum with its energy cut to show the gap in both views.
+spectrum. Open **Results → Export → Export plot…** and choose
+**Spectrum + energy cut** to show the gap in both views.
+The figure uses the selected contribution, colour scale and energy
+range. **Spectrum CSV** keeps all sampled energies even if you crop
+the plot.
 
-- **PDF** (default) keeps axes, text and band lines as vectors. The
-  intensity map is a raster image.
+- **PDF** (default) embeds Inter and keeps axes, curves and bands as
+  vectors. The intensity map is a raster image. If a custom label
+  contains characters outside the embedded font, Swim saves that label
+  as an image.
 - **PNG** renders the entire figure at **600 dpi** (default) or **300 dpi**.
   A single-column figure at 600 dpi is 2025 pixels wide.
 
 Choose **APS single column** (3.375 in), **APS two columns** (7 in) or
 **Custom** to enter a width in inches. You can edit the height for any
 width. The preview updates as you change the size, colour bar or
-available overlays. Swim remembers your choices. **Reset** restores
-the defaults.
+available overlays. If the preview warns that some waypoint labels
+were omitted, increase the width. **Save PDF** or **Save PNG** downloads
+the figure and remembers your choices in this browser. **Reset** restores
+the defaults, including PDF and single-column width.
 
 For an inelastic path or powder spectrum, choose the spectrum, the
 current cut or both. To export a powder integral as the cut, select
@@ -1571,7 +1578,8 @@ as one plot.
 
 In [**Compare**](#compare-saved-calculations), **Both** (default)
 puts A above B for a single column and A to the left of B for two
-columns. The figure size determines the arrangement, even on a phone.
+columns. For **Custom** widths, the panels sit side by side at 6.75 in
+or wider and stack below that width, regardless of screen size.
 Choose **A** or **B** to export one run alone. For the data or a
 [Python script](python.md#python-scripts-from-the-website), choose
 the corresponding entry directly from **Export**.
