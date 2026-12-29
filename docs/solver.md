@@ -1942,10 +1942,24 @@ The [Python export](python.md#python-scripts-from-the-website) uses
 
 ### Edit a supercell
 
-Open **Model → Lattice → Edit supercell** to see the parent cell and
-settings for the last step. **Update supercell** replaces that step.
-**Remove** returns to the previous cell using the first copy's spins
-and fields. To enlarge the current cell again, choose **+ Supercell**.
+To shrink an 8 × 1 supercell to 3 × 1, open **Model → Lattice → Edit supercell**.
+Under **Repeats**, set a to 3 and b to 1. Choose **Update supercell**
+to replace the last step using the same parent cell. **+ Add step**
+builds on the current cell. Adding a 3 × 1 step to 8 × 1 gives 24 × 1.
+
+When you change the repeat counts along the parent axes, each copy
+that stays at the same translation keeps its spin directions and local
+fields. In this example, copies 1 to 3 keep their edits. If you enlarge
+the cell again, new copies take their spins and fields from copy 1.
+
+There are two ways to return to the parent cell. Both use the first
+copy's spins and fields.
+
+- To keep the current **Open edges** settings, set every repeat to 1
+  and choose **Update supercell**. You can also enter the identity
+  matrix or one or more ordering vectors that give the identity
+  transformation. Swim removes the last step without adding a new one.
+- To restore the parent's previous boundary settings, choose **Remove**.
 
 Open [K₂IrCl₆](#compare-notebook-07) and choose **Edit supercell**.
 The **Conventional** ordering vector is `[1 0 1/2]`.
@@ -1953,10 +1967,10 @@ Leave **Spin directions → Keep** selected to preserve the four edited
 spins (+,+,−,−) and their local fields. To try a two-site cell, enter
 `[1 0 0]` and choose **Update supercell**. **Undo** restores the four sites.
 
-With a single ordering vector, **Regenerate** sets the spin directions
-again even if the vector is unchanged. Regenerating or changing the
-construction rebuilds the cell from the first copy's spins and fields.
-You lose spin and field edits specific to later copies.
+Changing an ordering vector or a general transformation matrix rebuilds
+the copies from the first copy's spins and fields. With a single
+ordering vector, **Regenerate** does this even if the vector is unchanged.
+Edits specific to later copies are lost.
 
 You can edit existing **Symmetry** supercells and new **Unconstrained**
 supercells whose repeated sites and bonds still match. Older explicit
