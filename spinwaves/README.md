@@ -39,11 +39,11 @@ image = result.image(energy_sigma=.05)
 image.plot()
 ```
 
-The colour scale gives spin² per unit energy per magnetic cell. Here
+The colour scale gives $\mathrm{spin}^2$ per unit energy per magnetic cell. Here
 the cell has one spin. The 16 × 8 grid sets the momenta. Its 128 points
 are already accounted for in the [Fourier normalization](../docs/normalization.md).
 
-The first mode along Γ → X → M → Γ runs from 0.5 to 2.5 to 4.5 and back to 0.5. Run [the example](../examples/square.py) with `python3 -m examples.square`. It prints the dispersion and the equal-time intensity along the path without opening a display.
+The first mode along $\Gamma$ → X → M → $\Gamma$ runs from 0.5 to 2.5 to 4.5 and back to 0.5. Run [the example](../examples/square.py) with `python3 -m examples.square`. It prints the dispersion and the equal-time intensity along the path without opening a display.
 
 ## Installation
 
@@ -85,7 +85,7 @@ Both backends prepare soft harmonic modes on the CPU. The additional
 
 ### Start with a matrix
 
-Take the square compass ferromagnet with J = 1 and K = 5. On the x
+Take the square compass ferromagnet with $J=1,\ K=5$. On the x
 bond the exchange matrix is diagonal with entries −6, −1, −1. Choose
 the bond by its Cartesian displacement. The shift in the call to
 `add_exchange` counts primitive translations.
@@ -170,7 +170,7 @@ print(bond.basis.labels)  # ['zz', '+-', '++']
 Use `spin_basis="local"` on each input that uses local axes. Omitting
 `form` in local axes selects Cartesian components. For ladder operators,
 use `form="spherical"`. The key `"+-"` is the signed real coefficient
-of Sᵢ⁺Sⱼ⁻. See the [Er₂Ti₂O₇ and square-lattice examples](../docs/symmetry.md#signed-spherical-coefficients)
+of $S_i^+ S_j^-$. See the [Er₂Ti₂O₇ and square-lattice examples](../docs/symmetry.md#signed-spherical-coefficients)
 for the reference axes and signs.
 
 Choose the axes for the exported model separately. To specify an order
@@ -255,7 +255,7 @@ For a prescribed size use `chemical.supercell([2, 3])`. The native
 symmetry extension is required. See [the full mapping](../docs/python.md#magnetic-supercells)
 and [type-III order on the FCC lattice](../docs/symmetry.md#type-iii-order-on-the-fcc-lattice).
 
-The two zero modes at Γ of the magnetic cell rotate the Néel vector.
+The two zero modes at $\Gamma$ of the magnetic cell rotate the Néel vector.
 To check their character, project onto the two staggered transverse
 patterns. Sum over the zero modes because the eigensolver can mix them.
 
@@ -272,7 +272,7 @@ print(round(float(weights[0, 0, :2].sum()), 6))  # 2.0
 ### Build a spiral from a mode
 
 Take a chain with antisymmetric exchange along +z. The bond energy
-is proportional to (Sᵢ × Sᵢ₊₁)·ẑ. Starting along +x, the next spin
+is proportional to $(\mathbf S_i\times\mathbf S_{i+1})\cdot\hat{\mathbf z}$. Starting along +x, the next spin
 should point along −y. For a positive quarter turn, choose −z as
 the rotation axis.
 
@@ -293,8 +293,8 @@ np.testing.assert_allclose([test.max_torque, test.minimum], 0., atol=1.e-12)
 ```
 
 The four spins point along +x, −y, −x and +y in sequence. Check the
-handedness against the lowest mode at h = ¼ (index 2). With the
-exp(+i q·R) convention, the real part of (1, i, 0) times this phase
+handedness against the lowest mode at $h=1/4$ (index 2). With the
+$\exp(+i\mathbf q\cdot\mathbf R)$ convention, the real part of (1, i, 0) times this phase
 gives exactly those directions.
 
 ```python
@@ -346,16 +346,16 @@ np.testing.assert_allclose(check.max_torque, 0., atol=1.e-12)
 ```
 
 For unit spins the energy per site reaches half the lowest exchange
-eigenvalue. Checking Γ here tests stationarity in the magnetic cell.
+eigenvalue. Checking $\Gamma$ here tests stationarity in the magnetic cell.
 Use `ordered.stability(grid=24, spin=1.)` to inspect curvatures across
 the zone. For an incommensurate minimum, see the
-[J₁–J₂ chain](../docs/python.md#refine-an-ordering-wavevector).
+[$J_1\text{–}J_2$ chain](../docs/python.md#refine-an-ordering-wavevector).
 
 ### Check a soft mode
 
 Use the triangular model `ordered` above to check whether roundoff
-affects the spectrum at Γ. Keep the same grid, pinning and linewidth
-for both runs. The approach specifies the neutron projection at Q = 0.
+affects the spectrum at $\Gamma$. Keep the same grid, pinning and linewidth
+for both runs. The approach specifies the neutron projection at $\mathbf Q=0$.
 
 ```python
 gamma = sw.point([0, 0, 0], approach=[1, 0, 0])
@@ -388,7 +388,7 @@ evaluate each distinct momentum directly.
 **Fields.** For energies in meV, set `fields = 0.05788382 * field_tesla`
 with one laboratory vector per site in a NumPy array. Swim applies
 `model.cell.frames[i].T @ model.fields[i]` once. For a 5 T field
-along z and g = 2 the stored z component is 0.2894191 meV and the
+along z and $g=2$ the stored z component is 0.2894191 meV and the
 Zeeman energy is 0.5788382 meV. The [website](../docs/solver.md#set-a-magnetic-field)
 defaults to tesla. Its Python export converts `field_tesla` to meV
 regardless of the [project units](../docs/solver.md#project-units).
@@ -426,7 +426,7 @@ print(mode.reference_energies, mode.energies)  # [2.14] [1.96]
 ```
 
 The field contributes 1.6 to the gap. The anisotropy contributes
-0.18 × [(3/2)² − (1/2)²] = 0.36, giving 1.96. The harmonic approximation
+$0.18\,[(3/2)^2-(1/2)^2]=0.36$, giving 1.96. The harmonic approximation
 gives 2.14. Set `spin` explicitly here. For a quantum spin ½ a symmetric
 single-ion tensor adds only a constant, so omit it in a doublet model.
 
@@ -460,7 +460,7 @@ See the [linear solver conventions](../docs/solver.md#linear-spin-waves).
 
 To see where interactions matter, run `python3 -m examples.linear`.
 It compares the same spin-1 antiferromagnetic chain in both modes at
-q = (¼, 0, 0). The magnon energy shifts from about 2.646 to 2.678.
+$\mathbf q=(1/4,0,0)$. The magnon energy shifts from about 2.646 to 2.678.
 Only the nonlinear spectrum has longitudinal weight between 4 and 7.
 All energies are in units of the transverse exchange.
 
@@ -515,10 +515,12 @@ cut = warm.run(scan)
 print(cut.source["settings"]["temperature"])
 ```
 
-Here `kbt` means k_B T in exchange energy units. At positive
+Here `kbt` means $k_{\mathrm B}T$ in exchange energy units. At positive
 temperature the nonlinear longitudinal signal includes scattering of thermal magnons,
 even for a collinear ferromagnet. The default `statistics="quantum"`
-includes the Bose factors.
+uses the Bose occupation $n(\varepsilon)=1/(\exp(\varepsilon/(k_{\mathrm B}T))-1)$.
+The one-magnon weights include $1+n$ for energy loss and $n$ for energy
+gain, each evaluated at the corresponding positive excitation energy.
 See the [solver conventions](../docs/solver.md#finite-temperature) for
 resolution, zero-frequency scattering and the stability requirements.
 
@@ -530,8 +532,8 @@ can be small compared with the exchange. The spin reduction should stay
 small compared with the spin length.
 
 For the square ferromagnet above, the zone-centre energy is 0.5.
-At k_B T = 0.05 each sign of the energy transfer carries an occupation
-of 0.05 / 0.5 = 0.1.
+At $k_{\mathrm B}T=0.05$ each sign of the energy transfer carries an occupation
+of $k_{\mathrm B}T/\varepsilon=0.05/0.5=0.1$.
 
 ```python
 classical = sw.calculation(
@@ -607,7 +609,7 @@ and [convergence diagnostics](../docs/python.md#quartic-self-consistency).
 
 On a small grid you can check the default FFT result against the direct
 momentum sum. Here the field opens a gap in a cubic ferromagnet. The
-approach direction sets the Ewald limit at the internal Γ point even
+approach direction sets the Ewald limit at the internal $\Gamma$ point even
 though the requested energy is at X.
 
 ```python
@@ -645,7 +647,7 @@ direct sum.
 For the default nonlinear solver, `diagrams="auto"` checks the harmonic pairing, hole amplitudes and
 counterterms on the full internal grid. The check uses exact zeros.
 For parallel spins coupled by Heisenberg and antisymmetric DM exchange,
-the solver imposes the exact bond identity e₊ᵀ J e₊ = 0 before Fourier
+the solver imposes the exact bond identity $\mathbf e_+^{\mathsf T}J\mathbf e_+=0$ before Fourier
 transformation. This also works for tilted orders.
 
 The cubic coupling is checked separately. Isotropic exchange between
@@ -684,7 +686,7 @@ The `"harmonic"` path can still include the static quantum shift from
 The reduced paths keep the same tensor shapes. A vanishing channel
 contains zeros. The density response includes connected fluctuations
 at exactly equal energies. For
-example, a flat magnon band with occupation n contributes n(1+n) to the
+example, a flat magnon band with occupation n contributes $n(1+n)$ to the
 integrated density peak even though the occupation difference is zero.
 The solver obtains it from the zero Matsubara frequency before broadening.
 
@@ -744,7 +746,7 @@ self-energies end in (frequency, site, site). Both use the calculation's
 
 ## Harmonic modes between grid points
 
-To follow a band smoothly from Γ to X, choose the number of points on
+To follow a band smoothly from $\Gamma$ to X, choose the number of points on
 the path. Here `warm` still has a 16 × 8 grid. Swim solves the harmonic
 problem at all 101 momenta directly.
 
@@ -761,7 +763,7 @@ print(loss[0], gain[0])
 Each intensity is the area of the first band's unpolarized neutron
 peak per magnetic cell, including its Bose factor. Add pole areas
 directly without a bin width. The path supplies the direction of approach
-at Γ. Plot `gain` at `poles.gain_energies[:, 0]`, which uses the dispersion
+at $\Gamma$. Plot `gain` at `poles.gain_energies[:, 0]`, which uses the dispersion
 at −Q. These are bare modes for either setting of `linear`.
 
 For an equal-time map you can sum both signs of the energy transfer
@@ -792,7 +794,7 @@ print(static.ll[0, 2, 2].real)     # about 0.000943
 print(static.bragg[0, 2, 2].real)  # about 31.882
 ```
 
-At Γ, fluctuations in the thermal magnon number give the first value.
+At $\Gamma$, fluctuations in the thermal magnon number give the first value.
 This scattering has zero energy transfer and stays in `connected`. The
 second value comes from the mean magnetization of the 128-cell system.
 `static.intensity()` includes both contributions. To leave out the Bragg
@@ -806,7 +808,7 @@ options](../docs/python.md#static-structure-factor).
 ## Static susceptibility
 
 Use the same [square ferromagnet](#finite-temperature-spectra) and
-`scan` to follow the response to a weak field. The first point is Γ,
+`scan` to follow the response to a weak field. The first point is $\Gamma$,
 where the field is uniform. The order is along z.
 
 ```python
@@ -818,9 +820,9 @@ print(chi.total[0].diagonal().real.round(8))  # [0.99815316 0.99815316 0.0062850
 ```
 
 For this isotropic ferromagnet a transverse field tilts the magnetization.
-The uniform x response is the magnetization divided by the field h = 0.5.
-Total Sᶻ is conserved, so its response is the [connected variance](#static-structure-factor)
-divided by k_B T = 0.15. Check both against the same calculation.
+The uniform x response is the magnetization divided by the field $h=0.5$.
+Total $S^z$ is conserved, so its response is the [connected variance](#static-structure-factor)
+divided by $k_{\mathrm B}T=0.15$. Check both against the same calculation.
 
 ```python
 magnetization = warm.site_averages().moment[0, 2]
@@ -862,7 +864,7 @@ np.testing.assert_allclose([slope, -curvature], chi.total[0, 0, 0], rtol=1.e-6)
 ```
 
 Both the slope of the x moment and the negative curvature of the free
-energy give χₓₓ ≈ 0.998153. Use the default `free_energy()` here.
+energy give $\chi_{xx}\simeq 0.998153$. Use the default `free_energy()` here.
 Differentiating the interaction correction twice would add terms one
 order beyond this susceptibility.
 
@@ -886,11 +888,11 @@ print(neutron_map.shape, field_map.shape)  # (9, 5) (9, 5)
 ```
 
 The neutron map sums moment fluctuations perpendicular to Q.
-At Q = 0 the projection uses `approach`. The susceptibility map
+At $\mathbf Q=0$ the projection uses `approach`. The susceptibility map
 measures the response along `b` even when Q points along the field.
 For `imshow` with h horizontal, transpose each map.
 
-X is at (h, k) = (½, 0), index `[-1, 0]`. Check this point in
+X is at $(h,k)=(1/2,0)$, index `[-1, 0]`. Check this point in
 conventional and Cartesian coordinates.
 
 ```python
@@ -904,13 +906,13 @@ np.testing.assert_allclose(corr_x.connected, corr.connected[-1, 0])
 
 Both calls also accept a path. Each segment includes both endpoints.
 A shared waypoint occurs twice, with the direction of each segment in
-`.approach`. The two projections can differ at Q = 0.
+`.approach`. The two projections can differ at $\mathbf Q=0$.
 
 ## First energy moment
 
 What changes if a magnon costs a different energy at Q and −Q?
 Take a chain in a field along z with a Dzyaloshinskii–Moriya exchange
-on each bond. At Q = (¼, 0, 0) the energy loss and gain peaks sit at
+on each bond. At $\mathbf Q=(1/4,0,0)$ the energy loss and gain peaks sit at
 1.125 and −0.875. Each contributes its signed energy times its area.
 
 ```python
@@ -971,8 +973,8 @@ For dipoles pass a Cartesian direction, for example
 ## Perturbative averages
 
 To see the effect of interactions on the ordered spin length, compare
-the leading value with the result through order 1/S. This example uses
-the [four-site model](#a-four-site-example) at k_B T = 0.05 meV. Start
+the leading value with the result through order $1/S$. This example uses
+the [four-site model](#a-four-site-example) at $k_{\mathrm B}T=0.05$ meV. Start
 with a small grid because the cubic interaction couples pairs of momenta.
 
 ```python
@@ -993,7 +995,7 @@ before using those values. Omit `matrices=True` if you only need site
 averages.
 
 To recover each site's density and pair average, take the diagonal in
-the two site indices and average over the three grid axes. Keep Γ in
+the two site indices and average over the three grid axes. Keep $\Gamma$ in
 the sum because it carries the contribution from the mean boson field.
 
 ```python
@@ -1007,7 +1009,7 @@ for the individual corrections and matrix conventions.
 
 ## Interacting free energy
 
-For the [four-site Yb₂Ti₂O₇ model](#a-four-site-example) at k_B T = 0.05 meV, one
+For the [four-site Yb₂Ti₂O₇ model](#a-four-site-example) at $k_{\mathrm B}T=0.05$ meV, one
 call gives the harmonic value and the leading correction. Run this
 example from the repository root.
 
@@ -1041,7 +1043,7 @@ and the [derivation](../docs/free_energy.md).
 
 For each quantum spin, the average of the local trace over the grid
 must give S(S + 1). Use the [four-site calculation](#perturbative-averages)
-above to check all four Yb sites. Include Γ once and keep the Bragg term.
+above to check all four Yb sites. Include $\Gamma$ once and keep the Bragg term.
 Request the spin blocks before applying the local g tensors.
 
 ```python
@@ -1057,8 +1059,8 @@ Each 3 × 3 diagonal block belongs to one spin ½. The four traces sum
 to 3. The [local sum rule](../docs/normalization.md#local-sum-rule)
 uses these diagonal blocks because the neutron intensity also contains
 interference, moment frames and projection. The classical sum rule
-gives S² per spin. Here the nonlinear tensor is a strict expansion
-through order S⁰. An energy integral of `calc.run` uses a resummed
+gives $S^2$ per spin. Here the nonlinear tensor is a strict expansion
+through order $S^0$. An energy integral of `calc.run` uses a resummed
 spectrum, omits the Bragg peak and can lose weight outside the window.
 See the [derivation and independent checks](../docs/equal_time.md).
 
@@ -1092,7 +1094,7 @@ plane at the third grid index along the remaining primitive direction.
 Curvature and Hall calculations use analytic velocities by default.
 Use `method="plaquette"` to check mesh convergence independently for isolated
 bands. Dipoles require this method and an explicit Cartesian `approach`.
-The default units set k_B = ℏ = 1. With energies in meV, `si=True`
+The default units set $k_{\mathrm B}=\hbar=1$. With energies in meV, `si=True`
 returns W/K per layer in 2D or W/(K m) in 3D. Set `angstrom_per_unit` on the cell
 for the 3D conversion. See the [sign, normalization and band conventions](../docs/solver.md#berry-curvature-and-thermal-hall-conductivity).
 
@@ -1191,12 +1193,12 @@ cut.save("yb.h5")
 ax = cut.plot(energy_sigma=.02)
 ```
 
-The full 32³ path has 99 measurement rows and 94 distinct solver momenta. On the RTX 5060 Ti the native Python run took about seven seconds and kept 45.73 MiB. With the numerically minimized order, each complex response tensor agreed with the earlier saved calculation to better than 10⁻⁹ in relative norm. Changing a neutron polarization axis uses the same result.
+The full 32³ path has 99 measurement rows and 94 distinct solver momenta. On the RTX 5060 Ti the native Python run took about seven seconds and kept 45.73 MiB. With the numerically minimized order, each complex response tensor agreed with the earlier saved calculation to better than $10^{-9}$ in relative norm. Changing a neutron polarization axis uses the same result.
 
 ### Which mode softens?
 
 For the same zero-field Yb₂Ti₂O₇ model, compare the lowest static
-stiffness at Γ on a small 4³ grid. This uses the minimized order from
+stiffness at $\Gamma$ on a small 4³ grid. This uses the minimized order from
 [the example script](../examples/yb_cut.py).
 
 ```python
@@ -1214,11 +1216,11 @@ for result in (bare, quartic, dressed):
     print(f"{result.level:>8} {result.minimum:+.8f} meV")
 ```
 
-| Static approximation | Lowest stiffness at Γ |
+| Static approximation | Lowest stiffness at $\Gamma$ |
 | --- | ---: |
 | Harmonic | +0.06080435 meV |
-| One H₄ correction | +0.03214291 meV |
-| Full correction including H₃ | −0.00067752 meV |
+| One $H_4$ correction | +0.03214291 meV |
+| Full correction including $H_3$ | −0.00067752 meV |
 
 The sign changes when the cubic terms enter. This is a static
 instability of the dressed approximation on this grid. Check grid
@@ -1226,7 +1228,7 @@ convergence before drawing a phase boundary. Varying the spectral
 width `delta` leaves these numbers unchanged.
 
 The four spins in this model use local axes. Uniform local x and y
-patterns span the Γ₅ subspace. Project onto both at once to find how
+patterns span the $\Gamma_5$ subspace. Project onto both at once to find how
 much of the softest mode lies in that subspace.
 
 ```python
@@ -1236,7 +1238,7 @@ print(round(float(overlap[0]), 8))  # 1.0
 ```
 
 With the native symmetry extension you can check the identification
-independently. The 48 operations at Γ give exactly one two-dimensional
+independently. The 48 operations at $\Gamma$ give exactly one two-dimensional
 sector here. Its weights agree with the explicit projection for every mode.
 
 ```python
@@ -1246,7 +1248,7 @@ print(len(doublet.operations), doublet.multiplicity)  # 48 1
 np.testing.assert_allclose(doublet.weights, overlap, atol=1.e-12)
 ```
 
-The Γ₅ name comes from the spin patterns in this model. Swim returns
+The $\Gamma_5$ name comes from the spin patterns in this model. Swim returns
 [characters and weights](../docs/python.md#symmetry-sectors), so
 you can check the convention for a different cell or choice of axes.
 
@@ -1286,11 +1288,11 @@ The optional `solver` dictionary accepts `order_max_iter`, `order_tol`, `ewald_l
 
 All frames use three components.
 
-- **hkl** uses 2π times the supplied coordinates by default, as in the cubic Monte Carlo plots. Supply a conventional reciprocal basis as three rows via `hkl_basis` on the unit cell for a different cell.
+- **hkl** uses $2\pi$ times the supplied coordinates by default, as in the cubic Monte Carlo plots. Supply a conventional reciprocal basis as three rows via `hkl_basis` on the unit cell for a different cell.
 - **primitive** gives coefficients of the cell's reciprocal vectors.
 - **grid** uses signed integer indices in the primitive grid.
 - **cartesian** uses radians per model length.
-- **inverse_angstrom** uses Cartesian Å⁻¹. Supply the length of a model unit via `angstrom_per_unit`.
+- **inverse_angstrom** uses Cartesian $\text{Å}^{-1}$. Supply the length of a model unit via `angstrom_per_unit`.
 
 ```python
 q = sw.point(
@@ -1300,7 +1302,7 @@ q = sw.point(
 spectrum = calc.run(q)
 ```
 
-An approach is a direction in the same frame. At Q = 0 it determines the neutron projector. Dipolar zone centers also require a direction. Each path segment keeps both endpoints so a corner can have two different limits. For individual spectra, quasiparticles and self-energies, off-grid queries report the nearest node and offset. [Harmonic modes](#harmonic-modes-between-grid-points) accept continuous Q without interpolation.
+An approach is a direction in the same frame. At $\mathbf Q=0$ it determines the neutron projector. Dipolar zone centers also require a direction. Each path segment keeps both endpoints so a corner can have two different limits. For individual spectra, quasiparticles and self-energies, off-grid queries report the nearest node and offset. [Harmonic modes](#harmonic-modes-between-grid-points) accept continuous Q without interpolation.
 
 ## Reopen and analyze
 
@@ -1489,7 +1491,7 @@ job = calc.plan(
 print(job.summary())
 ```
 
-Shell edges are in Å⁻¹ with a closed lower and open upper bound. Exact powder uses a complete 3D nondipolar grid. The reduction groups physical Q by reduced momentum and retains shell means, counts and the three scalar contributions. A sampled powder keeps a bounded random subset per shell. Powder polarization with a laboratory orientation distribution needs a separate model.
+Shell edges are in $\text{Å}^{-1}$ with a closed lower and open upper bound. Exact powder uses a complete 3D nondipolar grid. The reduction groups physical Q by reduced momentum and retains shell means, counts and the three scalar contributions. A sampled powder keeps a bounded random subset per shell. Powder polarization with a laboratory orientation distribution needs a separate model.
 
 The kinematic envelope uses positive neutron energy loss, incident energy in meV and the full scattering angle in degrees. Masks are evaluated at energy-bin centers. Rejected samples contribute to neither numerator nor denominator. A bin with no acceptance is NaN and plots blank. The optional kf/ki multiplier affects the numerator only. Detector geometry and a crystal rotation scan are separate experimental inputs.
 
@@ -1510,7 +1512,7 @@ followed by a constant. Notebook 07 uses four pairs for Ir⁴⁺. See the
 [coefficient convention](../docs/python.md#form-factors-and-kinematics)
 for `j0` and `j2`.
 
-The table includes 80 ion and neutral-atom entries. Form factors are amplitudes evaluated at |Q| in Å⁻¹. The intensity gets the squared amplitude once. The optional orbital term uses (2/g − 1) times j2. Magnetic trivalent rare earths use the free-ion Landé factors listed in `neutrons.py`. Ce³⁺ has a combined fit. Other entries default to j0. Override with `sw.ion("co2+", g=2.2)` when appropriate. The current reduction applies a common factor to equivalent ions.
+The table includes 80 ion and neutral-atom entries. Form factors are amplitudes evaluated at $\lvert\mathbf Q\rvert$ in $\text{Å}^{-1}$. The intensity gets the squared amplitude once. The optional orbital term uses (2/g − 1) times j2. Magnetic trivalent rare earths use the free-ion Landé factors listed in `neutrons.py`. Ce³⁺ has a combined fit. Other entries default to j0. Override with `sw.ion("co2+", g=2.2)` when appropriate. The current reduction applies a common factor to equivalent ions.
 
 The numerical table comes from the public-domain [periodictable 2.1.0 magnetic coefficients](https://sources.debian.org/src/python-periodictable/2.1.0-1/periodictable/magnetic_ff.py), following [Brown, International Tables C §4.4.5](https://onlinelibrary.wiley.com/iucr/itc/Cb/ch4o4v0001/). Pr³⁺ j2 uses the Brown row in [Sunny 0.7.8](https://github.com/SunnySuite/Sunny.jl/blob/v0.7.8/src/FormFactor.jl). The Yb³⁺ fit uses rounded coefficients. Saved measurements carry the selected coefficients and source.
 

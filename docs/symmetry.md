@@ -13,7 +13,7 @@ and Eigen. See [the Python reference](python.md#crystal-symmetry) for signatures
 
 ## Check an exchange matrix from a paper
 
-For the α-RuCl₃ example use layer group 72, position `c`. The honeycomb
+For the $\alpha$-RuCl₃ example use layer group 72, position `c`. The honeycomb
 lies in the laboratory xy plane. The exchange is written in cubic spin
 axes. The columns of `rotation` give those axes in the laboratory frame.
 For example, cubic [111] points along the layer normal.
@@ -55,7 +55,7 @@ Allowed exchange
 ```
 
 Read the rows as components of spin 0 and the columns as components of
-spin 1 in S₀ᵀ M S₁. On this z bond A = J, B = Γ, C = Γ′ and D = J + K.
+spin 1 in $\mathbf S_0^{\mathsf T} M \mathbf S_1$. On this z bond $A=J,\ B=\Gamma,\ C=\Gamma',\ D=J+K$.
 Enter the full matrix in meV. The third neighbours carry isotropic
 exchange, so one named coefficient suffices.
 
@@ -125,7 +125,8 @@ c = sw.space_group(227, a=1, angstrom_per_unit=10.)
 ```
 
 Swim includes the standard Moyo settings for the 230 space groups and
-80 layer groups. Supply the group number. The Hall number identifies
+80 layer groups. Here group 227 is $Fd\bar{3}m$, printed as `F d -3 m`
+by the catalogue. Supply the group number. The Hall number identifies
 the setting used by the catalogue. Check the origin and axes before
 copying coordinates from a paper. The Wyckoff letters refer to that
 setting.
@@ -183,7 +184,7 @@ where available. Model arrays and results still use double precision.
 ## Choose a spin or a doublet
 
 Omit `doublet` for an ordinary axial spin. A spatial operation with
-Cartesian matrix R acts on that spin as det(R) R in laboratory axes.
+Cartesian matrix R acts on that spin as $\det(R)R$ in laboratory axes.
 For a doublet, the action depends on the representation of the site
 symmetry group. Read the choices from the site itself.
 
@@ -194,9 +195,9 @@ for d in site.doublets:
 
 | Key at 16d | Doublet | Time reversal in the natural local basis |
 |---|---|---|
-| `G4g` | Conventional Kramers | −x, −y, −z |
-| `G5g+G6g` | Dipolar–octupolar Kramers | −x, −y, −z |
-| `Eg` | Non-Kramers | +x, +y, −z |
+| `G4g` | Conventional Kramers | $-x,-y,-z$ |
+| `G5g+G6g` | Dipolar–octupolar Kramers | $-x,-y,-z$ |
+| `Eg` | Non-Kramers | $+x,+y,-z$ |
 
 Keys are case-sensitive. `G5g+G6g` is one choice. The two Kramers
 doublets have the same time-reversal parities but different spatial
@@ -206,7 +207,7 @@ so only that component can couple linearly to a magnetic field.
 ## Axes and moments
 
 Take `Eg` with a longitudinal g factor of 6. In the default orientation
-the first local z axis lies along [111]. Give the longitudinal response
+the first local axis $\hat{\mathbf z}$ lies along [111]. Give the longitudinal response
 directly as `zz` in the local frame. Swim generates all four moment frames.
 
 ```python
@@ -220,7 +221,7 @@ print((u @ c.sites[0].time @ u.T).round(6))
 
 The first local matrix is diagonal with entries (0, 0, 6). The second
 is the time-reversal action, with entries (1, 1, −1). In the lab the
-moment matrix is 6 z zᵀ, so the equivalent default coefficient on the
+moment matrix is $6\hat{\mathbf z}\hat{\mathbf z}^{\mathsf T}$, so the equivalent default coefficient on the
 first site is `gxx = 2`.
 
 - `local_axes` on an orbit supplies the reference site's right-handed local
@@ -229,8 +230,9 @@ first site is `gxx = 2`.
 - `spin_axes` on the crystal gives the solver basis as **columns** in
   laboratory coordinates. The default is the identity. With a different
   basis U, the rows of an order specified along the local z axes become
-  `z @ U`. To express a solver exchange J in local axes use
-  `axes_i @ U @ J @ U.T @ axes_j.T`.
+  `z @ U`. If $A_i$ and $A_j$ contain the local triads as rows, the exchange
+  in those axes is $J_\mathrm{local}=A_i U J U^{\mathsf T} A_j^{\mathsf T}$.
+  In NumPy, use `axes_i @ U @ J @ U.T @ axes_j.T`.
 - `c.frames[i] @ order[i]` is the Cartesian moment per unit spin.
   `c.sites[i].time @ order[i]` is the time-reversed spin in solver
   coordinates. A spatial operation acts by `op.spin[i]` and can change
@@ -346,7 +348,8 @@ You can instead supply the full matrix when adding the bond. Both
 give this interaction. Swim checks the matrix against the bond symmetry
 before adding any images. Pick one input and add the orbit once.
 
-Each image transports the reference matrix as `left @ J @ right.T`.
+For spin actions $L$ and $R$ at the two endpoints, the image has
+exchange $LJR^{\mathsf T}$, written `left @ J @ right.T`.
 `bond.member_index[n]` identifies the member reached by `c.operations[n]`.
 If `bond.reversed[n]` is true, transpose its matrix to read it in the
 transformed direction. Add the orbit once. The solver model includes
@@ -363,9 +366,9 @@ in different local spin frames.
 
 ### Single-ion anisotropy
 
-For spins with S ≥ 1, a local easy axis can come from a term
-Sᵢᵀ Kᵢ Sᵢ. Start a separate crystal with ordinary spins on 16d.
-The four easy axes follow the local ⟨111⟩ directions. A single
+For spins with $S\ge 1$, a local easy axis can come from a term
+$\mathbf S_i^{\mathsf T}K_i\mathbf S_i$. Start a separate crystal with ordinary spins on 16d.
+The four easy axes follow the local $\langle 111\rangle$ directions. A single
 coefficient fixes the strength on all four sites.
 
 ```python
@@ -390,12 +393,12 @@ doublet used earlier, a symmetric K contributes only a constant.
 
 To make the same edit in the [website editor](solver.md#set-single-ion-anisotropy),
 select any site of this ordinary-spin orbit, choose **Single-ion
-anisotropy → Add → Local** and set Kzz to −0.12 meV. Leave Kxx at
+anisotropy → Add → Local** and set $K_{zz}$ to −0.12 meV. Leave Kxx at
 zero. In **Spin** view the easy axes point along four different
-⟨111⟩ directions. The [exported script](python.md#python-scripts-from-the-website)
+$\langle 111\rangle$ directions. The [exported script](python.md#python-scripts-from-the-website)
 uses one `crystal.add_single_ion` call for the orbit. With the default
 axes, its solver coefficients are `J` = `Γxy` = −0.04 meV, equivalent
-to the local Kzz of −0.12 meV.
+to the local $K_{zz}$ of −0.12 meV.
 
 For `i == j` at zero translation the basis enforces symmetry under
 interchange of the two spin components. Even in space group 1 it has
@@ -406,22 +409,22 @@ See [single-ion conventions](python.md#single-ion-anisotropy).
 
 ### Signed spherical coefficients
 
-Write S± = Sˣ ± iSʸ. Each key names the **signed coefficient** of a
+Write $S^\pm=S^x\pm i S^y$. Each key names the **signed coefficient** of a
 product in the Hamiltonian. The first operator belongs to site i and
 the second to site j. For a Cartesian matrix J in the chosen axes,
 the coefficients are
 
 | Product | Real key and value | Imaginary key and value |
 | --- | --- | --- |
-| Sᵢᶻ Sⱼᶻ | `zz` = Jzz | zero |
-| Sᵢ⁺ Sⱼ⁻ | `+-` = (Jxx + Jyy)/4 | `im_+-` = (Jxy − Jyx)/4 |
-| Sᵢ⁺ Sⱼ⁺ | `++` = (Jxx − Jyy)/4 | `im_++` = −(Jxy + Jyx)/4 |
-| Sᵢᶻ Sⱼ⁺ | `z+` = Jzx/2 | `im_z+` = −Jzy/2 |
-| Sᵢ⁺ Sⱼᶻ | `+z` = Jxz/2 | `im_+z` = −Jyz/2 |
+| $S_i^z S_j^z$ | `zz` = $J_{zz}$ | zero |
+| $S_i^+ S_j^-$ | `+-` = $\dfrac{J_{xx}+J_{yy}}{4}$ | `im_+-` = $\dfrac{J_{xy}-J_{yx}}{4}$ |
+| $S_i^+ S_j^+$ | `++` = $\dfrac{J_{xx}-J_{yy}}{4}$ | `im_++` = $-\dfrac{J_{xy}+J_{yx}}{4}$ |
+| $S_i^z S_j^+$ | `z+` = $J_{zx}/2$ | `im_z+` = $-J_{zy}/2$ |
+| $S_i^+ S_j^z$ | `+z` = $J_{xz}/2$ | `im_+z` = $-J_{yz}/2$ |
 
 The conjugate products follow from Hermiticity. Supply only the real
 entries in `basis.labels`. Symmetry determines the rest. If a paper
-writes −J±(Sᵢ⁺Sⱼ⁻ + Sᵢ⁻Sⱼ⁺), enter `"+-": -jpm` for that term.
+writes $-J_\pm(S_i^+ S_j^-+S_i^- S_j^+)$, enter `"+-": -jpm` for that term.
 Signs and bond phases depend on the triads and on the directed bond.
 
 For [Er₂Ti₂O₇](../notebooks/06_er2ti2o7.ipynb) use the following reference triad and the bond 0 → 1 in
@@ -446,7 +449,7 @@ er.add_exchange(0, 1, spin_basis="local", form="spherical",
 To check the convention, rotate the evaluated solver matrix into the
 two local frames. Here the solver axes coincide with the lab axes.
 `spherical` gives a full complex matrix with rows (+, −, z) and columns
-(−, +, z). Thus `[0, 0]` is the coefficient of Sᵢ⁺Sⱼ⁻.
+(−, +, z). Thus `[0, 0]` is the coefficient of $S_i^+ S_j^-$.
 
 ```python
 matrix = reference.basis.evaluate(couplings)
@@ -465,7 +468,7 @@ back to real Cartesian exchange.
 ### Square-lattice compass exchange
 
 In [notebook 08](../notebooks/08_classical_compass.ipynb) the interaction
-on an x bond is −J Sᵢ·Sⱼ − K SᵢˣSⱼˣ.
+on an x bond is $-J\mathbf S_i\cdot\mathbf S_j-K S_i^x S_j^x$.
 In Cartesian components the diagonal entries are −J−K, −J, −J. A
 quarter-turn generates the y bond. We can verify the spherical
 coefficients of the same interaction without adding the bond twice.
@@ -491,7 +494,7 @@ coefficients. For example, `Dz = (Jxy - Jyx) / 2` on a directed bond.
 
 In the [kagome Hall example](../examples/kagome_hall.py), site 2 is at
 the origin and site 1 lies one unit along +x. Positive D on 2 → 1 gives
-the term D (S₂ˣ S₁ʸ − S₂ʸ S₁ˣ). The reverse bond has the opposite sign.
+the term $D(S_2^x S_1^y-S_2^y S_1^x)$. The reverse bond has the opposite sign.
 Inspect both entries in the exported Hamiltonian.
 
 ```python
@@ -534,7 +537,7 @@ print(calc.quasiparticles([0, 0, 0]).energies)  # [0.3 0.3 0.3 0.3]
 ```
 
 Each site has six neighbours. A single spin flip costs
-6 × ½ × 0.10 meV = 0.30 meV. There is no transverse exchange to move
+$6\times\tfrac12\times0.10\,\mathrm{meV}=0.30\,\mathrm{meV}$. There is no transverse exchange to move
 the excitation, so all four bands are flat. This calculation uses the
 default nonlinear solver.
 
@@ -586,9 +589,9 @@ cell. The original `c.operations` only applies when these agree.
 
 The little group keeps distinct translations inside the cell. For
 example, in a doubled cell the translation exchanging two equivalent
-sites distinguishes uniform and staggered patterns at the folded Γ.
+sites distinguishes uniform and staggered patterns at the folded $\Gamma$.
 If an operation sends site i to site j in a cell shifted by t, the
-amplitude transforms by `exp(−2πi k·t)` times `op.spin[i]`. Here k is in
+amplitude transforms by $\exp(-2\pi i\mathbf k\cdot\mathbf t)$ times `op.spin[i]`. Here k is in
 primitive reciprocal coordinates and t is `op.sites[i].shift` in direct
 lattice steps. The phase follows from the
 [Fourier convention](python.md#read-the-modes) for a translated spin.
@@ -754,7 +757,7 @@ np.testing.assert_allclose(biased.tensor()[..., 0, 1].imag, .5 * xy, atol=1.e-12
 ```
 
 The 3:1 mixture keeps half the single-domain signal because
-3/4 − 1/4 = 1/2.
+$3/4-1/4=1/2$.
 
 `calc.symmetries()` lists Hamiltonian point operations. Pass
 `grid_compatible=True` for operations preserving the entire numerical
@@ -854,10 +857,10 @@ print(f"{weight:.6f}")  # 6.911683 μB² per magnetic cell
 The [website preset](solver.md#compare-notebook-07) uses the same
 Anderson iteration, 0.1 meV initial shift and zero pinning. It also
 applies the [Ir⁴⁺ form factor](#iridium-form-factor), giving
-**6.265958 μB²** at (001). Clear **Magnetic form factor** on the
+**6.265958 $\mu_{\mathrm B}^2$** at (001). Clear **Magnetic form factor** on the
 website to compare the unweighted intensities here and in the plane below.
 **Use linear settings** on the website switches to a
-separate harmonic reference with 10⁻⁹ meV pinning.
+separate harmonic reference with $10^{-9}$ meV pinning.
 
 The enlarged model keeps the cubic `hkl_basis`, so (0, 0, 1) still
 labels the same physical momentum. The three spatial domains come
@@ -904,7 +907,7 @@ The Z domain gives the same connected equal-time intensity at (001)
 and (003). The two momenta have different lengths, so the
 [magnetic form factor](solver.md#magnetic-form-factor) gives them
 different weights. Use the Ir⁴⁺ amplitude from
-[notebook 07](../notebooks/07_k2ircl6.ipynb) and keep the preset g = 2.
+[notebook 07](../notebooks/07_k2ircl6.ipynb) and keep the preset $g=2$.
 
 ```python
 iridium = sw.form_factor(
@@ -917,7 +920,7 @@ print(corr.intensity().round(6))                         # [6.911683 6.911683]
 print((corr.intensity() * iridium(radius)**2).round(6))  # [6.265958 2.830777]
 ```
 
-Both lines give μB² per magnetic cell. For an inelastic scan, pass
+Both lines give $\mu_{\mathrm B}^2$ per magnetic cell. For an inelastic scan, pass
 `form_factor=iridium` to `ir.run`. The returned intensities already
 include the factor.
 
@@ -1176,7 +1179,7 @@ grid length. Inactive lengths are one. Keep the original physical
 momenta separately for basis phases and neutron projections.
 
 `reuse_operations` checks the Hamiltonian, order and entire grid at
-`sy::reuse_tolerance` (2 × 10⁻¹²). Only unitary operations with a
+`sy::reuse_tolerance` ($2\times10^{-12}$). Only unitary operations with a
 nontrivial grid action qualify. Opposite momenta can share a solve
 only when such an operation relates them.
 
@@ -1196,12 +1199,14 @@ The planner returns the mapping. The caller evaluates the responses.
 | `action` | Multiply the source grid row on the right and reduce each component modulo the target grid length. |
 | `sites[j]`, `offsets[j]` | Target site and integer cell shift of **source** site j. |
 | `spin[j]` | Rotation on spin components at source site j in solver axes. |
-| `rotation` | Axial rotation det(R) R for laboratory moments under the spatial operation R. |
+| `rotation` | Axial rotation $\det(R)R$ for laboratory moments under the spatial operation R. |
 
 For a site tensor before basis phases, send block (i, j) to
 (`sites[i]`, `sites[j]`). Rotate its two indices and multiply by
-exp[−2πi k′ · (`offsets[i]` − `offsets[j]`)], where k′ is the **target**
-grid row divided componentwise by the grid lengths. Use `rotation` on
+$\exp[-2\pi i\mathbf k'\cdot(\mathbf t_i-\mathbf t_j)]$.
+Here $\mathbf t_i$ and $\mathbf t_j$ are `offsets[i]` and `offsets[j]`.
+Divide the **target** grid row by the grid lengths componentwise to get
+$\mathbf k'$. Use `rotation` on
 both indices for moments, or `spin[i]` and `spin[j]` for bare spins.
 Apply the basis phases and projection at the full requested Q.
 The [browser request](#plan-solver-points-in-the-browser) uses the
@@ -1378,7 +1383,7 @@ console.log(matrices.length);  // 12
 `tensor_basis` and `bond_orbits` accept the same requests. The returned
 basis includes labels. Pass only its 3 × 3 matrices to `project`,
 `evaluate` and `image_basis`. The last operation transports each basis
-tensor as left × tensor × rightᵀ. Use it to inspect a single bond
+tensor $J$ as $L J R^{\mathsf T}$, where $L$ is `left` and $R$ is `right`. Use it to inspect a single bond
 before choosing the coefficients. If the coefficients are already
 known, pass `{...ref, values}` in `bonds` to get each member's `tensor`
 in one call.

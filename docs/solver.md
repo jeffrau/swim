@@ -51,13 +51,13 @@ for successive points. Make one call at a time
 on an instance. The returned spectra own their arrays.
 
 - `settings.size` sets the three grid lengths. Set unused lengths to one.
-  The full periodic grid includes Γ and every other soft point.
+  The full periodic grid includes $\Gamma$ and every other soft point.
   The legacy `spin_waves::tabulate_ks` rejects nonzero grid shifts.
   `threads` defaults to one. `pinning` defaults to zero.
 - `statistics` defaults to `"quantum"`. To use [classical spin waves](classical.md),
   set `statistics = "classical"` and supply a positive `temperature` in energy units.
 - For dipoles set `dipolar = true`. The default `ew_lambda = 0` selects
-  √(π/|cell volume|). The default `ew_cutoff` is 8. Call
+  $\sqrt{\pi/\lvert V_\mathrm{cell}\rvert}$. The default `ew_cutoff` is 8. Call
   `solver.prepare(approach)` to specify or change the Cartesian direction
   of approach to the zone center.
 - `point(indices, lo, hi, samples, delta)` samples the half-open interval
@@ -76,7 +76,7 @@ on an instance. The returned spectra own their arrays.
 
 ### Single-ion anisotropy
 
-`swim::add_single_ion(model, i, tensor)` adds Sᵢᵀ K Sᵢ. Pass the
+`swim::add_single_ion(model, i, tensor)` adds $\mathbf S_i^{\mathsf T}K\mathbf S_i$. Pass the
 `heisenberg_model` by reference, a zero-based site index and a finite
 real symmetric `mat3` in that site's input spin coordinates.
 
@@ -100,19 +100,19 @@ swim::mode_shifts single_ion_gap() {
 ```
 
 Here `bare[0]` is 2.14 and `energies[0]` is 1.96, the exact energy
-difference between m = 3/2 and m = 1/2. In (S − n)² the identity
-n² = (a†)²a² + n gives the extra shift Kzz. For a general tensor, both
+difference between $m=3/2$ and $m=1/2$. In $(S-n)^2$ the identity
+$n^2=(a^\dagger)^2 a^2+n$ gives the extra shift $K_{zz}$. For a general tensor, both
 spin operators act on the same ion. Their commutators generate terms
 absent from exchange between distinct spins.
 
 | Calculation | Single-ion terms |
 | --- | --- |
-| Ordinary nonlinear quantum | Normal ordering gives a linear source in H₃ and normal and anomalous quadratic terms in H₄. These enter spectra, shifts, site averages, perturbative averages and the static structure factor at their respective orders. |
-| `self_consistent = "quartic"` | Iterates H₄ including its quadratic terms. Omits all of H₃, including the source. |
+| Ordinary nonlinear quantum | Normal ordering gives a linear source in $H_3$ and normal and anomalous quadratic terms in $H_4$. These enter spectra, shifts, site averages, perturbative averages and the static structure factor at their respective orders. |
+| `self_consistent = "quartic"` | Iterates $H_4$ including its quadratic terms. Omits all of $H_3$, including the source. |
 | Linear spectra and harmonic thermodynamics | Use the bare quadratic Hamiltonian. The harmonic free energy includes the [transverse contraction](#thermodynamics). |
 | Classical statistics | Uses K in the classical Hamiltonian. The quantum commutator terms vanish. |
 
-The helper stores one zero-translation entry with J = 2K because the
+The helper stores one zero-translation entry with $J=2K$ because the
 directed exchange sum carries a factor of ½. A nonzero cell offset still
 couples distinct spins when folded onto a finite grid. See the
 [derivation](equal_time.md) and [Python example](python.md#single-ion-anisotropy).
@@ -139,7 +139,7 @@ Ewald sums use Cartesian phases.
 **Green function refinement is off by default.** To check a sharp
 resonance, set `options.refine_green = true` on `swim::settings` before
 constructing the solver. In Python use `sw.calculation(model, refine_green=True)`.
-The command-line flag is `-refine_green`. See the [comparison at Γ](../spinwaves/README.md#check-a-soft-mode).
+The command-line flag is `-refine_green`. See the [comparison at $\Gamma$](../spinwaves/README.md#check-a-soft-mode).
 
 For cubic diagrams with coupled particle and hole blocks, this option
 checks how strongly the Green function amplifies roundoff in the
@@ -160,11 +160,11 @@ can persist even with refinement because the input exchanges and spin
 directions have finite precision.
 
 For example, on a 12 × 12 triangular grid the zero-frequency TT tensor
-at reduced Γ was checked at six rotations of the same physical Q.
-The largest component difference under rotation was about 1.29 × 10⁻¹¹
-with `refine_green=True` and 1.28 × 10⁻¹¹ in a separate 56-digit
+at reduced $\Gamma$ was checked at six rotations of the same physical Q.
+The largest component difference under rotation was about $1.29\times10^{-11}$
+with `refine_green=True` and $1.28\times10^{-11}$ in a separate 56-digit
 calculation of the same stored model. At each Q the two calculations
-agreed to within 7.38 × 10⁻¹² in absolute value. These figures apply
+agreed to within $7.38\times10^{-12}$ in absolute value. These figures apply
 to this particular model and grid.
 
 ## Ordering wavevectors and stability
@@ -210,21 +210,21 @@ int main() {
 The first line prints `-4 -2`. The square antiferromagnet favours the
 Néel wavevector. The aligned trial spins have zero torque, yet a
 staggered tilt lowers their energy. The second line prints `-2 -1.5`
-at (π/2, π, 0), between points of the 6 × 8 grid.
+at $(\pi/2,\pi,0)$, between points of the 6 × 8 grid.
 
 - `swim::luttinger_tisza(model, options, vectors, approach)` diagonalizes
-  the exchange kernel without S². Each effective field
+  the exchange kernel without $S^2$. Each effective field
   `model.cell.frames[i].transpose() * model.fields[i]` must vanish.
-  For n sites there are B = 3n components in site order (x₁, y₁, z₁, x₂, …).
+  For $n$ sites there are $B=3n$ components in site order $(x_1,y_1,z_1,x_2,\ldots)$.
   Check the spin length at each site when using a mode to construct an order.
 - `swim::classical_stability(model, order, options, vectors, approach)`
   takes one unit direction per site in solver spin coordinates. It returns
-  the classical angular Hessian, including exchange with S² and fields with S.
+  the classical angular Hessian, including exchange with $S^2$ and fields with S.
   Check the rows of `torque` first. Each is the unit direction crossed with
   the energy gradient. At a stationary order, the Hessian equals S times
   the unpinned harmonic stiffness. Its eigenvalues measure energy curvature.
-  The B = 2n rows of `axes` give the transverse unit vectors in component
-  order (x₁, …, xₙ, y₁, …, yₙ). Both `axes` and `torque` are empty for
+  The $B=2n$ rows of `axes` give the transverse unit vectors in component
+  order $(x_1,\ldots,x_n,y_1,\ldots,y_n)$. Both `axes` and `torque` are empty for
   Luttinger–Tisza.
 
 Both calls accept an overload with `const matd &momenta` immediately
@@ -236,19 +236,19 @@ for refinement with SciPy.
 
 Without `momenta`, set `options.size` for the unshifted grid. It defaults
 to `{1, 1, 1}` and unused directions must have length one. For a grid
-of size (L₁, L₂, L₃), row `k = (i*L2 + j)*L3 + l` corresponds to the
+of size $(L_1,L_2,L_3)$, row `k = (i*L2 + j)*L3 + l` corresponds to the
 grid point (i, j, l).
 
 All overloads use `options.threads` on the CPU and require positive
 `spin` and zero `pinning`. The trailing arguments default to `vectors=true`
 and `approach=vec3::Zero()`. With `options.dipolar=true`, supply a nonzero
 Cartesian approach whenever a requested momentum is a reciprocal image
-of Γ, including Γ itself. The order's energy gradient uses the uniform
+of $\Gamma$, including $\Gamma$ itself. The order's energy gradient uses the uniform
 interaction.
 
 Row k holds the Cartesian wavevector in `q` and B ascending values in
 `eigenvalues`. Row `k*B + b` of `eigenvectors` holds the normalized
-complex amplitudes of mode b. Multiply by exp(+i q·R) for cell translation
+complex amplitudes of mode b. Multiply by $\exp(+i\mathbf q\cdot\mathbf R)$ for cell translation
 R, without a basis-site phase. Set `vectors=false` to leave this matrix
 empty. See the [Python examples](python.md#ordering-wavevectors-and-stability)
 for finding minima and projecting onto spin patterns.
@@ -430,7 +430,7 @@ sy::supercell(dimension, vectors, fractional_positions, links, q,
   belongs to the new lattice if its dot product with each wavevector
   is an integer.
   For Cartesian Q in radians per length, multiply the column Q by
-  `vectors` and divide by 2π to get primitive coefficients.
+  `vectors` and divide by $2\pi$ to get primitive coefficients.
 - For a chosen cell, pass an empty `q` and a nonsingular integer
   `transform`. Each row specifies a new translation in the parent basis.
   Leave inactive axes unchanged and all inactive wavevector and bond
@@ -483,7 +483,7 @@ For a single ordering wave, `sy::spiral_rotations(out.phases, axis)`
 returns one 3 × 3 rotation per copy. Each phase row must contain one
 value in [0, 1) in cycles. The library normalizes the finite, nonzero
 axis in solver spin coordinates. Multiply every parent spin column by
-`rotations[c]` to seed copy c. This rotates through 2π times the phase
+`rotations[c]` to seed copy c. This rotates through $2\pi$ times the phase
 and preserves the component along the axis, including at period two.
 
 ## Frequency samples and energy bands
@@ -529,7 +529,7 @@ for row `i` of `fractions`. Each column corresponds to one selected bin
 in the supplied list. Use dimensionless overlap fractions. Swim includes
 the raw sample spacing in the integral. The calculation is a discrete
 sum on the original grid. The result uses the same iS convention as
-`sample`, with no further factor of the energy step or 2π.
+`sample`, with no further factor of the energy step or $2\pi$.
 
 - `energy_selection(lo, hi, bins, nraw, indices, fractions)` requires
   `lo < hi` and `nraw >= bins >= 2`. Supply a nonempty, strictly increasing
@@ -557,13 +557,13 @@ depend on temperature and the cubic vertex.
 
 With pairing, hole amplitudes or counterterms, the ordinary nonlinear
 calculation reports `"longitudinal"` if the cubic vertex (`tJ_PZ`)
-vanishes exactly on the entire prepared grid and there is no local H₃
-source. A zero at Γ alone is insufficient. A nonzero entry anywhere
+vanishes exactly on the entire prepared grid and there is no local $H_3$
+source. A zero at $\Gamma$ alone is insufficient. A nonzero entry anywhere
 selects `"full"`.
 
-For [single-ion anisotropy](#single-ion-anisotropy) a local H₃ source
-selects `"full"` even for an unpaired vacuum. An anomalous H₄ term also
-requires the paired calculation. A purely normal H₄ shift can survive
+For [single-ion anisotropy](#single-ion-anisotropy) a local $H_3$ source
+selects `"full"` even for an unpaired vacuum. An anomalous $H_4$ term also
+requires the paired calculation. A purely normal $H_4$ shift can survive
 on the `"harmonic"` path.
 
 On both CPU and CUDA, `"longitudinal"` means that only LL needs a
@@ -587,7 +587,7 @@ swim::solver solver(model, {vec3(0,0,1)}, options);
 auto spectrum = solver.point({0, 0, 0}, -2., 2., 400, .1);
 ```
 
-The final argument is the Lorentzian half width δ. The standard native
+The final argument is the Lorentzian half width $\delta$. The standard native
 commands accept `-broadening legacy` or `-broadening window`. Python takes
 `broadening` directly on `sw.calculation`.
 
@@ -600,7 +600,7 @@ zero-frequency term.
 
 The choice applies to linear, nonlinear and self-consistent quartic
 spectra, including every nonzero TT, LL and TL contribution. At fixed
-δ it leaves `quasiparticles` and `self_energy` unchanged. The
+$\delta$ it leaves `quasiparticles` and `self_energy` unchanged. The
 [observation window](observation_window.md) requires a stable response.
 Singular harmonic modes or a nonpositive dressed static matrix can
 prevent the projection. For an unstable dressed response, the error
@@ -626,9 +626,9 @@ The transverse tensor contains the one-magnon response. At zero temperature
 the solver broadens the signed spectrum and keeps nonnegative frequencies,
 as in the original `-linear` command. At positive temperature the solver
 weights creation at q and annihilation at −q before broadening. Quantum
-weights are 1 + n and n with Bose occupations. Classical weights are
-k_B T / ε for both processes. Each uses its own positive excitation
-energy ε. A thermal zero mode requires regularization.
+weights are $1+n$ and $n$ with Bose occupations. Classical weights are
+$k_{\mathrm B}T/\varepsilon$ for both processes. Each uses its own positive excitation
+energy $\varepsilon$. A thermal zero mode requires regularization.
 
 `quasiparticles` returns the bare energies with zero shifts and intrinsic
 linewidths. The self-energies, longitudinal and mixed tensors are zero.
@@ -638,12 +638,12 @@ The `diagrams` setting selects reductions only for nonlinear calculations.
 ## Quartic self-consistency
 
 `swim::settings::self_consistent` defaults to the empty string. Set it
-to `"quartic"` to iterate the full static H₄ correction at fixed order.
-The calculation omits H₃, including the tadpole, decay and mixed response.
+to `"quartic"` to iterate the full static $H_4$ correction at fixed order.
+The calculation omits $H_3$, including the tadpole, decay and mixed response.
 It supports zero and positive temperature. Leave `linear` false and use
 `diagrams` set to `"auto"` or `"full"`. `solver.diagram_path()` returns
 `"quartic"` for either setting. The default uses the same longitudinal
-reduction with the converged modes. Choosing `"full"` leaves H₃ out
+reduction with the converged modes. Choosing `"full"` leaves $H_3$ out
 of the quartic approximation.
 
 Reuse the square lattice and `options` from the [C++ example](#c).
@@ -747,7 +747,7 @@ layer handles the cache, transformed responses and solve counts.
 
 ### Quartic contraction
 
-`swim::settings::quartic_sum` selects how to evaluate H₄. Leave it at
+`swim::settings::quartic_sum` selects how to evaluate $H_4$. Leave it at
 `"auto"` outside quartic mode. In Python use the same strings in the
 [`solver` dictionary](python.md#quartic-self-consistency).
 
@@ -758,14 +758,14 @@ layer handles the cache, transformed responses and solve counts.
 | `"direct"` | Sum over momentum pairs directly for a reference calculation. |
 
 For N grid points and n sites per cell, the FFT contraction costs
-O(n² N log N) per iteration. The solver caches one transformed exchange
+$O(n^2 N\log N)$ per iteration. The solver caches one transformed exchange
 per ordered site pair during the iteration. Changing the Cartesian
-approach to Γ rebuilds the cache with the new directional Ewald value.
+approach to $\Gamma$ rebuilds the cache with the new directional Ewald value.
 The cutoff and splitting parameter retain their usual meanings.
 
 For B distinct directed exchange bonds the bond contraction costs
-O(N(B + n²)). Translations that coincide modulo the grid lengths count
-once for each ordered pair of sites. The direct sum costs O(N²) at fixed
+$O(N(B+n^2))$. Translations that coincide modulo the grid lengths count
+once for each ordered pair of sites. The direct sum costs $O(N^2)$ at fixed
 n. Every method uses the full grid and leaves the other diagrams unchanged.
 
 The CPU build uses Eigen's bundled FFT module. CUDA builds require the
@@ -779,9 +779,9 @@ different approximations whenever the cubic terms contribute.
 
 | Selection | Terms included in the iteration | Temperature |
 | --- | --- | --- |
-| Python or C++ `self_consistent="quartic"` | Static H₄ only | Zero or positive |
-| `-prep -scinf` | Static H₄ and the cubic tadpole | Zero only |
-| `-prep -sc0` | Static H₄, the cubic tadpole and the zero-frequency cubic bubble | Zero only |
+| Python or C++ `self_consistent="quartic"` | Static $H_4$ only | Zero or positive |
+| `-prep -scinf` | Static $H_4$ and the cubic tadpole | Zero only |
+| `-prep -sc0` | Static $H_4$, the cubic tadpole and the zero-frequency cubic bubble | Zero only |
 
 For a nonlinear command-line calculation, `-prep` alone prepares the
 state without iteration. Choose at most one iteration flag during
@@ -802,7 +802,7 @@ self-energies and mode shifts use the selected nonlinear backend.
 ### Static stiffness
 
 With the [square-lattice solver](#c) above, compare the bare and
-interacting stiffness at Γ. Both minima are 0.5 in this example.
+interacting stiffness at $\Gamma$. Both minima are 0.5 in this example.
 
 ```cpp
 using level = swim::stability_level;
@@ -814,7 +814,7 @@ std::cout << bare.eigenvalues[0] << ' ' << response.eigenvalues[0] << '\n';
 
 `solver.stability(indices, level, approach)` accepts one integer grid
 index per axis, wrapped periodically. The third argument defaults to
-`vec3::Zero()`. For dipolar Γ supply a nonzero Cartesian approach.
+`vec3::Zero()`. For dipolar $\Gamma$ supply a nonzero Cartesian approach.
 Check convergence in `ew_cutoff` when comparing the reciprocal images
 of q and −q.
 
@@ -824,16 +824,16 @@ of q and −q.
 - `harmonic` works even at a saddle or a zero mode and is the only choice
   for linear runs. At zero pinning, multiplying its transverse matrix by
   S gives the [classical angular Hessian](#ordering-wavevectors-and-stability).
-- In ordinary nonlinear runs `quartic` adds H₄ once and `dressed` includes
+- In ordinary nonlinear runs `quartic` adds $H_4$ once and `dressed` includes
   the active cubic bubble and tadpole as well. Both need a valid harmonic
-  reference. With quartic iteration both give the converged H₂ + H₄
-  stiffness and omit H₃.
+  reference. With quartic iteration both give the converged $H_2+H_4$
+  stiffness and omit $H_3$.
 
 The solver assembles the transverse stiffness at zero Matsubara
 frequency, including the thermal derivative at degeneracy. No spectral
-width enters. For n sites, `swim::stiffness_data` contains
+width enters. For $n$ sites, `swim::stiffness_data` contains
 
-- `nambu`, the 2n × 2n matrix −G(0)⁻¹ in the (a_q, a†_−q) basis,
+- `nambu`, the $2n\times 2n$ matrix $-G(0)^{-1}$ in the $(a_{\mathbf q}, a^\dagger_{-\mathbf q})$ basis,
   and `matrix`, its unitary transform to transverse x then y coordinates.
 - `eigenvalues` in ascending order and normalized rows of `eigenvectors`
   from the ordinary Hermitian problem for `matrix`, without the bosonic
@@ -862,10 +862,10 @@ value of `settings.linear`. They need no grid indices or frequency samples.
 signed negative branches in `gain_energies`, ordered by increasing absolute
 energy within each sign. The latter describe removal at −Q. The positive
 modes occupy rows of `x` and `y` with sites in columns and bosonic norm
-‖x‖² − ‖y‖² = 1. Each row of `amplitudes` gives the three Cartesian
-components A after applying the site frames and phases exp(−iQ·r).
+$\lVert x\rVert^2-\lVert y\rVert^2=1$. Each row of `amplitudes` gives the three Cartesian
+components A after applying the site frames and phases $\exp(-i\mathbf Q\cdot\mathbf r)$.
 
-For each band, `weights` contains (1 + n) A A†. The corresponding gain
+For each band, `weights` contains $(1+n) A A^\dagger$. The corresponding gain
 tensor in `gain_weights` uses the negative branch's amplitude and occupation
 n at its absolute energy. Sum both sets of 3 × 3 matrices over bands to
 obtain `poles.equal_time`. This is exactly what `harmonic_structure_factor`
@@ -873,7 +873,7 @@ returns. The connected one-magnon tensor excludes Bragg peaks, the
 longitudinal continuum, magnetic form factors and neutron projection.
 
 The band tensors are integrated pole weights per magnetic cell. With
-moment maps in μB their units are μB², even when plotting the poles on
+moment maps in $\mu_{\mathrm B}$ their units are $\mu_{\mathrm B}^2$, even when plotting the poles on
 an energy axis in meV.
 
 Only the summed weight of a degenerate subspace is unique. Normalization
@@ -888,7 +888,7 @@ solver.static_structure_factor(indices, include_bragg=true, sites=false, moments
 ```
 
 Pass a `swim::grid` of integer indices as for `point`. The [square example](#c) has
-16 × 16 cells and S = ½. At Γ the ordered spin gives 256 S² = 64 in zz.
+16 × 16 cells and $S=\tfrac12$. At $\Gamma$ the ordered spin gives $256 S^2=64$ in zz.
 The two transverse components each contribute S/2 to the connected trace.
 Insert this block before the return in `square()`.
 
@@ -907,10 +907,10 @@ uses no frequencies, broadening, form factors or polarization projector.
 
 - `q` is the full Cartesian momentum in radians per model length. The
   default 3 × 3 tensors include site moment frames and basis phases
-  exp(−iQ·r) at that Q. For a dipolar zone centre call
+  $\exp(-i\mathbf Q\cdot\mathbf r)$ at that Q. For a dipolar zone centre call
   `solver.prepare(approach)` first with a nonzero Cartesian direction.
 - `sites = true` returns unphased 3n × 3n matrices in site-major order
-  for n sites. `moments = false` omits the site frames. For example,
+  for $n$ sites. `moments = false` omits the site frames. For example,
   `solver.static_structure_factor({4, 2, 0}, false, true, false)` gives
   the connected spin blocks before conversion to magnetic moments.
 - `include_bragg = false` leaves `bragg` empty. Use `connected()` in this
@@ -918,8 +918,8 @@ uses no frequencies, broadening, form factors or polarization projector.
 
 Use a stationary order and positive internal modes. The ordinary
 nonlinear calculation expands both the connected and disconnected tensors
-through absolute order S⁰. In the Bragg product the classical spin of
-order S multiplies the correction of order 1/S. Their product contributes
+through absolute order $S^0$. In the Bragg product the classical spin of
+order $S$ multiplies the correction of order $1/S$. Their product contributes
 at order one, just like the square of the leading spin reduction. With
 cubic interactions Swim obtains the transverse correction from equilibrium
 torque. An outer product of `site_averages().spin` alone misses this term.
@@ -928,9 +928,9 @@ from [single-ion normal ordering](#single-ion-anisotropy).
 
 `linear = true` stops at order S. Its connected tensor agrees with
 `harmonic_structure_factor` on the grid. Quartic self-consistency uses
-the converged Gaussian contractions without H₃ and gives zero `tl`.
+the converged Gaussian contractions without $H_3$ and gives zero `tl`.
 Both CPU and CUDA builds evaluate the equal-time tensors on the host.
-With H₃, computing the Bragg correction can cost O(N²) for N grid points.
+With $H_3$, computing the Bragg correction can cost $O(N^2)$ for N grid points.
 The first reciprocal vector triggers this work and subsequent calls
 reuse it on the same prepared grid. Exclude Bragg weight to skip it.
 
@@ -946,7 +946,7 @@ solver.static_susceptibility(indices, sites=false, moments=true)
 
 Pass a `swim::grid` of integer indices. For the zero-temperature
 [square ferromagnet](#c) the uniform transverse susceptibility is
-S/h = 1 and the longitudinal susceptibility vanishes. Insert this
+$S/h=1$ and the longitudinal susceptibility vanishes. Insert this
 block before the return in `square()`.
 
 ```cpp
@@ -974,7 +974,7 @@ Use a stationary order with a positive bare spectrum. The nonlinear
 calculation expands the transverse propagator to one self-energy
 insertion and includes the corrections to the spin operators, the
 longitudinal correlation and the mixed terms. This keeps the response
-through relative order 1/S. Inverting the [static stiffness](#static-stiffness)
+through relative order $1/S$. Inverting the [static stiffness](#static-stiffness)
 alone would miss the operator corrections and the longitudinal and mixed
 channels. `linear = true` gives only the leading transverse tensor.
 `self_consistent = "quartic"` raises `std::invalid_argument`.
@@ -997,7 +997,7 @@ solver.first_moment(indices, sites=false, moments=true, symmetrized=false)
 
 Pass integer indices as a `swim::grid`. In the
 [square ferromagnet](#c), X has indices `{8, 0, 0}`.
-The single pole at energy 2.5 has xx weight S/2 = 0.25, so its
+The single pole at energy 2.5 has xx weight $S/2=0.25$, so its
 first moment is 0.625. Insert this block before the return in `square()`.
 
 ```cpp
@@ -1022,10 +1022,10 @@ for spin components before the frames. At a dipolar zone centre, first
 call `solver.prepare(approach)` with a nonzero Cartesian direction.
 
 The default preserves operator order. `symmetrized = true` averages
-with the transpose at −Q. In quantum theory this gives half the
+with the transpose at $-\mathbf Q$. In quantum theory this gives half the
 expectation of the double commutator. The classical symmetrized result
 is zero. Use a stationary order with positive bare modes. The default
-nonlinear calculation includes the strict relative 1/S correction.
+nonlinear calculation includes the strict relative $1/S$ correction.
 `linear = true` uses the bare poles. Quartic self-consistency raises
 `std::invalid_argument`. Both builds evaluate the contractions on the host.
 
@@ -1041,13 +1041,13 @@ auto moment = sites.moment.row(0);
 
 This call averages over the internal momentum grid. For dipoles call
 `solver.prepare(approach)` first with a nonzero Cartesian direction.
-`swim::site_data` holds one entry per site in `density` = ⟨a†a⟩,
-`longitudinal` = S − ⟨a†a⟩, `fraction` = `longitudinal` / S,
-`one` = ⟨a⟩ and `pair` = ⟨aa⟩. The last two are complex. The cubic
+`swim::site_data` holds one entry per site in `density` = $\langle a^\dagger a\rangle$,
+`longitudinal` = $S-\langle a^\dagger a\rangle$, `fraction` = `longitudinal` / S,
+`one` = $\langle a\rangle$ and `pair` = $\langle aa\rangle$. The last two are complex. The cubic
 correction `one` contributes to the transverse spin and vanishes in
 linear and quartic modes. Swim forms the particle and hole source
 products in complex `long double` and sums them over the grid with
-compensated addition. It then solves the static response once at Γ.
+compensated addition. It then solves the static response once at $\Gamma$.
 This lets nearly cancelling terms combine before a large susceptibility
 amplifies their rounding errors.
 
@@ -1077,41 +1077,41 @@ broadening. The cubic term requires a double momentum sum on CPU threads
 in both CPU and CUDA builds.
 
 The site vectors `magnitude`, `density` and `pair` include corrections
-through absolute order 1/S. Their `_correction` fields add to `longitudinal`,
+through absolute order $1/S$. Their `_correction` fields add to `longitudinal`,
 `density` and `pair` from `site_averages()`, respectively. The spin length
-before the g tensor is S − ⟨a†a⟩ + |⟨a⟩|². The solver retains only the
-leading `one` = ⟨a⟩ and returns no corrected spin direction.
+before the g tensor is $S-\langle a^\dagger a\rangle+\lvert\langle a\rangle\rvert^2$. The solver retains only the
+leading `one` = $\langle a\rangle$ and returns no corrected spin direction.
 
-The leading ⟨a⟩ is of order 1/√S. Its squared magnitude enters the spin
-length at order 1/S. The next term in ⟨a⟩, of order 1/(S√S), would require a single
-H₅ insertion, a mixed H₃ H₄ contribution and three H₃ insertions.
+The leading $\langle a\rangle$ is of order $1/\sqrt{S}$. Its squared magnitude enters the spin
+length at order $1/S$. The next term in $\langle a\rangle$, of order $1/(S\sqrt S)$, would require a single
+$H_5$ insertion, a mixed $H_3 H_4$ contribution and three $H_3$ insertions.
 Computing the spin direction at that order also requires the correction
 to the transverse spin operator.
 
 Passing `true` fills `normal`, `anomalous`, `normal_correction` and
 `anomalous_correction`. Each vector contains one complex site matrix
-per momentum in grid order, last index fastest, starting at Γ. By default
-these vectors are empty. See the [matrix definitions and Γ terms](python.md#momentum-matrices)
+per momentum in grid order, last index fastest, starting at $\Gamma$. By default
+these vectors are empty. See the [matrix definitions and $\Gamma$ terms](python.md#momentum-matrices)
 and the [square and triangular lattice checks](python.md#ordered-moment-at-zero-temperature).
 
 ### Thermodynamics
 
 `solver.thermodynamics()` returns four double-precision energies **per
 magnetic cell**. Call `total()` on the result for their sum. For grid
-size N, positive energies ε and τ = k_B T, the quantum terms are
+size $N$, positive energies $\varepsilon$ and $\tau=k_{\mathrm B}T$, the quantum terms are
 
 | Member | Contribution |
 | --- | --- |
 | `classical` | Exchange, field and any pinning energy of the supplied order |
-| `normal_ordering` | −Σₖ tr A(k)/(2N) plus the on-site transverse contraction |
-| `zero_point` | Σₖₙ εₖₙ/(2N) |
-| `thermal` | (τ/N) Σₖₙ log(1 − exp(−εₖₙ/τ)), zero at τ = 0 |
+| `normal_ordering` | $-\frac{1}{2N}\sum_{\mathbf k}\operatorname{tr}A(\mathbf k)$ plus the on-site transverse contraction |
+| `zero_point` | $\frac{1}{2N}\sum_{\mathbf k n}\varepsilon_{\mathbf k n}$ |
+| `thermal` | $\frac{\tau}{N}\sum_{\mathbf k n}\log(1-e^{-\varepsilon_{\mathbf k n}/\tau})$, zero at $\tau=0$ |
 
-A is the particle block of the harmonic Hamiltonian, including S. For a
-directed on-site exchange tensor J = 2K the extra contraction is
-S(Jxx + Jyy)/4 = S(Kxx + Kyy)/2 in the local frame of the ordered spin.
+$A$ is the particle block of the harmonic Hamiltonian, including $S$. For a
+directed on-site exchange tensor $J=2K$ the extra contraction is
+$S(J_{xx}+J_{yy})/4=S(K_{xx}+K_{yy})/2$ in the local frame of the ordered spin.
 Pinning contributes
-−S² times the pinning parameter per spin to the classical energy.
+$-S^2$ times the pinning parameter per spin to the classical energy.
 `solver.zero_point_energy()`, `solver.thermal_free_energy()` and
 `solver.free_energy()` return the half-sum, thermal part and total,
 respectively. Supply each order separately to compare a family of states.
@@ -1119,15 +1119,15 @@ Use a stable spectrum with positive energies. No zero mode is dropped.
 
 With `statistics = "classical"` the energy of the supplied order is
 unchanged. Both `normal_ordering` and `zero_point` vanish and `thermal`
-is (τ/N) Σₖₙ log(εₖₙ/τ). These calls use the bare harmonic spectrum
+is $\frac{\tau}{N}\sum_{\mathbf k n}\log(\varepsilon_{\mathbf k n}/\tau)$. These calls use the bare harmonic spectrum
 even after quartic self-consistency.
 
 ### Interacting free energy
 
 `solver.interacting_free_energy()` gives the free energy per magnetic
-cell through absolute order S⁰. Use `solver.interacting_thermodynamics()`
+cell through absolute order $S^0$. Use `solver.interacting_thermodynamics()`
 for the separate terms. For example, reuse `model` and `options` from
-the [16 × 16 square ferromagnet](#c) at k_B T = 0.5.
+the [16 × 16 square ferromagnet](#c) at $k_{\mathrm B}T=0.5$.
 
 ```cpp
 options.temperature = .5;
@@ -1139,8 +1139,8 @@ const double total = f.total();              // -0.76951484
 ```
 
 `f.harmonic` holds the original `swim::energy_terms`. The three additional
-members are doubles. `quartic` is the first-order expectation of H₄.
-The second-order H₃ contribution splits into `tadpole` from the linear
+members are doubles. `quartic` is the first-order expectation of $H_4$.
+The second-order $H_3$ contribution splits into `tadpole` from the linear
 source and `three_magnon` from the remaining cubic terms. Both vanish
 for this ferromagnet. Quantum calculations include the
 [single-ion normal-ordering terms](#single-ion-anisotropy).
@@ -1169,12 +1169,13 @@ auto modes = solver.quasiparticles({4, 2, 0}, .025);
 auto sigma = solver.self_energy({4, 2, 0}, {0., .5, 1.}, .025);
 ```
 
-The indices and broadening follow `point`. The first call gives `bare`,
-complex on-shell `shifts`, `energies = bare + Re(shifts)` and
-`linewidths = −Im(shifts)` (half widths). Within a degenerate harmonic
+The indices and broadening follow `point`. The first call gives `bare`
+energies $\varepsilon$ and complex on-shell `shifts` $\Sigma$.
+The `energies` are $\varepsilon+\operatorname{Re}\Sigma$ and the
+`linewidths` are the half widths $-\operatorname{Im}\Sigma$. Within a degenerate harmonic
 subspace the projected correction is diagonalized before sorting the shifts
 by their real parts. The second call gives `normal` and `anomalous` site
-matrices evaluated at each ω + iδ in the local boson basis. Both include
+matrices evaluated at each $\omega+i\delta$ in the local boson basis. Both include
 the static corrections. Neither call computes a neutron spectrum.
 
 ### Berry curvature and thermal Hall conductivity
@@ -1199,8 +1200,9 @@ and refine the mesh before interpreting an integer.
 
 The default `velocity` method differentiates the exchange Hamiltonian using
 the full bond displacement, including the basis. With connection
-A = i u†η∇u, η = diag(1, …, 1, −1, …, −1), the curvature is
-Ωxy = −2 Im ⟨∂x u | η | ∂y u⟩. Both signs of the Bogoliubov spectrum enter
+$\mathbf A=i u^\dagger\eta\nabla u$, $\eta=\operatorname{diag}(1,\ldots,1,-1,\ldots,-1)$, the curvature is
+$\Omega_{xy}=-2\operatorname{Im}\langle\partial_x u\vert\eta\vert\partial_y u\rangle$.
+Both signs of the Bogoliubov spectrum enter
 the velocity sum. Curvature has units of squared model length.
 
 The independent `plaquette` method takes minus the phase of the product
@@ -1208,17 +1210,22 @@ of metric overlaps around a reciprocal plaquette, including basis phases
 at the zone seam. A group uses the determinant of each overlap matrix.
 The returned density is anchored at the lower grid corner of each face.
 `solver.chern_number({0,1}, {0,2}, 3)` integrates the group's flux
-divided by 2π over axes 0 then 2, at index 3 on axis 1. Interchanging
+divided by $2\pi$ over axes 0 then 2, at index 3 on axis 1. Interchanging
 the two axes reverses the sign. The default plane is {0,1} at slice 0.
 
 The intrinsic harmonic Hall response uses the
 [Matsumoto, Shindou and Murakami formula](https://journals.aps.org/prb/abstract/10.1103/PhysRevB.89.054420).
-In units with k_B = ℏ = 1, the code evaluates
+With $\tau=k_{\mathrm B}T$ and $k_{\mathrm B}=\hbar=1$, Swim evaluates
 
-    κ = −τ/(N V) Σₖₙ c₂(εₖₙ/τ) Ωₖₙ
-    c₂(x) = ∫ₓ^∞ t² exp(−t) / (1 − exp(−t))² dt
+$$
+\begin{aligned}
+\kappa &=-\frac{\tau}{N V}\sum_{\mathbf k n}
+c_2\!\left(\frac{\varepsilon_{\mathbf k n}}{\tau}\right)\Omega_{\mathbf k n},\\[1em]
+c_2(x)&=\int_x^\infty \frac{t^2\,e^{-t}}{(1-e^{-t})^2}\,\mathrm{d}t.
+\end{aligned}
+$$
 
-V is the cell area for one layer in 2D or the absolute cell volume in
+$V$ is the cell area for one layer in 2D or the absolute cell volume in
 3D. The positive-band sum uses the weight that vanishes at zero
 temperature. A constant shift of the weight integrates to zero for the
 complete positive subspace in the continuum. The spectrum includes the
@@ -1227,7 +1234,7 @@ velocity method combines equal-energy contributions in the trace.
 
 For Ewald dipoles call `solver.prepare_harmonic(direction)` with a
 nonzero Cartesian direction before using the plaquette methods. The
-velocity at Γ has no unique limit. Pass `swim::curvature_method::plaquette`
+velocity at $\Gamma$ has no unique limit. Pass `swim::curvature_method::plaquette`
 to `thermal_hall` or as the second argument to `thermal_hall_spectrum`.
 This quadrature weights each face with the mean of the four corner weights
 and requires individually isolated bands. Check grid and direction
@@ -1237,15 +1244,15 @@ dependence near a dipolar singularity.
 
 Set `settings.temperature` in C++, pass `temperature` to the browser
 constructor or Python calculation, or add `-temperature` to the native
-command. The parameter is the energy k_B T in the same units as the
+command. The parameter is the energy $k_{\mathrm B}T$ in the same units as the
 Hamiltonian. For example, `temperature = 0.1` with exchanges in meV means
-k_B T = 0.1 meV. The default is zero. Use a negative lower energy bound to
+$k_{\mathrm B}T=0.1\,\mathrm{meV}$. The default is zero. Use a negative lower energy bound to
 include energy-gain scattering.
 
 At positive temperature the default quantum calculation uses Bose
 occupations in the normal and anomalous contractions, the tadpole, the quartic
 self-energy and the spin vertices. Pair creation and annihilation have
-weight 1 + n₁ + n₂ in the retarded response, with opposite signs. Scattering
+weight $1+n_1+n_2$ in the retarded response, with opposite signs. Scattering
 between thermally occupied modes adds poles at energy differences.
 The `edges` and `dos` diagnostics still describe the kinematics of the
 two-particle sum continuum. Scattering can extend below its lower edge.
@@ -1305,10 +1312,10 @@ below use the defaults in the middle column.
 
 | Setting | Default | Other choices |
 | --- | --- | --- |
-| Length | Å | nm. Cartesian momentum, path distance and powder radius then use nm⁻¹. Fractional positions and reciprocal lattice units stay the same. |
-| Energy | meV | μeV, eV, THz or GHz. Frequencies use E = hν, so 1 THz corresponds to about 4.135668 meV. |
-| Temperature | K | **Energy** lets you enter k_B T in the selected energy unit. |
-| Field | T | mT, μT, G or kG for B. Oe and kOe specify H using the vacuum equivalent μ₀H. For example, 5 kOe corresponds to 0.5 T. |
+| Length | $\text{Å}$ | $\mathrm{nm}$. Cartesian momentum, path distance and powder radius then use $\mathrm{nm}^{-1}$. Fractional positions and reciprocal lattice units stay the same. |
+| Energy | $\mathrm{meV}$ | $\mathrm{\mu eV}$, $\mathrm{eV}$, $\mathrm{THz}$ or $\mathrm{GHz}$. Frequencies use $E=h\nu$, so $1\,\mathrm{THz}$ corresponds to about $4.135668\,\mathrm{meV}$. |
+| Temperature | $\mathrm K$ | **Energy** lets you enter $k_{\mathrm B}T$ in the selected energy unit. |
+| Field | $\mathrm T$ | $\mathrm{mT}$, $\mathrm{\mu T}$, $\mathrm G$ or $\mathrm{kG}$ for $B$. $\mathrm{Oe}$ and $\mathrm{kOe}$ specify $H$ using the vacuum equivalent $\mu_0 H$. For example, $5\,\mathrm{kOe}$ corresponds to $0.5\,\mathrm T$. |
 | Angles | Degrees | Radians for cell angles. |
 
 Changing **Length** preserves the physical lattice. To change the lattice
@@ -1378,21 +1385,21 @@ Both use the same laboratory axes, even
 when the site's local spin axes are rotated. Returning to **Global**
 copies the selected site's field to all sites.
 
-The saved project stores μB B in meV, with μB = 0.05788382 meV/T.
+The saved project stores $\mu_{\mathrm B}\mathbf B$ in meV, with $\mu_{\mathrm B}=0.05788382\,\mathrm{meV/T}$.
 The [Python export](python.md#magnetic-fields) makes this conversion
 explicit in `0.05788382 * field_tesla`. For isotropic g the Zeeman
-energy is h = g μB B. For example, **Square in a field** has g = 2.
+energy is $h=g\mu_{\mathrm B} B$. For example, **Square in a field** has $g=2$.
 Its 62.19355 T field along z gives a stored field of 3.6 meV and
-h = 7.2 meV, 90% of saturation. Use the unrounded value
+$h=7.2\,\mathrm{meV}$, 90% of saturation. Use the unrounded value
 `3.6 / 0.05788382` to reproduce the field.
 
 Newly loaded **Starting lattices** and spin-only **Spin-wave models**
-use g = 2, including K₂IrCl₆ and Lu₂V₂O₇. Yb₂Ti₂O₇ and Er₂Ti₂O₇
+use $g=2$, including K₂IrCl₆ and Lu₂V₂O₇. Yb₂Ti₂O₇ and Er₂Ti₂O₇
 use their material g tensors. Sites you add to a blank model start
 with an identity moment frame. Opening a saved project keeps its frames
 and field energies.
 
-At fixed h, replacing an identity frame by g = 2 keeps the spin
+At fixed h, replacing an identity frame by $g=2$ keeps the spin
 directions and excitation energies unchanged. Each moment contributes
 one factor of g, so the [moment intensity](#units-in-plots-and-exports)
 is four times as large. Spin correlations are unchanged.
@@ -1400,7 +1407,7 @@ is four times as large. Spin correlations are unchanged.
 ### Set single-ion anisotropy
 
 Select a site under **Model → Sites** and choose **Single-ion anisotropy
-→ Add**. Enter the symmetric matrix K in Sᵢᵀ K Sᵢ, in meV. **Spin**
+→ Add**. Enter the symmetric matrix K in $\mathbf S_i^{\mathsf T}K\mathbf S_i$, in meV. **Spin**
 shows the solver spin axes. **Local** shows the same tensor in the
 site's **Local axes**. Switching views leaves the interaction unchanged.
 
@@ -1416,9 +1423,9 @@ open **Examples → Starting lattices → Chain ferromagnet**.
 
 1. Under **Exchanges**, remove J1 to leave independent ions.
 2. In **Sites**, set S to `3/2`. Keep the spin along +z and the
-   preset g = 2. Set the z component of **Field** to `0.8 / 0.05788382` T
-   (about 13.82079 T) for h = 1.6 meV. Add the anisotropy in **Spin**
-   axes and set only Kzz to −0.18 meV.
+   preset $g=2$. Set the z component of **Field** to `0.8 / 0.05788382` T
+   (about 13.82079 T) for $h=1.6\,\mathrm{meV}$. Add the anisotropy in **Spin**
+   axes and set only $K_{zz}$ to −0.18 meV.
 3. Run the inelastic path at zero temperature with pinning off.
    **Linear** gives a flat band at 2.14 meV. **Nonlinear** with
    **Self-consistency → Off** shifts the peak to 1.96 meV.
@@ -1445,9 +1452,9 @@ directly, without an energy range, bin count or linewidth.
 For **First moment**, choose **Form** before running.
 
 - **Ordered** (default) keeps the order of the two operators. It gives
-  M₁(Q) = ∫ dE E S(Q, E) over both signs of energy before broadening.
-- **Symmetrized** gives F(Q), the average of M₁(Q) and the transpose
-  of M₁(−Q). For quantum spins this equals half the expectation of the
+  $M_1(\mathbf Q)=\int E\,S(\mathbf Q,E)\,\mathrm dE$ over both signs of energy before broadening.
+- **Symmetrized** gives $F(\mathbf Q)$, the average of $M_1(\mathbf Q)$ and the transpose
+  of $M_1(-\mathbf Q)$. For quantum spins this equals half the expectation of the
   [double commutator](first_moment.md).
   To see the difference, compare **Im xy** in the
   [square ferromagnet](python.md#match-a-static-website-result).
@@ -1470,7 +1477,7 @@ frames. If the axes differ between sites, a sum of spin components
 has no common laboratory direction.
 
 The default **Component**, **Transverse to Q**, sums the two components
-perpendicular to the physical scattering vector. At Q = 0 the website
+perpendicular to the physical scattering vector. At $\mathbf Q=0$ the website
 uses laboratory +x, so this gives yy + zz. For the susceptibility along
 an applied z field, choose **zz**. **Trace** sums all three diagonals.
 The off-diagonal choices give the real or imaginary part of one entry.
@@ -1515,14 +1522,14 @@ to this point. Linear and self-consistent quartic runs skip this stage,
 as do runs with a cached correction.
 
 The Bragg intensity contains a product of ordered moments. A correction
-of order 1/S in one factor multiplies the leading spin S in the other,
+of order $1/S$ in one factor multiplies the leading spin S in the other,
 giving a contribution of order one. Swim includes corrections to both
 the [length and direction of the moment](equal_time.md#bragg-tensor-and-the-spin-direction).
 
 Swim computes this correction once for the origin. On a 4³ grid,
 **Bragg sum · 32 / 64** means that 32 of the 64 internal momenta
 have been processed. Each requires a sum over all 64 points. For N
-grid points the work scales as O(N²), even for a single requested Q.
+grid points the work scales as $O(N^2)$, even for a single requested Q.
 
 **Calculation → Solver settings → Workers** limits how many workers
 share the sum. With one worker or several, Swim adds the results in
@@ -1583,18 +1590,18 @@ In any project you can choose from the
 [80 Python entries](python.md#form-factors-and-kinematics) and the
 four-Gaussian Ir⁴⁺ fit from [notebook 07](../notebooks/07_k2ircl6.ipynb).
 
-Swim uses the full requested |Q| in Å⁻¹, including the reciprocal
+Swim uses the full requested $\lvert\mathbf Q\rvert$ in $\text{Å}^{-1}$, including the reciprocal
 lattice translation. Each sample gets one factor of
-|F(Q)|² for every projection and channel, including any Bragg weight.
+$\lvert F(Q)\rvert^2$ for every projection and channel, including any Bragg weight.
 With **Grid cells**, the requested Q sets the factor even when two
 pixels share a solver point. Band energies and ordered moments stay
 the same.
 
 Try the [K₂IrCl₆ equal-time calculation](#compare-notebook-07) in the
 Z domain. The path starts at (001). The distance along the path is
-zero there, but |Q| is 0.650231 Å⁻¹. The connected intensity is
-**6.265958 μB²** per magnetic cell with the preset Ir⁴⁺ factor and
-**6.911683 μB²** with the box cleared.
+zero there, but $\lvert\mathbf Q\rvert$ is 0.650231 $\text{Å}^{-1}$. The connected intensity is
+**6.265958 $\mu_{\mathrm B}^2$** per magnetic cell with the preset Ir⁴⁺ factor and
+**6.911683 $\mu_{\mathrm B}^2$** with the box cleared.
 The [Python example](symmetry.md#iridium-form-factor) compares
 (001) and (003) in two different zones.
 
@@ -1620,7 +1627,7 @@ For example, set **Min (incl.)** to 0.1 meV, **Max (excl.)** to 0.4 meV and **Po
 to 30. Swim sums the densities sampled at 0.10, 0.11, …, 0.39 meV
 and multiplies by 0.01 meV. The interval includes the lower edge and
 excludes the upper edge.
-The integral uses the sampled spectrum and the chosen broadening δ.
+The integral uses the sampled spectrum and the chosen broadening $\delta$.
 Increase **Points** at fixed limits to check convergence.
 
 A cropped spectrum keeps its original samples. A bin that straddles a
@@ -1655,13 +1662,13 @@ and is available in **Symmetry** mode.
 | --- | --- | --- |
 | **Primitive** or **Supercell** | h, k, l in the reciprocal basis of the current cell | `"primitive"` |
 | **Conventional** | H, K, L in the parent group's conventional basis | `"hkl"` for a model built from that crystal |
-| **Cartesian** | Laboratory Q in Å⁻¹ or nm⁻¹ | `"inverse_angstrom"` after converting to Å⁻¹ |
+| **Cartesian** | Laboratory Q in $\text{Å}^{-1}$ or $\mathrm{nm}^{-1}$ | `"inverse_angstrom"` after converting to $\text{Å}^{-1}$ |
 
 For example, open [K₂IrCl₆](#compare-notebook-07) and find the (010)
 waypoint. Switch from **Conventional** to **Supercell**. The numbers
 change from `[0 1 0]` to `[0 -1 -1/2]`. In **Cartesian** the same point
-is `[0 0.650231… 0]` Å⁻¹ for the cubic lattice constant of 9.663 Å.
-Choose **Units → Length → nm** to read `[0 6.50231… 0]` nm⁻¹.
+is `[0 0.650231… 0]` $\text{Å}^{-1}$ for the cubic lattice constant of 9.663 Å.
+Choose **Units → Length → nm** to read `[0 6.50231… 0]` $\mathrm{nm}^{-1}$.
 
 Swim stores wavevectors in the current cell's reciprocal basis.
 Switching coordinates preserves the physical momenta, grid and exact
@@ -1689,7 +1696,7 @@ Z domain and the 12³ grid. The first segment runs from (001) to (000)
 and contains 13 samples. The second starts at (010) and contains 25.
 
 Swim skips the jump from (000) to (010) when adding up the distance.
-Both endpoints appear at 0.650231 Å⁻¹ with their own intensities.
+Both endpoints appear at 0.650231 $\text{Å}^{-1}$ with their own intensities.
 The saved plan records `"path_breaks": [2]` because (010) is waypoint
 index 2, counting from zero. For paths with breaks, the CSV adds a
 `segment` column after `distance_A^-1`. Segment numbers start at 1 in
@@ -1698,17 +1705,17 @@ Here (000) ends segment 1 and (010) starts segment 2.
 
 ### Momentum planes on the website
 
-A new plane starts in Cartesian XY through Q = 0. Both axes run from
-−2π/ℓ to +2π/ℓ in Å⁻¹, where ℓ is the length of one model unit in Å.
+A new plane starts in Cartesian XY through $\mathbf Q=0$. Both axes run from
+$-2\pi/\ell$ to $+2\pi/\ell$ in $\text{Å}^{-1}$, where $\ell$ is the length of one model unit in Å.
 Saved inputs, examples with their own planes and cuts through a slab
 keep their chosen geometry.
 
 The **Plane coordinates** panel offers the same choices as
 [waypoints](#ordering-vectors-and-waypoints). **Primitive** or
 **Supercell** uses the current cell. **Conventional** uses the parent
-space or layer group's HKL. **Cartesian** uses laboratory Q in Å⁻¹ or nm⁻¹.
+space or layer group's HKL. **Cartesian** uses laboratory Q in $\text{Å}^{-1}$ or $\mathrm{nm}^{-1}$.
 Changing the basis converts the origin O and both directions u and v.
-The sampled momenta **Q = O + H u + K v** stay the same. H and K
+The sampled momenta **$\mathbf Q=\mathbf O+H\mathbf u+K\mathbf v$** stay the same. H and K
 measure steps along u and v, which can point in any two independent
 directions.
 
@@ -1732,7 +1739,7 @@ axes and keep the origin. Try the cubic (H, K, 1) plane in
 2. Select **Conventional** and click **HK**. Set O to `[0 0 1]`.
 3. Keep **Linked**, set the range from −1 to 1 and **Pixels per axis**
    to 13. All 169 points fall on the preset 12³ grid. Run the calculation.
-   The centre (001) gives **6.265958 μB²** per magnetic cell with the
+   The centre (001) gives **6.265958 $\mu_{\mathrm B}^2$** per magnetic cell with the
    [Ir⁴⁺ form factor](symmetry.md#iridium-form-factor).
 
 The [solver counts](#symmetry-reuse-on-the-website) can be much smaller
@@ -1741,14 +1748,14 @@ than the 169 pixels in this plane.
 For a cut along the face diagonal, keep O and set u to `[1 1 0]` and
 v to `[0 0 1]`. Choose **Separate**, keep H from −1 to 1 and set K
 from −0.5 to 0.5. The plane is now **(H, H, 1+K)**. All 13 × 13
-samples still fall on the grid. At H = 1 and K = −0.5, the momentum
+samples still fall on the grid. At $H=1$ and $K=-0.5$, the momentum
 is (1, 1, 0.5).
 
 In the HKL basis used at setup, each axis label gives Q with the other
 scan variable set to zero. Here the horizontal label is `[H, H, 1]` and
 the vertical label is `[0, 0, 1+K]` in reciprocal lattice units. The
 plot accounts for the reciprocal lengths of u and v. In this cubic
-example the horizontal span is 2√2 times the vertical span.
+example the horizontal span is $2\sqrt{2}$ times the vertical span.
 
 **Results** opens in **Conventional** if you chose it at setup and
 in **Cartesian** otherwise. Switch views above the map without
@@ -1819,7 +1826,7 @@ thinner lines when you show both sets of bands together.
 
 **Continuum** shades the region between the lowest and highest energies
 for creating two magnons at each Q. Swim takes the extrema of
-εᵢ(q) + εⱼ(Q − q) over all band pairs and internal grid momenta.
+$\varepsilon_i(\mathbf q)+\varepsilon_j(\mathbf Q-\mathbf q)$ over all band pairs and internal grid momenta.
 This outer envelope can contain gaps and regions of zero intensity.
 At finite temperature, scattering can also occur outside it. When
 available, **Onsets** adds short dashes at the lower thresholds for
@@ -1844,7 +1851,7 @@ The figure uses the selected contribution, colour scale and energy
 range. **Spectrum data** keeps all sampled energies even if you crop
 the plot.
 
-- **PDF** (default) embeds Inter and keeps axes, curves and bands as
+- **PDF** (default) uses STIX lettering and keeps axes, curves and bands as
   vectors. The intensity map is an RGB raster image. If a custom label
   contains characters outside the embedded font, Swim saves that label
   as an image.
@@ -1869,9 +1876,9 @@ the defaults, including PDF and single-column width.
 
 For an inelastic path or powder spectrum, choose the spectrum, the
 current cut or both. The triangle appears only above a spectrum paired
-with its energy cut. For powder it marks the selected radius |Q|.
+with its energy cut. For powder it marks the selected radius $\lvert\mathbf Q\rvert$.
 Cut captions use **r.l.u.** for reciprocal lattice coordinates and
-**Å⁻¹** or **nm⁻¹** for Cartesian coordinates and powder radii.
+**$\text{Å}^{-1}$** or **$\mathrm{nm}^{-1}$** for Cartesian coordinates and powder radii.
 
 To export a powder integral as the cut, select **Window integral**
 below the map and set the energy range before opening the dialog.
@@ -1903,7 +1910,7 @@ Open **Lattice → Supercell** to preview the cell and initial spins.
 - **Ordering vector** takes k in the [selected coordinates](#ordering-vectors-and-waypoints).
   With one vector of period two the editor reverses the entire translated spin.
   For longer periods it converts the laboratory axis (initially +y)
-  to solver spin coordinates and rotates each copy by 2π k·T.
+  to solver spin coordinates and rotates each copy by $2\pi\mathbf k\cdot\mathbf T$.
   These directions are starting values for editing or minimization.
 - Use **+** to enter several vectors. They determine the smallest common
   cell. For example, (½, 0) and (0, ⅓) give six copies. The editor copies
@@ -1925,7 +1932,7 @@ stays the same. Review the domain populations if the orbit changes.
 
 For a triangular antiferromagnet, open **Examples → Spin-wave models →
 Triangular Heisenberg**. Its three spins form a 120° pattern with
-S = 5/2 and J = +1 meV. **Examples → Starting lattices → Triangular
+$S=5/2$ and $J=+1\,\mathrm{meV}$. **Examples → Starting lattices → Triangular
 ferromagnet** has one spin per cell. Changing the exchange alone
 leaves every translated spin parallel.
 
@@ -1982,7 +1989,7 @@ Use **Model → Magnetic order → Find minimum** after changing an exchange,
 applying a field or opening a boundary. Swim tries five starts in the
 current cell. It begins with the displayed order, perturbs that order for
 the second trial and uses three random starts with seed 19. Each trial
-allows 10,000 steps with a scaled torque tolerance of 10⁻¹⁴.
+allows 10,000 steps with a scaled torque tolerance of $10^{-14}$.
 
 The browser runs the same [minimizer](python.md#minimization) as Python
 in a separate worker. It omits Ewald dipoles. At a stationary point the
@@ -2021,9 +2028,9 @@ Populations start equal. For example, weights of 2, 1 and 1 give 50%,
 nonnegative with at least one positive entry. **Equal** resets them.
 If an edit changes the orbit, use **Refresh** and check the populations.
 
-For each rotation R, Swim evaluates the reference domain at RᵀQ.
+For each rotation $R$, Swim evaluates the reference domain at $R^{\mathsf T}\mathbf Q$.
 The full momentum sets the basis phases and neutron projection, even
-when the solver reuses a point from another zone. At Q = 0 the approach
+when the solver reuses a point from another zone. At $\mathbf Q=0$ the approach
 is along laboratory x. An exact path contains only momenta on every
 active domain's grid. Each waypoint must lie on all those grids.
 For planes and powder, Swim rotates each sample before grid lookup.
@@ -2102,9 +2109,9 @@ support quartic iteration at zero and positive temperature.
 | --- | --- | --- |
 | Solver | Anderson | `quartic_solver` |
 | Max iterations | 1000 | `quartic_max_iter` |
-| Initial shift μ | 0 meV | `initial_shift` |
+| Initial shift $\mu$ | 0 meV | `initial_shift` |
 | Mixing | 0.5 | `mixing` |
-| Tolerance | 10⁻⁸ meV | `quartic_tol` |
+| Tolerance | $10^{-8}$ meV | `quartic_tol` |
 
 Swim keeps explicit solver choices. A plan with no method or with
 `"auto"` uses **Anderson**. For a completed run in **History** with no
@@ -2117,12 +2124,12 @@ The shift initializes the iteration and drops out of the converged
 equations. K₂IrCl₆ starts with **Quartic** enabled and a 0.1 meV initial shift.
 
 The website checks each active bond for three-boson terms in both
-directions. For spins nᵢ and nⱼ it requires Jᵢⱼ nⱼ parallel to nᵢ and
-Jᵢⱼᵀ nᵢ parallel to nⱼ, allowing a zero vector. For
-[single-ion anisotropy](#set-single-ion-anisotropy), Kᵢ nᵢ must also
-be parallel to nᵢ or zero. A stationary order can still fail this check
+directions. For spins $\mathbf n_i$ and $\mathbf n_j$ it requires $J_{ij}\mathbf n_j$ parallel to $\mathbf n_i$ and
+$J_{ij}^{\mathsf T}\mathbf n_i$ parallel to $\mathbf n_j$, allowing a zero vector. For
+[single-ion anisotropy](#set-single-ion-anisotropy), $K_i\mathbf n_i$ must also
+be parallel to $\mathbf n_i$ or zero. A stationary order can still fail this check
 because torques from different interactions can cancel.
-Open **Calculation → Solver settings → Self-consistency (H₃ ≠ 0)** to find the first
+Open **Calculation → Solver settings → Self-consistency ($H_3$ ≠ 0)** to find the first
 conflicting site or bond. If an edit invalidates an active quartic
 calculation, the switch shows the conflict. Choose **Off** to resume ordinary nonlinear
 calculations. The [Python and C++
@@ -2147,7 +2154,7 @@ On an inelastic momentum path, select either or both
 
 - **Dressed bands** (dashed) show the converged energies.
 - **Linear spin-wave bands** (solid) show the original harmonic
-  energies at the same order and pinning, excluding the initial shift μ.
+  energies at the same order and pinning, excluding the initial shift $\mu$.
   The lines break where the harmonic state is unstable.
 
 ### Reuse a quartic solution
@@ -2192,9 +2199,9 @@ To build the same magnetic order by hand, start with **New**.
 2. Under **Sites**, add the 4a orbit. Choose Ir⁴⁺ under **Magnetic ion**,
    set S to `1/2` and the spin direction to `[0 0 1]`.
    Under **g tensor**, set gₓₓ to 2. Cubic symmetry fixes
-   the other diagonal entries. The manually added site starts with g = 1.
+   the other diagonal entries. The manually added site starts with $g=1$.
 3. Under **Exchanges**, use the [nearest-neighbour orbit](symmetry.md#type-iii-order-on-the-fcc-lattice)
-   with J = 0.79, Γxx = 0.10 and Γyz = 0 meV on the reference bond
+   with $J=0.79$, $\Gamma_{xx}=0.10$ and $\Gamma_{yz}=0\,\mathrm{meV}$ on the reference bond
    parallel to the first primitive translation.
 4. Under **Lattice → Supercell → Ordering vector**, choose **Conventional**
    and enter `[1 0 1/2]`. Switch to **Primitive** to check that the same
@@ -2214,16 +2221,16 @@ takes 15. All three give the same gap to the precision shown.
 Check **Linear spin-wave bands** to see the gapless branch at the same
 point. For a separate harmonic calculation, open **Calculation →
 Measurement → Iteration settings** and choose **Use linear settings**.
-This applies 10⁻⁹ meV pinning.
+This applies $10^{-9}$ meV pinning.
 Select **Quartic** to return to the example settings.
 
 For an equal-time check in the initial Z domain, set **Observable** to
 **Equal-time structure factor**. Keep **Moments**, **Transverse to Q**
 and Bragg peaks excluded. The first of 43 points is (001), with a
-connected weight of **6.265958 μB²** per magnetic cell. Turn off
-**Magnetic form factor** to get **6.911683 μB²**. With the factor
+connected weight of **6.265958 $\mu_{\mathrm B}^2$** per magnetic cell. Turn off
+**Magnetic form factor** to get **6.911683 $\mu_{\mathrm B}^2$**. With the factor
 still off, select **Spins** for **1.727921** in spin units. The factor
-of four comes from g = 2.
+of four comes from $g=2$.
 
 Return to **Inelastic spectrum**. Under **Calculation → Measurement →
 Domains**, select **Domain average** and run again. The 48 spatial
@@ -2244,12 +2251,12 @@ count each junction once.
 
 The intensities are averaged with the chosen populations. The energies
 remain distinct. For a comparison with the notebook, start with the band
-energies. The website uses g = 2 and 0.07 meV Lorentzian broadening.
+energies. The website uses $g=2$ and 0.07 meV Lorentzian broadening.
 The preset uses the notebook's [Ir⁴⁺ form factor](#magnetic-form-factor).
 If you turned it off for the check above, turn it back on for this comparison.
 The notebook uses unit moment frames and reports weight per Ir.
 It uses a 0.005 meV Lorentzian width and a Gaussian resolution with
-σ = 0.07 meV and averages over finite momentum windows.
+$\sigma=0.07\,\mathrm{meV}$ and averages over finite momentum windows.
 
 ### Edit a model and restore symmetry
 
@@ -2300,29 +2307,29 @@ Count the sites in the model after any supercell expansion. To quote
 weight per spin, divide the result by that count. A domain average
 already includes the normalized populations.
 
-With moment maps in μB and energy in meV, use these units.
+With moment maps in $\mu_{\mathrm B}$ and energy in meV, use these units.
 
 | Result | Units per magnetic cell |
 | --- | --- |
-| Inelastic path or powder spectrum | μB²/meV |
-| Inelastic plane, integrated powder curve or window integral | μB² |
-| Equal-time curve or plane | μB² |
-| Static susceptibility curve or plane | μB²/meV |
-| First moment curve or plane, either form | meV μB² |
+| Inelastic path or powder spectrum | $\mu_{\mathrm B}^2/\mathrm{meV}$ |
+| Inelastic plane, integrated powder curve or window integral | $\mu_{\mathrm B}^2$ |
+| Equal-time curve or plane | $\mu_{\mathrm B}^2$ |
+| Static susceptibility curve or plane | $\mu_{\mathrm B}^2/\mathrm{meV}$ |
+| First moment curve or plane, either form | $\mathrm{meV}\,\mu_{\mathrm B}^2$ |
 
 Changing [project units](#project-units) rescales plots and CSV values.
-For example, a peak at 0.5 meV with height 2 μB²/meV appears at
-500 μeV with height 0.002 μB²/μeV. Its integrated weight stays the same.
-Switching from meV to μeV divides susceptibility by 1,000 and
+For example, a peak at 0.5 meV with height 2 $\mu_{\mathrm B}^2/\mathrm{meV}$ appears at
+500 $\mathrm{\mu eV}$ with height 0.002 $\mu_{\mathrm B}^2/\mathrm{\mu eV}$. Its integrated weight stays the same.
+Switching from meV to $\mathrm{\mu eV}$ divides susceptibility by 1,000 and
 multiplies the first moment by 1,000.
 
 Read the column names before comparing CSV files. With **nm** and
-**μeV**, a spectrum along a path has `distance_nm^-1` and `energy_ueV`.
+**$\mathrm{\mu eV}$**, a spectrum along a path has `distance_nm^-1` and `energy_ueV`.
 At positive temperature the CSV gives `kBT_ueV` even when the temperature
 control uses kelvin. The [Python export](python.md#python-scripts-from-the-website)
-always uses Å⁻¹ and meV for these quantities.
+always uses $\text{Å}^{-1}$ and meV for these quantities.
 
-For bare spins, replace μB² by spin². The optional
+For bare spins, replace $\mu_{\mathrm B}^2$ by $\mathrm{spin}^2$. The optional
 [magnetic form factor](#magnetic-form-factor) is dimensionless.
 Plots and exports already include it when selected. Swim omits the
 absolute cross-section prefactor.
@@ -2385,9 +2392,9 @@ static or both inelastic. For inelastic powder runs, compare two
 spectra or two integrated curves. When comparing different static
 observables, check the [units](#units-in-plots-and-exports) on each plot.
 
-For the [first moment](#choose-an-observable), **M₁** labels the
+For the [first moment](#choose-an-observable), **$M_1$** labels the
 ordered result and **F** the symmetrized result. If the two forms
-share a vertical axis or colour bar, its label reads **M₁, F**.
+share a vertical axis or colour bar, its label reads **$M_1$, F**.
 The panel headings identify each run as **Ordered** or **Symmetrized**.
 
 For an inelastic example, compare the linear and quartic paths in
