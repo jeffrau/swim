@@ -1462,7 +1462,8 @@ For a nonlinear run, use **Results → Contribution** to inspect **TT**,
 chosen before the run. For equal time, **Bragg peaks → Exclude** is the
 default. **Total** then gives the connected sum TT + LL + TL.
 Choose **Include** before running to add the ordered moment product
-to **Total** and see **Connected** and **Bragg** separately.
+to **Total** and see **Connected** and **Bragg** separately. Some
+nonlinear runs then start with a [Bragg sum](#bragg-sum-progress).
 
 Paths use exact grid points. For a plane, **Match grid** puts every
 sample on the grid when possible. **Grid cells** uses the nearest
@@ -1484,6 +1485,80 @@ moment, the total column names the operators, component and form.
 For example, `first_moment_moment_perpendicular_ordered_meV` uses
 **Moments**, **Transverse to Q** and **Ordered**.
 See [matching a static result in Python](python.md#match-a-static-website-result).
+
+### Bragg sum progress
+
+For **Equal-time structure factor** with **Bragg peaks → Include**,
+the progress bar can start with **Bragg sum · x / y**. This happens
+when a nonlinear calculation with cubic interactions needs the origin
+of the magnetic grid. A nonzero magnetic reciprocal vector also maps
+to this point. Linear and self-consistent quartic runs skip this stage,
+as do runs with a cached correction.
+
+The Bragg intensity contains a product of ordered moments. A correction
+of order 1/S in one factor multiplies the leading spin S in the other,
+giving a contribution of order one. Swim includes corrections to both
+the [length and direction of the moment](equal_time.md#bragg-tensor-and-the-spin-direction).
+
+Swim computes this correction once for the origin. On a 4³ grid,
+**Bragg sum · 32 / 64** means that 32 of the 64 internal momenta
+have been processed. Each requires a sum over all 64 points. For N
+grid points the work scales as O(N²), even for a single requested Q.
+
+**Calculation → Solver settings → Workers** limits how many workers
+share the sum. With one worker or several, Swim adds the results in
+the original momentum order. The same progress bar then tracks the
+solver points. You can use **Stop** during the sum.
+
+For connected fluctuations alone, leave **Bragg peaks → Exclude**
+selected. This skips the sum and keeps the
+[connected weight at zero energy](python.md#elastic-scattering-and-static-observables).
+
+### Reuse the Bragg sum
+
+For a quick check, open **Yb₂Ti₂O₇**, keep its nonlinear path and set
+the grid length L to 4. Choose **Equal-time structure factor** and
+**Bragg peaks → Include**. Run once, then enable the
+[Yb³⁺ form factor](#magnetic-form-factor) and run again. Look for
+**Bragg sum reused** under **Results → Run details**. Swim recalculates
+the connected response and applies the new weight to both contributions.
+
+Each page keeps only the most recent completed Bragg sum in memory.
+Reloading the page clears it.
+
+- You can switch between paths, planes and powder scans or change the
+  projection, domain average, worker count or symmetry reuse setting.
+- The model, including moment frames, fields and spin directions, must
+  match. So must S, temperature, pinning and the grid length along
+  each axis.
+
+### Magnetic form factor
+
+Under **Calculation → Measurement**, check **Magnetic form factor**
+and choose an ion beside it. The box starts unchecked. This option
+applies to **Inelastic spectrum** and **Equal-time structure factor**
+on paths, planes and powder scans. **Static susceptibility** and
+**First moment** ignore it.
+
+The titanate examples suggest Yb³⁺ or Er³⁺, Lu₂V₂O₇ suggests V⁴⁺
+and K₂IrCl₆ suggests Ir⁴⁺. In any project you can choose from the
+[80 Python entries](python.md#form-factors-and-kinematics) and the
+four-Gaussian Ir⁴⁺ fit from [notebook 07](../notebooks/07_k2ircl6.ipynb).
+One ion applies to all sites.
+
+Swim evaluates the amplitude at the requested |Q| in Å⁻¹ before
+folding Q into the solver grid. Each sample gets one factor of
+|F(Q)|² for every projection and channel, including any Bragg weight.
+With **Grid cells**, the requested Q sets the factor even when two
+pixels share a solver point. Band energies and ordered moments stay
+the same.
+
+Try the [K₂IrCl₆ equal-time calculation](#compare-notebook-07) in the
+Z domain. The path starts at (001). The distance along the path is
+zero there, but |Q| is 0.650231 Å⁻¹. Selecting Ir⁴⁺ changes the
+connected intensity from **6.911683** to **6.265958 μB²** per magnetic
+cell. The [Python example](symmetry.md#iridium-form-factor) compares
+(001) and (003) in two different zones.
 
 ### Integrate a plane or powder scan
 
@@ -2069,9 +2144,10 @@ Measurement → Iteration settings** and choose **Use linear settings**.
 This applies 10⁻⁹ meV pinning.
 Select **Quartic** to return to the example settings.
 
-For an equal-time check in the initial Z domain, change only
-**Observable** to **Equal-time structure factor**. With **Moments**,
-**Transverse to Q** and Bragg peaks excluded, the first of 43 points
+For an equal-time check in the initial Z domain, keep **Magnetic form
+factor** off and set **Observable** to **Equal-time structure factor**.
+With **Moments**, **Transverse to Q** and Bragg peaks excluded,
+the first of 43 points
 is (001) with a connected weight of **6.911683 μB²** per magnetic cell.
 Select **Spins** instead for **1.727921** in spin units. The factor
 of four comes from g = 2.
@@ -2096,10 +2172,11 @@ count each junction once.
 The intensities are averaged with the chosen populations. The energies
 remain distinct. For a comparison with the notebook, start with the band
 energies. The website uses g = 2 and 0.07 meV Lorentzian broadening.
+To use the notebook's Ir⁴⁺ fit, enable
+[Magnetic form factor](#magnetic-form-factor) and choose Ir⁴⁺.
 The notebook uses unit moment frames and reports weight per Ir.
 It uses a 0.005 meV Lorentzian width and a Gaussian resolution with
-σ = 0.07 meV, averages over finite momentum windows and includes
-the Ir⁴⁺ form factor.
+σ = 0.07 meV and averages over finite momentum windows.
 
 ### Edit a model and restore symmetry
 
@@ -2172,8 +2249,10 @@ At positive temperature the CSV gives `kBT_ueV` even when the temperature
 control uses kelvin. The [Python export](python.md#python-scripts-from-the-website)
 always uses Å⁻¹ and meV for these quantities.
 
-For bare spins, replace μB² by spin². The website omits the ionic
-form factor and the absolute cross-section prefactor.
+For bare spins, replace μB² by spin². The optional
+[magnetic form factor](#magnetic-form-factor) is dimensionless.
+Plots and exports already include it when selected. Swim omits the
+absolute cross-section prefactor.
 For the [Thompson example](normalization.md#example-with-four-yb-ions),
 divide by four to compare per Yb or by two to compare per formula unit.
 

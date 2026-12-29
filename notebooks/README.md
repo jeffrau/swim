@@ -88,9 +88,11 @@ The Z domain on 12³ has a gap of 0.655303 meV at cubic
 **Calculation → Measurement → Domains → Domain average**
 and run again. The X and Y domains each have a lowest energy of
 0.906160 meV there. The three grids share 31 points along the website
-path. The [Fig. 3](https://jeffrau.ca/assets/papers/k2ircl6-2024.pdf#page=4)
-comparison in the notebook also includes momentum windows, Gaussian
-resolution and the Ir⁴⁺ form factor.
+path. Enable [Magnetic form factor](../docs/solver.md#magnetic-form-factor)
+and choose Ir⁴⁺ to use the same fit as the notebook. The
+[Fig. 3](https://jeffrau.ca/assets/papers/k2ircl6-2024.pdf#page=4)
+comparison in the notebook also includes momentum windows and Gaussian
+resolution.
 
 **Classical compass ferromagnet** follows [Khatua, Gingras and Rau (2023)](https://doi.org/10.1103/PhysRevLett.130.266702).
 Notebook 08 compares the curvature of the harmonic free energy with

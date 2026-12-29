@@ -453,6 +453,29 @@ int solver::prepare_correlation(grid indices, bool covariance) {
   return k;
 }
 
+#ifdef SWIM_STUDIO
+int solver::bragg_size() {
+  if (data->linear || data->quartic()) return 0;
+  thread_scope scope(data->sw.num_threads);
+  prepare_correlation({0,0,0}, true);
+  return bubbles::bragg_size(*data->batch);
+}
+
+matd solver::bragg_block(int first, int count) {
+  if (data->linear || data->quartic()) throw std::logic_error("No pending cubic Bragg sum.");
+  thread_scope scope(data->sw.num_threads);
+  prepare_correlation({0,0,0}, true);
+  return bubbles::bragg_block(*data->batch, first, count);
+}
+
+void solver::finish_bragg(const Eigen::Ref<const matd> &columns) {
+  if (data->linear || data->quartic()) throw std::logic_error("No pending cubic Bragg sum.");
+  thread_scope scope(data->sw.num_threads);
+  prepare_correlation({0,0,0}, true);
+  bubbles::finish_bragg(*data->batch, columns);
+}
+#endif
+
 static_data solver::static_structure_factor(grid indices, bool include_bragg,
                                              bool sites, bool moments) {
   thread_scope scope(data->sw.num_threads);

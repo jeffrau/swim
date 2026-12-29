@@ -1,4 +1,5 @@
 #include "bubbles.hpp"
+#include <limits>
 #include <swim/solver.hpp>
 
 // The basis is (e_minus, e_plus, z), with all sites of each component
@@ -87,11 +88,62 @@ vec torque(spin_waves &sw, int k, const mat &c) {
   return rhs;
 }
 
+bool cubic_response(const Batch &b, bool linear) {
+  return !linear && !b.dressed && !b.vacuum() &&
+         std::any_of(b.sw.tJ_PZ.begin(), b.sw.tJ_PZ.end(),
+                     [](const mat &j) { return (j.array() != complex{}).any(); });
+}
+
+// Each column belongs to exactly one outer momentum. Keep the original
+// inner sum intact. The first n reals are density, followed by 2*n complex
+// torques, interleaved real/imaginary, in the solver's circular basis.
+matd bragg_columns(const Batch &b, bool cubic, int first, int count, const contraction *zero) {
+  auto &sw = b.sw;
+  const int n = sw.ns;
+  if (first < 0 || count <= 0 || first > sw.nk - count)
+    throw std::out_of_range("Invalid Bragg momentum block.");
+  const Eigen::Index width = cubic ? 5 : 1;
+  if (n > std::numeric_limits<Eigen::Index>::max() / width / count ||
+      size_t(n) > std::numeric_limits<size_t>::max() / sizeof(double) / width / count)
+    throw std::length_error("Bragg table exceeds the addressable size.");
+  matd columns(width*n, count);
+  // The non-cubic path is only used as a single full-grid call. Keep
+  // the finite-support or FFT quartic contraction outside the k loop.
+  vector<mat> normal, anomalous;
+  if (!cubic)
+    bubbles::quartic_grid(sw).residual(b, normal, anomalous);
+#pragma omp parallel for num_threads(sw.num_threads) if (sw.num_threads > 1)
+  for (int j = 0; j < count; ++j) {
+    const int k = first + j;
+    if (!cubic) {
+      const mat dg =
+          bubbles::connected_correction(b, k, false, normal[k], anomalous[k], normal[sw.ineg(k)]);
+      columns.col(j) = dg.diagonal().head(n).real();
+      continue;
+    }
+    const int mk = sw.ineg(k);
+    const auto part =
+        k == 0 && zero ? *zero
+                       : correction(b, k, true, harmonic(b, k), b.correction(k, b.one, false),
+                                    b.correction(k, b.one, true), b.correction(mk, b.one, false));
+    columns.col(j).head(n) = part.dn;
+    mat sub(3 * n, 3 * n);
+    sub << part.tt, part.tl, part.tl.adjoint(), part.ll;
+    const vec source = torque(sw, k, sub);
+    for (int i = 0; i < 2*n; ++i) {
+      columns(n+2*i, j) = source[i].real();
+      columns(n+2*i+1, j) = source[i].imag();
+    }
+  }
+  return columns;
+}
+
 // Expand <S> = S z + u + v. The Bragg dyad through S^0 needs both the
 // longitudinal and transverse components of v (order 1/S). Determine the
 // latter from <S x (J S - h)> = 0 instead of assuming an unrenormalized
 // direction. The only unknown multiplies the classical uniform Hessian.
-mat bragg_tensor(const Batch &b, bool linear, bool cubic, const contraction &zero) {
+mat bragg_tensor(const Batch &b, bool linear, bool cubic,
+                 const Eigen::Ref<const matd> &columns) {
   auto &sw = b.sw;
   const int n = sw.ns;
   vec classical = vec::Zero(3 * n), u = classical, v = classical;
@@ -107,33 +159,8 @@ mat bragg_tensor(const Batch &b, bool linear, bool cubic, const contraction &zer
   const mat uu = u * u.adjoint();
   result += uu;
   if (!b.dressed) {
-    // For absent H3 the longitudinal correction still needs the entire
-    // grid, but the quartic contraction can use its finite Fourier support.
-    vector<mat> normal, anomalous;
-    if (!cubic)
-      bubbles::quartic_grid(sw).residual(b, normal, anomalous);
-    matd density(n, sw.nk);
-    mat source(2 * n, cubic ? sw.nk : 0);
-#pragma omp parallel for num_threads(sw.num_threads) if (sw.num_threads > 1)
-    for (int k = 0; k < sw.nk; ++k) {
-      if (!cubic) {
-        const mat dg =
-            bubbles::connected_correction(b, k, false, normal[k], anomalous[k], normal[sw.ineg(k)]);
-        density.col(k) = dg.diagonal().head(n).real();
-        continue;
-      }
-      const int mk = sw.ineg(k);
-      const auto part =
-          k == 0 ? zero
-                 : correction(b, k, true, harmonic(b, k), b.correction(k, b.one, false),
-                              b.correction(k, b.one, true), b.correction(mk, b.one, false));
-      density.col(k) = part.dn;
-      mat sub(3 * n, 3 * n);
-      sub << part.tt, part.tl, part.tl.adjoint(), part.ll;
-      source.col(k) = torque(sw, k, sub);
-    }
     for (int a = 0; a < n; ++a)
-      v[2 * n + a] = -density.row(a).mean() - std::norm(b.one[a]);
+      v[2 * n + a] = -columns.row(a).mean() - std::norm(b.one[a]);
     if (cubic) {
       // Sum before the uniform solve. A small residual source may be
       // amplified substantially by a soft uniform mode.
@@ -141,7 +168,7 @@ mat bragg_tensor(const Batch &b, bool linear, bool cubic, const contraction &zer
       for (int i = 0; i < 2 * n; ++i) {
         std::complex<long double> sum{};
         for (int k = 0; k < sw.nk; ++k)
-          sum += std::complex<long double>(source(i, k));
+          sum += std::complex<long double>(columns(n+2*i, k), columns(n+2*i+1, k));
         rhs[i] += complex(sum / static_cast<long double>(sw.nk));
       }
       rhs.head(n) -= sw.S * sw.tJ_PZ[0] * v.tail(n);
@@ -262,15 +289,34 @@ swim::first_moment_data bubbles::first_moment(Batch &b, int k, vec3 q, bool line
   return out;
 }
 
+#ifdef SWIM_STUDIO
+int bubbles::bragg_size(const Batch &b) {
+  return !b.bragg.size() && cubic_response(b, false) ? b.sw.nk : 0;
+}
+
+matd bubbles::bragg_block(const Batch &b, int first, int count) {
+  if (!bragg_size(b)) throw std::logic_error("No pending cubic Bragg sum.");
+  return bragg_columns(b, true, first, count, nullptr);
+}
+
+void bubbles::finish_bragg(Batch &b, const Eigen::Ref<const matd> &columns) {
+  if (!bragg_size(b)) throw std::logic_error("No pending cubic Bragg sum.");
+  if (columns.rows() != 5LL*b.sw.ns || columns.cols() != b.sw.nk || !columns.allFinite())
+    throw std::invalid_argument("Expected a complete finite Bragg table.");
+  mat value = bragg_tensor(b, false, true, columns);
+  if (!value.allFinite())
+    throw std::domain_error("Nonfinite Bragg tensor. Check the order and pinning.");
+  b.bragg = std::move(value);
+}
+#endif
+
 swim::static_data bubbles::static_response(Batch &b, int k, vec3 q, bool linear, bool include_bragg,
                                            bool sites, bool moments) {
   auto &sw = b.sw;
   const int n = sw.ns, rows = sites ? 3 * n : 3;
   const mat c = harmonic(b, k);
   mat tt = sw.S * c, ll = mat::Zero(n, n), tl = mat::Zero(2 * n, n);
-  const bool cubic = !linear && !b.dressed && !b.vacuum() &&
-                     std::any_of(sw.tJ_PZ.begin(), sw.tJ_PZ.end(),
-                                 [](const mat &j) { return (j.array() != complex{}).any(); });
+  const bool cubic = cubic_response(b, linear);
   contraction part;
   if (!linear && !b.vacuum()) {
     if (b.dressed)
@@ -288,8 +334,12 @@ swim::static_data bubbles::static_response(Batch &b, int k, vec3 q, bool linear,
   project(rotate, tt, ll, tl, out.tt, out.ll, out.tl);
   if (include_bragg) {
     if (k == 0) {
-      if (!b.bragg.size())
-        b.bragg = bragg_tensor(b, linear, cubic, part);
+      if (!b.bragg.size()) {
+        matd columns;
+        if (!linear && !b.vacuum() && !b.dressed)
+          columns = bragg_columns(b, cubic, 0, sw.nk, &part);
+        b.bragg = bragg_tensor(b, linear, cubic, columns);
+      }
       out.bragg = rotate * b.bragg * rotate.adjoint();
     } else
       out.bragg = mat::Zero(rows, rows);

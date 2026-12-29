@@ -1765,6 +1765,12 @@ instrument.weights(q, energy)
 amplitude F(|Q|) with a `.source` record. Pass a name or an amplitude
 as `form_factor` to apply a common |F|² once. Set `angstrom_per_unit` on the cell.
 
+`calc.run` applies the factor at each momentum before averaging over
+a window. For `corr = calc.static_structure_factor(q)`, multiply
+`corr.intensity()` by the squared amplitude at each momentum. Use
+`np.linalg.norm(corr.q, axis=-1) / cell.angstrom_per_unit` for the
+radii in Å⁻¹. See the [Ir⁴⁺ example](symmetry.md#iridium-form-factor).
+
 For a custom amplitude, supply three or four Gaussian pairs followed
 by a constant and give a source string. With Q in Å⁻¹ and
 `x = (Q / (4π))²`, the tuple `(A, a, B, b, C, c, D)` gives
@@ -2199,6 +2205,12 @@ by default. Exported scripts keep Python's direct evaluation, so the
 number of solves can differ. In Python you can opt in to
 [symmetry reuse for energy cuts](#symmetry-reuse).
 
+If you enabled [Magnetic form factor](solver.md#magnetic-form-factor)
+for an inelastic or equal-time run, the exported `intensity` already
+includes |F(Q)|² once per sample. The script uses `sw.ion` for the
+80 tabulated entries and `sw.form_factor` for notebook 07's Ir⁴⁺ fit.
+Ir⁴⁺ is a custom fit outside `sw.ions`.
+
 For a static run, `intensity` contains the selected tensor component,
 summed over TT, LL and TL. For equal time this is the connected response
 by default. **Bragg peaks → Include** adds the Bragg weight. The script
@@ -2579,7 +2591,8 @@ Use this call for the equal-time correlation at each Q. Swim evaluates
 the ordered product ⟨Mᵅ(−Q) Mᵝ(+Q)⟩ per magnetic cell. The first operator
 carries the phase exp(−iQ·r). The order matters for quantum spins, so the
 off-diagonal entries can be imaginary. The calculation uses no energy
-grid, broadening or magnetic form factor.
+grid, broadening or magnetic form factor. To match a website run with
+the factor enabled, see the [equal-time Ir⁴⁺ example](symmetry.md#iridium-form-factor).
 
 With moment frames in μB, the result is in μB² per magnetic cell.
 The [Fourier convention](normalization.md#fourier-convention) includes
@@ -2653,8 +2666,11 @@ Quartic iteration keeps the H₄ terms and omits the H₃ source.
 Both builds evaluate this observable on the CPU. With cubic terms, the
 first Bragg calculation at a reciprocal vector can require a double sum
 over N grid points, O(N²). Swim caches the result for the prepared grid.
-`include_bragg=False` skips this step. See the [derivation and independent
-checks](equal_time.md) and the [C++ interface](solver.md#static-structure-factor).
+`include_bragg=False` skips this step. The website can
+[share this sum across workers](solver.md#bragg-sum-progress) and
+[reuse it across scans](solver.md#reuse-the-bragg-sum).
+See the [derivation and independent checks](equal_time.md) and the
+[C++ interface](solver.md#static-structure-factor).
 
 ## Static susceptibility
 

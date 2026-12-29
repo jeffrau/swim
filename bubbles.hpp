@@ -104,6 +104,11 @@ swim::first_moment_data first_moment(Batch &b, int k, vec3 q, bool linear,
 mat connected_correction(const Batch &b, int k, bool cubic, const mat &normal,
                          const mat &anomalous, const mat &reverse, mat *mixed = nullptr,
                          spectral_sum rule = spectral_sum::equal_time, mat *ll = nullptr);
+#ifdef SWIM_STUDIO
+int bragg_size(const Batch &b);
+matd bragg_block(const Batch &b, int first, int count);
+void finish_bragg(Batch &b, const Eigen::Ref<const matd> &columns);
+#endif
 swim::static_data static_response(Batch &b, int k, vec3 q, bool linear, bool include_bragg,
                                   bool sites, bool moments);
 swim::susceptibility_data susceptibility(spin_waves &sw, Batch *b, int k, vec3 q,

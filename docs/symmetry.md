@@ -895,6 +895,29 @@ On the CPU this example took 14 solves with Anderson, 15 with Broyden
 and 50 with linear mixing. All three gave **0.655303 meV** at (001).
 The solve counts depend on the model and numerical settings.
 
+### Iridium form factor
+
+The Z domain gives the same connected equal-time intensity at (001)
+and (003). The two momenta have different lengths, so the
+[magnetic form factor](solver.md#magnetic-form-factor) gives them
+different weights. Use the Ir⁴⁺ amplitude from
+[notebook 07](../notebooks/07_k2ircl6.ipynb) and keep the preset g = 2.
+
+```python
+iridium = sw.form_factor(
+    (.3969, 22.050, .9310, 11.768, -.7090, 3.017, .3857, 1.778, -.0047),
+    source="Kobayashi, Nagao and Ito, Ir4+ (Wang et al., Fig. S15)",
+)
+corr = ir.static_structure_factor([[0, 0, 1], [0, 0, 3]], include_bragg=False)
+radius = np.linalg.norm(corr.q, axis=-1) / type_iii.cell.angstrom_per_unit
+print(corr.intensity().round(6))                         # [6.911683 6.911683]
+print((corr.intensity() * iridium(radius)**2).round(6))  # [6.265958 2.830777]
+```
+
+Both lines give μB² per magnetic cell. For an inelastic scan, pass
+`form_factor=iridium` to `ir.run`. The returned intensities already
+include the factor.
+
 ### Recover the cubic parent
 
 Suppose you have only the four-site magnetic model. Use `recover`

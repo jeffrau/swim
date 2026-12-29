@@ -215,6 +215,13 @@ public:
 #ifdef SWIM_STUDIO
   // Internal access to the prepared grid for projected poles and band overlays.
   spin_waves &prepared_modes();
+  // Partition the strict cubic equal-time Bragg sum across identically
+  // prepared workers. Zero means use static_structure_factor as usual.
+  // Each block contains count columns starting at first (last axis fastest).
+  // Gather all 5*ns by nk doubles in flat k order on the origin worker.
+  int bragg_size();
+  matd bragg_block(int first, int count);
+  void finish_bragg(const Eigen::Ref<const matd> &columns);
 #endif
   static const char *backend();
   const vector<vec3> &sites() const;
