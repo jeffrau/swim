@@ -147,7 +147,8 @@ entropy and leaves the heat capacity unchanged.
 Use positive `kbt` and positive bare modes. The
 [temperature derivatives](python.md#internal-energy-entropy-and-heat-capacity)
 hold the spin directions fixed and do not follow a self-consistent
-quartic solution.
+quartic solution. See the [classical limit](free_energy.md#classical-limit)
+for the temperature dependence of each correction.
 
 ## Thermal gap of the square-lattice compass ferromagnet
 

@@ -1192,11 +1192,12 @@ or `solver.heat_capacity()`. Each defaults to the bare harmonic result
 and accepts `true` for the perturbative total. For dipoles call
 `solver.prepare_harmonic(approach)` first with a nonzero Cartesian
 direction. The derivatives hold fields, couplings and spin directions
-fixed for both quantum and classical
-statistics. They require a positive bare spectrum. The interacting
+fixed for both quantum and classical statistics. They require a
+positive bare spectrum. The interacting
 option has the same restrictions as `interacting_free_energy()`.
 These methods do not differentiate the self-consistent solution.
-See the [definitions and Python example](python.md#internal-energy-entropy-and-heat-capacity).
+See the [Python example](python.md#internal-energy-entropy-and-heat-capacity)
+and [derivation](free_energy.md#temperature-derivatives).
 
 ### Self-consistent quartic free energy
 

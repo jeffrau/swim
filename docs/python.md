@@ -3155,7 +3155,7 @@ harmonic values. For the converged free energy use
 
 See the [Yb₂Ti₂O₇ example](../spinwaves/README.md#heat-capacity),
 [C++ interface](solver.md#temperature-derivatives) and
-[derivation](free_energy.md).
+[derivation](free_energy.md#temperature-derivatives).
 
 ## Berry curvature and thermal Hall conductivity
 
