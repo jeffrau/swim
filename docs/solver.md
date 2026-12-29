@@ -2098,9 +2098,13 @@ free space and choose **Save result** to try again.
 Choose **Results → Compare**. The displayed run stays in A. Choose
 another run with the same geometry type for B. Both runs must be
 static or both inelastic. For inelastic powder runs, compare two
-spectra or two integrated curves. For static results, compare the two
-forms of the first moment or check the [units](#units-in-plots-and-exports)
-when comparing different observables.
+spectra or two integrated curves. When comparing different static
+observables, check the [units](#units-in-plots-and-exports) on each plot.
+
+For the [first moment](#choose-an-observable), **M₁** labels the
+ordered result and **F** the symmetrized result. If the two forms
+share a vertical axis or colour bar, its label reads **M₁, F**.
+The panel headings identify each run as **Ordered** or **Symmetrized**.
 
 For an inelastic example, compare the linear and quartic paths in
 [notebook 07](#compare-notebook-07). The spectra share a colour scale.

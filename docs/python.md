@@ -2160,7 +2160,9 @@ plt.show()
 ```
 
 For a static plane showing an off-diagonal component such as **Re xy**,
-the script uses `cmap="RdBu_r"` and omits `vmin=0` so both signs are visible.
+the script uses `cmap="RdBu_r"` and omits `vmin`. For other
+[first moment](#first-energy-moment) planes, it uses `cubehelix_r`
+with `vmin=min(0, intensity.min())` so negative values remain visible.
 Both colour maps come with Matplotlib. To keep the browser palette, use
 [**Results → Export → Export plot…**](solver.md#export-a-plot) for a PDF
 or PNG. To change the script's colours, edit `cmap` in `ax.pcolormesh`.
