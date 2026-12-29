@@ -12,12 +12,13 @@ const tuple=v=>'('+v.map(x=>quantity(Model.format(x))).join(',\\,')+')';
 const bold=k=>'\\mathbf{'+scalar(k)+'}';
 const vector_symbol=k=>k==='n'?'\\hat{'+bold(k)+'}':bold(k);
 const component=name=>scalar(name[0])+(name.length>1?'_{'+name.slice(1)+'}':'');
-// Use one upright Å glyph. KaTeX otherwise stacks a separate ring above A
-// in native MathML, which raises the exponent and drops the baseline.
-const inverse_angstrom=String.raw`\mathrm{\char"00C5}^{-1}`;
-// In a text label, keep Å⁻¹ in the UI typeface and use its matching
-// superscript glyphs. Formulas above retain a mathematical exponent.
-const reciprocal_unit='<span class="reciprocal-unit">'+tex(String.raw`\text{\char"00C5\char"207B\char"00B9}`)+'</span>';
+const energy_value=x=>Units.scale(x,Units.e);
+const q_value=x=>Units.scale(x,Units.q);
+const length_value=x=>Units.scale(x,model.units*Units.l);
+const length_label=()=>' <small>('+Units.length+')</small>';
+const angle_label=x=>Units.angle==='°'?decimal(x)+'^\\circ':decimal(x*Units.a)+'\\,\\mathrm{rad}';
+const inverse_unit=()=>Units.length==='nm'?'\\mathrm{nm}^{-1}':String.raw`\mathrm{\char"00C5}^{-1}`;
+const reciprocal_unit=()=>'<span class="reciprocal-unit">'+tex(Units.length==='nm'?String.raw`\text{nm\char"207B\char"00B9}`:String.raw`\text{\char"00C5\char"207B\char"00B9}`)+'</span>';
 const magnitude='\\lvert\\mathbf{Q}\\rvert';
 function math_name(name) {
   if (/^\([0-9 +−-]+\)$/.test(name)) return tex(quantity(name).replaceAll(' ','\\,'));
@@ -42,16 +43,22 @@ function math_title(name) {
   }).join('');
 }
 function field_label(field) {
-  return math_coord(Model.field_tesla(field),'B')+' T';
+  return math_coord(Model.field_tesla(field).map(x=>Units.scale(x,Units.b)),Units.symbol)+' '+Units.field;
 }
 function math_coord(v,key) {
   return tex((key?vector_symbol(key)+' = ':'')+tuple(v));
 }
 // Static TeX outlines keep the same subscripts and accents when a canvas is
 // rotated, scaled for high-DPI screens, or exported as an image.
+function plot_key(key) {
+  if (Units.length==='nm'&&['inverse','powder','Qx','Qy','Qz'].includes(key)) return key+':nm';
+  if (Units.energy!=='meV'&&/^(first_moment|symmetrized|both_forms)_(spin|moment)$/.test(key)) return key+':'+Units.energy;
+  return key;
+}
 const draw_tex=(()=>{
   const cache=new Map();
   return function(ctx,key,x,y,size,colour='#292929',outline=false) {
+    key=plot_key(key);
     const symbol=plot_tex.symbols[key];
     if (!symbol) return false;
     if (!cache.has(key)) {

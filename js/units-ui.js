@@ -1,0 +1,76 @@
+"use strict";
+// Shared for formatting, typed input, vector paste and validation. Coordinates
+// in reciprocal lattice units and the direction vectors of a plane are unitless.
+function input_factor(path) {
+  if (/^(lo|hi|delta|pinning|mu|mf_tol|(?:b_)?y_(min|max))$/.test(path)||
+      /^(groups\.\d+\.J|draft\.J|parts|anisotropy|manual_coord|exchange_coord|symmetry\.terms\.\d+\.values|draft\.values)(\.|$)/.test(path)) return Units.e;
+  if (/^sites\.\d+\.field\./.test(path)) return Units.b;
+  if (path==='temperature') return Units.temp==='K'?1/kb_mev_per_k:Units.e;
+  if (/^symmetry\.params\.[αβγ]$/.test(path)) return Units.a;
+  if (/^(cell\.vectors\.|symmetry\.params\.[abc]$)/.test(path)||
+      path.startsWith('position.')&&tab==='sites'&&coordinateMode==='cartesian') return model.units*Units.l;
+  if (/^powder\.(min|max)$/.test(path)||
+      /^plane\.(origin\.|min|max)/.test(path)&&plan.plane.basis==='cartesian'||
+      /^path\.\d+\.[123]$/.test(path)&&plan.path_basis==='cartesian'||
+      /^draft\.(vector|extra)\./.test(path)&&draft?.wave_basis==='cartesian') return Units.q;
+  if (/^(b_)?(c|cut)_(min|max)$/.test(path)) {
+    const other=path.startsWith('b_'),data=other?Comparison.data:result;
+    if (path.includes('cut_')&&(other?Comparison.other:Cut).radial()) return 1;
+    if (data) return Units.response(data.plan);
+  }
+  return 1;
+}
+(()=>{
+  const form=$('units-form'),dialog=$('project-units'),scale=$('model-scale'),error=$('unit-error');
+  const names={'Å':'Å · Ångström',nm:'nm · Nanometre',K:'K · Kelvin',energy:'Thermal energy',
+    T:'T · Tesla',mT:'mT · Millitesla','μT':'μT · Microtesla',G:'G · Gauss',kG:'kG · Kilogauss',
+    Oe:'Oe · Oersted',kOe:'kOe · Kilooersted','°':'° · Degrees',rad:'rad · Radians',
+    meV:'meV','μeV':'μeV',eV:'eV',
+    THz:'THz · Terahertz',GHz:'GHz · Gigahertz'};
+  for (const [key,list] of Object.entries(Units.options))
+    for (const unit of Object.keys(list)) form.elements.namedItem(key).add(new Option(names[unit],unit));
+  const selection=()=>Units.factors(Object.fromEntries(new FormData(form)));
+  let physical,previous;
+  function preview() {
+    const u=selection(),freq=u.energy.endsWith('Hz'),oe=u.symbol==='H';
+    if (previous!==u.length&&Number.isFinite(physical)) {
+      scale.value=String(Units.scale(physical,u.l));
+      previous=u.length;
+    }
+    form.elements.temp.options[1].text='Energy · '+u.energy;
+    $('units-momentum').textContent=u.inverse;
+    $('unit-scale-value').textContent=scale.value+' '+u.length;
+    $('unit-energy-name').textContent='1 meV';
+    $('unit-energy-value').textContent=Number(u.e.toPrecision(8))+' '+u.energy;
+    $('field-unit-label').textContent='Field '+u.symbol;
+    $('unit-field-name').textContent=(oe?'μ₀H':'B')+' = 1 T';
+    $('unit-field-value').textContent=u.b.toLocaleString()+' '+u.field;
+    $('unit-convention').textContent=[freq?'Frequency uses E = hν.':'',oe?'Oersted measures H. Swim uses the vacuum equivalent μ₀H.':''].filter(Boolean).join(' ');
+  }
+  $('units-button').onclick=()=>{
+    for (const [key,value] of Object.entries(Units.snapshot())) form.elements.namedItem(key).value=value;
+    physical=model.units;previous=null;
+    scale.disabled=workspace!=='model'||!!draft||!!running;
+    $('unit-model').open=false;
+    $('unit-model').hidden=scale.disabled;
+    error.hidden=true;
+    preview();dialog.showModal();
+  };
+  scale.oninput=()=>{
+    previous=selection().length;
+    try {physical=readNumber(scale.value)/selection().l;} catch {physical=NaN;}
+    preview();
+  };
+  form.onchange=preview;
+  form.onsubmit=event=>{
+    event.preventDefault();
+    try {
+      ensure(!pending.size,'Finish or cancel the current edit before changing units.');
+      ensure(Number.isFinite(physical)&&physical>0,'Enter a positive model scale.');
+      const prefs=selection();
+      if (physical!==model.units) replace({...clone(model),units:physical},false,plan,prefs);
+      else {Units.set(prefs);persist();render();}
+      dialog.close();
+    } catch (e) {error.textContent=e.message;error.hidden=false;}
+  };
+})();

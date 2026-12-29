@@ -32,7 +32,7 @@ function show_order_tools() {
   const can_run=model.groups.length || model.sites.some(s=>norm(s.field)||s.anisotropy);
   const status=active?'<span id="relaxing">Finding minimum…</span>':
     result?'<span class="minimum-info" title="Local search in the current cell · '+plural(model.sites.length,'spin')+' · S = '+fmt(model.spin)+' · Residual '+result.residual.toExponential(2)+'">'+
-      result.message+'<span class="minimum-energy">'+tex('E = '+quantity(Number(result.energy.toPrecision(7))))+' meV/cell</span></span>':
+      result.message+'<span class="minimum-energy">'+tex('E = '+quantity(Number(energy_value(result.energy).toPrecision(7))))+' '+Units.energy+'/cell</span></span>':
     '';
   pane.classList.toggle('compact-order',compact_order);
   let html='<div class="row order-head"><h2>Magnetic order</h2><div class="inline">'+

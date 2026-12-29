@@ -174,6 +174,7 @@ const RunHistory=(()=>{
   const button=()=>btn('run_history',icon('history')+'History','','aria-haspopup="dialog"')+
     (result?btn('compare','Compare','','aria-haspopup="dialog"'):'');
   const when=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'medium'});
+  const short_when=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
   function draw_list() {
     const query=filter.value.trim().toLowerCase();
     let count=0;
@@ -185,21 +186,26 @@ const RunHistory=(()=>{
       const temp=decimal(temperature/kb_mev_per_k);
       const field=row.field===null?'Local fields':row.field?.some(Boolean)?field_label(row.field):'';
       const mixture=row.domains?' · '+plural(row.domains,'domain'):'';
-      const details=[name,row.build?.version,row.build?.revision,mixture,row.field&&Model.field_tesla(row.field).map(decimal).join(' '),labels[kind],measurement_label(row),method,row.mu,row.mixing,route,date,grid.join('×'),temp+' K',delta].join(' ');
+      const details=[name,row.build?.version,row.build?.revision,mixture,row.field&&Model.field_tesla(row.field).map(x=>decimal(x*Units.b)).join(' '),labels[kind],measurement_label(row),method,row.mu,row.mixing,route,date,grid.join('×'),Units.temp==='K'?temp+' K':energy_value(temperature)+' '+Units.energy,energy_value(delta)].join(' ');
       if (!details.toLowerCase().includes(query)) return '';
       count++;
+      const uniform=grid.every(n=>n===grid[0]);
+      const size=grid.length?tex('L = '+(uniform?grid[0]:grid.join('\\times '))):'Finite cluster';
       return '<div class="run-row"><button class="open-run" data-run="'+id+'" aria-current="'+(id===current)+'">'+
-        '<span class="run-line"><strong>'+math_title(name)+'</strong><time>'+esc(date)+'</time></span>'+
-        '<span class="run-line"><span>'+labels[kind]+' · '+method+' · '+measurement_label(row)+mixture+'</span>'+
-          '<span class="muted">'+count_label+' · <span class="run-size" title="Estimated saved data, excluding browser overhead">'+size_label(row.bytes)+'</span></span></span>'+
-        '<span class="run-settings">'+(grid.length?tex('L = '+grid.join('\\times ')):'Finite cluster')+' · '+
-          tex('T = '+quantity(temp))+' K'+(is_static(row)?'':' · '+esc(lo+' – '+hi)+' meV · '+nw+' energies · '+
-          tex('\\delta = '+quantity(delta))+' meV')+(field?' · '+field:'')+
-          (row.build?' · <span title="'+esc(row.build.revision||'')+'">Swim '+esc(row.build.version)+'</span>':'')+'</span>'+
+        '<span class="run-line"><strong>'+math_title(name)+'</strong></span>'+
+        '<span class="run-when"><time>'+esc(short_when.format(row.when))+'</time>'+(id===current?' <b>Current</b>':'')+'</span>'+
+        '<span>'+labels[kind]+' · '+method+' · '+measurement_label(row)+mixture+'</span>'+
+        '<span class="run-route">'+(route?esc(route)+' · ':'')+count_label+'</span>'+
+        (is_static(row)?'':'<span class="run-settings">'+esc(energy_window(row))+' · '+nw+' energies</span>')+
+        '<span class="run-settings">'+(is_static(row)?'':tex('\\delta = '+quantity(energy_value(delta)))+' '+Units.energy+' · ')+
+          thermal_label(temperature)+' · '+size+(field?' · '+field:'')+'</span>'+
         (row.iterations?'<span class="run-settings">'+quartic_methods[row.quartic_solver??'mixing']+' · '+(row.quartic_reused?'Reused solution':plural(row.iterations,'iteration'))+' · '+
-          tex('\\mu = '+quantity(row.mu))+' meV · Mixing '+esc(row.mixing)+'</span>':'')+
-        (route?'<span class="run-route" title="'+esc(route)+'">'+esc(route)+'</span>':'')+'</button>'+
-        (comparing?'':'<button class="icon" data-remove-run="'+id+'" aria-label="Remove '+esc(name)+' from history" title="Remove from history">'+icon('trash')+'</button>')+'</div>';
+          tex('\\mu = '+quantity(energy_value(row.mu)))+' '+Units.energy+' · Mixing '+esc(row.mixing)+'</span>':'')+'</button>'+
+        '<details class="run-more"><summary aria-label="Run details for '+esc(name)+'">•••</summary>'+
+        '<div><span>'+esc(date)+'</span><span class="run-size">'+size_label(row.bytes)+'</span>'+
+        (row.build?'<span>Swim '+esc(row.build.version)+' · '+esc(row.build.revision||'')+'</span>':'')+
+        (comparing?'':'<button class="small danger" data-remove-run="'+id+'">'+icon('trash')+'Remove</button>')+
+        '</div></details></div>';
     }).join('')||'<p class="muted">'+(entries.length?'No matching calculations.':'No saved calculations in this browser.')+'</p>';
     if (comparing&&!count&&!query) list.innerHTML='<p>Save another '+labels[result.plan.kind].toLowerCase()+
       ' calculation to compare it with this one.</p>';
@@ -233,7 +239,7 @@ const RunHistory=(()=>{
           };
         };
       });
-      const label=list.querySelector('[data-run="'+row.id+'"] .run-size');
+      const label=list.querySelector('[data-run="'+row.id+'"] + .run-more .run-size');
       if (label) label.textContent=size_label(row.bytes);
     }
   }

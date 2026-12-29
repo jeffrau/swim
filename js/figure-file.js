@@ -44,6 +44,7 @@ const FigureFile=(()=>{
         x:rotate?x+.36*size:x-offset,y:rotate?y+offset:y+.36*size});
     }
     math(key,x,y,size=9,rotate=false) {
+      key=plot_key(key);
       this.items.push({kind:'math',key,x,y,size,rotate});
     }
     // [a,b] and [c,d] are the two edges from [x,y]. A plane can be oblique.

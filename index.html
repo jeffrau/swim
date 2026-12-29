@@ -6,14 +6,15 @@
   <title>Swim</title>
   <meta name="description" content="Build magnetic lattices, define exchange tensors and explore spin-wave spectra in your browser.">
   <link rel="icon" href="mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=00ee8cfa63c3e6ad">
-  <script defer src="build-info.js?v=372f16bfda579b0e"></script>
+  <link rel="stylesheet" href="style.css?v=502948da30548e83">
+  <script defer src="build-info.js?v=12238fe03ae007d1"></script>
   <script defer src="spin-waves.js?v=ebd422a800d0db51"></script>
   <script defer src="swim-static.js?v=d6ba262b1e853c8d"></script>
   <script defer src="js/model.js?v=886b51c364c8076b"></script>
   <script defer src="js/katex.min.js?v=a29d2961d3146de5"></script>
-  <script defer src="js/plot-tex.js?v=66217b3afa53ef9a"></script>
-  <script defer src="js/notation.js?v=3ca87d5bde206ac7"></script>
+  <script defer src="js/plot-tex.js?v=552f4229c325eda3"></script>
+  <script defer src="js/units.js?v=6a508b89b80c34e0"></script>
+  <script defer src="js/notation.js?v=97a4afbb1ada21eb"></script>
   <script defer src="js/supercell.js?v=4bf8dd9606a49d98"></script>
   <script defer src="swim-symmetry.js?v=905c16ad84817d0a"></script>
   <script defer src="js/symmetry.js?v=ee56079acde8aa7f"></script>
@@ -22,19 +23,20 @@
   <script defer src="js/three.js?v=8645fa245bbc7f0e"></script>
   <script defer src="js/solids.js?v=9c40d257c491f2a6"></script>
   <script defer src="js/sublattices.js?v=49e07aad5e0ef199"></script>
-  <script defer src="js/viewer.js?v=e83f0dc2f2dedb76"></script>
+  <script defer src="js/viewer.js?v=001353aae2b262df"></script>
   <script defer src="js/placement.js?v=6dd34bc52aa71df3"></script>
   <script defer src="js/plane.js?v=5b58954cd7ab0f2f"></script>
   <script defer src="js/momentum-reuse.js?v=5c7daf877981f0e7"></script>
-  <script defer src="js/scattering.js?v=6a27de2cfe320f81"></script>
+  <script defer src="js/scattering.js?v=e0feb189e7530e44"></script>
   <script defer src="js/python.js?v=17fb8b1842363599"></script>
   <script defer src="js/examples.js?v=21e4d605917f7989"></script>
   <script defer src="swim-minimum.js?v=fe16b139ac0d224b"></script>
   <script defer src="js/minimum.js?v=8a6fd0a65c9d42bf"></script>
   <script defer src="js/domains.js?v=4cc5d451cc5fe4d4"></script>
-  <script defer src="js/minimum-ui.js?v=d59bd906627c67b1"></script>
-  <script defer src="js/app.js?v=df8d7ba4cc929f18"></script>
-  <script defer src="js/symmetry-ui.js?v=0565e15b1fa8a02b"></script>
+  <script defer src="js/minimum-ui.js?v=32f77c01c4b2d079"></script>
+  <script defer src="js/sheet.js?v=39403bc1ec4e1d22"></script>
+  <script defer src="js/app.js?v=3ec7ce14d8d43764"></script>
+  <script defer src="js/symmetry-ui.js?v=2335431d3a826384"></script>
   <script defer src="js/context.js?v=6fed438217c1d6f5"></script>
   <script defer src="js/zone-points.js?v=1b50d8f6f69ecf29"></script>
   <script defer src="js/zone.js?v=ae695a2ef12f73f9"></script>
@@ -42,14 +44,15 @@
   <script defer src="js/palettes.js?v=d43f1a9a355a7359"></script>
   <script defer src="js/observables.js?v=2b851688e562736a"></script>
   <script defer src="js/plot-style.js?v=9820497d5e575be9"></script>
-  <script defer src="js/cut.js?v=2796d5d720a0c7c1"></script>
-  <script defer src="js/history.js?v=05b69c1c62bb77e1"></script>
-  <script defer src="js/quartic-ui.js?v=029def8faa70acd5"></script>
-  <script defer src="js/comparison.js?v=e9f57392cd510cd3"></script>
-  <script defer src="js/calculation.js?v=5af67b200fa882b8"></script>
+  <script defer src="js/cut.js?v=8d0bffa406b65b04"></script>
+  <script defer src="js/history.js?v=863f216caf1870bb"></script>
+  <script defer src="js/quartic-ui.js?v=35e9eac88c701b2f"></script>
+  <script defer src="js/comparison.js?v=c3feda11cbe3d223"></script>
+  <script defer src="js/calculation.js?v=a8ec55612f88abb9"></script>
+  <script defer src="js/units-ui.js?v=e330a84e240e49b7"></script>
   <script defer src="js/figure-fonts.js?v=94eb42ab2d0ef298"></script>
-  <script defer src="js/figure-file.js?v=7852bb3a2f4e416c"></script>
-  <script defer src="js/figure.js?v=28c0ce185e028439"></script>
+  <script defer src="js/figure-file.js?v=43e0dd587f81c78d"></script>
+  <script defer src="js/figure.js?v=2e09da3b60a48a8c"></script>
   <script defer src="js/plot-export.js?v=67e72b39b144e87a"></script>
 </head>
 <body>
@@ -68,7 +71,8 @@
       <input type="file" hidden id="file" accept=".json,application/json">
     </div>
     <div class="resources">
-      <a href="python-api.html" target="_blank" rel="noopener">Python API</a>
+      <button id="units-button" aria-haspopup="dialog" title="Project units">Units</button>
+      <a href="python-api.html" target="_blank" rel="noopener" aria-label="Python API"><span>Python&nbsp;</span>API</a>
       <a href="https://github.com/jeffrau/swim" target="_blank" rel="noopener"
          aria-label="Swim on GitHub" title="Swim on GitHub">
         <img src="github.svg" alt="" width="22" height="22">
@@ -136,7 +140,8 @@
           <div id="cut-readout" hidden></div></div>
       </section>
       <div id="visibility" class="row">
-        <div class="inline">
+        <button id="layers-button" popovertarget="layers">Layers <span data-icon="down"></span></button>
+        <div class="inline" id="layers">
           <label><input type="checkbox" data-layer="cell" checked>Unit cell</label>
           <label><input type="checkbox" data-layer="spins" checked>Spins</label>
           <label id="field-toggle" hidden><input type="checkbox" data-layer="fields" checked>Fields</label>
@@ -157,6 +162,7 @@
     </section>
     <div id="resize" role="separator" aria-label="Resize editor" tabindex="0" aria-orientation="vertical"></div>
     <aside>
+      <button id="sheet-handle" type="button" aria-controls="panel" aria-label="Expand editor" aria-expanded="false"><span></span></button>
       <div id="tabs" class="tabs"></div>
       <div id="panel"></div>
       <section class="minimum" id="order-tools" aria-label="Magnetic order" hidden></section>
@@ -165,8 +171,32 @@
     </aside>
   </main>
   <div id="menu" class="file-menu" popover></div>
+  <div id="path-menu" class="file-menu" popover></div>
   <div id="exports-menu" class="file-menu" popover></div>
   <div id="context" role="menu" popover></div>
+  <dialog id="project-units" aria-labelledby="units-title">
+    <form id="units-form">
+      <div class="row"><h2 id="units-title">Project units</h2>
+        <button type="button" class="icon" aria-label="Close" data-close><span data-icon="close"></span></button></div>
+      <label class="field">Length<select name="length"></select></label>
+      <div class="row muted">Cartesian momentum<output id="units-momentum"></output></div>
+      <label class="field">Energy<select name="energy"></select></label>
+      <label class="field">Temperature<select name="temp"></select></label>
+      <label class="field"><span id="field-unit-label">Field B</span><select name="field" aria-label="Magnetic field"></select></label>
+      <label class="field">Angles<select name="angle"></select></label>
+      <div class="unit-preview" aria-live="polite">
+        <div class="row"><span id="unit-energy-name">Energy</span><output id="unit-energy-value"></output></div>
+        <div class="row"><span id="unit-field-name">Field</span><output id="unit-field-value"></output></div>
+        <p id="unit-convention"></p>
+      </div>
+      <details id="unit-model"><summary>Model scale <span id="unit-scale-value"></span></summary>
+        <label class="field">One model length<input id="model-scale" autocomplete="off" spellcheck="false"></label>
+        <p class="hint">Editing this value changes the physical size of the draft and its reciprocal lattice.</p>
+      </details>
+      <p id="unit-error" class="error" role="alert" hidden></p>
+      <div class="row"><button type="button" data-close>Cancel</button><button class="primary" id="apply-units">Apply</button></div>
+    </form>
+  </dialog>
   <dialog id="plot-export" aria-labelledby="figure-title">
     <div class="figure-head">
       <h2 id="figure-title" tabindex="-1" autofocus>Export plot</h2>

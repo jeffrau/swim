@@ -29,14 +29,14 @@ const PlotFigure=(()=>{
         const frame=result_frame(data);
         const q=frame.show(Model.grid_rlu(data.points[cut.index],p.L));
         view.cut.symbol='Q';
-        view.cut.label='= ('+frame.axes.map(i=>fmt(q[i])).join(', ')+')';
+        view.cut.label='= ('+frame.axes.map(i=>fmt(frame.basis==='cartesian'?q_value(q[i]):q[i])).join(', ')+')';
         view.cut.inverse=frame.basis==='cartesian';
         if (!view.cut.inverse) view.cut.label+=' r.l.u.';
       } else if (view.cut.radial) {
-        view.cut.label=view.limits.map(fmt).join(' – ')+' meV';
+        view.cut.label=view.limits.map(v=>fmt(energy_value(v))).join(' – ')+' '+Units.energy;
       } else {
         view.cut.symbol='radial';view.cut.inverse=true;
-        view.cut.label='= '+fmt(x[cut.index]);
+        view.cut.label='= '+fmt(q_value(x[cut.index]));
       }
     }
     return view;
@@ -86,7 +86,7 @@ const PlotFigure=(()=>{
   }
   function bar_marks(view,h) {
     const n=h<85?2:4;
-    return Array.from({length:n+1},(_,i)=>view.scale.tick(i/n));
+    return Array.from({length:n+1},(_,i)=>view.scale.tick(i/n)*Units.response(view.data.plan));
   }
   function bar(g,view,x,t,b,marks,share) {
     const w=5.5;
@@ -123,7 +123,8 @@ const PlotFigure=(()=>{
     const {x0,x1,y0,y1,corners,labels,lookup}=view.map;
     const n=view.data.plan.plane.n;
     const marks=bar_marks(view,h-44);
-    const xt=ticks(x0,x1,along(w-68,38)),yt=ticks(y0,y1,along(h-44,22));
+    const q=plane_view==='cartesian'?Units.q:1;
+    const xt=ticks(x0*q,x1*q,along(w-68,38)),yt=ticks(y0*q,y1*q,along(h-44,22));
     const pad=Math.max(32,max_text(yt,8)+21);
     const [l,r]=extent(box,pad,Math.max(max_text(xt,8)/2+4,opts.bar?23+max_text(marks,7.5):10));
     const room=r-l;
@@ -150,7 +151,7 @@ const PlotFigure=(()=>{
     });
     g.path([...points,o]);
     g.line(left,top,left,bottom);g.line(left,bottom,right,bottom);
-    horizontal(g,X,bottom,xt);vertical(g,Y,left,yt,skipY);
+    horizontal(g,v=>X(v/q),bottom,xt);vertical(g,v=>Y(v/q),left,yt,skipY);
     plane_axis(g,labels[0],(left+right)/2,bottom+21,2*Math.min((left+right)/2-x,x+w-(left+right)/2)-5);
     if (!skipY) plane_axis(g,labels[1],left-pad+8,(top+bottom)/2,h-22,true);
     if (opts.bar&&!skipBar) bar(g,view,right+8,top,bottom,marks,box.share);
@@ -229,7 +230,8 @@ const PlotFigure=(()=>{
     if (view.map) return plane(g,view,opts,box);
     const {x,y,w,h}=box,{data,limits:[lo,hi]}=view;
     const line=view.kind==='curve',showBar=opts.bar&&!line;
-    const count=along(h-40,20),marks=ticks(lo,hi,count,!line);
+    const factor=line?Units.response(data.plan):Units.e;
+    const count=along(h-40,20),marks=ticks(lo*factor,hi*factor,count,!line);
     const colour=showBar?bar_marks(view,h-40):[];
     const pad=Math.max(32,22+max_text(marks,8));
     const [l,r]=extent(box,pad,showBar?22+max_text(colour,7.5):17);
@@ -237,23 +239,23 @@ const PlotFigure=(()=>{
     const X=span(data.x[0],data.x.at(-1),l,r),Y=span(lo,hi,b,t);
     if (r-l<30||b-t<20) throw Error('Increase the dimensions to fit the axis labels.');
     if (line) {
-      for(const v of marks) g.line(l,Y(v),r,Y(v),v===0?'#999999':'#e3e3e3');
+      for(const v of marks) g.line(l,Y(v/factor),r,Y(v/factor),v===0?'#999999':'#e3e3e3');
     } else {
       spectrum(g,view,Y,l,t,r,b);
       if (showBar&&!box.skipBar) bar(g,view,r+8,t,b,colour);
     }
     if (data.ticks) waypoints(g,data.ticks,X,t,b,box);
     else {
-      horizontal(g,X,b,ticks(data.x[0],data.x.at(-1),along(r-l,32)));
+      horizontal(g,v=>X(v/Units.q),b,ticks(data.x[0]*Units.q,data.x.at(-1)*Units.q,along(r-l,32)));
       g.math('powder',(l+r)/2,b+21,9);
     }
-    vertical(g,Y,l,marks,box.skipY);
+    vertical(g,v=>Y(v/factor),l,marks,box.skipY);
     if (!box.skipY) {
       if (data.plan.observable==='first_moment') {
         const key=moment_axis(data.plan,box.share);
-        g.math(key,x+8,(t+b)/2,Math.min(9,1000*(h-5)/plot_tex.symbols[key].bounds[2]),true);
+        g.math(key,x+8,(t+b)/2,Math.min(9,1000*(h-5)/plot_tex.symbols[plot_key(key)].bounds[2]),true);
       } else {
-        const title=line?line_label(data.plan):'Energy (meV)';
+        const title=line?line_label(data.plan):'Energy ('+Units.energy+')';
         g.text(title,x+8,(t+b)/2,Math.min(8.5,(h-5)/width(title,1)),.5,true);
       }
     }
@@ -274,7 +276,8 @@ const PlotFigure=(()=>{
   function cut_plot(g,view,opts,box) {
     const {x,y,h}=box;
     const s=view.cut,{first,end,data,columns,axis,lo,hi,index,limits:[min,max]}=s;
-    const yt=ticks(min,max,along(h-45,19),true);
+    const xf=s.radial?Units.q:Units.e,yf=s.radial?1:Units.response(view.data.plan);
+    const yt=ticks(min*yf,max*yf,along(h-45,19),true);
     const [l,r]=extent(box,Math.max(32,22+max_text(yt,8)),17),t=y+15,b=y+h-28;
     if(r-l<30||b-t<20) throw Error('Increase the size for the cut.');
     const X=span(lo,hi,l,r),Y=span(min,max,b,t);
@@ -284,13 +287,13 @@ const PlotFigure=(()=>{
       const start=Math.max(l,X(view.data.plan.hi));
       hatch(g,start,t,r-start,b-t);
     }
-    for(const v of yt) g.line(l,Y(v),r,Y(v),'#e1e1e1');
+    for(const v of yt) g.line(l,Y(v/yf),r,Y(v/yf),'#e1e1e1');
     g.clip(l,t,r-l,b-t);
     if (view.kind==='path') overlays(g,view,opts,X,Y,t,b,true);
     curve(g,axis,Y,X,value,{ink:'#b62321',weight:.85},first,end);
     g.end();g.box(l,t,r,b);
-    horizontal(g,X,b,ticks(lo,hi,along(r-l,30)));
-    vertical(g,Y,l,yt,box.skipY);
+    horizontal(g,v=>X(v/xf),b,ticks(lo*xf,hi*xf,along(r-l,30)));
+    vertical(g,v=>Y(v/yf),l,yt,box.skipY);
     const label=s.radial?'Integrated intensity':'Intensity';
     if (!box.skipY) g.text(label,x+8,(t+b)/2,Math.min(8.5,(h-5)/width(label,1)),.5,true);
     const labelWidth=width(s.label,1),unit=s.inverse?2.3:0;
@@ -299,7 +302,7 @@ const PlotFigure=(()=>{
     g.text(s.label,r-unit*size,t-7,size,1);
     if (s.inverse) g.math('inverse',r-size,t-7,size);
     if (s.radial) g.math('powder',(l+r)/2,b+20,9);
-    else g.text('Energy (meV)',(l+r)/2,b+19,8.5);
+    else g.text('Energy ('+Units.energy+')',(l+r)/2,b+19,8.5);
     // As in the viewer, indicate where a cut exceeds the current limits.
     for(const sign of [1,-1]) {
       let best=sign>0?max:-min,at;

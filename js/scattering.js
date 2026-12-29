@@ -900,11 +900,14 @@ function colour_limits(data,columns,signed=false,first=0,end=data.length/columns
   return [signed?-top:0,top];
 }
 // Colour and tick positions share the same transform. The mixed channel
-// crosses zero, so use a smooth symmetric log with a linear region near 0.
+// crosses zero. Use an odd, piecewise scale with exactly linear central
+// values and a matching slope where the logarithmic wings begin.
 function intensity_scale(low,high,log,signed) {
   const knee=Math.max(Math.abs(low),Math.abs(high))*1e-4;
-  const forward=!log?v=>v:signed?v=>Math.asinh(v/knee):Math.log;
-  const inverse=!log?v=>v:signed?v=>Math.sinh(v)*knee:Math.exp;
+  const symlog=v=>Math.abs(v)<=knee?v/knee:Math.sign(v)*(1+Math.log(Math.abs(v)/knee));
+  const symexp=v=>Math.abs(v)<=1?v*knee:Math.sign(v)*knee*Math.exp(Math.abs(v)-1);
+  const forward=!log?v=>v:signed?symlog:Math.log;
+  const inverse=!log?v=>v:signed?symexp:Math.exp;
   const base=forward(low),span=forward(high)-base;
   return {
     position:v=>v<=low?0:v>=high?1:(forward(v)-base)/span,

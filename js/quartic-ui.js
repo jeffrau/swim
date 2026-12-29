@@ -2,9 +2,9 @@
 // Quartic iterations belong to a calculation. They leave the order and
 // fields in the model alone, including when the iteration fails.
 const QuarticUI=(()=>{
-  let expanded=true,last_attempt;
+  let expanded=false,last_attempt;
   const blocked=new WeakMap();
-  const energy=x=>tex(quantity(Number(x.toPrecision(3))))+' meV';
+  const energy=x=>tex(quantity(Number(energy_value(x).toPrecision(3))))+' '+Units.energy;
   function conflict(m) {
     if (!blocked.has(m)) blocked.set(m,cubic_bond(m));
     return blocked.get(m);
@@ -40,14 +40,14 @@ const QuarticUI=(()=>{
       (active?editor(p,bond):'')+'</section>'+restore+'</div>';
   }
   function linear_button(linear) {
-    return btn('sc:linear','Use linear settings','small','title="Linear, pinning '+linear.pinning+' meV"');
+    return btn('sc:linear','Use linear settings','small','title="Linear, pinning '+energy_value(linear.pinning)+' '+Units.energy+'"');
   }
   function suggestion_title(hint) {
-    return 'Nonlinear, initial shift '+hint.mu+' meV, mixing '+hint.mixing+
-      (hint.pinning===undefined?'':', pinning '+(hint.pinning?hint.pinning+' meV':'off'));
+    return 'Nonlinear, initial shift '+energy_value(hint.mu)+' '+Units.energy+', mixing '+hint.mixing+
+      (hint.pinning===undefined?'':', pinning '+(hint.pinning?energy_value(hint.pinning)+' '+Units.energy:'off'));
   }
   function quartic_button(hint) {
-    const label=hint.pinning===undefined?'Use '+tex('\\mu='+quantity(hint.mu))+' meV, mixing '+hint.mixing:'Use quartic settings';
+    const label=hint.pinning===undefined?'Use '+tex('\\mu='+quantity(energy_value(hint.mu)))+' '+Units.energy+', mixing '+hint.mixing:'Use quartic settings';
     return btn('sc:suggestion',label,'small','title="'+suggestion_title(hint)+'"');
   }
   function disable(linear=false,settings={}) {
@@ -91,7 +91,9 @@ const QuarticUI=(()=>{
     const cfg=quartic_options(p),hint=Examples.quartic_suggestion(model);
     const input=(key,label,aria)=>'<label><span>'+label+'</span>'+num(key,cfg[key],aria,false,String)+'</label>';
     const ready=QuarticMemory.matches(model,p);
-    const toggle=btn('sc:toggle','Iteration settings'+icon('down'),'order-toggle',
+    const changed=Object.keys(quartic_defaults).some(k=>k!=='quartic_solver'&&cfg[k]!==quartic_defaults[k]);
+    const summary=expanded?'':'<span class="muted">'+quartic_methods[cfg.quartic_solver]+(changed?' · Custom':'')+'</span>';
+    const toggle=btn('sc:toggle','Iteration settings'+summary+icon('down'),'order-toggle',
       'aria-expanded="'+expanded+'"');
     const linear=Examples.linear_suggestion(model);
     const suggest=linear&&Object.entries(hint).every(([k,v])=>p[k]===v)?
@@ -101,8 +103,8 @@ const QuarticUI=(()=>{
     const settings=expanded?
       field('Solver',choose('quartic_solver',Object.entries(quartic_methods),cfg.quartic_solver,'Quartic solver'))+
       '<div class="iteration-grid">'+input('mf_iter','Max iterations','Maximum iterations')+
-      input('mu','Initial shift '+tex('\\mu')+' (meV)','Initial diagonal shift in meV')+
-      input('mixing','Mixing','Mixing fraction')+input('mf_tol','Tolerance (meV)','Residual tolerance in meV')+'</div>'+
+      input('mu','Initial shift '+tex('\\mu')+' ('+Units.energy+')','Initial diagonal shift in '+Units.energy)+
+      input('mixing','Mixing','Mixing fraction')+input('mf_tol','Tolerance ('+Units.energy+')','Residual tolerance in '+Units.energy)+'</div>'+
       suggest:'';
     const failed=last_attempt?.model===model&&last_attempt.plan===p;
     return '<div class="row">'+toggle+reset+'</div>'+settings+
@@ -136,7 +138,7 @@ const QuarticUI=(()=>{
     if (!job.plan.self_consistent||job.cancelled||!(/quartic iteration|quartic self-energy/i.test(e.message))) return false;
     const r=job.residuals?.at(-1);
     const error=r!==undefined&&/did not converge/i.test(e.message)?
-      'No convergence after '+plural(job.residuals.length,'iteration')+'. Residual '+r.toExponential(3)+' meV.':
+      'No convergence after '+plural(job.residuals.length,'iteration')+'. Residual '+energy_value(r).toExponential(3)+' '+Units.energy+'.':
       e.message.replace('initial mu','initial shift');
     expanded=true;
     last_attempt={model:job.source_model,plan:job.source_plan,error};
@@ -148,12 +150,12 @@ const QuarticUI=(()=>{
     const {mu,mixing,mf_iter,mf_tol,quartic_solver}=quartic_options(data.plan);
     const heading='Quartic · '+quartic_methods[quartic_solver]+' · '+(data.quartic_reused?'Reused solution':plural(r.length,'iteration'))+' · Residual '+energy(r.at(-1));
     return '<details class="sc-report" '+($('sc-detail')?.open?'open':'')+' id="sc-detail">'+
-      '<summary>'+heading+'</summary><div>'+(data.quartic_reused?'Original solve · '+plural(r.length,'iteration')+' · ':'')+'Initial '+tex('\\mu = '+quantity(mu))+' meV · Mixing '+mixing+
+      '<summary>'+heading+'</summary><div>'+(data.quartic_reused?'Original solve · '+plural(r.length,'iteration')+' · ':'')+'Initial '+tex('\\mu = '+quantity(energy_value(mu)))+' '+Units.energy+' · Mixing '+mixing+
       ' · Limit '+mf_iter+' · Tolerance '+energy(mf_tol)+'</div></details>';
   }
   function csv() {
-    const rows=['iteration,residual_meV'];
-    result.residuals.forEach((r,i)=>rows.push([i+1,r].join(',')));
+    const rows=['iteration,residual_'+Units.eCSV];
+    result.residuals.forEach((r,i)=>rows.push([i+1,r*Units.e].join(',')));
     download(slug(result.model.name)+'-convergence.csv',rows.join('\n')+'\n','text/csv');
   }
   return {choice,unavailable,conflict,select,disable,attach,progress,failure,report,csv};

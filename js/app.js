@@ -44,7 +44,14 @@ const tool=(act,id,title,disabled=false)=>btn(act,icon(id),'icon',`title="${esc(
 const plus=(act,label)=>btn(act,icon('plus')+label,'action');
 const field=(label,control)=>`<label class="field"><span>${label}</span>${control}</label>`;
 const textBox=(path,x,label)=>`<input data-set="${path}" value="${esc(x)}" aria-label="${esc(label)}" autocomplete="off">`;
-const num=(path,x,label,disabled=false,display=fmt)=>`<input type="text" data-set="${path}" value="${display(x)}" class="num" aria-label="${esc(label)}" spellcheck="false" autocomplete="off" title="${esc(label)} · ${x}" ${disabled?'disabled':''}>`;
+const num=(path,x,label,disabled=false,display=fmt)=>{
+  const factor=input_factor(path);
+  x=Units.scale(x,factor);
+  // Keep converted frequencies readable in narrow numeric fields. The full
+  // value is available in the tooltip and the original stays in the plan.
+  const value=Units.energy.endsWith('Hz')&&factor===Units.e?Number(x.toPrecision(7)):x;
+  return `<input type="text" data-set="${path}" value="${display(value)}" class="num" aria-label="${esc(label)}" spellcheck="false" autocomplete="off" title="${esc(label)} · ${x}" ${disabled?'disabled':''}>`;
+};
 const axisLabels=(axes='xyz')=>`<div class="axis-labels"><span></span>${[...axes].map(x=>'<span>'+tex(component(x))+'</span>').join('')}</div>`;
 const vector=(path,v,label,lock=3)=>`<div class="vector"><b>${tex(vector_symbol(label))}</b>${v.map((x,i)=>num(path+'.'+i,x,label+' '+'xyz'[i],i>=lock)).join('')}</div>`;
 const tensor=(path,m,label)=>'<div class="tensor-view matrix">'+m.map((row,i)=>row.map((x,k)=>
@@ -62,6 +69,7 @@ function message(error) {
   el.hidden=!error;
   el.textContent=error?.message || error || '';
   el.className=error?'error':'';
+  if (error) StudioSheet.reveal();
 }
 function mark_invalid(input,error) {
   const text=error.message||error;
@@ -110,7 +118,7 @@ let pickedBond=null;
 let shells=[],shellError='';
 const view=latticeView($('lattice'),pick,hover);
 function persist() {
-  try {localStorage.setItem(storage,JSON.stringify({version:3,model,plan}));saved=true;}
+  try {localStorage.setItem(storage,JSON.stringify({version:3,model,plan,displayUnits:Units.snapshot()}));saved=true;}
   catch {saved=false;}
 }
 // Enumerate only when adding exchanges. Five shells is the initial page.
@@ -124,12 +132,13 @@ function load_shells(count=5) {
     shellError='';
   } catch (e) {shells=[];shellError=e.message;}
 }
-function replace(next,reset=false,nextPlan=plan) {
+function replace(next,reset=false,nextPlan=plan,nextUnits=null) {
   if (next.symmetry) Symmetry.rebuild(next);
   else Model.validate(next);
   // A plain model edit must not roll back a later calculation setting.
   // Loading a project or remapping a supercell replaces both together.
-  historyBack.push({model,plan:nextPlan===plan?null:plan});
+  historyBack.push({model,plan:nextPlan===plan?null:plan,units:nextUnits&&Units.snapshot()});
+  if (nextUnits) Units.set(nextUnits);
   historyNext.length=0;
   model=next;plan=nextPlan;
   if (reset) {
@@ -148,7 +157,8 @@ function undoRedo(undo) {
   const [from,to]=undo?[historyBack,historyNext]:[historyNext,historyBack];
   if (!from.length) return;
   const previous=from.pop(),reset=model.cell.dimension!==previous.model.cell.dimension;
-  to.push({model,plan:previous.plan?plan:null});
+  to.push({model,plan:previous.plan?plan:null,units:previous.units&&Units.snapshot()});
+  if (previous.units) Units.set(previous.units);
   model=previous.model;plan=previous.plan||plan;
   draft=first=pickedBond=null;
   if (!model.sites[site]) site=0;
@@ -191,12 +201,12 @@ function siteList() {
         points.map((x,k)=>num('position.'+i+'.'+k,x,s.name+' '+axes[k])).join('')+
         '<span class="inline">'+actions+'</span></div>';
     }).join('')+'</div>';
-  return (editing?switches('coords',[['fractional','Fractional'],['cartesian','Cartesian']],coordinateMode):'')+table;
+  return (editing?switches('coords',[['fractional','Fractional'],['cartesian','Cartesian ('+Units.length+')']],coordinateMode):'')+table;
 }
 function exchangeValue(j) {
-  if (Number.isFinite(j)) return fmt(j)+' meV';
+  if (Number.isFinite(j)) return fmt(energy_value(j))+' '+Units.energy;
   if (j.every((r,i)=>r.every((v,k)=>k===i||v===0)))
-    return tex('\\operatorname{diag}'+tuple(j.map((r,i)=>r[i])))+' meV';
+    return tex('\\operatorname{diag}'+tuple(j.map((r,i)=>energy_value(r[i]))))+' '+Units.energy;
   return tex('3\\times3')+' matrix';
 }
 function groupList() {
@@ -236,19 +246,19 @@ function latticePanel() {
     plus('supercell','Supercell')+'</div>':plus('supercell','Supercell');
   const exchange=block('Exchanges',groupList(),plus('addGroup','Add exchange'));
   const length='<div class="cell-controls">'+
-    '<div class="row">'+field('Length unit','<span class="inline">'+num('units',model.units,'Length unit')+' Å</span>')+
-    edge_controls(model.cell.open,d)+'</div>'+enlarge+'</div>';
-  if (model.symmetry) return block(model.symmetry.supercells?'Parent cell':'Unit cell',mode+SymmetryUI.cell(reset)+length,dims)+fieldSection()+SymmetryUI.orbits()+exchange;
+    '<div class="row">'+edge_controls(model.cell.open,d)+'</div><div class="cell-actions">'+enlarge+
+    (model.symmetry?'':SymmetryUI.constraint_status())+'</div></div>';
+  if (model.symmetry) return block((model.symmetry.supercells?'Parent cell':'Unit cell')+length_label(),mode+SymmetryUI.cell(reset)+length,dims)+fieldSection()+SymmetryUI.orbits()+exchange;
   const id=Model.preset(model);
   const choices=Model.presets[d].map(key=>[key,({bcc:'BCC · Body-centred cubic',fcc:'FCC · Face-centred cubic'})[key]||Model.lattices[key][0]]);
   if (!id) choices.unshift(['','Custom']);
   const presets='<div class="row cell-choice">'+(d===1?'<span>Chain</span>':'<span>Preset</span>'+choose('preset',choices,id,'Lattice preset'))+reset+'</div>';
-  const metrics=v.slice(0,d).map((a,i)=>'<span>'+tex('abc'[i]+' = '+quantity(fmt(norm(a))))+'</span>');
+  const metrics=v.slice(0,d).map((a,i)=>'<span>'+tex('abc'[i]+' = '+quantity(fmt(length_value(norm(a)))))+'</span>');
   if (d>=2) {
     const cosine=dot(unit(v[0]),unit(v[1]));
-    metrics.push('<span>'+tex('\\gamma = '+decimal(Math.acos(Math.min(1,Math.max(-1,cosine)))*180/Math.PI)+'^\\circ')+'</span>');
+    metrics.push('<span>'+tex('\\gamma = '+angle_label(Math.acos(Math.min(1,Math.max(-1,cosine)))*180/Math.PI))+'</span>');
   }
-  return block('Unit cell',mode+SymmetryUI.constraint_status()+presets+axisLabels()+v.slice(0,d).map((a,i)=>vector('cell.vectors.'+i,a,'abc'[i],d)).join('')+
+  return block('Unit cell'+length_label(),mode+presets+axisLabels()+v.slice(0,d).map((a,i)=>vector('cell.vectors.'+i,a,'abc'[i],d)).join('')+
     '<div class="cell-summary"><div class="metrics">'+metrics.join('')+'</div>'+length+'</div>',dims)+fieldSection()+
     block('Basis sites',siteList(),plus('addSite','Add site'))+exchange;
 }
@@ -257,14 +267,15 @@ function sitesPanel() {
   const s=model.sites[site];
   const list=block('Basis sites',siteList(),plus('addSite','Add site'));
   if (!s) return list+spinSection();
-  const frame=block('Site frame',tensor('sites.'+site+'.frame',s.frame,'Site frame'),btn('resetFrame','Identity','small'));
+  const frame=block('Site frame '+tex(bold('F'))+' <small>· '+esc(s.name)+'</small>',
+    '<p class="hint">Maps spin to magnetic moment, including '+tex('g')+' factors.</p>'+
+    tensor('sites.'+site+'.frame',s.frame,'Site frame'),btn('resetFrame','Set to identity','small'));
   return list+siteProperties(frame);
 }
 function spinSection(doublet='') {
-  const magnitude=field('Spin '+tex('S')+' <small>· All sites</small>',
-    num('spin',model.spin,'Spin S · All sites',!!minimum_job?.visible));
-  return block('Spin',doublet+magnitude+(doublet?
-    '<p class="hint">Changing the doublet projects '+tex('g')+' and reference exchanges onto the allowed components.</p>':''));
+  const magnitude=num('spin',model.spin,'Spin S · All sites',!!minimum_job?.visible);
+  return block('Spin '+tex('S')+' <small>· All sites</small>',doublet+(doublet?
+    '<p class="hint">Changing the doublet projects '+tex('g')+' and reference exchanges onto the allowed components.</p>':''),magnitude);
 }
 function siteProperties(response,doublet='') {
   return spinSection(doublet)+response+axesSection()+anisotropySection()+orderSection()+fieldSection();
@@ -275,7 +286,7 @@ function anisotropySection() {
   if (!s.anisotropy) return block(title,'',plus('add_ion','Add'));
   const {tensor,items}=Coordinates.anisotropy(model,site,local_anisotropy);
   const body='<div class="row"><span>'+tex('\\mathbf S^{\\mathsf T} K \\mathbf S')+
-    ' <small>· meV</small></span>'+switches('ion_axes',[['solver','Spin'],['local','Local']],local_anisotropy?'local':'solver')+'</div>'+
+    ' <small>· '+Units.energy+'</small></span>'+switches('ion_axes',[['solver','Spin'],['local','Local']],local_anisotropy?'local':'solver')+'</div>'+
     '<div class="tensor-view matrix">'+tensor.map((row,i)=>row.map((x,j)=>{
       const key='xyz'[i]+'xyz'[j],linked=items?!items.some(t=>t.indices===key):j<i;
       return num('anisotropy.'+key,Math.abs(x)<1e-15?0:x,'K '+key,linked);
@@ -287,8 +298,8 @@ function fieldSection() {
   const s=model.sites[site],local=Model.local_fields(model);
   if (!s) return '';
   const toggle=switches('field_scope',[['global','Global'],['local','Local']],local?'local':'global');
-  const row=axisLabels()+vector('sites.'+site+'.field',Model.field_tesla(s.field),'B');
-  return block('Field <small>(T)</small>',row+
+  const row=axisLabels()+vector('sites.'+site+'.field',Model.field_tesla(s.field),Units.symbol);
+  return block('Field <small>('+Units.field+')</small>',row+
     (local||norm(s.field)?'<div class="row field-actions">'+
       (local?'<span class="muted">'+esc(s.name)+' · laboratory axes</span>':'<span class="muted">All sites</span>')+
       (norm(s.field)?btn('resetField','Zero','small'):'')+'</div>':''),toggle);
@@ -299,14 +310,14 @@ function axesSection() {
   const s=model.sites[site],reference=model.symmetry?model.sites.find(t=>t.orbit===s.orbit):s;
   const axes=Model.site_axes(reference),own=Model.site_axes(s);
   const directions=own.map((v,i)=>'<span>'+tex('\\hat{'+bold('xyz'[i])+'}='+tuple(v.map(rounded_decimal)))+'</span>').join('');
-  const body='<details id="local-axes" '+(axes_open?'open':'')+'><summary>Edit axes · '+esc(s.name)+'</summary>'+
+  const body='<details id="local-axes" '+(axes_open?'open':'')+'><summary>Edit directions</summary>'+
     '<div class="axis-values">'+directions+'</div>'+
     '<div class="row"><b>Reference · '+esc(reference.name)+'</b><div class="inline">'+
     btn('flip_axes','Flip','small','title="Reverse the local y and z directions"')+
     btn('auto_axes',model.symmetry?'Automatic':'Reset','small')+'</div></div>'+
     axisLabels()+vector('triad.2',axes[2],'z')+vector('triad.0',axes[0],'x')+
     '<p class="hint">'+tex('\\hat{z}')+' is fixed first. '+tex('\\hat{x}')+' is made perpendicular to it.</p></details>';
-  return block('Local axes',body,btn('view_axes',icon('cube')+'View axes','small','title="View along the sum of the three local axes"'));
+  return block('Local axes <small>· '+esc(s.name)+'</small>',body,btn('view_axes',icon('cube')+'View axes','small','title="View along the sum of the three local axes"'));
 }
 const rounded_decimal=x=>Math.abs(x)<1e-13?0:Number(x.toPrecision(5));
 $('panel').addEventListener('toggle',e=>{if(e.target.id==='local-axes')axes_open=e.target.open;},true);
@@ -335,12 +346,12 @@ function momentum_headers(frame,symbol) {
   if (frame.basis==='cartesian') return [...'xyz'].map(k=>symbol+k);
   return [...(frame.basis==='conventional'?'HKL':'hkl')];
 }
-const momentum_units=frame=>frame.basis==='cartesian'?reciprocal_unit:'r.l.u.';
+const momentum_units=frame=>frame.basis==='cartesian'?reciprocal_unit():'r.l.u.';
 function momentum_bases(m,current,other) {
   const mixed=other&&!!m.symmetry?.supercells!==!!other.symmetry?.supercells;
   const items=[['primitive',mixed?'Cell':current]];
   if (m.symmetry&&(!other||other.symmetry)) items.push(['conventional','Conventional']);
-  items.push(['cartesian','<span>Cartesian ('+reciprocal_unit+')</span>']);
+  items.push(['cartesian','<span>Cartesian ('+reciprocal_unit()+')</span>']);
   return items;
 }
 function momentum_switch(action,m,frame) {
@@ -457,7 +468,7 @@ function linkTitle(l) {
 function componentFields(g) {
   const {J,D,G}=Model.components(g.J,g.isotropic);
   const input=(symbol,axis,path,value)=>'<label>'+tex(component(symbol+axis))+
-    num(path,value,symbol+axis+' (meV)')+'</label>';
+    num(path,value,symbol+axis+' ('+Units.energy+')')+'</label>';
   const dm=['x','y','z'].map((axis,i)=>input('D',axis,'parts.D.'+i,D[i])).join('');
   const symmetric=['xx','yy','xy','xz','yz','zz'].map((axis,i)=>input('Γ',axis,'parts.G.'+i,G[i]));
   symmetric.splice(2,0,symmetric.pop());
@@ -509,7 +520,7 @@ function draftPanel() {
     '<p class="hint">Choose a distance to preview the unassigned bonds in a shell.</p>'+
     (shellError?'<p class="error">'+esc(shellError)+'</p>':shells.map((s,i)=>{
       const count=available(s).length;
-      return btn('shell:'+i,'Shell '+(i+1)+'<span class="info">'+tex('d = '+quantity(fmt(s.distance)))+'</span>'+(count?plural(count,'bond'):'Assigned'),
+      return btn('shell:'+i,'Shell '+(i+1)+'<span class="info">'+tex('d = '+quantity(fmt(length_value(s.distance))))+' '+Units.length+'</span>'+(count?plural(count,'bond'):'Assigned'),
         'line-item','aria-pressed="'+(shell===i)+'" '+(!count?'disabled':''));
     }).join('')+btn('more_shells','More shells','small')) :
     '<p class="hint">Pick two sites in the view, including neighbouring cells, or enter the translation below.</p>'+
@@ -517,7 +528,7 @@ function draftPanel() {
     axisLabels('abc')+vector('draft.link.shift',link.shift,'Δ',model.cell.dimension);
   if (draft.index!=null) return block('Edit bond in '+math_name(model.groups[group].name),body);
   return block('New exchange',switches('mode',[['shell','Neighbour shell'],['link','Single bond']],mode)+body)+
-    block('Interaction <small>(meV)</small>',exchangeFields(draft,'draft'));
+    block('Interaction <small>('+Units.energy+')</small>',exchangeFields(draft,'draft'));
 }
 function exchangesPanel() {
   if (model.symmetry) return SymmetryUI.exchanges();
@@ -525,9 +536,9 @@ function exchangesPanel() {
   const list=block('Exchanges',groupList(),plus('addGroup','Add exchange'));
   const g=model.groups[group];
   if (!g) return list;
-  return list+block('Edit '+math_name(g.name)+' <small>(meV)</small>',exchangeFields(g,'groups.'+group),tool('deleteGroup','trash','Remove exchange'))+
+  return list+block('Edit '+math_name(g.name)+' <small>('+Units.energy+')</small>',exchangeFields(g,'groups.'+group),tool('deleteGroup','trash','Remove exchange'))+
     block('Bonds per cell','<p class="hint">Each offset translates the second site by whole cells along '+tex('a')+', '+tex('b')+' and '+tex('c')+'.</p>'+
-    g.links.map((l,i)=>'<div class="row bond-row'+(pickedBond?.key===Model.key(l)?' picked':'')+'"><span>'+linkTitle(l)+'</span><span class="inline"><span class="muted">'+tex('d = '+quantity(fmt(Model.distance(model,l))))+'</span>'+
+    g.links.map((l,i)=>'<div class="row bond-row'+(pickedBond?.key===Model.key(l)?' picked':'')+'"><span>'+linkTitle(l)+'</span><span class="inline"><span class="muted">'+tex('d = '+quantity(fmt(length_value(Model.distance(model,l)))))+' '+Units.length+'</span>'+
     (g.links.length>1?btn('split:'+i,'Split','small','title="Move to a separate exchange"'):'')+
     tool('editLink:'+i,'edit','Edit bond')+tool('deleteLink:'+i,'trash','Remove bond')+'</span></div>').join(''),
     btn('flip','Reverse','small'));
@@ -605,6 +616,7 @@ function render(reset=false) {
   else showCalculation();
   restore_inputs();
   if (workspace==='calculation' && pending.size) preview_energy();
+  StudioSheet.sync();
   requestAnimationFrame(panelScroll);
 }
 
@@ -626,7 +638,7 @@ function canLeaveDraft() {
 function goTab(name) {
   pending.clear();
   if (draft?.preview) view.fit();
-  tab=name;draft=first=pickedBond=null;SymmetryUI.resetSelection();render();$('panel').scrollTop=0;
+  tab=name;draft=first=pickedBond=null;SymmetryUI.resetSelection();render();StudioSheet.reveal();$('panel').scrollTop=0;
 }
 function selectSite(i,direction=false) {
   site=i;goTab('sites');
@@ -747,8 +759,6 @@ function handleAction(action) {
     case 'tab':
       if (draft && (tab===k || !canLeaveDraft())) return;
       goTab(k);
-      if (k==='sites' && matchMedia('(max-width:850px)').matches)
-        $('tabs').parentElement.scrollIntoView({block:'start'});
       return;
     case 'cancelSupercell':return goTab('lattice');
     case 'undo': case 'redo': return undoRedo(act==='undo');
@@ -1044,7 +1054,7 @@ function read_inputs(entry) {
     if (!entry.numeric) {values[path]=text.trim();continue;}
     const value=readNumber(text);
     ensure(Number.isFinite(value),'Enter a number, fraction or expression.');
-    values[path]=value;
+    values[path]=value/input_factor(path);
   }
   return values;
 }
@@ -1299,20 +1309,31 @@ function new_project() {
   $('panel').scrollTop=0;window.scrollTo(0,0);
 }
 $('new').onclick=$('blank').onclick=new_project;
+function position_menu(menu,anchor) {
+  const rect=anchor.getBoundingClientRect();
+  const gap=8,below=innerHeight-rect.bottom;
+  const above=rect.top>below&&below<260;
+  Object.assign(menu.style,{
+    right:Math.max(gap,Math.min(innerWidth-rect.right,innerWidth-270))+'px',
+    top:above?'auto':(rect.bottom+6)+'px',
+    bottom:above?(innerHeight-rect.top+6)+'px':'auto',
+    maxHeight:(Math.max(above?rect.top:below,100)-14)+'px'
+  });
+}
 for (const [menu,trigger] of [['menu','save'],['exports-menu','export-plot']]) {
   $(menu).addEventListener('beforetoggle',e=>{
-    if (e.newState!=='open') return;
-    const rect=$(trigger).getBoundingClientRect();
-    $(menu).style.right=(innerWidth-rect.right)+'px';
-    $(menu).style.top=(rect.bottom+6)+'px';
+    if (e.newState==='open') position_menu($(menu),$(trigger));
   });
 }
 $('save').onclick=()=>{
   if (pending.size && workspace!=='results') return guard_inputs();
   const menu=$('menu');
-  menu.innerHTML='<button id="project">'+icon('save')+' Model and plan (.json)</button><button id="python">'+icon('save')+' Python script (.py)</button><button id="native">'+icon('save')+' Solver cell (.txt)</button>';
+  menu.innerHTML='<div class="file-source">Current draft</div>'+
+    '<button id="project">Model and plan<small>JSON</small></button>'+
+    '<button id="python">Python script<small>PY</small></button>'+
+    '<button id="native">Solver cell<small>TXT</small></button>';
   menu.showPopover();
-  $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:3,model,plan},null,2),'application/json');};
+  $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:3,model,plan,displayUnits:Units.snapshot()},null,2),'application/json');};
   $('python').onclick=()=>{menu.hidePopover();save_python(model,plan);};
   $('native').onclick=()=>{
     menu.hidePopover();
@@ -1321,7 +1342,7 @@ $('save').onclick=()=>{
   };
 };
 $('open').onclick=()=>$('file').click();
-function readProject(json) {
+function readProject(json,legacy=false) {
   const data=JSON.parse(json);
   ensure([1,2,3].includes(data.version),'Open a Swim model and plan (.json).');
   if (data.version===1) for (const s of data.model.sites) delete s.color;
@@ -1332,14 +1353,18 @@ function readProject(json) {
     'Conventional HKL requires a space or layer group.');
   if (plan.kind==='path' && !Model.periodic_axes(model.cell).length)
     plan=boundary_plan({...model.cell,open:undefined},model.cell,plan);
-  return {model,plan};
+  const displayUnits=Units.preferences(data.displayUnits);
+  if (legacy&&!data.displayUnits) {
+    try {if (localStorage.getItem(storage+'.temperature_unit')==='meV') displayUnits.temp='energy';} catch {}
+  }
+  return {model,plan,displayUnits};
 }
 async function openFile(file) {
   if (!file) return;
   try {
     const p=readProject(await file.text());
     if (!canLeaveDraft()) return;
-    replace(p.model,true,p.plan);
+    replace(p.model,true,p.plan,p.displayUnits);
   } catch(e) {message('Could not open model. '+e.message);}
 }
 $('file').onchange=e=>{openFile(e.target.files[0]);e.target.value='';};
@@ -1364,7 +1389,11 @@ window.addEventListener('DOMContentLoaded',()=>{
   plan=defaultPlan('honeycomb');
   try {prior=localStorage.getItem(storage);} catch {} // Files can open without storage.
   try {
-    if (prior || initial_project) ({model,plan}=readProject(prior || initial_project.textContent));
+    if (prior || initial_project) {
+      const data=readProject(prior || initial_project.textContent,!!prior);
+      ({model,plan}=data);
+      Units.set(data.displayUnits);
+    }
   } catch (e) {
     error=prior?'The previous draft could not be restored. Showing an example.':
       'Could not open the preview project. '+e.message;

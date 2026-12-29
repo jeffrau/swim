@@ -80,16 +80,16 @@ const Comparison=(()=>{
     const field=Model.local_fields(m)?'Local fields':m.sites[0].field.some(Boolean)?field_label(m.sites[0].field):'';
     const method=p.self_consistent?'Quartic':p.linear?'LSWT':'NLSWT';
     const meta=[method,measurement_label(p),tex('S = '+quantity(fmt(m.spin))),grid_label(m,p.L),
-      tex('T = '+quantity(decimal(p.temperature/kb_mev_per_k)))+' K',field,
-      ...(is_static(p)?[]:[tex('\\delta = '+quantity(p.delta))+' meV',p.lo+' – '+p.hi+' meV']),
+      thermal_label(p.temperature),field,
+      ...(is_static(p)?[]:[tex('\\delta = '+quantity(energy_value(p.delta)))+' '+Units.energy,energy_window(p)]),
       p.domains?plural(p.domains.weights.filter(Boolean).length,'domain')+
         (p.domains.weights.every(v=>v===p.domains.weights[0])?'':' · '+p.domains.weights.map(decimal).join(' ∶ ')):'',
-      p.pinning?'Pinning '+tex('\\eta = '+quantity(p.pinning))+' meV':''];
-    if (p.kind==='path') meta.push(path_coordinates(data,label));
+      p.pinning?'Pinning '+tex('\\eta = '+quantity(energy_value(p.pinning)))+' '+Units.energy:''];
+    const basis=p.kind==='path'?path_coordinates(data,label):'';
     if (data.negative&&!contribution) meta.push('Negative intensity '+decimal(data.negative));
     return '<div class="row"><h2><b>'+label+'</b>'+math_title(m.name)+'</h2>'+
-      btn(label==='A'?'end_compare':'open_b','Open','small','aria-label="Open calculation '+label+' alone"')+
-      '</div><div class="run-meta">'+meta.filter(Boolean).map(s=>'<span>'+s+'</span>').join('')+'</div>';
+      btn(label==='A'?'end_compare':'open_b','Open '+label,'small','aria-label="Open calculation '+label+' alone"')+
+      '</div><div class="run-meta">'+meta.filter(Boolean).map(s=>'<span>'+s+'</span>').join('')+basis+'</div>';
   }
   function layout() {
     const b=record.data,plane=b.plan.kind==='plane'||line_result(b.plan);

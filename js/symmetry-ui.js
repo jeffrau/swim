@@ -87,9 +87,9 @@ function cell(reset) {
       const index=i*3+j,key=slots[index];
       if (key) return parameter(key);
       return '<input class="num" disabled data-primitive="'+index+'" aria-label="Primitive '+'abc'[i]+
-        ' '+'xyz'[j]+', determined by symmetry" value="'+fmt(x)+'">';
+        ' '+'xyz'[j]+', determined by symmetry" value="'+fmt(length_value(x))+'">';
     }).join('')+'</div>').join('');
-  const more=extra.map(k=>field(tex(scalar(k))+('abc'.includes(k)?'':' (°)'),parameter(k))).join('');
+  const more=extra.map(k=>field(tex(scalar(k))+('abc'.includes(k)?'':' ('+Units.angle+')'),parameter(k))).join('');
   const constraints=[g.system];
   if (g.centering!=='P') {
     const name={A:'A-centred',C:'C-centred',I:'Body-centred',F:'Face-centred',R:'Rhombohedral'};
@@ -97,9 +97,9 @@ function cell(reset) {
   } else {
     if (!keys.includes('b')) constraints.push(tex(d===3&&!keys.includes('c')?'a=b=c':'b=a'));
     const right=[...(d===3?'αβγ':'γ')].filter(k=>!keys.includes(k)&&(k!=='γ'||S.fixed_gamma(g)===90));
-    if (right.length) constraints.push(tex(right.map(scalar).join('=')+'=90^\\circ'));
-    if (setting?.acute) constraints.push(tex('\\gamma_{\\mathrm{prim}}=60^\\circ'));
-    else if (S.fixed_gamma(g)!==90) constraints.push(tex('\\gamma='+S.fixed_gamma(g)+'^\\circ'));
+    if (right.length) constraints.push(tex(right.map(scalar).join('=')+'='+angle_label(90)));
+    if (setting?.acute) constraints.push(tex('\\gamma_{\\mathrm{prim}}='+angle_label(60)));
+    else if (S.fixed_gamma(g)!==90) constraints.push(tex('\\gamma='+angle_label(S.fixed_gamma(g))));
   }
   const placement=(setting?.acute?' · Conventional '+tex('\\gamma=120^\\circ'):'')+
     (setting?.orientation?' · Lab orientation':'')+
@@ -116,7 +116,7 @@ function magnetic_cell(base) {
   const copies=model.sites.length/base.sites.length,d=model.cell.dimension;
   const rows=model.cell.vectors.slice(0,d).map((v,i)=>
     '<div class="vector"><b>'+tex(bold('abc'[i])+"'")+'</b>'+
-    v.map(x=>'<span>'+tex(quantity(fmt(x)))+'</span>').join('')+'</div>').join('');
+    v.map(x=>'<span>'+tex(quantity(fmt(length_value(x))))+'</span>').join('')+'</div>').join('');
   const steps=S.construction(model).steps.map(({q,hkl,transform})=>{
     if (!q) return tex('T = \\begin{pmatrix}'+transform.slice(0,d).map(v=>v.slice(0,d).join('&')).join('\\\\')+'\\end{pmatrix}');
     return q.map((v,i)=>{
@@ -137,7 +137,7 @@ function preview_cell(values) {
   for (const [key,x] of Object.entries(values)) params[key.split('.').at(-1)]=x;
   const vectors=S.geometry(model.cell.dimension,info(),params,model.symmetry.setting).vectors.flat();
   for (const el of $('panel').querySelectorAll('[data-primitive]'))
-    el.value=fmt(vectors[el.dataset.primitive]);
+    el.value=fmt(length_value(vectors[el.dataset.primitive]));
 }
 function orbitIndices(i) {
   return model.sites.flatMap((site,j)=>site.orbit===i?[j]:[]);
@@ -251,7 +251,7 @@ function tensor_display(view,form,formula=symbolic,link=null) {
   return '<div class="operator-wrap"><div class="operator-matrix" aria-label="Exchange tensor"><span></span>'+
     [...cols].map(c=>'<b>'+tex(symbol(link?.b)+'_j^{'+c+'}')+'</b>').join('')+
     view.entries.map((z,i)=>(i%3===0?'<b>'+tex(symbol(link?.a)+'_i^{'+rows[i/3]+'}')+'</b>':'')+
-      '<span title="'+esc(z.join(', '))+'">'+tex(formula?complex_formula(view,i):complex_value(z))+'</span>').join('')+
+      '<span title="'+esc(z.map(energy_value).join(', '))+'">'+tex(formula?complex_formula(view,i):complex_value(z.map(energy_value)))+'</span>').join('')+
     '</div></div>';
 }
 function matrixPanel(analysis,values,form) {
@@ -262,7 +262,7 @@ function matrixPanel(analysis,values,form) {
   if (form==='parts') {
     const basis=symbolic?S.imageBasis(analysis,inspected):null;
     const entries=links[inspected].J.flat().map((x,i)=>
-      '<span title="'+x+'">'+(basis?formulaEntry(basis,i):tex(quantity(fmt(x))))+'</span>').join('');
+      '<span title="'+energy_value(x)+'">'+(basis?formulaEntry(basis,i):tex(quantity(fmt(energy_value(x)))))+'</span>').join('');
     body='<div class="tensor-view" aria-label="Exchange tensor">'+entries+'</div>';
   } else body=tensor_display(Coordinates.exchange(model,analysis,values,local_exchange,form,inspected),form,symbolic,links[inspected]);
   return block('Bond tensor',field('Inspect bond',choose('inspected',items,inspected,'Inspect bond'))+body,
@@ -281,7 +281,7 @@ function exchanges() {
     const opts=draft.options.map(({ref,shell,members},i)=>[i,'Shell '+shell+'  ·  '+bond(ref,base)+'  ·  '+plural(members.length*copies,'bond')]);
     const option=draft.options[draft.index];
     header=block('New exchange','<div class="orbit-select">'+choose('draft.index',opts,draft.index,'Bond orbit')+'</div>'+
-      '<div class="row"><span class="hint">Distance '+fmt(option.distance)+' · '+plural(draft.analysis.members.length,'equivalent bond')+'</span>'+
+      '<div class="row"><span class="hint">Distance '+fmt(length_value(option.distance))+' '+Units.length+' · '+plural(draft.analysis.members.length,'equivalent bond')+'</span>'+
         btn('more_shells','More shells','small')+'</div>');
   } else {
     if (!model.sites.length) return orbits();
@@ -291,11 +291,11 @@ function exchanges() {
   const analysis=current_analysis(),form=form_for(analysis);
   const prefix=adding?'draft':'symmetry.terms.'+group;
   const fields=form==='parts'?analysis.basis.map(({label},i)=>field(parameter(label),
-    num(prefix+'.values.'+i,term.values[i],label+' (meV)'))).join(''):
+    num(prefix+'.values.'+i,term.values[i],label+' ('+Units.energy+')'))).join(''):
     item_fields(Coordinates.exchange(model,analysis,term.values,local_exchange,form).items,'exchange_coord');
   const formats=[['cartesian','Cartesian'],['spherical','Spherical']];
   if (!local_exchange&&!analysis.pseudo) formats.unshift(['parts','Components']);
-  const coefficients=block('Exchange <small>(meV)</small>',
+  const coefficients=block('Exchange <small>('+Units.energy+')</small>',
     field('Name',textBox(prefix+'.name',term.name,'Exchange name'))+
     '<div class="row exchange-frame"><span>'+linkTitle(analysis.ref)+'</span>'+
       pair_switch('exchange_axes',local_exchange)+'</div>'+

@@ -167,7 +167,7 @@ function latticeView(canvas, onPick, onHover) {
         const dir=project(v),[tail,length]=field?field_span(s,size,spin_half):[0,axes];
         const radius=field?1.7:Math.min(3,Math.max(1.65,length*.036));
         const planar=Math.hypot(dir[0],dir[1]);
-        const label=field?'B':'hat'+'xyz'[axis];
+        const label=field?Units.symbol==='H'?'appliedH':'B':'hat'+'xyz'[axis];
         const point=t=>add(start,mul(dir,t));
         const end=point(length),base=field?length-13:length*.77;
         const head_on=planar*length<8;
