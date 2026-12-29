@@ -16,6 +16,37 @@ const PlotStyle=(()=>{
     const [[x0,x1],[y0,y1]]=bounds(u),[[s0,s1],[t0,t1]]=bounds(v);
     return {bar,axis:bar&&u.labels[1]===v.labels[1]&&close(y0,t0)&&close(y1,t1)&&close(x1-x0,s1-s0)};
   }
+  // Map one sample to RGB. Interpolation here is only within the palette.
+  function colour(rgb,i,stops,value,stride=3) {
+    const s=(value||0)*(stops.length-1),k=Math.min(stops.length-2,Math.floor(s)),f=s-k;
+    const a=stops[k],b=stops[k+1],offset=stride*i;
+    for (let c=0;c<3;c++) rgb[offset+c]=Math.round(a[c]+(b[c]-a[c])*f);
+    if (stride===4) rgb[offset+3]=255;
+  }
+  // Screen, preview, PDF and PNG use the same constant-intensity cells.
+  // At a path break the adjacent endpoints have equal distances. Each
+  // owns the half-cell on its own side of the break.
+  function spectrum({x,plan:p},values,scale,palette,lo,hi,w,h,rgb,stride=3) {
+    const edges=distance_edges(x),columns=new Uint32Array(w);
+    for (let i=0,k=0;i<w;i++) {
+      const distance=x[0]+(i+.5)*(x.at(-1)-x[0])/w;
+      while (k+1<x.length&&distance>=edges[k+1]) k++;
+      columns[i]=k;
+    }
+    const bin=p.nw/(p.hi-p.lo);
+    let previous=-1;
+    for (let j=0;j<h;j++) {
+      const e=hi-(j+.5)*(hi-lo)/h;
+      const row=Math.min(p.nw-1,Math.max(0,Math.floor((e-p.lo)*bin)));
+      if (row===previous) {
+        rgb.copyWithin(stride*j*w,stride*(j-1)*w,stride*j*w);
+        continue;
+      }
+      previous=row;
+      for (let i=0;i<w;i++)
+        colour(rgb,j*w+i,palette,scale.position(values[row*x.length+columns[i]]),stride);
+    }
+  }
   // Estimate which background occupies most of the visible map. Sample
   // uniformly in plotted distance and height, including signed/log scales.
   function ink(data,values,scale,limits,stops) {
@@ -87,21 +118,28 @@ const PlotStyle=(()=>{
   // The continuum is the envelope of the two-particle energies, including
   // any inner gaps. Close each segment separately, even for adjacent Qs
   // at exactly the same plotted distance on either side of a break.
-  function continuum(data,index,X,Y,ink,cut,fill) {
+  function continuum(data,index,X,Y,ink,cut,paint) {
     if (!data.edges) return;
     const [lower,upper]=data.edges,light=ink==='#ffffff'&&!cut;
-    function shade(pts) {
-      if (!light) return fill(pts,'#222222',.14);
-      // The hatched area outside the sampled energies always has a light
-      // background. Keep both edges visible when the envelope crosses it.
+    function shade(pts,edges) {
+      // Stroke only the physical upper and lower thresholds. The ends of
+      // each polygon, the hatch boundary and the frame are not thresholds.
+      const outline={edges,weight:.38,alpha:.62};
+      function layer(pale,clip) {
+        paint(pts,pale?'#ffffff':'#222222',pale ? .11 : .09,clip,outline);
+      }
+      if (!light) return layer(false);
+      // The hatched area outside the sampled energy range is always light.
       const first=Y(data.plan.hi),last=Y(data.plan.lo);
       let top=Infinity,bottom=-Infinity;
       for (const [,y] of pts) {top=Math.min(top,y);bottom=Math.max(bottom,y);}
-      if (top>=first&&bottom<=last) return fill(pts,'#ffffff',.17);
+      if (top>=first&&bottom<=last) return layer(true);
       const left=pts[0][0],width=pts[pts.length/2-1][0]-left;
       function strip(a,b,pale) {
-        if (b>a) fill(pts,pale?'#ffffff':'#222222',pale ? .17 : .14,[left,a,width,b-a]);
+        if (b>a) layer(pale,[left,a,width,b-a]);
       }
+      // Leave room for the stroke where it turns at an extremum.
+      top-=1;bottom+=1;
       strip(top,Math.min(first,bottom),false);
       strip(Math.max(first,top),Math.min(last,bottom),true);
       strip(Math.max(last,top),bottom,false);
@@ -110,12 +148,13 @@ const PlotStyle=(()=>{
     if (cut) {
       if (!valid(index)) return;
       const a=X(lower[index]),b=X(upper[index]),[t,h]=cut;
-      shade([[a,t],[b,t],[b,h],[a,h]]);
+      const left=[[a,t],[a,h]],right=[[b,t],[b,h]];
+      shade([left[0],right[0],right[1],left[1]],[left,right]);
       return;
     }
     let top=[],bottom=[];
     function close() {
-      if (top.length>=2) shade(top.concat(bottom.reverse()));
+      if (top.length>=2) shade(top.concat(bottom.reverse()),[top,bottom]);
       top=[];bottom=[];
     }
     for(let i=0;i<data.x.length;i++) {
@@ -129,12 +168,19 @@ const PlotStyle=(()=>{
   }
   function canvas(ctx,data,options,index,X,Y,colour,cut) {
     ctx.save();ctx.lineJoin=ctx.lineCap='round';
-    if (options.continuum) continuum(data,index,X,Y,colour,cut,(pts,ink,alpha,clip)=>{
+    if (options.continuum) continuum(data,index,X,Y,colour,cut,(pts,ink,alpha,clip,outline)=>{
       ctx.save();
       if (clip) {ctx.beginPath();ctx.rect(...clip);ctx.clip();}
       ctx.globalAlpha=alpha;ctx.fillStyle=ink;ctx.beginPath();
       for(const [x,y] of pts) ctx.lineTo(x,y);
-      ctx.fill();ctx.restore();
+      ctx.fill();
+      ctx.globalAlpha=outline.alpha;ctx.strokeStyle=ink;ctx.lineWidth=2*outline.weight;
+      ctx.setLineDash([]);ctx.beginPath();
+      for (const edge of outline.edges) {
+        ctx.moveTo(...edge[0]);
+        for(let i=1;i<edge.length;i++) ctx.lineTo(...edge[i]);
+      }
+      ctx.stroke();ctx.restore();
     });
     bands(data,options,index,X,Y,2,(points,dash,phase,weight)=>{
       ctx.setLineDash(dash);ctx.lineDashOffset=phase;
@@ -147,5 +193,5 @@ const PlotStyle=(()=>{
     },cut);
     ctx.restore();
   }
-  return {comparison,ink,bands,continuum,canvas};
+  return {comparison,colour,spectrum,ink,bands,continuum,canvas};
 })();

@@ -21,10 +21,10 @@ const PlotExport=(()=>{
       part:['cut','both'].includes(saved?.part)?saved.part:'plot',
       size:['custom','two'].includes(saved?.size)?saved.size:'one',
       width:saved?.width>0?saved.width:3.375,heights:{...saved?.heights},
-      bar:saved?.bar!==false,smooth:saved?.smooth!==false,layers:{...saved?.layers}
+      bar:saved?.bar!==false,layers:{...saved?.layers}
     };
     size.value=settings.size;width.value=widths[size.value]??settings.width;
-    dpi.value=settings.dpi;field('bar').checked=settings.bar;field('smooth').checked=settings.smooth;
+    dpi.value=settings.dpi;field('bar').checked=settings.bar;
     for (const name of overlays) field(name).checked=settings.layers[name]??Cut[name];
     field('runs').hidden=views.length===1;
     plot.parentElement.hidden=!views[0].cut;
@@ -50,7 +50,6 @@ const PlotExport=(()=>{
       plot.options[2].textContent=mixed?'Spectrum + current cut':radial?'Spectrum + integral':'Spectrum + energy cut';
     }
     field('bar').parentElement.hidden=plot.value==='cut'||sel[0].kind==='curve';
-    field('smooth').parentElement.hidden=plot.value==='cut'||!sel[0].cut;
     field('bands').textContent=sel.every(v=>v.data.plan.self_consistent)?'Dressed bands':
       sel.some(v=>v.data.plan.linear||v.data.plan.self_consistent)?'Bands':'LSWT';
     const names={overlay:'modes',linear:'linear_modes',continuum:'edges',onsets:'onsets'};
@@ -64,7 +63,7 @@ const PlotExport=(()=>{
     if (!dialog.open||!views) return;
     try {
       const sel=selected();
-      const opts={part:plot.value,width:+width.value,size:size.value,bar:field('bar').checked,smooth:field('smooth').checked};
+      const opts={part:plot.value,width:+width.value,size:size.value,bar:field('bar').checked};
       for (const name of overlays) opts[name]=field(name).checked;
       if (!(opts.width>0)) throw Error('Enter a positive width in inches.');
       if (document.activeElement!==height)
@@ -127,7 +126,6 @@ const PlotExport=(()=>{
     } else if (el===dpi) settings.dpi=+dpi.value;
     else if (el===plot) settings.part=plot.value;
     else if (el===field('bar')) settings.bar=el.checked;
-    else if (el===field('smooth')) settings.smooth=el.checked;
     else for(const name of overlays) if (el===field(name)) settings.layers[name]=el.checked;
     update();
   };

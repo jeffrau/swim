@@ -1390,7 +1390,6 @@ function drawData(view) {
   const signed=signed_scale();
   const [low,high]=current_limits(result);
   const scale=intensity_scale(low,high,logarithmic,signed);
-  const {position}=scale;
   const left=view.skipY?28:w<460?57:78,right=left+w-map_margins(view);
   const width=right-left;
   const X=v=>left+width*(v-x[0])/(x.at(-1)-x[0]);
@@ -1400,7 +1399,6 @@ function drawData(view) {
   const height=bottom-top;
   if (width<5 || height<5) return;
   const [lo,hi]=energy_limits;
-  const edges=distance_edges(x);
   const energy_bin=v=>Math.max(0,Math.min(y.length-1,Math.floor((v-p.lo)*p.nw/(p.hi-p.lo))));
   const Y=v=>bottom-height*(v-lo)/(hi-lo);
   const xAt=f=>x[0]+f*(x.at(-1)-x[0]);
@@ -1413,19 +1411,8 @@ function drawData(view) {
     // exceed a browser's canvas dimensions even when the data fit easily.
     img.width=Math.ceil(width*window.devicePixelRatio);
     img.height=Math.ceil(height*window.devicePixelRatio);
-    const bins_y=Array.from({length:img.height},(_,k)=>energy_bin(hi-(k+.5)*(hi-lo)/img.height));
-    const c=img.getContext('2d'), pixels=c.createImageData(img.width,img.height);
-    const bins=Array.from({length:1025},(_,i)=>[...colorAt(i/1024,signed),255]);
-    let j=0;
-    for (let i=0;i<img.width;i++) {
-      const distance=xAt((i+.5)/img.width);
-      while (j+1<x.length && distance>=edges[j+1]) j++;
-      for (let k=0;k<img.height;k++) {
-        const v=position(data[bins_y[k]*x.length+j]);
-        const color=bins[Math.round(1024*v)];
-        pixels.data.set(color||bins[0],(k*img.width+i)*4);
-      }
-    }
+    const c=img.getContext('2d'),pixels=c.createImageData(img.width,img.height);
+    PlotStyle.spectrum(result,data,scale,active_stops(signed),lo,hi,img.width,img.height,pixels.data,4);
     c.putImageData(pixels,0,0);
     ctx.imageSmoothingEnabled=false;
     ctx.drawImage(img,left,top,width,height);

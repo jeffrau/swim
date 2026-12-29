@@ -27,8 +27,10 @@ const FigureFile=(()=>{
     path(points,colour=ink,weight=.55,dash=[],fill=false,phase=0,round=false) {
       if (points.length) this.items.push({kind:'path',points,colour,weight,dash,fill,phase,round});
     }
-    shade(points,colour,alpha) {
+    shade(points,colour,alpha,outline) {
       this.items.push({kind:'path',points,colour,weight:0,dash:[],phase:0,fill:true,alpha});
+      for (const edge of outline.edges) this.items.push({kind:'path',points:edge,colour,
+        weight:outline.weight,dash:[],phase:0,fill:false,alpha:outline.alpha});
     }
     line(x,y,X,Y,...options) {this.path([[x,y],[X,Y]],...options);}
     box(x,y,X,Y) {this.path([[x,y],[X,y],[X,Y],[x,Y],[x,y]]);}
@@ -85,9 +87,9 @@ const FigureFile=(()=>{
         ctx.lineWidth=item.weight;ctx.setLineDash(item.dash);ctx.lineDashOffset=item.phase;
         ctx.lineCap=item.round?'round':'butt';ctx.beginPath();
         for(const [px,py] of item.points) ctx.lineTo(px,py);
-        if (item.fill) {
-          ctx.globalAlpha=item.alpha??1;ctx.fill();ctx.globalAlpha=1;
-        } else ctx.stroke();
+        ctx.globalAlpha=item.alpha??1;
+        if (item.fill) ctx.fill();else ctx.stroke();
+        ctx.globalAlpha=1;
       } else {
         ctx.save();ctx.translate(x,y);
         if (rotate) ctx.rotate(-Math.PI/2);
@@ -287,7 +289,7 @@ const FigureFile=(()=>{
     const content=await pack(ascii(ops.join('\n')));
     const contents=obj(content.filter,content.bytes);
     const face=[...fonts].map(([font,key])=>key+' '+embed_font(obj,font)).join(' ');
-    const states=[...opacity].map(([a,key])=>key+' << /Type /ExtGState /ca '+num(a)+' >>').join(' ');
+    const states=[...opacity].map(([a,key])=>key+' << /Type /ExtGState /ca '+num(a)+' /CA '+num(a)+' >>').join(' ');
     return finish(page,'/Font << '+face+' >> /XObject << '+images.join(' ')+' >> /ExtGState << '+states+' >>',contents);
   }
   return {Page,text_width,paint,png,pdf};

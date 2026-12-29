@@ -23,7 +23,6 @@ const PlotFigure=(()=>{
       view.map={corners,labels,x0,y0,x1,y1,lookup:Plane.pixel_lookup(m,p.plane)};
     } else {
       view.limits=energy_limits.slice();
-      view.edges=distance_edges(x);
       view.cut=cut.snapshot();
       if (p.kind==='path') {
         view.ink=PlotStyle.ink(data,view.values,view.scale,view.limits,view.palette);
@@ -93,7 +92,7 @@ const PlotFigure=(()=>{
     const w=5.5;
     g.image([x,t],[w,0],[0,b-t],(_,h)=>{
       const rgb=new Uint8Array(3*h);
-      for (let i=0;i<h;i++) colour(rgb,i,view.palette,1-(i+.5)/h);
+      for (let i=0;i<h;i++) PlotStyle.colour(rgb,i,view.palette,1-(i+.5)/h);
       return {w:1,h,rgb};
     });
     g.box(x,t,x+w,b);
@@ -144,7 +143,7 @@ const PlotFigure=(()=>{
         for(let i=0;i<w;i++) {
           const a=(i+.5)*dx;
           const value=view.values[lookup?lookup(a,b):Math.round(b)*n+Math.round(a)];
-          colour(rgb,k++,view.palette,view.scale.position(value));
+          PlotStyle.colour(rgb,k++,view.palette,view.scale.position(value));
         }
       }
       return {w,h,rgb};
@@ -162,56 +161,15 @@ const PlotFigure=(()=>{
     for(let i=-h;i<w;i+=5) g.line(x+i,y+h,x+i+h,y,'#d3d3d3',.5);
     g.end();
   }
-  // Interpolate the actual palette, without first rounding the colour
-  // coordinate to an 8-bit index. Each RGB channel gets its own eight bits.
-  function colour(rgb,i,stops,value) {
-    const s=value*(stops.length-1),k=Math.min(stops.length-2,Math.floor(s)),f=s-k;
-    const a=stops[k],b=stops[k+1];
-    for (let c=0;c<3;c++) rgb[3*i+c]=Math.round(a[c]+(b[c]-a[c])*f);
-  }
-  function spectrum(g,view,X,Y,l,t,r,b,smooth) {
-    const {data:{x,plan:p},edges,values,limits:[lo,hi],palette,scale}=view;
+  function spectrum(g,view,Y,l,t,r,b) {
+    const {data,values,limits:[lo,hi],palette,scale}=view,p=data.plan;
     const top=Math.max(t,Math.min(b,Y(p.hi))),bottom=Math.min(b,Math.max(t,Y(p.lo)));
     hatch(g,l,t,r-l,top-t);hatch(g,l,bottom,r-l,b-bottom);
     if (top>=bottom) return;
     const e0=Math.max(lo,p.lo),e1=Math.min(hi,p.hi);
     g.image([l,top],[r-l,0],[0,bottom-top],(w,h)=>{
-      const rgb=new Uint8Array(w*h*3),columns=new Uint32Array(w),weights=new Float64Array(w);
-      // Equal distances at a break have distinct left and right samples.
-      // Choose the right sample at the join, never interpolate across it.
-      const boundaries=smooth?x:edges;
-      for (let i=0,k=0;i<w;i++) {
-        const pos=l+(i+.5)*(r-l)/w;
-        while(k+1<x.length&&pos>=X(boundaries[k+1])) k++;
-        columns[i]=k;
-        if (smooth&&k+1<x.length&&x[k+1]>x[k]) weights[i]=(pos-X(x[k]))/(X(x[k+1])-X(x[k]));
-      }
-      // Interpolate displayed scale positions, never the returned data.
-      // Energy samples occupy half-open bins. Hold the end samples to the
-      // frame, with no interpolation into the unsampled hatched regions.
-      const bin=p.nw/(p.hi-p.lo);
-      let previous=-1;
-      function scan(row,line) {
-        const base=row*x.length;
-        for (let i=0;i<w;i++) {
-          const k=base+columns[i],left=scale.position(values[k]);
-          line[i]=weights[i]?left+(scale.position(values[k+1])-left)*weights[i]:left;
-        }
-      }
-      let lower=new Float64Array(w),upper=new Float64Array(w);
-      for(let j=0;j<h;j++) {
-        const e=e1-(j+.5)*(e1-e0)/h;
-        const v=Math.min(p.nw-1,Math.max(0,(e-p.lo)*bin)),row=Math.floor(v);
-        if (!smooth&&row===previous) {rgb.copyWithin(3*j*w,3*(j-1)*w,3*j*w);continue;}
-        if (row!==previous) {
-          if (smooth&&row+1===previous) [lower,upper]=[upper,lower];
-          else if (smooth) scan(Math.min(p.nw-1,row+1),upper);
-          scan(row,lower);
-          previous=row;
-        }
-        const f=smooth?v-row:0;
-        for(let i=0;i<w;i++) colour(rgb,j*w+i,palette,lower[i]+(upper[i]-lower[i])*f);
-      }
+      const rgb=new Uint8Array(w*h*3);
+      PlotStyle.spectrum(data,values,scale,palette,e0,e1,w,h,rgb);
       return {w,h,rgb};
     });
   }
@@ -236,9 +194,9 @@ const PlotFigure=(()=>{
     const ink=cut?'#171717':view.ink;
     const halo=ink==='#ffffff'?'#111111':'#ffffff';
     if (opts.continuum) PlotStyle.continuum(view.data,view.cut.index,X,Y,ink,cut?[t,b]:null,
-      (points,colour,alpha,clip)=>{
+      (points,colour,alpha,clip,outline)=>{
         if (clip) g.clip(...clip);
-        g.shade(points,colour,alpha);
+        g.shade(points,colour,alpha,outline);
         if (clip) g.end();
       });
     PlotStyle.bands(view.data,opts,view.cut.index,X,Y,1,(pts,dash,phase,weight)=>{
@@ -280,7 +238,7 @@ const PlotFigure=(()=>{
     if (line) {
       for(const v of marks) g.line(l,Y(v),r,Y(v),v===0?'#999999':'#e3e3e3');
     } else {
-      spectrum(g,view,X,Y,l,t,r,b,opts.smooth);
+      spectrum(g,view,Y,l,t,r,b);
       if (showBar&&!box.skipBar) bar(g,view,r+8,t,b,colour);
     }
     if (data.ticks) waypoints(g,data.ticks,X,t,b,box);

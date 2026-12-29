@@ -2402,9 +2402,9 @@ For example, reuse the <a href="#api-first-calculation">square lattice and path<
 </code></pre>
 <p>For <code>lswt.run</code>, Swim solves only the requested grid momenta on the CPU,
 even with the CUDA backend. The <code>diagrams</code> setting applies only to nonlinear
-calculations. The static structure factor, static susceptibility, site
-averages, thermodynamics, Berry curvature and thermal Hall calculations
-prepare the full harmonic grid when needed.</p>
+calculations. The static structure factor, static susceptibility,
+first energy moment, site averages, thermodynamics, Berry curvature
+and thermal Hall calculations prepare the full harmonic grid when needed.</p>
 <ul>
 <li>Only the transverse term (<code>"tt"</code>) contributes. The longitudinal
 (<code>"ll"</code>) and mixed (<code>"tl"</code>) tensors are zero.
@@ -2580,8 +2580,8 @@ a separate calculation with <code>self_consistent=None</code>.</li>
 channels with the usual <code>delta</code> broadening. The mixed channel (<code>"tl"</code>)
 is zero. The <a href="#api-static-structure-factor">static structure factor</a> and
 site averages use the converged modes and <code>boson_mean</code> is zero.
-<a href="#api-static-susceptibility">Static susceptibility</a> requires a calculation
-with self-consistency off.</p>
+<a href="#api-static-susceptibility">Static susceptibility</a> and the
+<a href="#api-first-energy-moment">first energy moment</a> require self-consistency off.</p>
 <p><a href="#api-saving-loading-and-queues">HDF5 recipes</a> preserve the resolved iteration method.</p>
 <h2 id="api-momentum-coordinates">Momentum coordinates</h2>
 <p>Every momentum has three components. Multiply a row vector by
@@ -2625,8 +2625,8 @@ Copy <a href="#solver-ordering-vectors-and-waypoints">waypoints</a> directly int
 <code>sw.path(points, frame="inverse_angstrom")</code>. Python's <code>frame="cartesian"</code>
 uses radians per model length unit.</p>
 <p>Individual spectra, <code>calc.static_structure_factor</code>,
-<code>calc.static_susceptibility</code>, <code>calc.stability</code>, quasiparticles and
-self-energies require grid points.
+<code>calc.static_susceptibility</code>, <code>calc.first_moment</code>, <code>calc.stability</code>,
+quasiparticles and self-energies require grid points.
 An off-grid request reports the nearest index and Cartesian offset.
 <a href="#api-harmonic-modes-and-equal-time-correlations">Bare harmonic modes and one-magnon tensors</a>
 and the <a href="#api-evaluate-between-grid-points">model-level ordering methods</a>
@@ -2640,8 +2640,9 @@ and neutron projection and treats Q and −Q separately.</p>
 <span class="n">sw</span><span class="o">.</span><span class="nf">volume</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">h</span><span class="p">,</span> <span class="n">k</span><span class="p">,</span> <span class="n">l</span><span class="p">,</span> <span class="na">frame</span><span class="o">=</span><span class="s2">"hkl"</span><span class="p">,</span> <span class="na">approach</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre>
 <p>These geometries work with <code>calc.run</code>, <code>calc.plan</code>, <code>calc.stability</code>,
-<code>calc.static_structure_factor</code>, <code>calc.static_susceptibility</code>, <code>calc.harmonic_modes</code> and
-<code>calc.harmonic_structure_factor</code>. Supply a nonzero <code>approach</code> in the
+<code>calc.static_structure_factor</code>, <code>calc.static_susceptibility</code>,
+<code>calc.first_moment</code>, <code>calc.harmonic_modes</code> and <code>calc.harmonic_structure_factor</code>.
+Supply a nonzero <code>approach</code> in the
 geometry's frame for neutron projection at Q = 0 and for dipolar limits
 at any zone centre.
 Paths take the direction from each segment.</p>
@@ -3310,10 +3311,10 @@ Both colour maps come with Matplotlib. To keep the browser palette, use
 <a href="#solver-export-a-plot"><strong>Results → Export → Export plot…</strong></a> for a PDF
 or PNG. To change the script's colours, edit <code>cmap</code> in <code>ax.pcolormesh</code>.
 The colour limits only affect the plot. Negative values remain in <code>intensity</code>.</p>
-<p>The website's <strong>Smooth spectrum</strong> option affects only the PDF or PNG.
-To compare a path or powder spectrum with the individual cells drawn by
-<code>shading="nearest"</code> above, turn it off. The Python arrays keep the same
-samples either way.</p>
+<p>The interactive map and its PDF and PNG exports show each sampled
+cell in a single colour. The <code>shading="nearest"</code> example above likewise
+keeps the cells separate. Increasing the figure resolution leaves the
+samples in <code>spectrum.intensity</code> unchanged.</p>
 <p>On the website, both spectra and <a href="#solver-choose-an-observable">static observables</a>
 use a WebAssembly build of the CPU solver.
 When comparing results, use the same Swim revision and allow for
@@ -3659,13 +3660,18 @@ Swim keeps these contributions separate.</p>
 <td>Equilibrium response to a static field</td>
 <td><code>calc.static_susceptibility(q).total</code> gives the change in moment per unit field at fixed temperature.</td>
 </tr>
+<tr>
+<td><a href="#api-first-energy-moment">First energy moment</a></td>
+<td><code>calc.first_moment(q).total</code> weights every transition by its signed energy. Zero transfer contributes nothing.</td>
+</tr>
 </tbody>
 </table>
-<p>Use the same <a href="#api-points-paths-planes-and-volumes">geometry</a> for all four
+<p>Use the same <a href="#api-points-paths-planes-and-volumes">geometry</a> for all five
 calls. The spectrum excludes the Bragg peak. <code>energy_bin_at=0</code> gives a
 broadened density in one bin. Its height depends on the linewidth and
 sampling. Neither a bin nor a finite window isolates the connected
-elastic line. Both static calls evaluate their tensors directly.</p>
+elastic line. Swim evaluates the equal-time tensor, susceptibility and
+first moment directly, without sampling a spectrum.</p>
 <p>See <a href="#solver-choose-an-observable">choosing a website observable</a>
 and the <a href="#api-match-a-static-website-result">Python comparison</a>.</p>
 <h2 id="api-static-structure-factor">Static structure factor</h2>
@@ -3727,7 +3733,8 @@ also need one at every zone centre, even for the raw tensor.</p>
 </tr>
 </tbody>
 </table>
-<p>Both static calls use the same two switches for n sites.</p>
+<p>The equal-time tensor, susceptibility and first moment use the same
+two switches for n sites.</p>
 <table>
 <thead>
 <tr>
@@ -3837,6 +3844,61 @@ fixed. <code>linear=True</code> gives only the leading transverse term.
 require the two observables separately. See the <a href="#guide-static-susceptibility">worked example</a>,
 <a href="#solver-static-susceptibility">C++ interface</a> and
 <a href="https://github.com/jeffrau/swim/blob/main/docs/static_susceptibility.md">derivation</a>.</p>
+<h2 id="api-first-energy-moment">First energy moment</h2>
+<pre><code class="language-text"><span class="n">calc</span><span class="o">.</span><span class="nf">first_moment</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="na">frame</span><span class="o">=</span><span class="s2">"hkl"</span><span class="p">,</span> <span class="na">approach</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">sites</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+                  <span class="na">moments</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="na">symmetrized</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre>
+<p>Use this call for the signed integral M₁(Q) = ∫ dE E S(Q, E) over the
+full spectrum before broadening. Neutron energy loss contributes with
+a positive sign and gain with a negative sign. The factor E removes both
+Bragg peaks and connected fluctuations at zero transfer. With energies
+in meV and moments in μB, the units are meV μB² per magnetic cell.
+There is no form factor, bin width or extra factor of 2π.</p>
+<p>For the <a href="#api-static-susceptibility">polarized spin above</a>, the ordered
+tensor has an imaginary xy component. Use <code>symmetrized=True</code> for the
+quantum f-sum, half the thermal expectation of the double commutator.</p>
+<pre><code class="language-python"><span class="n">origin</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">point</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">approach</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
+<span class="n">first</span> <span class="o">=</span> <span class="n">ion_calc</span><span class="o">.</span><span class="nf">first_moment</span><span class="p">(</span><span class="n">origin</span><span class="p">)</span>
+<span class="n">fsum</span> <span class="o">=</span> <span class="n">ion_calc</span><span class="o">.</span><span class="nf">first_moment</span><span class="p">(</span><span class="n">origin</span><span class="p">,</span> <span class="na">symmetrized</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="n">total</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="p">:</span><span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="nf">round</span><span class="p">(</span><span class="mi">8</span><span class="p">))</span>  <span class="c1"># [0.63357174+0.j  0.+0.92863436j]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="nf">intensity</span><span class="p">())</span>           <span class="c1"># 1.26714348...</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="n">total</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="mf">.63357174</span><span class="p">)</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">fsum</span><span class="o">.</span><span class="n">total</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="mf">0.</span><span class="p">,</span> <span class="na">atol</span><span class="o">=</span><span class="mf">1e-14</span><span class="p">)</span>
+</code></pre>
+<p>For a field h along z, write τ = k_B T and n = 1/(exp(h/τ) − 1).
+At this order the xx entry is h(S − n)/2 and the xy entry is
+i(1 + 2n) times the xx entry. Symmetrization averages M₁(Q) with the
+<strong>transpose at −Q</strong>, exchanging the two operator indices. The result
+can still be complex at nonzero Q. See the
+<a href="#guide-first-energy-moment">nonreciprocal chain</a>.</p>
+<p>Pass a vector, an array of shape <code>(..., 3)</code>, or a point, path, plane
+or volume on the <a href="#api-momentum-coordinates">exact grid</a>. For arrays,
+<code>approach</code> uses the same frame as <code>q</code>. For geometries set both on the
+geometry. Dipolar zone centres require a nonzero approach.</p>
+<ul>
+<li><code>first.q</code> and <code>first.approach</code> hold Cartesian momenta in radians per
+model length and unit directions (zero when omitted). <code>first.sites</code>,
+<code>first.moments</code> and <code>first.symmetrized</code> record the three switches.</li>
+<li><code>first.total</code> is <code>first.tt + first.ll + first.tl</code>. The mixed channel
+includes both operator orders. Momentum axes come first. The last
+two axes are 3 × 3 by default, or 3n × 3n for <code>sites=True</code> before
+basis phases. <code>moments=False</code> omits the site moment tensors. See the
+<a href="#api-static-structure-factor">site and moment conventions</a>.</li>
+<li><code>first.intensity(part="total")</code> returns the real trace perpendicular
+to Q for <code>"tt"</code>, <code>"ll"</code>, <code>"tl"</code> or <code>"total"</code>. Use <code>sites=False</code> and
+common Cartesian axes. Projection at Q = 0 requires <code>approach</code>.</li>
+</ul>
+<p>Use a stationary order with positive bare modes. <code>linear=True</code> uses the
+bare one-magnon poles. The default nonlinear calculation retains the
+first relative 1/S correction. A numerical integral of <code>calc.run</code> can
+differ because of the resummed propagator, broadening and finite energy
+range. <code>self_consistent="quartic"</code> raises <code>ValueError</code> on this call.
+Both CPU and CUDA builds evaluate the contractions on the host.</p>
+<p>For classical spins the symmetrized tensor vanishes. The ordered
+moment can still have an imaginary antisymmetric part. See the
+<a href="https://github.com/jeffrau/swim/blob/main/docs/classical.md#first-energy-moment">classical example</a>,
+<a href="#solver-first-energy-moment">C++ interface</a> and
+<a href="https://github.com/jeffrau/swim/blob/main/docs/first_moment.md">derivation and checks</a>.</p>
 <h2 id="api-site-averages">Site averages</h2>
 <pre><code class="language-text"><span class="n">calc</span><span class="o">.</span><span class="nf">site_averages</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="na">approach</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre>
@@ -4182,7 +4244,7 @@ can replay them. The C++ settings and browser options keep their own names.</p>
 </table>
 <p><code>bands</code> on a Berry or thermal Hall calculation still selects magnon branches.
 <code>frame="hkl"</code> still selects conventional reciprocal coordinates.</p>
-</div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#api-first-calculation">First calculation</a><a class="line-item" href="#api-unit-cells-and-bonds">Unit cells and bonds</a><a class="line-item" href="#api-crystal-symmetry">Crystal symmetry</a><a class="line-item" href="#api-spin-models">Spin models</a><a class="line-item" href="#api-single-ion-anisotropy">Single-ion anisotropy</a><a class="line-item" href="#api-minimization">Minimization</a><a class="line-item" href="#api-ordering-wavevectors-and-stability">Ordering wavevectors and stability</a><a class="line-item" href="#api-static-stiffness">Static stiffness</a><a class="line-item" href="#api-symmetry-sectors">Symmetry sectors</a><a class="line-item" href="#api-calculation-settings">Calculation settings</a><a class="line-item" href="#api-observation-window">Observation window</a><a class="line-item" href="#api-classical-spin-waves">Classical spin waves</a><a class="line-item" href="#api-linear-spin-waves">Linear spin waves</a><a class="line-item" href="#api-quartic-self-consistency">Quartic self-consistency</a><a class="line-item" href="#api-momentum-coordinates">Momentum coordinates</a><a class="line-item" href="#api-points-paths-planes-and-volumes">Points, paths, planes and volumes</a><a class="line-item" href="#api-plans-and-measurements">Plans and measurements</a><a class="line-item" href="#api-energy-cuts">Energy cuts</a><a class="line-item" href="#api-symmetry-reuse">Symmetry reuse</a><a class="line-item" href="#api-what-to-keep">What to keep</a><a class="line-item" href="#api-momentum-windows-and-powder">Momentum windows and powder</a><a class="line-item" href="#api-form-factors-and-kinematics">Form factors and kinematics</a><a class="line-item" href="#api-domains">Domains</a><a class="line-item" href="#api-result-arrays">Result arrays</a><a class="line-item" href="#api-polarization">Polarization</a><a class="line-item" href="#api-plots-and-images">Plots and images</a><a class="line-item" href="#api-python-scripts-from-the-website">Python scripts from the website</a><a class="line-item" href="#api-saving-loading-and-queues">Saving, loading and queues</a><a class="line-item" href="#api-harmonic-modes-and-equal-time-correlations">Harmonic modes and equal-time correlations</a><a class="line-item" href="#api-elastic-scattering-and-static-observables">Elastic scattering and static observables</a><a class="line-item" href="#api-static-structure-factor">Static structure factor</a><a class="line-item" href="#api-static-susceptibility">Static susceptibility</a><a class="line-item" href="#api-site-averages">Site averages</a><a class="line-item" href="#api-perturbative-averages">Perturbative averages</a><a class="line-item" href="#api-energies-and-linewidths">Energies and linewidths</a><a class="line-item" href="#api-free-energy">Free energy</a><a class="line-item" href="#api-berry-curvature-and-thermal-hall-conductivity">Berry curvature and thermal Hall conductivity</a><a class="line-item" href="#api-earlier-python-names">Earlier Python names</a></details></aside></article>
+</div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#api-first-calculation">First calculation</a><a class="line-item" href="#api-unit-cells-and-bonds">Unit cells and bonds</a><a class="line-item" href="#api-crystal-symmetry">Crystal symmetry</a><a class="line-item" href="#api-spin-models">Spin models</a><a class="line-item" href="#api-single-ion-anisotropy">Single-ion anisotropy</a><a class="line-item" href="#api-minimization">Minimization</a><a class="line-item" href="#api-ordering-wavevectors-and-stability">Ordering wavevectors and stability</a><a class="line-item" href="#api-static-stiffness">Static stiffness</a><a class="line-item" href="#api-symmetry-sectors">Symmetry sectors</a><a class="line-item" href="#api-calculation-settings">Calculation settings</a><a class="line-item" href="#api-observation-window">Observation window</a><a class="line-item" href="#api-classical-spin-waves">Classical spin waves</a><a class="line-item" href="#api-linear-spin-waves">Linear spin waves</a><a class="line-item" href="#api-quartic-self-consistency">Quartic self-consistency</a><a class="line-item" href="#api-momentum-coordinates">Momentum coordinates</a><a class="line-item" href="#api-points-paths-planes-and-volumes">Points, paths, planes and volumes</a><a class="line-item" href="#api-plans-and-measurements">Plans and measurements</a><a class="line-item" href="#api-energy-cuts">Energy cuts</a><a class="line-item" href="#api-symmetry-reuse">Symmetry reuse</a><a class="line-item" href="#api-what-to-keep">What to keep</a><a class="line-item" href="#api-momentum-windows-and-powder">Momentum windows and powder</a><a class="line-item" href="#api-form-factors-and-kinematics">Form factors and kinematics</a><a class="line-item" href="#api-domains">Domains</a><a class="line-item" href="#api-result-arrays">Result arrays</a><a class="line-item" href="#api-polarization">Polarization</a><a class="line-item" href="#api-plots-and-images">Plots and images</a><a class="line-item" href="#api-python-scripts-from-the-website">Python scripts from the website</a><a class="line-item" href="#api-saving-loading-and-queues">Saving, loading and queues</a><a class="line-item" href="#api-harmonic-modes-and-equal-time-correlations">Harmonic modes and equal-time correlations</a><a class="line-item" href="#api-elastic-scattering-and-static-observables">Elastic scattering and static observables</a><a class="line-item" href="#api-static-structure-factor">Static structure factor</a><a class="line-item" href="#api-static-susceptibility">Static susceptibility</a><a class="line-item" href="#api-first-energy-moment">First energy moment</a><a class="line-item" href="#api-site-averages">Site averages</a><a class="line-item" href="#api-perturbative-averages">Perturbative averages</a><a class="line-item" href="#api-energies-and-linewidths">Energies and linewidths</a><a class="line-item" href="#api-free-energy">Free energy</a><a class="line-item" href="#api-berry-curvature-and-thermal-hall-conductivity">Berry curvature and thermal Hall conductivity</a><a class="line-item" href="#api-earlier-python-names">Earlier Python names</a></details></aside></article>
 <article id="guide"><div class="stage"><div class="stage-head row"><h1>Swim in Python</h1></div><div class="prose">
 <p><a href="#api">Python API reference</a> · <a href="#guide-installation">Installation</a></p>
 <p>You can define the model with arrays or <a href="#guide-build-a-model-from-symmetry">build it from symmetry</a>. Python passes the model straight to the C++ solver in the same process. You can change a cut, reuse the prepared calculation and plot the result without creating any files.</p>
@@ -4918,6 +4980,43 @@ conventional and Cartesian coordinates.</p>
 <p>Both calls also accept a path. Each segment includes both endpoints.
 A shared waypoint occurs twice, with the direction of each segment in
 <code>.approach</code>. The two projections can differ at Q = 0.</p>
+<h2 id="guide-first-energy-moment">First energy moment</h2>
+<p>What changes if a magnon costs a different energy at Q and −Q?
+Take a chain in a field along z with a Dzyaloshinskii–Moriya exchange
+on each bond. At Q = (¼, 0, 0) the energy loss and gain peaks sit at
+1.125 and −0.875. Each contributes its signed energy times its area.</p>
+<pre><code class="language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">swim</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sw</span>
+
+<span class="n">cell</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">unit_cell</span><span class="p">(</span><span class="na">a1</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">sites</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]])</span>
+<span class="n">chain</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">spin_model</span><span class="p">(</span><span class="n">cell</span><span class="p">,</span> <span class="na">fields</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]],</span> <span class="na">order</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]])</span>
+<span class="n">d</span> <span class="o">=</span> <span class="mf">.125</span>
+<span class="n">chain</span><span class="o">.</span><span class="nf">add_exchange</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="n">d</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="o">-</span><span class="n">d</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]])</span>
+
+<span class="n">q</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="nf">array</span><span class="p">([</span><span class="mf">.25</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
+<span class="n">calc</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">calculation</span><span class="p">(</span><span class="n">chain</span><span class="p">,</span> <span class="na">spin</span><span class="o">=</span><span class="mf">.5</span><span class="p">,</span> <span class="na">grid</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="na">kbt</span><span class="o">=</span><span class="mf">.5</span><span class="p">)</span>
+<span class="n">first</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">first_moment</span><span class="p">(</span><span class="n">q</span><span class="p">)</span>
+<span class="n">fsum</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">first_moment</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="na">symmetrized</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">reverse</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">first_moment</span><span class="p">(</span><span class="o">-</span><span class="n">q</span><span class="p">)</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">fsum</span><span class="o">.</span><span class="n">total</span><span class="p">,</span> <span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="n">total</span> <span class="o">+</span> <span class="n">reverse</span><span class="o">.</span><span class="n">total</span><span class="o">.</span><span class="n">T</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="na">atol</span><span class="o">=</span><span class="mf">1e-13</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">first</span><span class="o">.</span><span class="n">total</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">real</span><span class="si">:</span><span class="s2">.8f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>  <span class="c1"># 0.17799248</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">fsum</span><span class="o">.</span><span class="n">total</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">imag</span><span class="si">:</span><span class="s2">.8f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>   <span class="c1"># 0.01121329</span>
+</code></pre>
+<p>The default result is ordered. The quantum f-sum uses the transpose at
+the opposite momentum, so even its xy entry can have an imaginary part.
+The example includes the first nonlinear correction. As a separate
+check in linear theory, weight both sets of bare poles by their energies.
+<code>gain_energies</code> already carries the minus sign.</p>
+<pre><code class="language-python"><span class="n">linear</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">calculation</span><span class="p">(</span><span class="n">chain</span><span class="p">,</span> <span class="na">spin</span><span class="o">=</span><span class="mf">.5</span><span class="p">,</span> <span class="na">grid</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="na">kbt</span><span class="o">=</span><span class="mf">.5</span><span class="p">,</span> <span class="na">linear</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">poles</span> <span class="o">=</span> <span class="n">linear</span><span class="o">.</span><span class="nf">harmonic_modes</span><span class="p">(</span><span class="n">q</span><span class="p">)</span>
+<span class="n">loss</span> <span class="o">=</span> <span class="n">poles</span><span class="o">.</span><span class="n">energies</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">poles</span><span class="o">.</span><span class="n">weights</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<span class="n">gain</span> <span class="o">=</span> <span class="n">poles</span><span class="o">.</span><span class="n">gain_energies</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">poles</span><span class="o">.</span><span class="n">gain_weights</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">linear</span><span class="o">.</span><span class="nf">first_moment</span><span class="p">(</span><span class="n">q</span><span class="p">)</span><span class="o">.</span><span class="n">total</span><span class="p">,</span> <span class="n">loss</span> <span class="o">+</span> <span class="n">gain</span><span class="p">,</span> <span class="na">atol</span><span class="o">=</span><span class="mf">1e-13</span><span class="p">)</span>
+</code></pre>
+<p>This check uses the chain's single band. For several bands, sum over
+all of them. The <a href="#api-first-energy-moment">direct calculation</a>
+needs no energy range or linewidth. See the <a href="https://github.com/jeffrau/swim/blob/main/docs/first_moment.md">sum rule and independent
+checks</a>.</p>
 <h2 id="guide-ordered-moments">Ordered moments</h2>
 <p>To find how much of the spin remains along the ordered direction, average
 over the full internal grid. Changing the path or plane has no effect.</p>
@@ -5435,7 +5534,7 @@ on compatible results in a common frame. See the
 <span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">finer</span><span class="o">.</span><span class="nf">plan</span><span class="p">(</span><span class="n">line</span><span class="p">)</span><span class="o">.</span><span class="nf">summary</span><span class="p">())</span>
 </code></pre>
-</div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#guide-from-arrays-to-a-spectrum">From arrays to a spectrum</a><a class="line-item" href="#guide-installation">Installation</a><a class="line-item" href="#guide-build-a-model-from-symmetry">Build a model from symmetry</a><a class="line-item" href="#guide-conventions-and-reuse">Conventions and reuse</a><a class="line-item" href="#guide-single-ion-anisotropy">Single-ion anisotropy</a><a class="line-item" href="#guide-linear-spin-waves">Linear spin waves</a><a class="line-item" href="#guide-observation-time-and-broadening">Observation time and broadening</a><a class="line-item" href="#guide-finite-temperature-spectra">Finite-temperature spectra</a><a class="line-item" href="#guide-classical-spin-waves">Classical spin waves</a><a class="line-item" href="#guide-quartic-self-consistency">Quartic self-consistency</a><a class="line-item" href="#guide-number-conserving-harmonic-models">Number-conserving harmonic models</a><a class="line-item" href="#guide-paired-models-without-cubic-terms">Paired models without cubic terms</a><a class="line-item" href="#guide-energies-and-linewidths">Energies and linewidths</a><a class="line-item" href="#guide-harmonic-modes-between-grid-points">Harmonic modes between grid points</a><a class="line-item" href="#guide-static-structure-factor">Static structure factor</a><a class="line-item" href="#guide-static-susceptibility">Static susceptibility</a><a class="line-item" href="#guide-ordered-moments">Ordered moments</a><a class="line-item" href="#guide-perturbative-averages">Perturbative averages</a><a class="line-item" href="#guide-interacting-free-energy">Interacting free energy</a><a class="line-item" href="#guide-equal-time-spin-sum-rule">Equal-time spin sum rule</a><a class="line-item" href="#guide-berry-curvature-and-thermal-hall-conductivity">Berry curvature and thermal Hall conductivity</a><a class="line-item" href="#guide-minimize-the-classical-energy">Minimize the classical energy</a><a class="line-item" href="#guide-a-four-site-example">A four-site example</a><a class="line-item" href="#guide-grid-order-and-coordinates">Grid, order and coordinates</a><a class="line-item" href="#guide-reopen-and-analyze">Reopen and analyze</a><a class="line-item" href="#guide-polarization">Polarization</a><a class="line-item" href="#guide-control-every-pixel">Control every pixel</a><a class="line-item" href="#guide-planes-and-volumes">Planes and volumes</a><a class="line-item" href="#guide-average-a-finite-width-cut">Average a finite-width cut</a><a class="line-item" href="#guide-powder-and-kinematics">Powder and kinematics</a><a class="line-item" href="#guide-form-factors">Form factors</a><a class="line-item" href="#guide-symmetry-related-domains">Symmetry-related domains</a><a class="line-item" href="#guide-storage-and-jobs">Storage and jobs</a></details></aside></article>
+</div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#guide-from-arrays-to-a-spectrum">From arrays to a spectrum</a><a class="line-item" href="#guide-installation">Installation</a><a class="line-item" href="#guide-build-a-model-from-symmetry">Build a model from symmetry</a><a class="line-item" href="#guide-conventions-and-reuse">Conventions and reuse</a><a class="line-item" href="#guide-single-ion-anisotropy">Single-ion anisotropy</a><a class="line-item" href="#guide-linear-spin-waves">Linear spin waves</a><a class="line-item" href="#guide-observation-time-and-broadening">Observation time and broadening</a><a class="line-item" href="#guide-finite-temperature-spectra">Finite-temperature spectra</a><a class="line-item" href="#guide-classical-spin-waves">Classical spin waves</a><a class="line-item" href="#guide-quartic-self-consistency">Quartic self-consistency</a><a class="line-item" href="#guide-number-conserving-harmonic-models">Number-conserving harmonic models</a><a class="line-item" href="#guide-paired-models-without-cubic-terms">Paired models without cubic terms</a><a class="line-item" href="#guide-energies-and-linewidths">Energies and linewidths</a><a class="line-item" href="#guide-harmonic-modes-between-grid-points">Harmonic modes between grid points</a><a class="line-item" href="#guide-static-structure-factor">Static structure factor</a><a class="line-item" href="#guide-static-susceptibility">Static susceptibility</a><a class="line-item" href="#guide-first-energy-moment">First energy moment</a><a class="line-item" href="#guide-ordered-moments">Ordered moments</a><a class="line-item" href="#guide-perturbative-averages">Perturbative averages</a><a class="line-item" href="#guide-interacting-free-energy">Interacting free energy</a><a class="line-item" href="#guide-equal-time-spin-sum-rule">Equal-time spin sum rule</a><a class="line-item" href="#guide-berry-curvature-and-thermal-hall-conductivity">Berry curvature and thermal Hall conductivity</a><a class="line-item" href="#guide-minimize-the-classical-energy">Minimize the classical energy</a><a class="line-item" href="#guide-a-four-site-example">A four-site example</a><a class="line-item" href="#guide-grid-order-and-coordinates">Grid, order and coordinates</a><a class="line-item" href="#guide-reopen-and-analyze">Reopen and analyze</a><a class="line-item" href="#guide-polarization">Polarization</a><a class="line-item" href="#guide-control-every-pixel">Control every pixel</a><a class="line-item" href="#guide-planes-and-volumes">Planes and volumes</a><a class="line-item" href="#guide-average-a-finite-width-cut">Average a finite-width cut</a><a class="line-item" href="#guide-powder-and-kinematics">Powder and kinematics</a><a class="line-item" href="#guide-form-factors">Form factors</a><a class="line-item" href="#guide-symmetry-related-domains">Symmetry-related domains</a><a class="line-item" href="#guide-storage-and-jobs">Storage and jobs</a></details></aside></article>
 <article id="symmetry"><div class="stage"><div class="stage-head row"><h1>Crystal symmetry in Swim</h1></div><div class="prose">
 <p>Start with a matrix for one directed bond. Swim can show which entries
 are independent, check the matrix and generate the other bonds. We will
@@ -7239,7 +7338,8 @@ Use <code>point</code> for continuum diagnostics.</p>
 store iS before basis phases. Multiply by −i for the physical tensor,
 then sum the site pairs with their phases at full Q. Add TT, LL and TL
 once each. The result is <a href="https://github.com/jeffrau/swim/blob/main/docs/normalization.md#low-level-conventions">per magnetic cell</a>.
-The equal-time and susceptibility calls already return physical tensors.</p>
+The equal-time, susceptibility and first-moment calls already return
+physical tensors.</p>
 <p>For integrals on a uniform grid, construct a <code>swim::energy_selection</code>
 once and reuse it at every momentum. Here 60 bins span [0, 6), with
 240 raw samples. The two intervals [2.45, 2.60) and [2.50, 2.65)
@@ -7329,8 +7429,9 @@ The selected mode is reported by <code>solver.diagram_path()</code> in C++ and
 <code>calc.diagram_path</code> in Python. Both return <code>"linear"</code> for this mode.
 Linear spectra use the same momentum grid and frequency samples.
 Swim solves only the requested momenta on the CPU, including in a CUDA build.
-The static structure factor, static susceptibility, site averages,
-thermodynamics and transport still prepare the full harmonic grid on demand.</p>
+The static structure factor, static susceptibility, first energy moment,
+site averages, thermodynamics and transport still prepare the full
+harmonic grid on demand.</p>
 <h3 id="solver-default-frequency-convention">Default frequency convention</h3>
 <p>The transverse tensor contains the one-magnon response. At zero temperature
 the solver broadens the signed spectrum and keeps nonnegative frequencies,
@@ -7400,9 +7501,10 @@ use the converged modes. The mixed response vanishes. Both <code>bare</code> and
 and intrinsic widths. <code>self_energy</code> returns the static corrections to the
 original quadratic Hamiltonian. Continuous <code>modes</code>, <code>harmonic_structure_factor</code>,
 <code>thermodynamics()</code> and transport use the original harmonic Hamiltonian.
-<a href="#solver-static-susceptibility">Static susceptibility</a> and the
-<a href="#solver-interacting-free-energy">interacting free energy</a> require a solver with
-self-consistency off.
+<a href="#solver-static-susceptibility">Static susceptibility</a>, the
+<a href="#solver-first-energy-moment">first energy moment</a> and the
+<a href="#solver-interacting-free-energy">interacting free energy</a> require a solver
+with self-consistency off.
 See the <a href="#api-quartic-self-consistency">Python example</a>.</p>
 <h3 id="solver-checking-a-quartic-symmetry">Checking a quartic symmetry</h3>
 <p><a href="#api-symmetry-reuse">Python symmetry reuse</a> can avoid equivalent
@@ -7670,6 +7772,39 @@ the next order.</p>
 <p>See the <a href="#api-static-susceptibility">Python example</a>,
 <a href="#guide-check-the-field-derivative">field derivative check</a>
 and <a href="https://github.com/jeffrau/swim/blob/main/docs/static_susceptibility.md">derivation</a>.</p>
+<h3 id="solver-first-energy-moment">First energy moment</h3>
+<pre><code class="language-text"><span class="n">solver</span><span class="o">.</span><span class="nf">first_moment</span><span class="p">(</span><span class="n">indices</span><span class="p">,</span> <span class="na">sites</span><span class="o">=</span><span class="n">false</span><span class="p">,</span> <span class="na">moments</span><span class="o">=</span><span class="n">true</span><span class="p">,</span> <span class="na">symmetrized</span><span class="o">=</span><span class="n">false</span><span class="p">)</span>
+</code></pre>
+<p>Pass integer indices as a <code>swim::grid</code>. In the
+<a href="#solver-c">square ferromagnet</a>, X has indices <code>{8, 0, 0}</code>.
+The single pole at energy 2.5 has xx weight S/2 = 0.25, so its
+first moment is 0.625. Insert this block before the return in <code>square()</code>.</p>
+<pre><code class="language-cpp"><span class="k">const</span><span class="w"> </span><span class="n">swim</span><span class="o">::</span><span class="n">first_moment_data</span><span class="w"> </span><span class="n">first</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">solver</span><span class="p">.</span><span class="n">first_moment</span><span class="p">({</span><span class="mi">8</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">});</span>
+<span class="k">const</span><span class="w"> </span><span class="k">auto</span><span class="w"> </span><span class="n">fsum</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">solver</span><span class="p">.</span><span class="n">first_moment</span><span class="p">({</span><span class="mi">8</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">},</span><span class="w"> </span><span class="nb">false</span><span class="p">,</span><span class="w"> </span><span class="nb">true</span><span class="p">,</span><span class="w"> </span><span class="nb">true</span><span class="p">);</span>
+<span class="k">const</span><span class="w"> </span><span class="k">auto</span><span class="w"> </span><span class="n">tensor</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">first</span><span class="p">.</span><span class="n">total</span><span class="p">();</span>
+<span class="k">const</span><span class="w"> </span><span class="kt">double</span><span class="w"> </span><span class="n">mxx</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">tensor</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">).</span><span class="n">real</span><span class="p">();</span><span class="w">       </span><span class="c1">// 0.625</span>
+<span class="k">const</span><span class="w"> </span><span class="kt">double</span><span class="w"> </span><span class="n">mxy</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">tensor</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">).</span><span class="n">imag</span><span class="p">();</span><span class="w">       </span><span class="c1">// 0.625</span>
+<span class="k">const</span><span class="w"> </span><span class="kt">double</span><span class="w"> </span><span class="n">fxy</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">fsum</span><span class="p">.</span><span class="n">total</span><span class="p">()(</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">).</span><span class="n">imag</span><span class="p">();</span><span class="w"> </span><span class="c1">// 0</span>
+</code></pre>
+<p><code>total()</code> adds the complex matrices <code>tt</code>, <code>ll</code> and <code>tl</code>. Both mixed
+orders are included in <code>tl</code>. Each transition contributes its signed
+energy times its area, in energy times squared moments per magnetic
+cell. Zero-transfer terms drop out. The calculation uses no linewidth,
+energy window, form factor or neutron projection.</p>
+<p><code>q</code> is the full Cartesian momentum in radians per model length. The
+default 3 × 3 tensors include the site moment frames and basis phases.
+Set <code>sites = true</code> for unphased 3n × 3n site blocks, or <code>moments = false</code>
+for spin components before the frames. At a dipolar zone centre, first
+call <code>solver.prepare(approach)</code> with a nonzero Cartesian direction.</p>
+<p>The default preserves operator order. <code>symmetrized = true</code> averages
+with the transpose at −Q. In quantum theory this gives half the
+expectation of the double commutator. The classical symmetrized result
+is zero. Use a stationary order with positive bare modes. The default
+nonlinear calculation includes the strict relative 1/S correction.
+<code>linear = true</code> uses the bare poles. Quartic self-consistency raises
+<code>std::invalid_argument</code>. Both builds evaluate the contractions on the host.</p>
+<p>See the <a href="#api-first-energy-moment">Python API</a> and
+<a href="https://github.com/jeffrau/swim/blob/main/docs/first_moment.md">derivation and checks</a>.</p>
 <h3 id="solver-site-averages">Site averages</h3>
 <pre><code class="language-cpp"><span class="k">auto</span><span class="w"> </span><span class="n">sites</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">solver</span><span class="p">.</span><span class="n">site_averages</span><span class="p">();</span>
 <span class="k">auto</span><span class="w"> </span><span class="n">moment</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sites</span><span class="p">.</span><span class="n">moment</span><span class="p">.</span><span class="n">row</span><span class="p">(</span><span class="mi">0</span><span class="p">);</span>
@@ -8236,12 +8371,12 @@ This outer envelope can contain gaps and regions of zero intensity.
 At finite temperature, scattering can also occur outside it. When
 available, <strong>Onsets</strong> adds short dashes at the lower thresholds for
 individual band pairs.</p>
-<p>Swim uses light lines and a translucent light fill on mostly dark maps.
-On mostly light maps and white linked cuts, it uses dark lines and a
-translucent grey fill.
-The shaded region has no outline. <a href="#solver-export-a-plot">PDF and PNG exports</a>
-use the same conventions. These overlays leave the calculated intensity
-unchanged.</p>
+<p>On the map and the linked energy cut, a thin solid outline marks the
+edges of the continuum. A faint translucent fill spans the interval.
+Swim uses light lines and shading on mostly dark maps, and dark lines
+with pale grey shading on light maps and white cuts.
+<a href="#solver-export-a-plot">PDF and PNG exports</a> use the same conventions.
+These overlays leave the calculated intensity unchanged.</p>
 <h3 id="solver-export-a-plot">Export a plot</h3>
 <p>On the <a href="#solver-compare-notebook-07">K₂IrCl₆ path</a>, select (001) in the
 spectrum. Open <strong>Results → Export → Export plot…</strong> and choose
@@ -8259,14 +8394,11 @@ as an image.</li>
 <li><strong>PNG</strong> renders the entire figure at <strong>600 dpi</strong> (default) or <strong>300 dpi</strong>.
 A single-column figure at 600 dpi is 2025 pixels wide.</li>
 </ul>
-<p><strong>Smooth spectrum</strong> is on by default for path and powder spectrum
-exports. It interpolates positions on the colour scale between adjacent
-momentum and energy samples. At a <a href="#solver-edit-a-momentum-path">path break</a>, the two endpoints
-keep their own colours even though they share a distance. Turn smoothing
-off to see the original cells. Interactive maps and exported planes
-always keep their cells. Smoothing leaves the calculated samples,
-curves, bands and CSV data unchanged. The checkbox is hidden when
-you export just the cut.</p>
+<p>PDF and PNG preserve the original cells of the displayed spectrum or
+plane. Each cell uses the RGB colour of its sample, with no interpolation
+between samples. At a <a href="#solver-edit-a-momentum-path">path break</a>, the two
+endpoints keep their own colours even though they share a distance.
+Increasing the export resolution leaves the sampling grid unchanged.</p>
 <p>Choose <strong>APS single column</strong> (3.375 in), <strong>APS two columns</strong> (7 in) or
 <strong>Custom</strong> to enter a width in inches. You can edit the height for any
 width. The preview updates as you change the size, colour bar or
