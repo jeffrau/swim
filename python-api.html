@@ -3307,7 +3307,9 @@ colour map.</p>
 <span class="n">plt</span><span class="o">.</span><span class="nf">show</span><span class="p">()</span>
 </code></pre>
 <p>For a static plane showing an off-diagonal component such as <strong>Re xy</strong>,
-the script uses <code>cmap="RdBu_r"</code> and omits <code>vmin=0</code> so both signs are visible.
+the script uses <code>cmap="RdBu_r"</code> and omits <code>vmin</code>. For other
+<a href="#api-first-energy-moment">first moment</a> planes, it uses <code>cubehelix_r</code>
+with <code>vmin=min(0, intensity.min())</code> so negative values remain visible.
 Both colour maps come with Matplotlib. To keep the browser palette, use
 <a href="#solver-export-a-plot"><strong>Results → Export → Export plot…</strong></a> for a PDF
 or PNG. To change the script's colours, edit <code>cmap</code> in <code>ax.pcolormesh</code>.
@@ -8930,9 +8932,12 @@ free space and choose <strong>Save result</strong> to try again.</p>
 <p>Choose <strong>Results → Compare</strong>. The displayed run stays in A. Choose
 another run with the same geometry type for B. Both runs must be
 static or both inelastic. For inelastic powder runs, compare two
-spectra or two integrated curves. For static results, compare the two
-forms of the first moment or check the <a href="#solver-units-in-plots-and-exports">units</a>
-when comparing different observables.</p>
+spectra or two integrated curves. When comparing different static
+observables, check the <a href="#solver-units-in-plots-and-exports">units</a> on each plot.</p>
+<p>For the <a href="#solver-choose-an-observable">first moment</a>, <strong>M₁</strong> labels the
+ordered result and <strong>F</strong> the symmetrized result. If the two forms
+share a vertical axis or colour bar, its label reads <strong>M₁, F</strong>.
+The panel headings identify each run as <strong>Ordered</strong> or <strong>Symmetrized</strong>.</p>
 <p>For an inelastic example, compare the linear and quartic paths in
 <a href="#solver-compare-notebook-07">notebook 07</a>. The spectra share a colour scale.
 Paths and powder spectra also share an energy range. Hatching marks
