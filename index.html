@@ -6,8 +6,8 @@
   <title>Swim</title>
   <meta name="description" content="Build magnetic lattices, define exchange tensors and explore spin-wave spectra in your browser.">
   <link rel="icon" href="mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=4c3adda26151bd8f">
-  <script defer src="build-info.js?v=8ada57c9446e853d"></script>
+  <link rel="stylesheet" href="style.css?v=40cf1fa43e6bedbf">
+  <script defer src="build-info.js?v=f47de792edbd4991"></script>
   <script defer src="spin-waves.js?v=9264a9f760bc5f87"></script>
   <script defer src="swim-static.js?v=5e7ef8313d2d71f0"></script>
   <script defer src="js/model.js?v=886b51c364c8076b"></script>
@@ -40,11 +40,15 @@
   <script defer src="js/zone-view.js?v=aab1d6eea972cb11"></script>
   <script defer src="js/palettes.js?v=d43f1a9a355a7359"></script>
   <script defer src="js/observables.js?v=2b851688e562736a"></script>
-  <script defer src="js/cut.js?v=de88248cec8e2915"></script>
+  <script defer src="js/cut.js?v=0a71c1501a40e03f"></script>
   <script defer src="js/history.js?v=ed62278989e5c359"></script>
   <script defer src="js/quartic-ui.js?v=77a86a985c0c4c39"></script>
   <script defer src="js/comparison.js?v=e9f57392cd510cd3"></script>
-  <script defer src="js/calculation.js?v=ec4bf9fe15eb293b"></script>
+  <script defer src="js/calculation.js?v=e3e8dbf8259c9ec3"></script>
+  <script defer src="js/figure-fonts.js?v=94eb42ab2d0ef298"></script>
+  <script defer src="js/figure-file.js?v=bef9e8d09acee0bc"></script>
+  <script defer src="js/figure.js?v=9f0bfa8f2a8101d1"></script>
+  <script defer src="js/plot-export.js?v=67e72b39b144e87a"></script>
 </head>
 <body>
   <header>
@@ -161,6 +165,54 @@
   <div id="menu" class="file-menu" popover></div>
   <div id="exports-menu" class="file-menu" popover></div>
   <div id="context" role="menu" popover></div>
+  <dialog id="plot-export" aria-labelledby="figure-title">
+    <div class="figure-head">
+      <h2 id="figure-title" tabindex="-1" autofocus>Export plot</h2>
+      <button class="icon" aria-label="Close" data-close><span data-icon="close"></span></button>
+    </div>
+    <div class="figure-body">
+      <div class="figure-left">
+        <div id="figure-view"><canvas id="figure-paper" aria-label="Preview of the exported figure"></canvas></div>
+        <div class="figure-details"><span id="figure-caption"></span><output id="figure-info"></output></div>
+      </div>
+      <div class="figure-controls">
+        <div>Format
+          <div class="figure-segment" role="group" aria-label="File format">
+            <button id="figure-pdf" data-format="pdf">PDF</button><button id="figure-png" data-format="png">PNG</button>
+          </div>
+        </div>
+        <div id="figure-runs">Comparison
+          <div class="figure-segment" role="group" aria-label="Comparison">
+            <button data-run="both">Both</button><button data-run="A">A</button><button data-run="B">B</button>
+          </div>
+        </div>
+        <label>Plot<select id="figure-plot">
+          <option value="plot">Spectrum</option><option value="cut">Energy cut</option><option value="both">Spectrum + energy cut</option>
+        </select></label>
+        <label>Figure size<select id="figure-size">
+          <option value="one">APS single column · 3.375 in</option><option value="two">APS two columns · 7 in</option><option value="custom">Custom</option>
+        </select></label>
+        <div class="figure-dims">
+          <label>Width<input type="number" id="figure-width" step="any" aria-label="Width in inches"><span>in</span></label>
+          <label>Height<input type="number" id="figure-height" step="any" aria-label="Height in inches"><span>in</span></label>
+        </div>
+        <label>Resolution<select id="figure-dpi"><option value="300">300 dpi</option><option value="600">600 dpi</option></select></label>
+        <div class="figure-checks">
+          <label><input type="checkbox" id="figure-bar">Colour bar</label>
+          <label><input type="checkbox" id="figure-overlay"><span id="figure-bands"></span></label>
+          <label><input type="checkbox" id="figure-linear">Linear spin-wave bands</label>
+          <label><input type="checkbox" id="figure-continuum">Continuum</label>
+          <label><input type="checkbox" id="figure-onsets">Onsets</label>
+        </div>
+        <div id="figure-warning" role="status" hidden></div>
+      </div>
+    </div>
+    <div class="figure-footer">
+      <button id="figure-reset"><span data-icon="undo"></span>Reset</button>
+      <button data-close>Cancel</button>
+      <button id="figure-save" class="primary"><span data-icon="save"></span><span id="figure-action">Save PDF</span></button>
+    </div>
+  </dialog>
   <dialog id="runs" aria-labelledby="runs-title">
     <div class="row">
       <h2 id="runs-title">Calculation history</h2>

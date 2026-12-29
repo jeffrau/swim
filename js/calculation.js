@@ -659,10 +659,7 @@ function calculationAction(act,key) {
       JSON.stringify({version:3,model:result.model,plan:result.plan},null,2),'application/json');
     case 'csv':return saveCSV(key==='b'?Comparison.data:result);
     case 'site_csv':return save_sites();
-    case 'image': {
-      const data=key==='b'?Comparison.data:result;
-      $(key==='b'?'chart-b':'chart').toBlob(blob=>download(slug(data.model.name)+(data.plan.linear?'-lswt-':'-')+(is_static(data.plan)?data.plan.observable+'-':'')+data.plan.kind+'.png',blob));return;
-    }
+    case 'image':return PlotExport.open();
   }
 }
 function progress_bar() {
@@ -906,14 +903,14 @@ function showCalculation() {
     chart.setAttribute('aria-label',contribution_names[contribution]+' · '+geometries[p.kind]);
     if (second) {
       Comparison.layout();
-      patch($('exports-menu'),['A','B'].map((name,i)=>{
+      patch($('exports-menu'),btn('image',icon('save')+'Export plot…')+['A','B'].map((name,i)=>{
         const k=i?':b':'';
         return btn('csv'+k,name+' · '+(plane?'Plane':line_result(p)?'Curve':'Spectrum')+' CSV')+
-          btn('image'+k,name+' · Plot PNG')+btn('run_python'+k,name+' · Python script (.py)');
+          btn('run_python'+k,name+' · Python script (.py)');
       }).join(''));
       axis_controls();Cut.setup();requestAnimationFrame(drawPlot);return;
     }
-    patch($('exports-menu'),btn('csv',icon('save')+(plane?'Plane CSV':line_result(p)?'Curve CSV':'Spectrum CSV'))+btn('image',icon('save')+'Plot PNG')+
+    patch($('exports-menu'),btn('csv',icon('save')+(plane?'Plane CSV':line_result(p)?'Curve CSV':'Spectrum CSV'))+btn('image',icon('save')+'Export plot…')+
       (result.residuals?btn('sc_csv',icon('save')+'Convergence CSV'):'')+
       btn('run_python',icon('save')+'Python script (.py)')+btn('run_inputs',icon('save')+'Model and plan (.json)'));
     const spin=tex('S = '+quantity(fmt(result.model.spin)));
@@ -1308,6 +1305,22 @@ document.addEventListener('pointerdown',e=>{
 });
 // The horizontal coordinate is accumulated physical distance along a path
 // or the scattering radius for powder. There is no energy axis or cut.
+function line_limits(p) {
+  let lo=0,hi=0;
+  // Share scales only for matching units. Chi and S have different dimensions.
+  for (const run of [result,Comparison.data]) {
+    if (!run||scale_units(run.plan)!==scale_units(p)) continue;
+    for (const v of run.channels[contribution]) {lo=Math.min(lo,v);hi=Math.max(hi,v);}
+  }
+  const pad=(hi-lo)*.065||1;
+  if (lo<0) lo-=pad;
+  if (hi>0||!lo) hi+=pad;
+  return [lo,hi];
+}
+function line_label(p) {
+  const unit=p.moments===false?'spin²':'moment²';
+  return powder_integral(p)?'Integrated intensity':p.observable==='susceptibility'?'Susceptibility ('+unit+'/meV)':'Equal time ('+unit+')';
+}
 function draw_line_result({result:data,ctx,w,h,label,line,suffix}) {
   const {x,ticks,channels,plan:p}=data,values=channels[contribution];
   const small=w<480?12:14,size=w>500?16:small;
@@ -1318,15 +1331,7 @@ function draw_line_result({result:data,ctx,w,h,label,line,suffix}) {
   const X=v=>left+(right-left)*(v-x[0])/(x.at(-1)-x[0]);
   const {rows,centres}=tick_rows(ctx,ticks,X,size),bottom=h-(ticks?(rows.includes(1)?54:35):62);
   if (right<=left||bottom<=top) return;
-  let lo=0,hi=0;
-  // Share scales only for matching units. Chi and S have different dimensions.
-  for (const run of [result,Comparison.data]) {
-    if (!run||scale_units(run.plan)!==scale_units(p)) continue;
-    for (const v of run.channels[contribution]) {lo=Math.min(lo,v);hi=Math.max(hi,v);}
-  }
-  const pad=(hi-lo)*.065||1;
-  if (lo<0) lo-=pad;
-  if (hi>0||!lo) hi+=pad;
+  const [lo,hi]=line_limits(p);
   const Y=v=>bottom-(v-lo)/(hi-lo)*(bottom-top);
   for (const v of axis_ticks(lo,hi,Math.max(2,Math.min(8,Math.floor(h/55))))) {
     line([left,Y(v)],[right,Y(v)],v===0?'#777':'#e6e6e6');
@@ -1344,8 +1349,7 @@ function draw_line_result({result:data,ctx,w,h,label,line,suffix}) {
   }
   ctx.strokeStyle='#222';ctx.lineWidth=1;ctx.strokeRect(left,top,right-left,bottom-top);
   ctx.save();ctx.translate(13,(top+bottom)/2);ctx.rotate(-Math.PI/2);
-  const unit=p.moments===false?'spin²':'moment²';
-  label(powder_integral(p)?'Integrated intensity':p.observable==='susceptibility'?'Susceptibility ('+unit+'/meV)':'Equal time ('+unit+')',0,0,small);
+  label(line_label(p),0,0,small);
   ctx.restore();
   ctx.save();ctx.beginPath();ctx.rect(left-1,top-1,right-left+2,bottom-top+2);ctx.clip();
   ctx.strokeStyle=ctx.fillStyle='#b62321';ctx.lineWidth=1.9;ctx.lineJoin='round';ctx.beginPath();

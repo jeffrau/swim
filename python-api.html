@@ -998,6 +998,49 @@ main.plane-results {display:block;overflow:auto}
   .plane-results .stage {height:auto}
 }
 
+/* The figure uses print dimensions, independent of the preview's viewport. */
+#plot-export {border:0;padding:0;width:min(914px,100vw - 34px);max-width:none;max-height:calc(100dvh - 36px);border-radius:11px;font-size:14px;box-shadow:0 16px 60px #0003,0 1px 5px #0002}
+#plot-export::backdrop {background:#15171b56;backdrop-filter:blur(1.5px)}
+.figure-head,.figure-footer,.figure-details {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.figure-head {padding:10px 17px 10px 21px;border-bottom:1px solid var(--line)}
+#figure-title {font-size:18px;outline:none}
+.figure-body {display:grid;grid-template-columns:1fr 301px;min-height:384px}
+.figure-left {display:flex;flex-direction:column;background:#f2f3f5;min-width:0;gap:12px;padding:18px 21px 14px;border-right:1px solid var(--line)}
+#figure-view {position:relative;flex:1;min-height:300px;display:grid;place-items:center}
+#figure-paper {position:absolute;margin:auto;touch-action:auto;max-width:100%;max-height:100%;object-fit:contain;box-shadow:0 1px 4px #0002;outline:1px solid #00000014;background:white}
+.figure-details {color:#555960;font-size:13px;min-height:20px;flex-wrap:wrap}
+#figure-caption {overflow-wrap:anywhere}
+.figure-controls {padding:18px 20px;display:flex;flex-direction:column;gap:14px;font-size:13px;font-weight:600;min-width:0}
+.figure-controls :is(select,input[type=number]) {display:block;margin-top:5px;width:100%;font-size:14px;font-weight:400;min-height:34px}
+.figure-segment {margin-top:5px;display:flex;padding:2px;background:var(--soft);border-radius:6px}
+.figure-segment button {flex:1;border-color:transparent;background:none;color:#575b61;min-height:30px;padding:2px;font-size:14px}
+.figure-segment [aria-pressed=true] {background:white;color:var(--ink);box-shadow:0 1px 3px #0002}
+.figure-dims {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.figure-dims label {position:relative;min-width:0}
+.figure-dims input {padding-right:30px;appearance:textfield}
+.figure-dims input::-webkit-inner-spin-button {appearance:none}
+.figure-dims span {position:absolute;bottom:8px;right:10px;color:var(--muted);font-weight:400;pointer-events:none}
+.figure-checks {display:flex;flex-wrap:wrap;gap:10px 15px;font-weight:400;font-size:14px}
+.figure-checks:has(label:not([hidden])) {border-top:1px solid var(--line);padding-top:14px}
+.figure-checks:not(:has(label:not([hidden]))) {display:none}
+.figure-checks label {display:flex;align-items:center;gap:6px}
+.figure-checks input {margin:0}
+#figure-warning {color:var(--error);font-weight:400}
+.figure-footer {padding:13px 20px;border-top:1px solid var(--line)}
+.figure-footer button {min-height:36px}
+#figure-reset {margin-right:auto;color:#52565c;border-color:transparent;padding:4px}
+@media(max-width:745px) {
+  #plot-export {width:min(455px,100vw - 20px);max-height:calc(100dvh - 18px)}
+  .figure-body {grid-template-columns:minmax(0,1fr)}
+  .figure-head {padding:7px 12px}
+  .figure-left {border:0;border-bottom:1px solid var(--line);padding:12px 14px 6px;gap:7px}
+  #figure-view {min-height:clamp(128px,25dvh,224px)}
+  .figure-controls {padding:12px 14px;gap:10px}
+  .figure-details {font-size:12px;gap:3px 8px}
+  .figure-footer {padding:9px;gap:6px;position:sticky;bottom:0;background:white}
+  .figure-footer button,#figure-save {font-size:14px;padding-inline:9px}
+}
+
 
 /* Let the document scroll while the site header and current index stay in view. */
 html {scroll-padding-top:66px; -webkit-text-size-adjust:100%}
@@ -3263,8 +3306,9 @@ colour map.</p>
 </code></pre>
 <p>For a static plane showing an off-diagonal component such as <strong>Re xy</strong>,
 the script uses <code>cmap="RdBu_r"</code> and omits <code>vmin=0</code> so both signs are visible.
-Both colour maps come with Matplotlib. <strong>Plot PNG</strong> preserves your browser
-palette. To change the script's colours, edit <code>cmap</code> in <code>ax.pcolormesh</code>.
+Both colour maps come with Matplotlib. To keep the browser palette, use
+<a href="#solver-export-a-plot"><strong>Results → Export → Export plot…</strong></a> for a PDF
+or PNG. To change the script's colours, edit <code>cmap</code> in <code>ax.pcolormesh</code>.
 The colour limits only affect the plot. Negative values remain in <code>intensity</code>.</p>
 <p>On the website, both spectra and <a href="#solver-choose-an-observable">static observables</a>
 use a WebAssembly build of the CPU solver.
@@ -8169,11 +8213,39 @@ run the Cartesian XY plane. In <strong>Results → Colour scale</strong>, the de
 scale in black. Select <strong>Cubehelix</strong> to reverse the direction. <strong>Batlow</strong>
 and <strong>Batlow (rev.)</strong> give two more choices. All four work offline.</p>
 <p>Signed maps such as <strong>TL</strong> and <strong>Re xy</strong> start with <strong>Blue–red</strong>.
-Swim remembers their colour scale separately. <strong>Export → Plot PNG</strong> keeps
-the current colours. The <a href="#api-python-scripts-from-the-website">Python script</a>
+Swim remembers their colour scale separately. <a href="#solver-export-a-plot">PDF and PNG plots</a>
+keep the current colours. The <a href="#api-python-scripts-from-the-website">Python script</a>
 uses Matplotlib's <code>cubehelix_r</code> for intensity maps and <code>RdBu_r</code> for
 off-diagonal static components. Changing the palette leaves the values
 in the CSV and Python arrays unchanged.</p>
+<h3 id="solver-export-a-plot">Export a plot</h3>
+<p>On the <a href="#solver-compare-notebook-07">K₂IrCl₆ path</a>, select (001) in the
+spectrum. Open <strong>Results → Export → Export plot…</strong> and choose the
+spectrum with its energy cut to show the gap in both views.</p>
+<ul>
+<li><strong>PDF</strong> (default) keeps axes, text and band lines as vectors. The
+intensity map is a raster image.</li>
+<li><strong>PNG</strong> renders the entire figure at <strong>600 dpi</strong> (default) or <strong>300 dpi</strong>.
+A single-column figure at 600 dpi is 2025 pixels wide.</li>
+</ul>
+<p>Choose <strong>APS single column</strong> (3.375 in), <strong>APS two columns</strong> (7 in) or
+<strong>Custom</strong> to enter a width in inches. You can edit the height for any
+width. The preview updates as you change the size, colour bar or
+available overlays. Swim remembers your choices. <strong>Reset</strong> restores
+the defaults.</p>
+<p>For an inelastic path or powder spectrum, choose the spectrum, the
+current cut or both. To export a powder integral as the cut, select
+<strong>Window integral</strong> below the map and set the energy range before
+opening the dialog. A powder run with
+<a href="#solver-integrate-a-plane-or-powder-scan"><strong>Output → Integrated</strong></a> already
+gives a single curve. Static curves and momentum planes each export
+as one plot.</p>
+<p>In <a href="#solver-compare-saved-calculations"><strong>Compare</strong></a>, <strong>Both</strong> (default)
+puts A above B for a single column and A to the left of B for two
+columns. The figure size determines the arrangement, even on a phone.
+Choose <strong>A</strong> or <strong>B</strong> to export one run alone. For the data or a
+<a href="#api-python-scripts-from-the-website">Python script</a>, choose
+the corresponding entry directly from <strong>Export</strong>.</p>
 <h3 id="solver-magnetic-supercells-on-the-website">Magnetic supercells on the website</h3>
 <p>Open <strong>Lattice → Supercell</strong> to preview the cell and initial spins.</p>
 <ul>
@@ -8584,6 +8656,7 @@ JSON. The main <strong>Save</strong> menu uses the current draft. Use <strong>Op
 edit either JSON project in Swim.</li>
 <li>To keep the numerical data as well, export <strong>Spectrum CSV</strong>, <strong>Curve CSV</strong>
 or <strong>Plane CSV</strong>.</li>
+<li>To save a figure, choose <a href="#solver-export-a-plot"><strong>Export → Export plot…</strong></a>.</li>
 <li>To repeat the calculation in Python, choose <strong>Export → Python script
 (.py)</strong>. <strong>Save → Python script (.py)</strong> uses the current draft. See
 <a href="#api-python-scripts-from-the-website">which build the script records</a>.</li>
@@ -8613,7 +8686,8 @@ distance. Opening <strong>Compare</strong> keeps the selected side of the break
 on both matching paths. Other routes keep independent cursors. The
 cuts start on the same intensity scale. <strong>Fit cut</strong> adjusts only its
 own panel.</p>
-<p><strong>Export</strong> offers CSV, PNG and Python scripts separately for A and B.
+<p>Use <a href="#solver-export-a-plot"><strong>Export plot…</strong></a> for a combined PDF or PNG,
+or choose one run. CSV and Python exports remain separate for A and B.
 <strong>Open</strong> shows either run alone. <strong>Done</strong> returns to A. The draft stays
 unchanged.</p>
 </div></div><aside><details open><summary>Contents</summary><a class="line-item" href="#solver-c">C++</a><a class="line-item" href="#solver-ordering-wavevectors-and-stability">Ordering wavevectors and stability</a><a class="line-item" href="#solver-standalone-crystal-symmetry">Standalone crystal symmetry</a><a class="line-item" href="#solver-frequency-samples-and-energy-bands">Frequency samples and energy bands</a><a class="line-item" href="#solver-nonlinear-diagrams">Nonlinear diagrams</a><a class="line-item" href="#solver-spectral-broadening">Spectral broadening</a><a class="line-item" href="#solver-linear-spin-waves">Linear spin waves</a><a class="line-item" href="#solver-quartic-self-consistency">Quartic self-consistency</a><a class="line-item" href="#solver-native-observables">Native observables</a><a class="line-item" href="#solver-finite-temperature">Finite temperature</a><a class="line-item" href="#solver-swim-website">Swim website</a></details></aside></article>

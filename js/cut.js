@@ -276,6 +276,10 @@ function energy_cut(suffix,options) {
   canvas.onpointerleave=()=>{$('cut-readout').hidden=true;};
   new ResizeObserver(draw).observe(canvas);
   return {setup,reset,select,radial,auto_range,set_geometry,draw,draw_modes,fit,auto,set_limit,
+    snapshot() {
+      const sample=sampling();
+      return {...sample,limits:range(sample),index:selected,radial:radial()};
+    },
     create:id=>energy_cut(id,options),get index(){return selected;},
     get overlay(){return options.overlay;},set overlay(show){options.overlay=show;drawPlot();},
     get linear(){return options.linear;},set linear(show){options.linear=show;drawPlot();},
