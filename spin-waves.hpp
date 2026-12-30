@@ -149,6 +149,8 @@ struct spin_waves {
   
   void tabulate_ks(int _l1,int _l2,int _l3);
 
+  static complex grid_phase(int k, int n, int l1, int l2, int l3,
+                            const std::array<int, 3> &shift);
   void tabulate_Js();
   void tabulate_zone_center(vec3 approach);
 

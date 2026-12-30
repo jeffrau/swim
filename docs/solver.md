@@ -654,8 +654,8 @@ The selected mode is reported by `solver.diagram_path()` in C++ and
 Linear spectra use the same momentum grid and frequency samples.
 Swim solves only the requested momenta on the CPU, including in a CUDA build.
 The static structure factor, static susceptibility, first energy moment,
-site averages, thermodynamics and transport still prepare the full
-harmonic grid on demand.
+[harmonic Raman scattering](#harmonic-raman-scattering), site averages,
+thermodynamics and transport still prepare the full harmonic grid on demand.
 
 ### Default frequency convention
 
@@ -738,7 +738,8 @@ and intrinsic widths. `self_energy` returns the static corrections to the
 original quadratic Hamiltonian. Continuous `modes`, `harmonic_structure_factor`,
 `thermodynamics()` and transport use the original harmonic Hamiltonian.
 [Static susceptibility](#static-susceptibility), the
-[first energy moment](#first-energy-moment) and the
+[first energy moment](#first-energy-moment),
+both [Raman calculations](#harmonic-raman-scattering) and the
 [interacting free energy](#interacting-free-energy) require a solver
 with self-consistency off. Use
 [`sc.quartic_free_energy()`](#self-consistent-quartic-free-energy) for
@@ -834,8 +835,8 @@ of the iteration.
 ## Native observables
 
 These C++ and Python calls use the order and temperature of the calculation.
-The harmonic operations run on the host with either backend. The direct
-self-energies and mode shifts use the selected nonlinear backend.
+Harmonic modes are prepared on the host with either backend. The direct
+self-energies, mode shifts and Raman line broadening use the selected backend.
 
 ### Static stiffness
 
@@ -918,6 +919,111 @@ Only the summed weight of a degenerate subspace is unique. Normalization
 requires a positive definite harmonic Hamiltonian. Check the order and
 use `settings.pinning` to regularize a singular zero mode if needed.
 See the [Python array shapes](python.md#harmonic-modes-and-equal-time-correlations).
+
+### Harmonic Raman scattering
+
+```text
+solver.harmonic_raman(lo, hi, bins, delta)
+```
+
+In [`square()`](#c), set `options.temperature = .5` before constructing
+the solver and insert this block before the return. The isotropic
+ferromagnet has only occupation fluctuations in this channel. The
+inelastic curve vanishes, yet the connected zero-energy weight is finite.
+
+```cpp
+const swim::raman_data r = solver.harmonic_raman(-2., 2., 400, .02);
+const vec3c incoming(1., 1., 0.), outgoing(1., -1., 0.);
+const swim::raman_spectrum crossed = r.project(incoming, outgoing);
+swim::optical_vector c;
+c << 1., -1., 0., 0., 0., 0.;
+const auto difference = r.contract(c);
+const auto density = crossed.total();  // 400 zeros
+const double area = crossed.zero_energy_weight;  // 0.00313857 meV² per cell
+```
+
+`r.project` normalizes each laboratory polarization and conjugates the
+outgoing vector. `r.contract` takes six complex coefficients as supplied
+in `swim::raman_data::components` order, `xx, yy, zz, xy, xz, yz`.
+Here `difference.zeroth_moment` equals four times `area`. Both calls
+reuse the optical tensor. See the [one-magnon example](../spinwaves/README.md#harmonic-raman-scattering)
+for a channel with a finite-energy line.
+
+Each entry of `r.total()` is a Hermitian `swim::optical_matrix` of size
+6 × 6. `crossed.total()` returns real densities. Both sum `one_magnon`,
+`magnon_pair` and `thermal_scattering` for nonzero transfers. `energy`
+gives the bin centres and `edges` the `bins + 1` boundaries. `mean` is the
+operator expectation per cell, separate from the connected response.
+`zeroth_moment` and `first_moment` sum all unbroadened lines at both
+signs, including those outside the window. The separate area
+`zero_energy_weight` contributes only to the zeroth moment.
+
+The optical operator weights off-site exchanges by unit bond directions
+at zero momentum transfer. Use positive bare modes, quantum or classical
+statistics and no quartic iteration. `settings.linear` leaves this response
+unchanged. For dipoles call `solver.prepare_harmonic(approach)` first
+with a nonzero Cartesian direction. The host evaluates the vertices
+and moments. CPU or CUDA integrates the Lorentzian lines of positive
+half width `delta` over each bin and divides by its width. The neutron
+`settings.broadening` option has no effect. See the [Python conventions
+and units](python.md#harmonic-raman-scattering) and [derivation](raman.md).
+
+### Perturbative Raman scattering
+
+```text
+solver.perturbative_raman(lo, hi, bins, delta)
+```
+
+This calculation keeps the connected spectrum through order $S^2$ in
+integrated weight. The following square ferromagnet has opposite $xz$
+couplings on the two bond directions. The crossed channel excites a
+single magnon, so the calculation includes its first relative $1/S$
+correction.
+
+```cpp
+#include <swim/solver.hpp>
+
+swim::perturbative_raman_spectrum crossed_square() {
+  heisenberg_model model;
+  model.cell = unit_cell(vec3(1,0,0), vec3(0,1,0));
+  model.cell.add_site(vec3::Zero());
+  model.fields = {vec3(0,0,1)};
+  for (auto bond : neighbours(model.cell, 1)) {
+    mat3 j = -mat3::Identity();
+    j(0,2) = j(2,0) = bond.index.x() == 0 ? -.2 : .2;
+    auto term = bond_to_term<mat3>(bond, j);
+    model.exchanges.push_back(term);
+    model.exchanges.push_back(conjugate(term));
+  }
+  swim::settings options;
+  options.size = {5, 5, 1};
+  options.spin = .5;
+  swim::solver solver(model, {vec3(0,0,1)}, options);
+  const swim::perturbative_raman_data r = solver.perturbative_raman(0., 2., 200, .02);
+  return r.project(vec3c(1., 1., 0.), vec3c(1., -1., 0.));
+}
+```
+
+`crossed_square().zeroth_moment` is 0.01 $\mathrm{meV}^2$ per cell.
+The [harmonic conventions](#harmonic-raman-scattering) for `components`,
+`project`, `contract`, `energy`, `edges`, `zero_energy_weight` and both
+moments carry over. The mean includes the displacement through order $S$.
+
+`total()` sums `order_s3` and `order_s2` on both the tensor and the
+projected spectrum. The former is the bare one-magnon density. The
+latter includes pair and thermal transfers, cubic interference and
+corrections to the single line and optical vertices. Keep negative
+values, including those from derivatives of a shifted line. If the
+linear optical vertex vanishes, the result contains only the leading
+$S^2$ response. Order $S$ is outside this expansion.
+
+Use `settings.linear = false`, no self-consistency and positive bare modes.
+Both statistics are available. For dipoles first call
+`solver.prepare_harmonic(approach)` with a nonzero Cartesian direction.
+The host computes the contractions and treats repeated poles analytically.
+The selected CPU or CUDA backend sums the momentum-dependent lines in
+batches. See the [Python comparison](../spinwaves/README.md#perturbative-raman-scattering)
+and [derivation](raman.md#strict-expansion-through-order-s-squared).
 
 ### Static structure factor
 

@@ -274,6 +274,14 @@ spin_waves &solver::transport_modes() {
   return data->sw;
 }
 
+spin_waves &solver::raman_modes(bool perturbative) {
+  if (perturbative && data->linear)
+    throw std::invalid_argument("Perturbative Raman requires linear=false.");
+  if (data->quartic())
+    throw std::invalid_argument("Raman requires a calculation without quartic iteration.");
+  return transport_modes();
+}
+
 double solver::temperature() const { return data->temperature; }
 
 matd solver::order() const {

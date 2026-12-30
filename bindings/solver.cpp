@@ -137,6 +137,36 @@ struct state {
                           m.weights, m.gain_weights, m.equal_time);
   }
 
+  static auto channel(const vector<swim::optical_matrix> &values) {
+    const int bins = int(values.size());
+    py::array_t<complex> array({bins,6,6});
+    auto out = array.mutable_unchecked<3>();
+    for (int b=0; b<bins; ++b)
+      for (int i=0; i<6; ++i)
+        for (int j=0; j<6; ++j)
+          out(b,i,j) = values[b](i,j);
+    return array;
+  }
+
+  auto perturbative_raman(vec3 approach, double lo, double hi, int bins, double delta) {
+    auto r = locked([&](auto &s) {
+      s.prepare_harmonic(approach);
+      return s.perturbative_raman(lo,hi,bins,delta);
+    });
+    return py::make_tuple(r.energy, r.edges, channel(r.order_s3), channel(r.order_s2),
+                          r.mean, r.zero_energy_weight, r.zeroth_moment, r.first_moment);
+  }
+
+  auto harmonic_raman(vec3 approach, double lo, double hi, int bins, double delta) {
+    auto r = locked([&](auto &s) {
+      s.prepare_harmonic(approach);
+      return s.harmonic_raman(lo,hi,bins,delta);
+    });
+    return py::make_tuple(r.energy, r.edges, channel(r.one_magnon), channel(r.magnon_pair),
+                          channel(r.thermal_scattering), r.mean, r.zero_energy_weight,
+                          r.zeroth_moment, r.first_moment);
+  }
+
   mat3c harmonic_structure_factor(vec3 q, vec3 approach) {
     return locked([&](auto &s) { return s.harmonic_structure_factor(q, approach); });
   }
@@ -315,6 +345,8 @@ PYBIND11_MODULE(SW_MODULE, m) {
       });
     })
     .def("modes", &state::modes)
+    .def("harmonic_raman", &state::harmonic_raman)
+    .def("perturbative_raman", &state::perturbative_raman)
     .def("harmonic_structure_factor", &state::harmonic_structure_factor)
     .def("static_structure_factor", &state::static_structure_factor)
     .def("first_moment", &state::first_moment)

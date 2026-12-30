@@ -832,6 +832,107 @@ print(xx.shape)  # (51, 51)
 For the path above, the same tensor is already in `poles.equal_time`.
 See the [mode arrays and normalization](../docs/python.md#harmonic-modes-and-equal-time-correlations).
 
+## Harmonic Raman scattering
+
+Can crossed light polarizations excite a single magnon? Take a
+square-lattice ferromagnet in a 1 meV field along z. Give the x and y
+bonds opposite $xz$ exchange. Their torques cancel in the Hamiltonian,
+so the spins stay along z. The Raman operator $R_{xx}-R_{yy}$ subtracts
+the two bond contributions and the torques add.
+
+```python
+import numpy as np
+import swim as sw
+
+cell = sw.unit_cell(a1=[1, 0, 0], a2=[0, 1, 0], sites=[[0, 0, 0]])
+magnet = sw.spin_model(cell, fields=[[0, 0, 1]], order=[[0, 0, 1]])
+xz = np.array([[0, 0, .2], [0, 0, 0], [.2, 0, 0]])
+magnet.add_exchange(0, 0, [1, 0, 0], -np.eye(3) + xz)
+magnet.add_exchange(0, 0, [0, 1, 0], -np.eye(3) - xz)
+
+raman = sw.calculation(magnet, spin=.5, grid=8, energy=(0, 2), bins=200, delta=.02)
+r = raman.harmonic_raman()
+crossed = r.project(incoming=[1, 1, 0], outgoing=[1, -1, 0])
+difference = r.contract([1, -1, 0, 0, 0, 0])
+print(f"{crossed.zeroth_moment:.4f}")              # 0.0100
+print(f"{difference.zeroth_moment:.4f}")           # 0.0400
+print(f"{crossed.total @ np.diff(r.edges):.6f}")  # 0.009873
+```
+
+The crossed polarizations select $(R_{xx}-R_{yy})/2$ because `project`
+normalizes both vectors. Halving the amplitude divides the area by four.
+The line at 1 meV has area 0.01 $\mathrm{meV}^2$ per cell. Integrating
+the plotted curve from 0 to 2 meV misses the Lorentzian tails.
+
+```python
+import matplotlib.pyplot as plt
+
+fig, ax = plt.subplots()
+ax.plot(crossed.energy, crossed.one_magnon)
+ax.set(xlabel="Energy loss (meV)", ylabel="Raman density (meV per cell)", ylim=(0, None))
+plt.show()
+```
+
+At positive temperature, the occupations of the modes also fluctuate.
+Their connected weight at exactly zero transfer is available separately
+even when the plot shows only the inelastic lines.
+
+```python
+hot = sw.calculation(magnet, spin=.5, grid=8, kbt=.5, energy=(-2, 2), bins=400, delta=.02)
+signal = hot.harmonic_raman().project(incoming=[1, 1, 0], outgoing=[1, -1, 0])
+print(f"{signal.zero_energy_weight:.8f}")  # 0.00109358
+```
+
+See the [two-magnon example and array
+shapes](../docs/python.md#harmonic-raman-scattering) and
+[exchange operator](../docs/raman.md).
+
+## Perturbative Raman scattering
+
+What changes when the uniform magnon can mix with two magnons?
+Use the polarized `magnet` from the [crossed-polarization example](#harmonic-raman-scattering)
+on a $5\times5$ grid. The same calculation gives both spectra.
+
+```python
+calc = sw.calculation(magnet, spin=.5, grid=5, energy=(0, 2), bins=200, delta=.02)
+light = dict(incoming=[1, 1, 0], outgoing=[1, -1, 0])
+bare = calc.harmonic_raman().project(**light)
+p = calc.perturbative_raman().project(**light)
+
+np.testing.assert_allclose(p.order_s3, bare.one_magnon, atol=1.e-14)
+print(f"{p.order_s2.min():.6f}  {p.order_s2.max():.6f}")  # -0.081427  0.080622
+print(f"{p.zeroth_moment:.4f}  {p.first_moment:.4f}")     # 0.0100  0.0100
+```
+
+The correction moves weight from just above 1 meV to just below it.
+For this model the full area stays at 0.01 $\mathrm{meV}^2$ per cell
+and the first moment at 0.01 $\mathrm{meV}^3$ per cell. Both moments
+include transitions outside the plotted range.
+
+```python
+import matplotlib.pyplot as plt
+
+fig, ax = plt.subplots()
+ax.plot(bare.energy, bare.total, label="Harmonic")
+ax.plot(p.energy, p.total, label="Through order $S^2$")
+ax.plot(p.energy, p.order_s2, label="Order $S^2$ term")
+ax.axhline(0, color="0.6", lw=.6)
+ax.set(xlim=(.8, 1.2), xlabel="Energy loss (meV)", ylabel="Raman density (meV per cell)")
+ax.legend()
+plt.show()
+```
+
+Try `delta=.01` with the same bins. The strict expansion of the shifted
+peak gives a negative total in the bin just above 1 meV. Keep the
+negative values when plotting or integrating. The sign change shows
+where a first-order expansion of a narrow line becomes unreliable.
+
+Here the one-magnon weight starts at $S^3$, so the $S^2$ term is its
+first relative $1/S$ correction. For a channel that starts with a pair,
+the same call gives only the leading weight. Run [the example](../examples/raman.py)
+with `python3 -m examples.raman`. See the [API](../docs/python.md#perturbative-raman-scattering)
+and [derivation](../docs/raman.md#strict-expansion-through-order-s-squared).
+
 ## Static structure factor
 
 Use `static_structure_factor` to include the effects of interactions at

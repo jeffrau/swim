@@ -13,7 +13,7 @@ endif()
 
 add_library(spin_waves STATIC common.cpp model.cpp args.cpp minimize.cpp simulation.cpp ewald.cpp
             spin-waves.cpp bubbles.cpp thermal.cpp equal_time.cpp free_energy.cpp
-            solver.cpp transport.cpp ordering.cpp quartic_response.cpp)
+            solver.cpp raman.cpp raman_loop.cpp transport.cpp ordering.cpp quartic_response.cpp)
 # Keep the historical entry points in separate archive members. A client of
 # swim::solver only pulls them in if it calls one of those entry points.
 target_sources(spin_waves PRIVATE legacy/cli.cpp legacy/io.cpp legacy/order.cpp
@@ -27,7 +27,7 @@ target_link_libraries(spin_waves PUBLIC Eigen3::Eigen OpenMP::OpenMP_CXX PRIVATE
 if(swim_backend STREQUAL "cuda")
   enable_language(CUDA)
   find_package(CUDAToolkit REQUIRED)
-  target_sources(spin_waves PRIVATE bubbles_cuda.cu)
+  target_sources(spin_waves PRIVATE bubbles_cuda.cu raman_cuda.cu)
   target_link_libraries(spin_waves PRIVATE CUDA::cufft)
   target_compile_definitions(spin_waves PRIVATE SW_CUDA)
   set_target_properties(spin_waves PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)

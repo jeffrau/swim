@@ -16,7 +16,9 @@ same calculation for as many momenta, energy cuts and plots as you need.
 - [Form factors and kinematics](#form-factors-and-kinematics) · [Domains](#domains)
 - [Result arrays](#result-arrays) · [Polarization](#polarization) · [Plots and images](#plots-and-images)
 - [Python scripts from the website](#python-scripts-from-the-website) · [Saving, loading and queues](#saving-loading-and-queues)
-- [Harmonic modes and equal-time correlations](#harmonic-modes-and-equal-time-correlations) · [Elastic scattering and static observables](#elastic-scattering-and-static-observables)
+- [Harmonic modes and equal-time correlations](#harmonic-modes-and-equal-time-correlations)
+- [Harmonic Raman scattering](#harmonic-raman-scattering) · [Perturbative Raman scattering](#perturbative-raman-scattering)
+- [Elastic scattering and static observables](#elastic-scattering-and-static-observables)
 - [Static structure factor](#static-structure-factor) · [Static susceptibility](#static-susceptibility) · [First energy moment](#first-energy-moment)
 - [Site averages](#site-averages) · [Perturbative averages](#perturbative-averages)
 - [Energies and linewidths](#energies-and-linewidths) · [Free energy](#free-energy)
@@ -1374,8 +1376,9 @@ print(one_magnon.sf((1, 0, 0)).values.shape)  # (10, 200)
 For `lswt.run`, Swim solves only the requested grid momenta on the CPU,
 even with the CUDA backend. The `diagrams` setting applies only to nonlinear
 calculations. The static structure factor, static susceptibility,
-first energy moment, site averages, thermodynamics, Berry curvature
-and thermal Hall calculations prepare the full harmonic grid when needed.
+first energy moment, [harmonic Raman scattering](#harmonic-raman-scattering),
+site averages, thermodynamics, Berry curvature and thermal Hall calculations
+prepare the full harmonic grid when needed.
 
 - Only the transverse term (`"tt"`) contributes. The longitudinal
   (`"ll"`) and mixed (`"tl"`) tensors are zero.
@@ -1522,8 +1525,9 @@ Spectra include the transverse (`"tt"`) and longitudinal (`"ll"`)
 channels with the usual `delta` broadening. The mixed channel (`"tl"`)
 is zero. The [static structure factor](#static-structure-factor) and
 site averages use the converged modes and `boson_mean` is zero.
-[Static susceptibility](#static-susceptibility) and the
-[first energy moment](#first-energy-moment) require self-consistency off.
+[Static susceptibility](#static-susceptibility), the
+[first energy moment](#first-energy-moment) and both
+[Raman calculations](#harmonic-raman-scattering) require self-consistency off.
 
 [HDF5 recipes](#saving-loading-and-queues) preserve the resolved iteration method.
 
@@ -2677,6 +2681,150 @@ one at every zone centre, even for the raw modes. At a degeneracy only
 the sum of the weights over the degenerate bands is unique. If a zero
 mode prevents normalization, check the order and use a small positive
 `pinning` to open a gap.
+
+## Harmonic Raman scattering
+
+```text
+calc.harmonic_raman(*, approach=None)
+r.project(*, incoming, outgoing)
+r.contract(coefficients)
+```
+
+Call `harmonic_raman` once at zero photon momentum transfer. The result
+stores the full complex optical tensor. Change the light polarizations
+on that result without repeating the spin-wave calculation.
+
+```python
+import numpy as np
+import swim as sw
+
+layer = sw.layer_group(61)
+layer.add_orbit("a")
+layer.add_exchange(0, 0, [1, 0, 0], tensor=np.diag([-.8, -1.2, -1.]))
+magnet = layer.model(fields=[[0, 0, 1]], order=[[0, 0, 1]])
+raman = sw.calculation(magnet, spin=.5, grid=8, energy=(0, 10), bins=500, delta=.02)
+r = raman.harmonic_raman()
+crossed = r.project(incoming=[1, 1, 0], outgoing=[1, -1, 0])
+difference = r.contract([1, -1, 0, 0, 0, 0])
+print(r.total.shape, crossed.total.shape)  # (500, 6, 6) (500,)
+np.testing.assert_allclose(crossed.total, crossed.magnon_pair, atol=1.e-14)
+np.testing.assert_allclose(difference.total, 4 * crossed.total, atol=1.e-14)
+```
+
+The fourfold rotation takes the x bond into the y bond, interchanging
+the two in-plane couplings. At zero temperature the crossed signal here
+comes entirely from magnon pairs. For a one-magnon line see the
+[polarized ferromagnet](../spinwaves/README.md#harmonic-raman-scattering).
+
+`project` normalizes each nonzero real or complex laboratory three-vector
+and conjugates the outgoing one. For circular polarizations, for example,
+pass `incoming=[1, 1j, 0]` and `outgoing=[1, -1j, 0]`. The optical axes
+stay fixed in the laboratory when the spin axes change.
+
+`contract` keeps the scale of six real or complex coefficients in
+`r.components` order, `("xx", "yy", "zz", "xy", "xz", "yz")`.
+Each off-diagonal coefficient includes both products, for example
+$c_{xy}=e_{\mathrm{out},x}^*e_{\mathrm{in},y}+e_{\mathrm{out},y}^*e_{\mathrm{in},x}$.
+The crossed diagonals above select $(R_{xx}-R_{yy})/2$, giving one
+quarter of the intensity of the unnormalized difference.
+
+| Field | Optical tensor | After projection | Meaning |
+| --- | --- | --- | --- |
+| `energy`, `edges` | `(bins,)`, `(bins+1,)` | Same | Bin centres and boundaries. Positive energy is photon energy loss. |
+| `one_magnon` | `(bins, 6, 6)` | `(bins,)` | Creation or removal of one zone-centre magnon. |
+| `magnon_pair` | `(bins, 6, 6)` | `(bins,)` | Creation or removal of two magnons at opposite momenta. |
+| `thermal_scattering` | `(bins, 6, 6)` | `(bins,)` | Transfer between modes at the same momentum with different energies. |
+| `total` | `(bins, 6, 6)` | `(bins,)` | Sum of the three densities above. |
+| `zero_energy_weight` | `(6, 6)` | Scalar | Connected area at exactly zero transfer, kept separate from `total`. |
+| `zeroth_moment`, `first_moment` | `(6, 6)` | Scalar | Full connected area and its signed energy-weighted integral. |
+| `mean` | `(6,)` | Complex scalar | Expectation of the exchange Raman operator per cell. |
+
+The spectral and moment matrices are Hermitian. A projection gives
+real weights $c^\dagger I c$ and a mean $c^{\mathsf T}\langle R\rangle/N$
+for $N$ magnetic cells. The disconnected product of means is excluded.
+With exchanges in meV, densities are in meV per magnetic cell, areas
+in $\mathrm{meV}^2$ and the first moment in $\mathrm{meV}^3$ per cell.
+
+`crossed.total @ np.diff(r.edges)` integrates the displayed spectrum.
+Each nonzero transition has a Lorentzian profile with half width `delta`.
+Swim averages it over each bin. A bin containing zero still receives lines and
+their tails. Exact zero transfer stays unbroadened. Both moments use
+all lines at both signs **before** broadening and window selection.
+The zeroth moment includes `zero_energy_weight` even outside the window.
+The first moment gives it zero weight.
+
+The Loudon–Fleury operator counts each physical exchange bond once,
+including bonds to a periodic image of the same site. It uses unit
+bond directions and the full exchange matrix, including Dzyaloshinskii–Moriya
+couplings. Fields, single-ion terms, pinning and dipoles affect the modes
+only. There is no neutron projection, moment tensor or magnetic form factor.
+
+Use a stable bare harmonic grid with `self_consistent=None`. For dipoles
+supply a nonzero Cartesian `approach` to the zone centre. Both settings
+of `linear` give the same Raman response, including the quadratic terms
+of the optical operator. Quantum and [classical](classical.md#harmonic-raman-scattering)
+statistics are supported. `supersample` and the neutron `broadening` setting
+have no effect. The harmonic calculation omits interaction corrections.
+In particular, a one-magnon amplitude followed by cubic conversion
+can interfere with direct pair creation at the same order in $1/S$.
+Use [`perturbative_raman`](#perturbative-raman-scattering) to include this interference.
+See the [derivation](raman.md) and [C++ interface](solver.md#harmonic-raman-scattering).
+
+## Perturbative Raman scattering
+
+```text
+calc.perturbative_raman(*, approach=None)
+```
+
+Compute the connected exchange Raman spectrum at zero momentum transfer
+through order $S^2$ in **integrated weight**. The accuracy depends on
+the chosen polarizations.
+
+- If light can excite a single magnon, the leading weight is $S^3$.
+  Swim includes the full first relative $1/S$ correction.
+- If the linear optical vertex vanishes, the pair response can start at
+  $S^2$. Swim gives that leading response. Its first relative correction
+  would require the order $S$ terms.
+
+The [square lattice above](#harmonic-raman-scattering) illustrates the
+second case. Check the two calculations in the same polarization.
+
+```python
+p = raman.perturbative_raman()
+pair = p.project(incoming=[1, 1, 0], outgoing=[1, -1, 0])
+np.testing.assert_allclose(pair.order_s3, 0., atol=1.e-14)
+np.testing.assert_allclose(pair.order_s2, crossed.magnon_pair, atol=1.e-14)
+```
+
+For the first case, see the [change in the one-magnon line](../spinwaves/README.md#perturbative-raman-scattering).
+The result keeps the same six optical components, `project` and `contract`
+as `harmonic_raman`. Each density has shape `(bins, 6, 6)` before projection
+and `(bins,)` afterwards.
+
+| Density | What it includes |
+| --- | --- |
+| `order_s3` | Bare one-magnon spectrum, equal to the harmonic `one_magnon`. |
+| `order_s2` | Direct pair and thermal transfer terms, both orderings of the interference with cubic conversion, static and dynamical self-energies, and corrections to the optical vertices. |
+| `total` | `order_s3 + order_s2`. The harmonic pair and transfer terms are already included. |
+
+Swim includes the powers of $S$ in the arrays. They label areas at fixed
+$h/S$ and $k_{\mathrm B}T/S$. The densities retain the same units and
+bin averages as the harmonic result. **Keep the signs.** Expanding a
+shifted line produces a derivative of its profile. At small `delta` even
+`total` can have negative bins near a peak. Clipping them changes the
+spectral weight.
+
+`zero_energy_weight` is the separate connected zero-transfer area.
+`zeroth_moment` and `first_moment` use the full signed response before
+broadening and window selection. `mean` includes the fluctuation-induced
+displacement of the spins through order $S$. All quantities are per
+magnetic cell.
+
+Use `linear=False` and `self_consistent=None` with a stationary order
+and positive bare modes. Quantum and classical statistics both work.
+For dipoles pass a nonzero Cartesian `approach`. See the
+[expansion and checks](raman.md#strict-expansion-through-order-s-squared)
+and [C++ interface](solver.md#perturbative-raman-scattering).
 
 ## Elastic scattering and static observables
 

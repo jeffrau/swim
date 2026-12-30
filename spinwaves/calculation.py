@@ -20,6 +20,7 @@ from .domains import preserves_grid, rotations, select_domains
 from .geometry import point, resolve, _exact, _centers
 from .native import backend, models, describe, grid_size, _array
 from .neutrons import factor, unit_q
+from .raman import raman_data, perturbative_raman_data
 from .reduction import reduction
 from .result import result, load, publish, encode
 
@@ -556,6 +557,39 @@ class calculation:
         return mode_data(p.reshape(shape + (3,)), v.reshape(shape + (3,)), *arrays)
 
     modes = harmonic_modes
+
+    def harmonic_raman(self, *, approach=None):
+        """Harmonic Loudon–Fleury response of the exchange bonds per magnetic cell.
+
+        Use project(incoming=..., outgoing=...) or contract(coefficients) on the
+        returned optical tensor. The densities are Lorentzian bin averages with
+        half-width delta. Moments cover both signs before broadening or clipping.
+        The connected zero-energy area is separate from total. Fields, pinning,
+        single-ion and dipolar terms affect the modes only. For dipoles supply
+        a Cartesian approach to the zone center.
+        """
+        if "self_consistent" in self.settings:
+            raise ValueError("Harmonic Raman requires a bare calculation without self_consistent")
+        direction = self._berry_direction(approach)
+        values = self._get_state().harmonic_raman(direction, self.edges[0], self.edges[-1],
+                                                  len(self.edges)-1, self.settings["delta"])
+        return raman_data(*map(np.asarray, values))
+
+    def perturbative_raman(self, *, approach=None):
+        """Strict connected optical response through integrated weight S**2.
+
+        order_s3 is the bare one-magnon signal. order_s2 combines pair and
+        transfer terms, interference and single-line corrections. This is
+        the first relative correction when order_s3 is nonzero. A channel
+        starting at S**2 receives its leading weight only. The signed
+        expansion can have negative bins, especially near a shifted pole.
+        """
+        if self.settings.get("linear") or "self_consistent" in self.settings:
+            raise ValueError("Perturbative Raman requires linear=False without self_consistent")
+        direction = self._berry_direction(approach)
+        values = self._get_state().perturbative_raman(direction, self.edges[0], self.edges[-1],
+                                                      len(self.edges)-1, self.settings["delta"])
+        return perturbative_raman_data(*map(np.asarray, values))
 
     def harmonic_structure_factor(self, q, *, frame="hkl", approach=None):
         """Connected equal-time one-magnon tensor, summed over both signs of energy.
@@ -1102,7 +1136,7 @@ class plan:
 
     def source(self):
         c = self.calc
-        return dict(interface="0.6.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
+        return dict(interface="0.7.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
                     at=self.at, band=self.band, rotations=self.rotations, weights=self.weights,
                     **({"symmetry_reuse":True} if self.symmetry_reuse else {}),
                     **({"bands":self.bands} if self.bands is not None else {}),

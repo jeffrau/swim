@@ -619,10 +619,9 @@ void spin_waves::tabulate_ks(int _l1, int _l2, int _l3)
   }
 }
 
-namespace {
 // Evaluate cell translations modulo the exact periods. Integer arithmetic
 // gives opposite grid points conjugate phases even on a skew lattice.
-complex grid_phase(int k, int n, int l1, int l2, int l3,
+complex spin_waves::grid_phase(int k, int n, int l1, int l2, int l3,
                    const std::array<int, 3> &shift) {
   using wide = std::int64_t;
   const int j = k / l3;
@@ -645,7 +644,6 @@ complex grid_phase(int k, int n, int l1, int l2, int l3,
   const double theta = 2 * pi * double(m) / n;
   return complex(cos(theta), sin(theta));
 }
-} // namespace
 
 void spin_waves::tabulate_Js() {
   // Legacy models may contain fractional shifts. Keep the Cartesian

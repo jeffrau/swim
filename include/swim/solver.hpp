@@ -226,12 +226,62 @@ struct convergence_data {
 
 enum class curvature_method { velocity, plaquette };
 
+// Loudon–Fleury optical tensor. Each bin holds a density per magnetic
+// cell. Moments and connected zero-energy area precede broadening and cuts.
+using optical_vector = Eigen::Matrix<complex, 6, 1>;
+using optical_matrix = Eigen::Matrix<complex, 6, 6>;
+
+struct raman_spectrum {
+  vector<double> energy, edges;
+  vector<double> one_magnon, magnon_pair, thermal_scattering;
+  complex mean;
+  double zero_energy_weight, zeroth_moment, first_moment;
+  vector<double> total() const;
+};
+
+struct raman_data {
+  static constexpr std::array<const char *, 6> components{"xx","yy","zz","xy","xz","yz"};
+  vector<double> energy, edges;
+  vector<optical_matrix> one_magnon, magnon_pair, thermal_scattering;
+  optical_vector mean = optical_vector::Zero();
+  optical_matrix zero_energy_weight = optical_matrix::Zero();
+  optical_matrix zeroth_moment = optical_matrix::Zero();
+  optical_matrix first_moment = optical_matrix::Zero();
+  vector<optical_matrix> total() const;
+  // project normalizes both lab polarizations. contract keeps the supplied scale.
+  raman_spectrum project(const vec3c &incoming, const vec3c &outgoing) const;
+  raman_spectrum contract(const optical_vector &coefficients) const;
+};
+
+// Absolute powers refer to integrated spectral weight at fixed kBT/S.
+// The order S^2 term can be leading if the linear optical vertex vanishes.
+struct perturbative_raman_spectrum {
+  vector<double> energy, edges, order_s3, order_s2;
+  complex mean;
+  double zero_energy_weight, zeroth_moment, first_moment;
+  vector<double> total() const;
+};
+
+struct perturbative_raman_data {
+  static constexpr auto components = raman_data::components;
+  vector<double> energy, edges;
+  vector<optical_matrix> order_s3, order_s2;
+  optical_vector mean = optical_vector::Zero();
+  optical_matrix zero_energy_weight = optical_matrix::Zero();
+  optical_matrix zeroth_moment = optical_matrix::Zero();
+  optical_matrix first_moment = optical_matrix::Zero();
+  vector<optical_matrix> total() const;
+  perturbative_raman_spectrum project(const vec3c &incoming, const vec3c &outgoing) const;
+  perturbative_raman_spectrum contract(const optical_vector &coefficients) const;
+};
+
 // A solver owns the prepared tables and the backend for one model. Call
 // point serially on each instance. Returned spectra own their matrices.
 class solver {
   struct state;
   std::unique_ptr<state> data;
   spin_waves &transport_modes();
+  spin_waves &raman_modes(bool perturbative = false);
   double temperature() const;
   void prepare_grid(vec3 approach, bool quartic);
   int prepare_correlation(grid indices, bool covariance);
@@ -270,6 +320,11 @@ public:
                          double tolerance);
   site_data site_averages();
   perturbative_data perturbative_averages(bool matrices = false);
+  // Exchange-only optical vertex on the bare grid. For dipoles first call
+  // prepare_harmonic with a nonzero approach. delta is the Lorentzian HWHM.
+  raman_data harmonic_raman(double lo, double hi, int bins, double delta);
+  // Strict expansion through S^2, without Dyson resummation or clipping.
+  perturbative_raman_data perturbative_raman(double lo, double hi, int bins, double delta);
   // Bare harmonic poles at continuous Cartesian Q, with the full basis phase.
   mode_data modes(vec3 q, vec3 approach = vec3::Zero());
   mat3c harmonic_structure_factor(vec3 q, vec3 approach = vec3::Zero()) {

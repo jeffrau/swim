@@ -41,6 +41,39 @@ averages accepted momenta at each energy. Domain populations are
 normalized to sum to one. Neither average introduces a factor of the
 number of samples.
 
+## Harmonic Raman scattering
+
+The [exchange Raman operator](raman.md) has units of energy. The
+connected response is per magnetic cell. With exchanges in meV,
+`signal.total` is a density in meV and
+`signal.total @ np.diff(signal.edges)` gives the area in the displayed
+window in $\mathrm{meV}^2$ for one polarization. It excludes the exact
+zero-transfer area `signal.zero_energy_weight`. The full unbroadened
+`signal.zeroth_moment` includes that area and both signs of energy.
+`signal.first_moment` weights each line by its signed energy and has
+units of $\mathrm{meV}^3$ per cell.
+
+The mean is the operator expectation in meV per cell. Its disconnected
+weight is excluded. No neutron projector, magnetic form factor or
+additional moment tensor enters. The [crossed-polarization example](../spinwaves/README.md#harmonic-raman-scattering)
+shows how normalizing the light polarizations changes the area.
+
+## Perturbative Raman scattering
+
+The [perturbative spectrum](python.md#perturbative-raman-scattering)
+has the same units, per-cell normalization and separate zero-transfer
+area. `order_s3` and `order_s2` label the powers of $S$ in the
+**areas** at fixed $h/S$ and $k_B T/S$. For example, double $S$, the
+field energy, $k_B T$, the energy bounds and `delta` at fixed exchanges
+and bin count. The bin widths double. The two areas grow by factors of
+eight and four, so the corresponding densities grow by four and two.
+
+The powers of $S$ are already included. Integrate the signed `total`
+over the chosen bins as above. Keep negative contributions from
+interference and line shifts. Read the full moments directly from the
+result, including for a narrow plot window. See the
+[expansion](raman.md#strict-expansion-through-order-s-squared).
+
 ## Fourier convention
 
 Let $N=L_1 L_2 L_3$ be the number of magnetic cells on the periodic grid

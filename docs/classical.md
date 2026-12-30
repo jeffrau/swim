@@ -99,6 +99,34 @@ The ordered tensor is antisymmetric, so its unpolarized transverse
 trace also vanishes. See the [Python API](python.md#first-energy-moment)
 and [derivation](first_moment.md).
 
+## Harmonic Raman scattering
+
+Use `calc.harmonic_raman()` with `statistics="classical"`, positive
+`kbt` and self-consistency off. Each oscillator contraction contributes
+$k_B T/\varepsilon$ at either sign of the energy. For real polarizations
+the loss and gain lines have equal weight. For complex polarizations
+compare with the conjugate polarizations at the opposite energy.
+
+Only exchange bonds with a nonzero displacement enter the optical
+operator. The isolated spin above therefore gives no Raman signal.
+To try a model with bonds, use the [square-lattice example](../spinwaves/README.md#harmonic-raman-scattering)
+with `statistics="classical", kbt=.2`. The crossed signal has a
+separate connected `zero_energy_weight` from thermal fluctuations.
+See the [Raman API](python.md#harmonic-raman-scattering) and
+[derivation](raman.md).
+
+## Perturbative Raman scattering
+
+With `statistics="classical"` and positive `kbt`, use
+[`calc.perturbative_raman()`](python.md#perturbative-raman-scattering)
+on a stable bare grid with `linear=False` and `self_consistent=None`.
+Use the same `project` or `contract` call as for harmonic light scattering.
+The expansion holds $k_B T/S$ and the field energy divided by $S$ fixed.
+The signed `order_s2` term is the first correction when a one-magnon
+signal is present. If the signal starts at $S^2$, only its leading
+weight is included. See the [worked example](../spinwaves/README.md#perturbative-raman-scattering)
+and [derivation](raman.md#strict-expansion-through-order-s-squared).
+
 ## Interacting free energy
 
 Add an easy axis to the [single spin above](#reading-a-spectrum) and

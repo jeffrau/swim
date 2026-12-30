@@ -1,3 +1,78 @@
+# Swim 0.7.0
+
+Swim now calculates polarized magnetic Raman spectra. This release also
+brings together the first energy moment, thermodynamic derivatives, faster
+quartic iteration and shared crystal geometry with GLC.
+
+## Magnetic Raman scattering
+
+The Python and C++ interfaces return the full optical tensor. Change the
+polarizations without repeating the calculation. In this square magnet,
+crossed diagonal polarizations select a pure two-magnon signal.
+
+```python
+import numpy as np
+import swim as sw
+
+layer = sw.layer_group(61)
+layer.add_orbit("a")
+layer.add_exchange(0, 0, [1, 0, 0], tensor=np.diag([-.8, -1.2, -1.]))
+model = layer.model(fields=[[0, 0, 1]], order=[[0, 0, 1]])
+calc = sw.calculation(model, spin=.5, grid=8, energy=(0, 10), bins=500, delta=.02)
+r = calc.perturbative_raman()
+crossed = r.project(incoming=[1, 1, 0], outgoing=[1, -1, 0])
+print(crossed.zeroth_moment)
+```
+
+- [Harmonic Raman](python.md#harmonic-raman-scattering) separates one magnon,
+  pairs and thermal scattering. Connected zero-energy weight is reported
+  separately from the broadened spectrum.
+- [Perturbative Raman](python.md#perturbative-raman-scattering) keeps all
+  terms through $S^2$ in integrated weight for the exchange Loudon–Fleury
+  operator. When the linear optical vertex is active, this includes
+  the correction to the $S^3$ line and interference between direct and
+  indirect pair creation. When it vanishes, the $S^2$ result is the bare
+  pair response. Pair rescattering at order $S$ remains outside the calculation.
+
+Both methods use the bare reference order with quartic iteration off.
+The example gives a zeroth moment of about 0.00664909 meV² per cell.
+See the [derivation](raman.md) and [worked example](../examples/raman.py).
+
+## Moments and thermodynamics
+
+- [First energy moment](python.md#first-energy-moment) gives the signed
+  energy-weighted sum over all transitions, independent of the plotted
+  energy range. The ordered and symmetrized tensors are available separately.
+- [Internal energy, entropy and heat capacity](python.md#internal-energy-entropy-and-heat-capacity)
+  are available for the harmonic and perturbative free energies.
+- [Quartic free energy](python.md#self-consistent-quartic-free-energy)
+  includes the mean-field counterterm. The [self-consistent heat capacity](python.md#self-consistent-heat-capacity)
+  includes the response of the mean fields at fixed spin directions.
+  The response can become singular near an instability.
+
+## Models and measurements
+
+- [Neighbour shells](python.md#neighbour-shells) now include all physical
+  neighbours even in highly sheared cells. Pass a scalar exchange for a
+  collection of bonds with `model.add_exchange(cell.neighbours(), -1.)`.
+  The optional `tolerance` sets an inclusive distance tolerance.
+- Swim shares pinned Crystal Geometry and Crystal Symmetry sources with
+  other projects. [Import a GLC model](python.md#models-from-glc) using
+  `sw.spin_model.from_glc`. The converters require uniform physical spins
+  with bilinear intersite exchange. GLC is optional.
+- The [website](solver.md#swim-website) adds first moments, integrated
+  powder spectra, magnetic form factors, reusable quartic solutions,
+  [symmetry reuse](solver.md#symmetry-reuse-on-the-website), editable
+  supercells, disconnected paths and [figure export](solver.md#colour-scales-and-exports).
+
+## Upgrading to 0.7.0
+
+Rebuild the model and solver modules together. Quartic self-consistency
+remains optional. When selected, the default `quartic_solver="auto"`
+uses Anderson acceleration. Choose `"mixing"` for the previous fixed
+mixing iteration or `"broyden"` for the other accelerated method.
+Saved older recipes without a solver selection replay with mixing.
+
 # Swim 0.6.0
 
 Calculate equal-time correlations and the response to a static field
