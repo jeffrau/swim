@@ -2602,8 +2602,9 @@ worker bundles. Search **History** by version or revision to find runs
 from a particular build. Reopening a result preserves its original
 record. Runs saved without build information remain unversioned.
 
-Open **•••** on a History row to see the timestamp, build and estimated
-size of the saved spectra and inputs, or to remove that run.
+Each History row shows the estimated size of the saved spectra and inputs.
+Use the trash button to remove a run. **Undo** restores it while History
+is open. Open **•••** for the full timestamp and build.
 Browser storage overhead and compression can change
 the actual disk usage. Runs saved before the linear comparison was
 added need a new calculation to include those bands.
