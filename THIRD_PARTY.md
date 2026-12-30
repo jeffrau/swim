@@ -14,6 +14,13 @@ module for the CPU solver. CUDA builds link cuFFT from the CUDA Toolkit.
 Native builds use OpenMP and can use pybind11.
 Check the terms of each dependency before redistributing linked binaries.
 
+## Crystal Geometry
+
+Swim and GLC use [Crystal Geometry](vendor/crystal-geometry/README.md)
+for periodic neighbour searches. Swim bundles the [MIT licence](vendor/crystal-geometry/LICENSE)
+and a [manifest](vendor/crystal-geometry/source.json) with the upstream
+revision and file hashes.
+
 ## Crystal symmetry
 
 Swim includes a pinned source snapshot of [crystal-symmetry](vendor/crystal-symmetry/README.md)

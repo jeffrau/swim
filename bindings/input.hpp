@@ -8,6 +8,8 @@ struct model_input {
   vector<vec3> order;
   std::optional<double> angstrom;
   std::optional<mat3> hkl;
+  // Default length carried by a model imported from a fixed-spin Hamiltonian.
+  std::optional<double> spin;
 };
 
 // Directed input may contain multiple contributions to a single bond.

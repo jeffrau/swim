@@ -92,6 +92,8 @@ def describe(model, cuda):
                 fields=model.fields.tolist(), order=model.order.tolist(),
                 sites=cell.sites.tolist(), frames=cell.frames.tolist(),
                 exchanges=[[i,j,d.tolist(),v.tolist()] for i,j,d,v in model.exchanges])
+    if model.spin is not None:
+        info["default_spin"] = model.spin
     for i, (v, b) in enumerate(zip(a, cell.reciprocal), 1):
         info[f"a{i}"] = v.tolist()
         info[f"b{i}"] = b.tolist()

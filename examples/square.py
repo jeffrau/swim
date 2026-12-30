@@ -11,8 +11,7 @@ def main():
         angstrom_per_unit=3.,
     )
     model = sw.spin_model(cell, fields=[[0, 0, .5]])
-    for bond in cell.neighbours(1):
-        model.add_exchange(bond, -1.)
+    model.add_exchange(cell.neighbours(1), -1.)
     order = np.array([[0, 0, 1]])
     calc = sw.calculation(model, order=order, grid=(16, 8), energy=(0, 6), bins=256, delta=.025)
     line = sw.path([(0, 0, 0), (.5, 0, 0), (.5, .5, 0), (0, 0, 0)],

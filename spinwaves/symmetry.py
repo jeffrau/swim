@@ -72,6 +72,7 @@ def _supercell(model, transform, q, axis, full_output):
     else:
         order = order[parent] if len(order) else None
     result = models().spin_model(new_cell, fields=model.fields[parent], order=order)
+    result.spin = model.spin
     for i, link in enumerate(layout.links):
         result.add_exchange(link.i, link.j, link.shift, exchanges[i % len(exchanges)][3], reverse=False)
     if hasattr(model,"_symmetry"):

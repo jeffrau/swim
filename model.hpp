@@ -148,6 +148,7 @@ vector<term<T> > reduce(vector<term<T> > terms) {
 }
 
 vector<bond> neighbours(unit_cell cell,int order);
+vector<bond> neighbours(const unit_cell &cell,int order,double tolerance);
 vector<bond> shell(unit_cell cell,double cutoff);
 
 inline int8 subl(const site_t ir,const int8 ns) {

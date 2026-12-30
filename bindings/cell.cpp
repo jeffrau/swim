@@ -126,18 +126,18 @@ void enable_dipolar(simulation &sim, std::optional<double> lambda, int cutoff) {
   sim.enable_dipolar(scale, cutoff);
 }
 
-double energy(model_input m, const py::object &order, double spin, bool dipolar,
+double energy(model_input m, const py::object &order, std::optional<double> spin, bool dipolar,
               std::optional<double> lambda, int cutoff) {
   set_order(m, order);
   require(!m.order.empty(), "Supply an order or set model.order");
   py::gil_scoped_release release;
-  auto sim = classical(m, spin, 0);
+  auto sim = classical(m, spin.value_or(m.spin.value_or(.5)), 0);
   if (dipolar) enable_dipolar(sim, lambda, cutoff);
   std::copy(m.order.begin(), m.order.end(), sim.s);
   return sim.naive_energy();
 }
 
-py::object minimize(model_input m, const py::object &order, double spin, int starts, int64 seed,
+py::object minimize(model_input m, const py::object &order, std::optional<double> spin, int starts, int64 seed,
                     double tolerance, int max_iter, bool dipolar, std::optional<double> lambda,
                     int cutoff, bool full_output) {
   set_order(m, order);
@@ -146,7 +146,7 @@ py::object minimize(model_input m, const py::object &order, double spin, int sta
   classical_minimum best{};
   {
     py::gil_scoped_release release;
-    auto sim = classical(m, spin, seed);
+    auto sim = classical(m, spin.value_or(m.spin.value_or(.5)), seed);
     if (dipolar) enable_dipolar(sim, lambda, cutoff);
     if (m.order.empty()) sim.initialize();
     else std::copy(m.order.begin(), m.order.end(), sim.s);
@@ -161,23 +161,41 @@ py::object minimize(model_input m, const py::object &order, double spin, int sta
   return py::cast(std::move(best.order));
 }
 
-vector<bond> neighbour_shell(const cell_input &c, int shell) {
+vector<bond> neighbour_shell(const cell_input &c, int shell, std::optional<double> tolerance) {
   require(!c.data.sites.empty(), "Add at least one site before generating neighbours");
   require(shell > 0 && shell <= 100, "Use a positive shell number up to 100");
-  return neighbours(c.data, shell);
+  return tolerance ? neighbours(c.data, shell, *tolerance) : neighbours(c.data, shell);
 }
 
-void add_exchange(model_input &m, int i, int j, vec3 d, const py::object &value, bool reverse) {
-  const auto &c = m.h.cell;
+void append_exchange(vector<term<mat3>> &terms, const unit_cell &c, int i, int j, vec3 d,
+                     const mat3 &exchange, bool reverse) {
   check_site(c, i);
   check_site(c, j);
   require(d.allFinite() && (d.array() == d.array().round()).all() &&
           d.cwiseAbs().maxCoeff() < double(std::numeric_limits<int>::max()) &&
           d.tail(3-c.dim).isZero(), "Use integer translations along active lattice vectors");
-  const auto exchange = matrix(value);
-  m.h.exchanges.emplace_back(i, j, d, exchange);
+  terms.emplace_back(i, j, d, exchange);
   if (reverse && (i != j || !d.isZero()))
-    m.h.exchanges.emplace_back(j, i, -d, exchange.transpose());
+    terms.emplace_back(j, i, -d, exchange.transpose());
+}
+
+void add_exchange(model_input &m, int i, int j, vec3 d, const py::object &value, bool reverse) {
+  append_exchange(m.h.exchanges, m.h.cell, i, j, d, matrix(value), reverse);
+}
+
+void add_bonds(model_input &m, py::iterable bonds, const py::object &value, bool reverse) {
+  const auto a = py::array::ensure(value);
+  require(a && a.ndim() == 0 && a.dtype().kind() != 'c',
+          "Use a real scalar for a collection of bonds. Supply tensors on explicit directed bonds.");
+  const auto exchange = matrix(value);
+  // A generator may fail after yielding valid bonds. Commit only after the last one.
+  vector<term<mat3>> pending;
+  for (const auto &item : bonds) {
+    if (!py::isinstance<bond>(item)) throw py::type_error("Expected an iterable of Swim bonds");
+    const auto &b = py::cast<const bond &>(item);
+    append_exchange(pending, m.h.cell, b.site1, b.site2, b.index, exchange, reverse);
+  }
+  m.h.exchanges.insert(m.h.exchanges.end(), pending.begin(), pending.end());
 }
 } // namespace
 
@@ -192,6 +210,17 @@ PYBIND11_MODULE(_spinwaves_model, m) {
   py::class_<cell_input> unit(m, "unit_cell");
   py::class_<model_input> model(m, "spin_model", py::dynamic_attr());
   model.def(py::init(&make_model), "cell"_a, py::kw_only(), "fields"_a=py::none(), "order"_a=py::none());
+  model.def_static("from_glc", [](const py::object &source, py::object order,
+                                   py::object length, py::object hkl) {
+    return py::module_::import("spinwaves.interop").attr("from_glc")(
+        source, "order"_a=order, "angstrom_per_unit"_a=length, "hkl_basis"_a=hkl);
+  }, "model"_a, py::kw_only(), "order"_a=py::none(), "angstrom_per_unit"_a=py::none(),
+     "hkl_basis"_a=py::none(), "Copy a uniform-spin bilinear GLC model. Supply the order separately.");
+  model.def_property("spin", [](const model_input &m){ return m.spin; },
+    [](model_input &m, std::optional<double> value) {
+      require(!value || (std::isfinite(*value) && *value > 0), "Use a finite positive spin");
+      m.spin = value;
+    }, "Optional default spin length. An explicit spin on a calculation takes precedence.");
 
   // Register each spelling independently so callers can migrate one keyword at a time.
   for (auto length : {"angstrom_per_unit", "angstrom"})
@@ -243,7 +272,7 @@ PYBIND11_MODULE(_spinwaves_model, m) {
       c.data.add_site(r, matrix(frame));
       return c.data.sites.size()-1;
     }, "position"_a, "frame"_a=1.)
-    .def("neighbours", &neighbour_shell, "shell"_a=1,
+    .def("neighbours", &neighbour_shell, "shell"_a=1, py::kw_only(), "tolerance"_a=py::none(),
          "Return each bond once in the requested distance shell, starting at 1.")
     .def("delta", [](const cell_input &c, const bond &b) {
       check_site(c.data,b.site1);
@@ -261,7 +290,7 @@ PYBIND11_MODULE(_spinwaves_model, m) {
   cell.attr("A3") = cell.attr("a3");
 #endif
   cell.attr("neighbors") = cell.attr("neighbours");
-  m.def("neighbours", &neighbour_shell, "cell"_a, "shell"_a=1,
+  m.def("neighbours", &neighbour_shell, "cell"_a, "shell"_a=1, py::kw_only(), "tolerance"_a=py::none(),
         "Return cell.neighbours(shell), with one representative per reverse pair.");
 
   py::class_<classical_minimum>(m, "minimum")
@@ -278,10 +307,10 @@ PYBIND11_MODULE(_spinwaves_model, m) {
 
   for (auto lambda : {"ewald_lambda", "ew_lambda"})
     for (auto cutoff : {"ewald_cutoff", "ew_cutoff"}) {
-      model.def("energy", &energy, "order"_a=py::none(), py::kw_only(), "spin"_a=.5,
+      model.def("energy", &energy, "order"_a=py::none(), py::kw_only(), "spin"_a=py::none(),
                 "dipolar"_a=false, py::arg(lambda)=py::none(), py::arg(cutoff)=8,
                 "Classical energy per supplied cell, using local unit spin directions.")
-           .def("minimize", &minimize, "order"_a=py::none(), py::kw_only(), "spin"_a=.5,
+           .def("minimize", &minimize, "order"_a=py::none(), py::kw_only(), "spin"_a=py::none(),
                 "starts"_a=1, "seed"_a=0, "tol"_a=1e-14, "max_iter"_a=10000,
                 "dipolar"_a=false, py::arg(lambda)=py::none(), py::arg(cutoff)=8, "full_output"_a=false,
                 "Relax order (default model.order or a random start) without changing the model. "
@@ -356,6 +385,8 @@ PYBIND11_MODULE(_spinwaves_model, m) {
     .def("add_exchange", [](model_input &m, const bond &b, py::object value, bool reverse) {
       add_exchange(m,b.site1,b.site2,b.index,value,reverse);
     }, "bond"_a, "exchange"_a, py::kw_only(), "reverse"_a=true)
+    .def("add_exchange", &add_bonds, "bonds"_a, "exchange"_a, py::kw_only(), "reverse"_a=true,
+         "Add one scalar exchange per bond in an iterable, in input order.")
     .def_property_readonly("exchanges", [](const model_input &m) {
       py::list terms;
       for (const auto &e : m.h.exchanges)

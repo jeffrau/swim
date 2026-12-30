@@ -124,6 +124,8 @@ class result:
         cell = models().unit_cell(**axes, sites=data["sites"], frames=data["frames"],
                                   angstrom=self.source["angstrom"], hkl=self.source["hkl"])
         model = models().spin_model(cell, fields=data["fields"], order=data["order"] or None)
+        if "default_spin" in data:
+            model.spin = data["default_spin"]
         for i, j, shift, exchange in data["exchanges"]:
             model.add_exchange(i, j, shift, exchange, reverse=False)
         return model

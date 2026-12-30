@@ -195,9 +195,11 @@ def luttinger_tisza_minimum(model, *, grid=16, starts=8, threads=1):
     return luttinger_tisza(m, best % 1., frame="primitive")
 
 
-def stability(model, order=None, *, q=None, grid=None, frame="hkl", spin=.5, threads=1, vectors=True,
+def stability(model, order=None, *, q=None, grid=None, frame="hkl", spin=None, threads=1, vectors=True,
               dipolar=False, ewald_lambda=None, ewald_cutoff=8, approach=None):
     """Classical angular Hessian of the energy per cell. Test stationarity via max_torque."""
+    if spin is None:
+        spin = model.spin if model.spin is not None else .5
     m = model.copy()
     if order is not None:
         m.order = order

@@ -322,13 +322,15 @@ class calculation:
     """
 
     @aliases(temperature="kbt", build="build_dir")
-    def __init__(self, model, *, grid=32, spin=0.5, order="ansatz", energy=(0., 2.),
+    def __init__(self, model, *, grid=32, spin=None, order="ansatz", energy=(0., 2.),
                  bins=1024, delta=0.001, supersample=2, threads=8, use_gpu=None,
                  build_dir=None, dipolar=False, pinning=0., solver=None, kbt=0.,
                  diagrams="auto", linear=False, self_consistent=None, statistics="quantum",
                  broadening="legacy", refine_green=False):
         if not isinstance(model, models().spin_model):
             raise TypeError("Expected a spin_model")
+        if spin is None:
+            spin = model.spin if model.spin is not None else .5
         if diagrams not in ("auto", "full", "number_conserving"):
             raise ValueError("Use auto, full or number_conserving diagrams")
         if type(refine_green) is not bool:

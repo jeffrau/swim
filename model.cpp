@@ -1,4 +1,5 @@
 #include "model.hpp"
+#include <crystal_geometry/geometry.hpp>
 #include <stdexcept>
 
 bool swim::validate_single_ions(const heisenberg_model &model) {
@@ -14,7 +15,7 @@ bool swim::validate_single_ions(const heisenberg_model &model) {
   return !sums.empty();
 }
 
-unit_cell::unit_cell(){}
+unit_cell::unit_cell() : dim(3) {}
 unit_cell::unit_cell(vec3 a1,vec3 a2,vec3 a3): a1(a1),a2(a2),a3(a3){
   units = 1.0;
   const double vol = volume();
@@ -143,6 +144,7 @@ unit_cell build_cluster_cell(unit_cell& cell,int l1,int l2,int l3) {
   cluster_cell.b2 = cell.b2/(double)l2;
   cluster_cell.b3 = cell.b3/(double)l3;
 
+  cluster_cell.dim = cell.dim;
   cluster_cell.units = cell.units;
   
   return cluster_cell;
@@ -150,71 +152,98 @@ unit_cell build_cluster_cell(unit_cell& cell,int l1,int l2,int l3) {
 
 
 
-vector<bond> neighbours(unit_cell cell,int order) {
-  int depth = order+3;
-  vec3 v1,v2;
+namespace {
+namespace cg = crystal_geometry;
 
-  vector<term<double> > terms;
-  for (int s1=0; s1 < cell.sites.size(); s1++) {
-    v1 = cell.sites[s1];
-    for (int s2=0; s2 < cell.sites.size(); s2++) {
-      for (int i1=-depth; i1 <= depth; i1++) {
-	for (int i2=-depth; i2 <= depth; i2++) {
-	  for (int i3=-depth; i3 <= depth; i3++) {
-	    const vec3 index = vec3(i1,i2,i3);
-	    v2 = cell.sites[s2] + vector_from_index(cell,index);
-	    const double dist = (v2-v1).norm();
-	    terms.push_back(term<double>(s1,s2,index,dist));
-	  }
-	}
-      }
+cg::cell geometry(const unit_cell &c) {
+  auto row = [](const vec3 &v) { return cg::point{v[0],v[1],v[2]}; };
+  if (c.dim < 1 || c.dim > 3)
+    throw std::invalid_argument("Expected one to three periodic vectors");
+  vector<cg::point> axes{row(c.a1)}, sites;
+  if (c.dim > 1) axes.push_back(row(c.a2));
+  if (c.dim > 2) axes.push_back(row(c.a3));
+  for (const auto &r : c.sites) sites.push_back(row(r));
+  return {std::move(axes),std::move(sites)};
+}
+
+vector<bond> links_from_geometry(const vector<cg::bond> &links) {
+  vector<bond> out;
+  out.reserve(links.size());
+  for (const auto &b : links)
+    out.emplace_back(b.i,b.j,vec3(b.shift[0],b.shift[1],b.shift[2]));
+  return out;
+}
+
+bool earlier(const bond &a, const bond &b) {
+  return std::tie(a.site1,a.site2,a.index[0],a.index[1],a.index[2]) <
+         std::tie(b.site1,b.site2,b.index[0],b.index[1],b.index[2]);
+}
+
+// Older models sometimes assign a nonsymmetric tensor directly to the
+// returned direction. Equal distances used to be ordered by an unstable
+// sort of a particular input sequence. Replay its tie order on small
+// cells only, after the complete shell has already been determined.
+// Unseen links retain their deterministic site/shift orientation.
+vector<bond> orient(const unit_cell &c, int order, vector<bond> links) {
+  // Crystal Geometry already returns links sorted by site and shift.
+  const int n = c.sites.size();
+  // Bound the optional replay's workspace. This limit never controls
+  // which links are included in a shell.
+  constexpr size_t replay_limit = 1u << 18;
+  const double width = 2.*order+7;
+  const double count = width*width*width*n*n;
+  if (count > replay_limit) return links;
+  const int r = order+3;
+  vector<term<double>> ties;
+  ties.reserve(size_t(count));
+  for (int a=0; a<n; ++a) for (int b=0; b<n; ++b)
+    for (int x=-r; x<=r; ++x) for (int y=-r; y<=r; ++y) for (int z=-r; z<=r; ++z) {
+      const vec3 d = x*c.a1 + y*c.a2 + z*c.a3;
+      ties.emplace_back(a,b,vec3(x,y,z),(c.sites[b]+d-c.sites[a]).norm());
     }
+  std::sort(ties.begin(),ties.end());
+  vector<bond> out;
+  vector<bool> used(links.size());
+  for (const bond &entry : ties) {
+    const bond reverse = conjugate(entry);
+    const bond &key = earlier(reverse,entry) ? reverse : entry;
+    auto it = std::lower_bound(links.begin(),links.end(),key,earlier);
+    if (it == links.end() || !(*it == key) || used[it-links.begin()]) continue;
+    out.push_back(entry);
+    used[it-links.begin()] = true;
+    if (out.size() == links.size()) break;
   }
+  for (size_t i=0; i<links.size(); ++i) if (!used[i]) out.push_back(links[i]);
+  return out;
+}
+} // namespace
 
-  vector<vector<term<double> > > parted = partition(terms);
-
-  vector<term<double> > ret_terms = reduce(parted.at(order));
-
-  vector<bond> ret_bonds;
-  for (int i = 0; i < ret_terms.size(); i++) {
-    ret_bonds.push_back(term_to_bond(ret_terms[i]));
+vector<bond> neighbours(unit_cell cell,int order) {
+  if (order < 0 || cell.sites.empty())
+    throw std::invalid_argument("Expected a populated cell and nonnegative shell number");
+  if (!order) {
+    vector<bond> onsite;
+    for (int i=0; i<cell.sites.size(); ++i) onsite.emplace_back(i,i,vec3::Zero());
+    return onsite;
   }
-  
-  return ret_bonds;
-  
+  auto links = cg::neighbours(geometry(cell),order,tol,cg::boundary::exclusive);
+  return orient(cell,order,links_from_geometry(links));
+}
+
+vector<bond> neighbours(const unit_cell &cell,int order,double tolerance) {
+  if (!std::isfinite(tolerance) || tolerance <= 0.)
+    throw std::invalid_argument("Use a finite positive neighbour tolerance");
+  auto lattice = geometry(cell);
+  for (const auto &v : lattice.vectors)
+    if (tolerance >= std::hypot(v[0],v[1],v[2])/2)
+      throw std::invalid_argument("Neighbour tolerance must be less than half the shortest primitive vector");
+  auto links = cg::neighbours(lattice,order,tolerance,cg::boundary::inclusive);
+  return orient(cell,order,links_from_geometry(links));
 }
 
 vector<bond> shell(unit_cell cell,double cutoff) {
-  int depth = 3*round(cutoff);
-  vec3 v1,v2;
-
-  vector<term<double> > terms;
-  for (int s1=0; s1 < cell.sites.size(); s1++) {
-    v1 = cell.sites[s1];
-    for (int s2=0; s2 < cell.sites.size(); s2++) {
-      for (int i1=-depth; i1 <= depth; i1++) {
-	for (int i2=-depth; i2 <= depth; i2++) {
-	  for (int i3=-depth; i3 <= depth; i3++) {
-	    const vec3 index = vec3(i1,i2,i3);
-	    v2 = cell.sites[s2] + vector_from_index(cell,index);
-	    const double dist = (v2-v1).norm();
-	    if (dist <= cutoff && dist > 0) {
-	      terms.push_back(term<double>(s1,s2,index,dist));
-	    }
-	  }
-	}
-      }
-    }
-  }
-  vector<term<double> > ret_terms = reduce(terms);
-  vector<bond> ret_bonds;
-  for (int i = 0; i < ret_terms.size(); i++) {
-    ret_bonds.push_back(term_to_bond(ret_terms[i]));
-  }  
-  return ret_bonds;
+  return links_from_geometry(cg::within(geometry(cell),cutoff));
 }
-
-
 
 vector<vector<term<double> > > partition(vector<term<double> > terms) {
   sort(terms.begin(),terms.end());

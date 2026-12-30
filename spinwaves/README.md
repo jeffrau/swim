@@ -20,8 +20,7 @@ cell = sw.unit_cell(
 square = sw.spin_model(
     cell, fields=[[0, 0, .5]],
 )
-for bond in cell.neighbours(1):
-    square.add_exchange(bond, -1.)
+square.add_exchange(cell.neighbours(1), -1.)
 
 fm = sw.calculation(
     square, order=[[0, 0, 1]],
@@ -101,7 +100,7 @@ import swim as sw
 layer = sw.layer_group(61)
 layer.add_orbit("a")
 unit = layer.unit_cell()
-b = next(b for b in unit.neighbours(1) if np.allclose(unit.delta(b), [1, 0, 0]))
+b = next(b for b in unit.neighbours(1) if np.allclose(abs(unit.delta(b)), [1, 0, 0]))
 print(layer.bond(b.i, b.j, b.shift))
 layer.add_exchange(b.i, b.j, b.shift, tensor=np.diag([-6., -1., -1.]))
 compass = layer.model(order=[[1, 0, 0]])
@@ -405,11 +404,56 @@ for bond in sw.neighbours(cell, 2):
     print(cell.delta(bond))
 ```
 
-`bond.i` and `bond.j` are zero-based site indices. `bond.shift` gives the integer cell translation of the second site. `cell.delta(bond)` gives the Cartesian displacement including the basis positions. For direction-dependent interactions, use this displacement to construct the exchange matrix.
+`bond.i` and `bond.j` are zero-based site indices. `bond.shift` gives the
+integer cell translation of the second site. `cell.delta(bond)` gives
+the full Cartesian displacement, including the basis positions. In a
+[skew cell](../docs/python.md#neighbour-shells) a nearest neighbour can
+lie several primitive translations away. In a layer, the height
+difference between sites contributes to the length.
 
-**Counting bonds.** The loop visits each bond once per cell. `model.add_exchange(bond, exchange)` adds its reverse with the transposed matrix and opposite offset. This gives four directed terms from two nearest-neighbour bonds on the square lattice. A scalar exchange means that scalar times the identity. You can still enter an individual bond with `model.add_exchange(i, j, shift, exchange)`. Set unused shift entries to zero. An on-site term appears once. Use `reverse=False` only when entering the directed terms yourself.
+For a coupling that changes sign on reversal, specify the direction
+explicitly. For example, in the [DM chain](#first-energy-moment) the
+matrix is for the positive x bond. The order and orientation of bonds
+returned by `neighbours` can change even when the distances are identical.
+
+**Counting bonds.** Use `model.add_exchange(cell.neighbours(), -1.)` to
+put one scalar on every first neighbour. For a near-degenerate shell,
+`cell.neighbours(tolerance=1.e-8)` uses the inclusive tolerance of GLC.
+For a matrix, loop over bonds and choose each orientation explicitly. `model.add_exchange(bond, exchange)` adds its reverse with the transposed matrix and opposite offset. This gives four directed terms from two nearest-neighbour bonds on the square lattice. A scalar exchange means that scalar times the identity. You can still enter an individual bond with `model.add_exchange(i, j, shift, exchange)`. Set unused shift entries to zero. An on-site term appears once. Use `reverse=False` only when entering the directed terms yourself.
 
 **Reuse.** A calculation takes a snapshot. Editing the original model or array leaves earlier calculations unchanged. The first run prepares the order automatically. Call `fm.prepare()` to do that ahead of time. For nonlinear calculations the first spectrum builds the modes and response tables. Later cuts share these tables until a dipolar approach changes or you call `fm.close()`. A later run can prepare the calculation again.
+
+## Using a GLC model
+
+For a spin-3/2 ferromagnetic chain take $J=-1$ and $g=2$. The laboratory
+field energy is 0.25, so the gap is 0.5. With both packages installed,
+the same Hamiltonian can give a magnon energy in Swim and the
+high-temperature energy series in GLC.
+
+```python
+import glc
+import swim as sw
+
+g = glc.model(glc.unit_cell([1]), field=[0, 0, 1], mu_b=.25)
+a = g.add_spin(1.5, g=2.)
+g.add_exchange(a, a, [1], -1.)
+
+chain = sw.spin_model.from_glc(g, order=[[0, 0, 1]])
+print(chain.spin, chain.energy())  # 1.5, -3.0 per cell
+calc = sw.calculation(chain, grid=4)
+print(calc.harmonic_modes([.5, 0, 0]).energies)  # [6.5]
+
+back = glc.model.from_swim(chain, spin=chain.spin)
+thermal = glc.high_temperature(back, order=4).run()
+print(thermal.energy_per_cell.coefficients)  # approximately (0, -5, 0, 17/3)
+```
+
+Each conversion makes an independent copy. GLC fixes the spin when
+building the model. Swim keeps it as a default that you can override
+on the calculation. The two packages share Crystal Geometry, but you
+can import a model without regenerating any bonds. See
+[models from GLC](../docs/python.md#models-from-glc) for the supported
+terms, units and conventions.
 
 ## Single-ion anisotropy
 

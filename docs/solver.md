@@ -74,6 +74,43 @@ on an instance. The returned spectra own their arrays.
   density-of-states bins in `dos` and on-shell `shifts`.
 - `swim::solver::backend()` reports `cpu`, `cuda` or `wasm`.
 
+### Neighbour shells and cutoffs
+
+`neighbours(cell, order)` selects the requested distance shell, counting
+from 1. `shell(cell, cutoff)` collects **all** bonds with Cartesian length
+$0 < d \leq \mathrm{cutoff}$ in model units. For example, compare the
+diagonals with the full set of edges and diagonals on a square lattice.
+
+```cpp
+unit_cell skew(vec3(1,7,0), vec3(0,1,0));
+skew.add_site(vec3::Zero());
+const auto edges = neighbours(skew, 1);            // 2 bonds
+const auto diagonals = neighbours(skew, 2);        // 2 bonds
+const auto through = shell(skew, std::sqrt(2.));   // 4 bonds
+```
+
+Both calls return one representative per reverse pair. Crystal Geometry,
+shared with GLC, uses a QR factorization of the periodic vectors to bound
+the integer shifts. Swim builds the pinned sources in `vendor/crystal-geometry`
+offline, including when `swim_symmetry=OFF`. To test a different checkout,
+set `CRYSTAL_GEOMETRY_SOURCE_DIR` in CMake or Make.
+
+The search uses full Cartesian distances, including separation perpendicular
+to a chain or layer. By default a numbered shell includes all lengths
+that differ from its first member by less than $10^{-12}$ in model units.
+To match GLC use `neighbours(cell, 1, 1.e-8)`. The third argument is an
+absolute, inclusive tolerance on the distance from zero or the first
+member of a shell. Use a finite positive value below half the shortest
+primitive vector length. The cutoff in `shell` remains exact and inclusive.
+In C++ only, `neighbours(cell, 0)`
+returns the on-site links.
+
+Inspect `delta(cell, bond)` to identify a direction. Swim retains the
+historical tie order for typical small cells. The orientation and order
+can vary between the two calls, bases, cell sizes and standard library
+versions. For sign-sensitive exchange, specify the directed link and
+add its transposed reverse. See the [Python example](python.md#neighbour-shells).
+
 ### Single-ion anisotropy
 
 `swim::add_single_ion(model, i, tensor)` adds $\mathbf S_i^{\mathsf T}K\mathbf S_i$. Pass the

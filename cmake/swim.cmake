@@ -1,5 +1,6 @@
 find_package(Eigen3 REQUIRED NO_MODULE)
 find_package(OpenMP REQUIRED)
+include(vendor/crystal-geometry/cmake/use.cmake)
 option(swim_symmetry "Build the standalone symmetry library" ON)
 if(swim_symmetry)
   add_subdirectory(symmetry)
@@ -21,7 +22,7 @@ add_library(swim::solver ALIAS spin_waves)
 target_include_directories(spin_waves PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
                                            "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(spin_waves PUBLIC cxx_std_17)
-target_link_libraries(spin_waves PUBLIC Eigen3::Eigen OpenMP::OpenMP_CXX)
+target_link_libraries(spin_waves PUBLIC Eigen3::Eigen OpenMP::OpenMP_CXX PRIVATE crystal_geometry::core)
 
 if(swim_backend STREQUAL "cuda")
   enable_language(CUDA)

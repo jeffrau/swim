@@ -4,15 +4,16 @@ OBJ := ../build/web-obj
 OUT := ../build/web
 export EM_CACHE ?= $(abspath ../build/wasm-cache)
 FLAGS := -std=c++17 -O3 -fexceptions
-CPPFLAGS := -Iinclude -I../include -isystem $(EIGEN) -MMD -MP
+CRYSTAL_GEOMETRY_SOURCE_DIR ?= ../vendor/crystal-geometry
+CPPFLAGS := -I$(CRYSTAL_GEOMETRY_SOURCE_DIR)/include -Iinclude -I../include -isystem $(EIGEN) -MMD -MP
 SHARED := common model ewald pyrochlore spin-waves solver bridge
-OBJECTS := $(addprefix $(OBJ)/,$(addsuffix .o,$(SHARED) bubbles thermal equal_time free_energy quartic_response bubbles_cpu))
+OBJECTS := $(addprefix $(OBJ)/,$(addsuffix .o,$(SHARED) geometry bubbles thermal equal_time free_energy quartic_response bubbles_cpu))
 LINK_FLAGS := --no-entry -sMODULARIZE -sEXPORT_NAME=swim_module \
     -sENVIRONMENT=worker,node -sSINGLE_FILE -sALLOW_MEMORY_GROWTH \
     -sSTACK_SIZE=4MB -sINITIAL_MEMORY=32MB -sMAXIMUM_MEMORY=1GB \
     -sEXPORTED_RUNTIME_METHODS=HEAPF64,UTF8ToString,stringToNewUTF8 \
     -sEXPORTED_FUNCTIONS=_free
-NOTICES := ../LICENSE ../licenses/randutils.txt ../licenses/apache-2.0.txt
+NOTICES := ../LICENSE $(CRYSTAL_GEOMETRY_SOURCE_DIR)/LICENSE ../licenses/randutils.txt ../licenses/apache-2.0.txt
 
 .PHONY: worker solver
 worker: $(OUT)/swim.js
@@ -25,7 +26,8 @@ $(OBJ)/solver.cjs: $(OBJECTS)
 	$(CXX) $(FLAGS) $^ $(LINK_FLAGS) -o $@
 
 $(OBJ)/bridge.o: bridge.cpp
-$(filter-out $(OBJ)/bridge.o,$(OBJECTS)): $(OBJ)/%.o: ../%.cpp
+$(OBJ)/geometry.o: $(CRYSTAL_GEOMETRY_SOURCE_DIR)/geometry.cpp
+$(filter-out $(OBJ)/bridge.o $(OBJ)/geometry.o,$(OBJECTS)): $(OBJ)/%.o: ../%.cpp
 $(OBJECTS): worker.mk | $(OBJ)
 	$(CXX) $(FLAGS) $(CPPFLAGS) -DNDEBUG -I.. -c $(filter %.cpp,$^) -o $@
 

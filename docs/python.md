@@ -6,7 +6,7 @@ Import Swim with `import swim as sw`. Build a model once, then use the
 same calculation for as many momenta, energy cuts and plots as you need.
 
 - [First calculation](#first-calculation)
-- [Unit cells and bonds](#unit-cells-and-bonds) · [Crystal symmetry](#crystal-symmetry) · [Magnetic supercells](#magnetic-supercells) · [Spin models](#spin-models) · [Single-ion anisotropy](#single-ion-anisotropy) · [Minimization](#minimization)
+- [Unit cells and bonds](#unit-cells-and-bonds) · [Crystal symmetry](#crystal-symmetry) · [Magnetic supercells](#magnetic-supercells) · [Spin models](#spin-models) · [GLC](#models-from-glc) · [Single-ion anisotropy](#single-ion-anisotropy) · [Minimization](#minimization)
 - [Ordering wavevectors and stability](#ordering-wavevectors-and-stability) · [Static stiffness](#static-stiffness) · [Symmetry sectors](#symmetry-sectors)
 - [Calculation settings](#calculation-settings) · [Observation window](#observation-window) · [Classical spin waves](#classical-spin-waves) · [Linear spin waves](#linear-spin-waves) · [Quartic self-consistency](#quartic-self-consistency)
 - [Momentum coordinates](#momentum-coordinates)
@@ -42,8 +42,7 @@ cell = sw.unit_cell(
 model = sw.spin_model(
     cell, fields=[[0, 0, 0.5]], order=[[0, 0, 1]],
 )
-for bond in cell.neighbours():
-    model.add_exchange(bond, -1.0)
+model.add_exchange(cell.neighbours(), -1.0)
 
 calc = sw.calculation(
     model, grid=8, energy=(0, 5),
@@ -77,8 +76,8 @@ sw.unit_cell(a1, a2=None, a3=None, *,
 sw.unit_cell(vectors, sites=None, frames=None, *,
              angstrom_per_unit=None, hkl_basis=None)
 cell.add_site(position, frame=1.0)
-cell.neighbours(shell=1)
-sw.neighbours(cell, shell=1)
+cell.neighbours(shell=1, *, tolerance=None)
+sw.neighbours(cell, shell=1, *, tolerance=None)
 cell.delta(bond)
 ```
 
@@ -101,9 +100,23 @@ Read the geometry from `cell.dim`, `cell.a1`, `cell.a2`, `cell.a3`,
 `cell.volume`, `cell.angstrom_per_unit` and `cell.hkl_basis`. Unused direct axes are
 `None`. The reciprocal basis has three rows even for a chain or layer.
 
-`neighbours` lists each bond once per cell, omitting the reverse direction.
-Shells start at 1 for the nearest neighbours and go up to 100.
-`cell.neighbors()` and `sw.neighbors(cell)` are equivalent spellings.
+### Neighbour shells
+
+`cell.neighbours(shell=1)` and `sw.neighbours(cell, shell=1)` return one
+distance shell, with one bond per reverse pair. Both accept the spelling
+`neighbors`. Shell numbers run from 1 (nearest) through 100. Swim and
+GLC share the Crystal Geometry search. The default in Swim groups
+distances that differ from the shortest in a shell by **less than**
+$10^{-12}$ model length units. Set `tolerance=1.e-8` to use GLC’s
+default. An explicit tolerance includes the boundary, both for ties
+and for excluding zero-length bonds. It must be positive, finite and
+smaller than half the shortest primitive vector length.
+
+```python
+rectangle = sw.unit_cell([1, 0, 0], [0, 1 + 5.e-9, 0], sites=[[0, 0, 0]])
+print(len(rectangle.neighbours()))                  # 1
+print(len(rectangle.neighbours(tolerance=1.e-8)))  # 2
+```
 
 For the one-site square cell above, `cell.neighbours(1)` returns two bonds
 along the square edges, each of length 1. `cell.neighbours(2)` returns
@@ -111,8 +124,35 @@ two diagonals of length $\sqrt{2}$. Each shell gives four directed exchanges
 when added with the default `reverse=True`.
 
 - `bond.i` and `bond.j` are zero-based site indices.
-- `bond.shift` is the three-integer translation of the cell containing j.
+- `bond.shift` gives the three integer coefficients of the translation
+  to the cell containing j. Only periodic directions can have nonzero shifts.
 - `cell.delta(bond)` is the Cartesian displacement from i to the translated j.
+  Its length includes all three components, including any height
+  difference between sites in a layer.
+
+A short bond can have a large shift. These primitive vectors describe
+the same square lattice as above. The horizontal step is
+$\mathbf a_1-7\mathbf a_2=(1,0,0)$.
+
+```python
+import swim as sw
+
+skew = sw.unit_cell([1, 7, 0], [0, 1, 0], sites=[[0, 0, 0]])
+square = sw.spin_model(skew)
+for b in skew.neighbours():
+    print(b.shift, skew.delta(b))
+    square.add_exchange(b, -1.)
+print(len(square.exchanges))  # 4
+```
+
+The shifts are `(0, 1, 0)` and `(-1, 7, 0)` up to reversal. The search
+bounds the distance in Cartesian space, so it finds both unit steps.
+The order and orientation of equal-length bonds can vary with the
+basis, cell size or C++ standard library. For a sign-sensitive coupling
+such as Dzyaloshinskii–Moriya exchange, specify the directed bond with
+[`model.add_exchange(i, j, shift, exchange)`](#spin-models).
+Reversing it swaps the sites, negates the shift and transposes the matrix.
+See also [C++ shells and cutoffs](solver.md#neighbour-shells-and-cutoffs).
 
 ## Crystal symmetry
 
@@ -273,7 +313,7 @@ orbits. Print the bond to see the allowed matrix in the requested axes.
 compass = sw.layer_group(61)
 compass.add_orbit("a")
 unit = compass.unit_cell()
-b = next(b for b in unit.neighbours(1) if np.allclose(unit.delta(b), [1, 0, 0]))
+b = next(b for b in unit.neighbours(1) if np.allclose(abs(unit.delta(b)), [1, 0, 0]))
 print(b.i, b.j, b.shift, unit.delta(b))
 print(compass.bond(b.i, b.j, b.shift))
 j, k = 1., 5.
@@ -647,6 +687,7 @@ sw.spin_model(cell, *, fields=None, order=None)
 sw.spin_model(vectors, *, angstrom_per_unit=None, hkl_basis=None)
 model.add_site(position, *, order=None, frame=1.0, field=(0, 0, 0))
 model.add_exchange(bond, exchange, *, reverse=True)
+model.add_exchange(bonds, exchange, *, reverse=True)
 model.add_exchange(i, j, shift, exchange, *, reverse=True)
 model.add_single_ion(i, tensor)
 model.copy()
@@ -662,15 +703,25 @@ supply an order for every site or assign the full array afterwards.
 - `model.fields` contains one [laboratory field](#magnetic-fields) per
   site in energy units before applying the moment frame. The default is zero.
 - `model.order` contains one **unit vector in local spin coordinates** per
-  site. The spin length is a separate calculation setting.
-- Both arrays have shape `(n, 3)` when supplied. Assign the complete array
+  site. Set the spin length separately.
+- `model.spin` is an optional default length. It starts at `None` for
+  ordinary Swim models and at the source spin for [GLC imports](#models-from-glc).
+  An explicit `spin=` on a calculation, energy, minimization or stability
+  check takes precedence. If both are unset, Swim uses ½.
+- The fields and order arrays have shape `(n, 3)` when supplied. Assign the complete array
   to change it. The getters return copies. Use `model.copy()` for an
   independent model and `model.cell` for a copy of its cell. Read the
   supplied length scale and conventional basis from `model.angstrom_per_unit` and
   `model.hkl_basis`.
 
 For isotropic exchange, give a scalar J. Positive J favours antiparallel
-spins. For anisotropic exchange, give a real 3 × 3 matrix in the local
+spins. Use `model.add_exchange(cell.neighbours(), -1.)` to add the same
+scalar on a whole shell. A list or generator of Swim bonds works too.
+The call validates the collection before inserting any terms. Each
+occurrence counts, including repeats, just as in a loop.
+
+For anisotropic exchange, give a real 3 × 3 matrix on **one directed bond**
+at a time, or use a symmetry orbit. The matrix is in the local
 spin bases at i and j. The default adds the reverse term with translation
 `-shift` and matrix `exchange.T`. On-site terms appear once. Use
 `reverse=False` when entering both directions yourself. Unused translation
@@ -680,6 +731,52 @@ components must be zero.
 For the square lattice above, two bonds give four directed terms.
 To check which symmetry constraints fit a cell and its exchanges in the
 browser, see [Edit a model and restore symmetry](solver.md#edit-a-model-and-restore-symmetry).
+
+### Models from GLC
+
+Use the two Python packages in the same process with versions that
+provide the following methods. Rebuild the Swim Python modules after
+updating. GLC is optional for all other Swim calculations.
+
+```text
+sw.spin_model.from_glc(model, *, order=None, angstrom_per_unit=None, hkl_basis=None)
+glc.model.from_swim(model, *, spin)
+```
+
+Both methods copy the **explicit bilinear Hamiltonian**. See the
+[spin-3/2 chain](../spinwaves/README.md#using-a-glc-model) for a round trip.
+
+- **Into Swim.** The GLC model supplies `spin_model_data()`. It must
+  describe ordinary quantum spins of one length, with real two-site
+  exchange and laboratory fields. The returned Swim model keeps that
+  length in `model.spin`. Copies, supercells and saved model recipes
+  retain it. Supply `order` here or later, or use `order="minimize"`
+  on the calculation. No direction is inferred.
+- **Into GLC.** Pass the physical spin explicitly, e.g.
+  `glc.model.from_swim(model, spin=1.5)`. GLC requires a positive integer
+  or half-integer. For an imported model use `spin=model.spin` to
+  preserve it. If you overrode the spin in a calculation, use
+  `spin=calc.settings["spin"]` to match that calculation.
+- **Fields.** GLC's site field overrides its global field. The conversion
+  multiplies the chosen vector by `mu_b` once and copies the g matrix to
+  the Swim frame. Going back sets `mu_b=1` and stores per-site field
+  energies. Singular and nonsymmetric frames work. Each solver applies
+  the transpose of its frame once.
+- **Bonds.** The converters use the recorded links, independent of
+  neighbour order or tolerance. GLC stores one tensor per physical bond.
+  Swim stores both directions. On export to GLC, repeated directed
+  terms are summed before checking each reverse against the transpose.
+  A missing partner or a mismatch larger than $10^{-11}$ times the
+  smaller Frobenius norm raises an error. For an accepted pair the
+  physical tensor is the half-sum after transposing the reverse.
+  A link from a site to its translated copy is valid.
+- **Limits.** Zero-shift self interactions, on-site terms, mixed spins,
+  classical GLC spaces, blocks and general operator products are outside
+  this conversion. Inputs convert to binary64. Swim requires chains along
+  x and layers in xy. Sites keep their full Cartesian heights. Order,
+  site labels, symmetry declarations, measurement settings, length scale
+  and custom reciprocal basis do not travel through GLC. Restore the
+  last two with `angstrom_per_unit` and `hkl_basis` where needed.
 
 ### Magnetic fields
 
@@ -751,9 +848,9 @@ at fixed order and does not impose this identity on general tensors.
 ## Minimization
 
 ```text
-model.energy(order=None, *, spin=0.5, dipolar=False,
+model.energy(order=None, *, spin=None, dipolar=False,
              ewald_lambda=None, ewald_cutoff=8)
-model.minimize(order=None, *, spin=0.5, starts=1, seed=0,
+model.minimize(order=None, *, spin=None, starts=1, seed=0,
                tol=1e-14, max_iter=10000, dipolar=False,
                ewald_lambda=None, ewald_cutoff=8, full_output=False)
 ```
@@ -828,7 +925,7 @@ at selected momenta, use [`calc.stability`](#static-stiffness).
 model.luttinger_tisza(q=None, *, grid=None, frame="hkl", threads=1,
                       vectors=True, dipolar=False, ewald_lambda=None,
                       ewald_cutoff=8, approach=None)
-model.stability(order=None, *, q=None, grid=None, frame="hkl", spin=0.5,
+model.stability(order=None, *, q=None, grid=None, frame="hkl", spin=None,
                 threads=1, vectors=True, dipolar=False, ewald_lambda=None,
                 ewald_cutoff=8, approach=None)
 model.luttinger_tisza_minimum(*, grid=16, starts=8, threads=1)
@@ -1101,7 +1198,7 @@ the model's solver axes. See [declared operations and translation phases](symmet
 ## Calculation settings
 
 ```text
-sw.calculation(model, *, grid=32, spin=0.5, order="ansatz",
+sw.calculation(model, *, grid=32, spin=None, order="ansatz",
                energy=(0.0, 2.0), bins=1024, delta=0.001,
                supersample=2, threads=8, use_gpu=None,
                build_dir=None, dipolar=False, pinning=0.0,
@@ -1113,6 +1210,8 @@ sw.calculation(model, *, grid=32, spin=0.5, order="ansatz",
 A calculation copies its model. Create a new calculation after changing
 the Hamiltonian, order, grid, temperature, statistics or broadening.
 
+- **Spin.** An explicit `spin` overrides [the model default](#spin-models).
+  The usual fallback is ½. `calc.settings["spin"]` gives the length in use.
 - **Grid.** One integer repeats in every active direction. In 2D,
   `grid=32` gives `calc.grid == (32, 32, 1)`. Use `grid=(32, 24)` for
   different lengths or `(32, 24, 8)` in 3D. Inactive lengths must be 1.

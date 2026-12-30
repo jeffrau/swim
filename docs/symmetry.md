@@ -33,11 +33,11 @@ for b in cell.neighbours(1):
 
 The neighbour list gives each pair once. When a matrix follows the
 listed direction, pass `b.i, b.j, b.shift` to `ru.add_exchange` with
-`tensor=matrix`. Here the vertical bond appears as
-1 → 0 with shift (0, −1, 0) and displacement (0, −1, 0). The convention
-here uses the opposite direction, 0 → 1 with shift (0, 1, 0). To reverse
-a directed bond, swap the sites, negate the primitive shift and transpose
-the matrix. This changes the sign of its antisymmetric part.
+`tensor=matrix`. The [neighbour search](python.md#neighbour-shells)
+can return either direction. Here we choose 0 → 1 with shift (0, 1, 0).
+The reverse is 1 → 0 with shift (0, −1, 0). To reverse a directed bond,
+swap the sites, negate the primitive shift and transpose the matrix.
+This changes the sign of its antisymmetric part.
 
 ```python
 shift = [0, 1, 0]
