@@ -75,7 +75,8 @@ function constrain(k) {
 function cell(reset) {
   const d=model.cell.dimension,g=info(),s=model.symmetry;
   const title=d===3?'Space group':'Layer group';
-  const groups=S.tables[d].slice(1).map(x=>[x.number,x.number+'   ·   '+plain_crystal(x)]);
+  const picker=btn('pick_group','<span>'+g.number+' · '+crystal_label(g.hm)+'</span>'+icon('down'),
+    'group-trigger','aria-haspopup="dialog" aria-label="'+title+' '+g.number+' '+esc(plain_crystal(g))+'"');
   const keys=S.fields(d,g),setting=s.setting;
   const {slots,extra}=setting?.orientation||setting?.acute?{slots:{},extra:keys}:S.parameter_slots(d,g);
   const parameter=k=>num('symmetry.params.'+k,s.params[k],'Conventional '+k);
@@ -103,7 +104,7 @@ function cell(reset) {
   const placement=(setting?.acute?' · Conventional '+tex('\\gamma=120^\\circ'):'')+
     (setting?.orientation?' · Lab orientation':'')+
     (setting?.origin?' · Origin '+math_coord(setting.origin,'O'):'');
-  return '<div class="row cell-choice"><span>'+title+'</span>'+choose('groupNumber',groups,g.number,title)+reset+'</div>'+
+  return '<div class="row cell-choice"><span>'+title+'</span>'+picker+reset+'</div>'+
     '<div class="sym-cell" role="group" aria-label="Primitive cell vectors">'+axisLabels()+rows+'</div>'+
     (more?'<div class="conventional"><span>Conventional</span>'+more+'</div>':'')+
     '<details class="cell-info" '+($('panel').querySelector('.cell-info[open]:not(#magnetic-cell)')?'open':'')+'>'+
@@ -267,7 +268,8 @@ function matrixPanel(analysis,values,form) {
       '<span title="'+energy_value(x)+'">'+(basis?formulaEntry(basis,i):tex(quantity(fmt(energy_value(x)))))+'</span>').join('');
     body='<div class="tensor-view" aria-label="Exchange tensor">'+entries+'</div>';
   } else body=tensor_display(Coordinates.exchange(model,analysis,values,local_exchange,form,inspected),form,symbolic,links[inspected]);
-  return block('Bond tensor',field('Inspect bond',choose('inspected',items,inspected,'Inspect bond'))+body,
+  return block('Bond tensor',field('Inspect bond',choose('inspected',items,inspected,'Inspect bond'))+body+
+    '<div class="matrix-action">'+btn('edit_tensor',icon('edit')+'Edit matrix','small','aria-haspopup="dialog"')+'</div>',
     switches('tensorDisplay',[['numeric','Values'],['formula','Formula']],symbolic?'formula':'numeric'));
 }
 const current_analysis=()=>draft?draft.analysis:S.group_analysis(model,group);
@@ -343,8 +345,6 @@ function change(path,value) {
       orbit.g??=S.moment_basis(m,i).map(b=>b.initial);
       orbit.g[+path.split('.')[1]]=value;
     });
-  } else if (path==='groupNumber') {
-    start(model.cell.dimension,+value);
   } else if (path.startsWith('draft.values.')) {
     const values=[...draft.values];
     values[+path.split('.').pop()]=value;
@@ -357,10 +357,19 @@ function change(path,value) {
   else return false;
   return true;
 }
-const actions=['dim','resetCell','addSite','commitOrbit','cancelOrbit','deleteOrbit','addGroup','commitGroup','deleteGroup','tensorDisplay','exchange_axes','exchange_form','moment_axes'];
+const actions=['dim','resetCell','addSite','commitOrbit','cancelOrbit','deleteOrbit','addGroup','commitGroup','deleteGroup','tensorDisplay','exchange_axes','exchange_form','moment_axes','pick_group','edit_tensor'];
 function action(act,k) {
   const d=model.cell.dimension;
   switch (act) {
+    case 'pick_group':return GroupPicker.open(d,info().number,n=>start(d,n));
+    case 'edit_tensor': {
+      const term=draft||model.symmetry.terms[group];
+      return BondEditor.open(current_analysis(),inspected,local_exchange,term.values,values=>{
+        symbolic=false;
+        if (draft) {draft.values=values;render();}
+        else edit(m=>m.symmetry.terms[group].values=values);
+      });
+    }
     case 'exchange_axes':local_exchange=k==='local';return render();
     case 'exchange_form':exchange_form=k;return render();
     case 'moment_axes':local_moment=k==='local';return render();

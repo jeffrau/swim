@@ -7,8 +7,8 @@
   <meta name="description" content="Build magnetic lattices, define exchange tensors and explore spin-wave spectra in your browser.">
   <link rel="icon" href="mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="fonts/math.css?v=6ca2166898d30c2b">
-  <link rel="stylesheet" href="style.css?v=eb2e55bf1cb01541">
-  <script defer src="build-info.js?v=45061424b27f9794"></script>
+  <link rel="stylesheet" href="style.css?v=830cfa7309b74072">
+  <script defer src="build-info.js?v=fc3cc6eac6a2ce25"></script>
   <script defer src="spin-waves.js?v=2f6989d93fe01287"></script>
   <script defer src="swim-static.js?v=956761a9f3788829"></script>
   <script defer src="js/model.js?v=886b51c364c8076b"></script>
@@ -20,11 +20,11 @@
   <script defer src="swim-symmetry.js?v=a931552cb044f789"></script>
   <script defer src="js/symmetry.js?v=ee56079acde8aa7f"></script>
   <script defer src="js/constraints.js?v=2a15ebaf7e411aea"></script>
-  <script defer src="js/coordinates.js?v=2cbf3b4b8aaa2504"></script>
+  <script defer src="js/coordinates.js?v=a423a33a9fcd269a"></script>
   <script defer src="js/three.js?v=8645fa245bbc7f0e"></script>
   <script defer src="js/solids.js?v=9c40d257c491f2a6"></script>
   <script defer src="js/sublattices.js?v=49e07aad5e0ef199"></script>
-  <script defer src="js/viewer.js?v=001353aae2b262df"></script>
+  <script defer src="js/viewer.js?v=2336edf2a07ba949"></script>
   <script defer src="js/placement.js?v=6dd34bc52aa71df3"></script>
   <script defer src="js/plane.js?v=58ad8755b0336835"></script>
   <script defer src="js/momentum-reuse.js?v=5c7daf877981f0e7"></script>
@@ -35,10 +35,12 @@
   <script defer src="swim-minimum.js?v=fe16b139ac0d224b"></script>
   <script defer src="js/minimum.js?v=8a6fd0a65c9d42bf"></script>
   <script defer src="js/domains.js?v=4cc5d451cc5fe4d4"></script>
-  <script defer src="js/minimum-ui.js?v=3e48138a21dd291a"></script>
+  <script defer src="js/minimum-ui.js?v=4699959e0f96063f"></script>
   <script defer src="js/sheet.js?v=39403bc1ec4e1d22"></script>
   <script defer src="js/app.js?v=199eec304ead471d"></script>
-  <script defer src="js/symmetry-ui.js?v=37a921a1553458eb"></script>
+  <script defer src="js/symmetry-ui.js?v=c11fa28af89648e5"></script>
+  <script defer src="js/group-picker.js?v=86963fdd30538590"></script>
+  <script defer src="js/bond-editor.js?v=ca969a5cc9882685"></script>
   <script defer src="js/context.js?v=6fed438217c1d6f5"></script>
   <script defer src="js/zone-points.js?v=1b50d8f6f69ecf29"></script>
   <script defer src="js/zone.js?v=ae695a2ef12f73f9"></script>
@@ -176,6 +178,33 @@
   <div id="path-menu" class="file-menu" popover></div>
   <div id="exports-menu" class="file-menu" popover></div>
   <div id="context" role="menu" popover></div>
+  <dialog id="group-picker" aria-labelledby="group-heading">
+    <div class="row"><h2 id="group-heading"></h2>
+      <button class="icon" data-close aria-label="Close"><span data-icon="close"></span></button></div>
+    <input type="search" id="group-search" autocomplete="off" placeholder="Search by number or symbol" aria-label="Search by number or symbol" autofocus>
+    <div class="group-filters">
+      <label><span id="group-system-label"></span><select id="group-system"></select></label>
+      <label>Point group<select id="group-point"></select></label>
+    </div>
+    <div class="group-columns muted" aria-hidden="true"><span>No.</span><span>Symbol</span><span>System</span><span>Point group</span></div>
+    <div id="group-list"></div>
+    <div class="row"><span class="muted" id="group-count" role="status"></span>
+      <button id="group-reset" class="small">Reset filters</button></div>
+  </dialog>
+  <dialog id="bond-editor" aria-labelledby="bond-heading">
+    <form id="bond-form">
+      <div class="row"><h2 id="bond-heading">Edit bond tensor</h2>
+        <button type="button" class="icon" data-close aria-label="Close"><span data-icon="close"></span></button></div>
+      <div id="bond-caption"></div>
+      <div id="bond-matrix"></div>
+      <div id="bond-status" role="status"></div>
+      <div class="row bond-buttons">
+        <button type="button" id="bond-project">Project onto symmetry</button>
+        <div class="inline"><button type="button" data-close>Cancel</button>
+          <button type="submit" class="primary">Apply</button></div>
+      </div>
+    </form>
+  </dialog>
   <dialog id="project-units" aria-labelledby="units-title">
     <form id="units-form">
       <div class="row"><h2 id="units-title">Project units</h2>
