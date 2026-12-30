@@ -170,6 +170,8 @@ function undoRedo(undo) {
 function patch(parent,html) {
   const source=document.createElement('div');source.innerHTML=html;
   function sync(dst,src) {
+    // The inline editor owns its live inputs until Apply or Cancel.
+    if (src.id==='bond-editor'&&dst.id===src.id) return;
     if (!dst.isEqualNode(src)) {
       if (dst.nodeName!==src.nodeName || dst.nodeType!==1) {dst.replaceWith(src.cloneNode(true));return;}
       for (const a of [...dst.attributes]) if (!src.hasAttribute(a.name)) dst.removeAttribute(a.name);
@@ -627,6 +629,7 @@ function render(reset=false) {
   show_order_tools();
   if (editing) showModel(reset);
   else showCalculation();
+  BondEditor.sync();
   restore_inputs();
   if (workspace==='calculation' && pending.size) preview_energy();
   StudioSheet.sync();

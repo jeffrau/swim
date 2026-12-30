@@ -16,7 +16,7 @@ const GroupPicker=(()=>{
       .replace(/(\d)[\u0305\u0304]/g,'-$1').replace(/\\bar\{(\d)\}/g,'-$1');
   }
   if (typeof module!=='undefined') return {point_group,normalize};
-  const modal=$('group-picker'),list=$('group-list'),search=$('group-search');
+  const picker=$('group-picker'),list=$('group-list'),search=$('group-search');
   const system=$('group-system'),point=$('group-point'),reset=$('group-reset');
   let rows=[],dimension,current,choose,visible=[];
   function options(control,values,format=x=>x) {
@@ -51,9 +51,53 @@ const GroupPicker=(()=>{
     search.value=system.value=point.value='';
     point_options();filter();
   }
-  function open(d,number,select) {
+  // A native popover handles light dismissal, Escape and the trigger's expanded
+  // state. Keep the wider filter grid attached to the field in the scroll pane.
+  function place() {
+    const trigger=$('group-trigger');
+    const rect=trigger?.getBoundingClientRect(),panel=$('panel').getBoundingClientRect();
+    const view=window.visualViewport,top=view?.offsetTop||0,left=view?.offsetLeft||0;
+    const right=left+(view?.width||innerWidth),bottom=top+(view?.height||innerHeight);
+    if (!rect?.height||rect.bottom<=panel.top||rect.top>=panel.bottom) {
+      if (picker.matches(':popover-open')) picker.hidePopover();
+      return;
+    }
+    const width=Math.min(452,panel.width,right-left-16);
+    // A phone's keyboard can cover the trigger while the search field has focus.
+    const y1=Math.min(bottom-4,rect.top),y2=Math.max(top+4,rect.bottom);
+    const below=bottom-y2-12,above=y1-top-12;
+    const up=below<320&&above>below;
+    Object.assign(picker.style,{
+      width:width+'px',left:Math.max(left+8,Math.min(rect.left,panel.right-width,right-width-8))+'px',
+      top:up?'auto':y2+4+'px',bottom:up?innerHeight-y1+4+'px':'auto',
+      maxHeight:Math.max(0,up?above:below)+'px'
+    });
+  }
+  const size=new ResizeObserver(place);
+  picker.addEventListener('beforetoggle',e=>{
+    const opening=e.newState==='open';
+    if (opening) {
+      place();
+      size.observe($('panel'));
+    } else size.disconnect();
+    const listen=opening?'addEventListener':'removeEventListener';
+    $('panel')[listen]('scroll',place);
+    window[listen]('resize',place);
+    window.visualViewport?.[listen]('resize',place);
+    window.visualViewport?.[listen]('scroll',place);
+  });
+  picker.addEventListener('toggle',e=>{
+    if (e.newState!=='open') return;
+    // Start on a full row even when an even number of rows fits.
+    const selected=visible.findIndex(b=>+b.dataset.number===current);
+    if (selected<0) return;
+    const before=Math.max(0,Math.floor((list.clientHeight/visible[selected].offsetHeight-1)/2));
+    list.scrollTop=visible[Math.max(0,selected-before)].offsetTop-list.offsetTop-list.clientTop;
+  });
+  function prepare(d,number,select) {
+    if (picker.matches(':popover-open')) return;
     current=number;choose=select;
-    $('group-heading').textContent=d===3?'Space group':'Layer group';
+    search.autofocus=!matchMedia('(pointer:coarse)').matches||$('group-trigger').matches(':focus-visible');
     $('group-system-label').textContent=d===3?'Crystal system':'Lattice system';
     if (dimension!==d) {
       dimension=d;
@@ -68,9 +112,14 @@ const GroupPicker=(()=>{
       options(system,rows.map(r=>r.g.system));
     }
     for (const {g,button} of rows) button.setAttribute('aria-current',String(g.number===current));
-    clear();modal.showModal();
-    list.querySelector('[aria-current=true]')?.scrollIntoView({block:'center'});
+    clear();
   }
+  $('panel').addEventListener('keydown',e=>{
+    if (e.key!=='ArrowDown'||e.target.id!=='group-trigger') return;
+    e.preventDefault();
+    if (!picker.matches(':popover-open')) e.target.click();
+    search.focus();
+  });
   reset.onclick=()=>{clear();search.focus();};
   system.onchange=()=>{point_options();filter();};
   point.onchange=search.oninput=filter;
@@ -78,11 +127,11 @@ const GroupPicker=(()=>{
     const option=e.target.closest('button');
     if (!option) return;
     const number=+option.dataset.number;
-    modal.close();
+    picker.hidePopover();
     if (number!==current) choose(number);
   };
   list.onfocusin=e=>focus_row(e.target.closest('button'));
-  modal.onkeydown=e=>{
+  picker.onkeydown=e=>{
     if (e.target===search&&e.key==='Enter'&&!e.isComposing) {
       e.preventDefault();list.querySelector('[tabindex="0"]')?.click();return;
     }
@@ -96,6 +145,6 @@ const GroupPicker=(()=>{
       } else visible[Math.min(visible.length-1,i+1)].focus();
     }
   };
-  return {open};
+  return {prepare};
 })();
 if (typeof module!=='undefined') module.exports=GroupPicker;

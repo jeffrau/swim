@@ -7,8 +7,8 @@
   <meta name="description" content="Build magnetic lattices, define exchange tensors and explore spin-wave spectra in your browser.">
   <link rel="icon" href="mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="fonts/math.css?v=6ca2166898d30c2b">
-  <link rel="stylesheet" href="style.css?v=830cfa7309b74072">
-  <script defer src="build-info.js?v=fc3cc6eac6a2ce25"></script>
+  <link rel="stylesheet" href="style.css?v=a9b02e74f12af8fb">
+  <script defer src="build-info.js?v=809002b0468000c3"></script>
   <script defer src="spin-waves.js?v=2f6989d93fe01287"></script>
   <script defer src="swim-static.js?v=956761a9f3788829"></script>
   <script defer src="js/model.js?v=886b51c364c8076b"></script>
@@ -37,10 +37,10 @@
   <script defer src="js/domains.js?v=4cc5d451cc5fe4d4"></script>
   <script defer src="js/minimum-ui.js?v=4699959e0f96063f"></script>
   <script defer src="js/sheet.js?v=39403bc1ec4e1d22"></script>
-  <script defer src="js/app.js?v=199eec304ead471d"></script>
-  <script defer src="js/symmetry-ui.js?v=c11fa28af89648e5"></script>
-  <script defer src="js/group-picker.js?v=86963fdd30538590"></script>
-  <script defer src="js/bond-editor.js?v=ca969a5cc9882685"></script>
+  <script defer src="js/app.js?v=e37f51c0d5b8c422"></script>
+  <script defer src="js/symmetry-ui.js?v=5f170e933d115673"></script>
+  <script defer src="js/group-picker.js?v=c726af115b24815a"></script>
+  <script defer src="js/bond-editor.js?v=bb390cc869b9e812"></script>
   <script defer src="js/context.js?v=6fed438217c1d6f5"></script>
   <script defer src="js/zone-points.js?v=1b50d8f6f69ecf29"></script>
   <script defer src="js/zone.js?v=ae695a2ef12f73f9"></script>
@@ -178,9 +178,7 @@
   <div id="path-menu" class="file-menu" popover></div>
   <div id="exports-menu" class="file-menu" popover></div>
   <div id="context" role="menu" popover></div>
-  <dialog id="group-picker" aria-labelledby="group-heading">
-    <div class="row"><h2 id="group-heading"></h2>
-      <button class="icon" data-close aria-label="Close"><span data-icon="close"></span></button></div>
+  <div id="group-picker" popover="auto" role="group" aria-labelledby="group-trigger">
     <input type="search" id="group-search" autocomplete="off" placeholder="Search by number or symbol" aria-label="Search by number or symbol" autofocus>
     <div class="group-filters">
       <label><span id="group-system-label"></span><select id="group-system"></select></label>
@@ -190,21 +188,18 @@
     <div id="group-list"></div>
     <div class="row"><span class="muted" id="group-count" role="status"></span>
       <button id="group-reset" class="small">Reset filters</button></div>
-  </dialog>
-  <dialog id="bond-editor" aria-labelledby="bond-heading">
-    <form id="bond-form">
-      <div class="row"><h2 id="bond-heading">Edit bond tensor</h2>
-        <button type="button" class="icon" data-close aria-label="Close"><span data-icon="close"></span></button></div>
-      <div id="bond-caption"></div>
-      <div id="bond-matrix"></div>
+  </div>
+  <template id="bond-template">
+    <form id="bond-editor" aria-label="Edit bond tensor" tabindex="-1">
+      <div id="bond-matrix" class="tensor-view matrix"></div>
       <div id="bond-status" role="status"></div>
       <div class="row bond-buttons">
-        <button type="button" id="bond-project">Project onto symmetry</button>
-        <div class="inline"><button type="button" data-close>Cancel</button>
-          <button type="submit" class="primary">Apply</button></div>
+        <button type="button" class="small" id="bond-project" aria-label="Project onto symmetry">Project<span> onto symmetry</span></button>
+        <div class="inline"><button type="button" class="small" id="bond-cancel">Cancel</button>
+          <button type="submit" class="small primary">Apply</button></div>
       </div>
     </form>
-  </dialog>
+  </template>
   <dialog id="project-units" aria-labelledby="units-title">
     <form id="units-form">
       <div class="row"><h2 id="units-title">Project units</h2>
