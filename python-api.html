@@ -388,7 +388,10 @@ aside.above #tabs {box-shadow:0 6px 12px -8px #1323324d}
 .field>.num,.field>input.num:not([type=color]) {width:95px}
 .magnetic-factor {flex-wrap:wrap}
 .block .row>select[data-set=doublet] {width:auto;min-width:0;max-width:70%}
-.block .row>select[data-set=ion] {width:92px;flex:none}
+#ion-trigger {width:92px;flex:none;justify-content:space-between;border-color:var(--field)}
+#ion-trigger .ico {width:15px;flex:none}
+body:has(#ion-picker:popover-open) #ion-trigger {border-color:var(--ink)}
+body:has(#ion-picker:popover-open) #ion-trigger .ico {transform:rotate(180deg)}
 .orbit-selected>.inline {gap:4px}
 .orbit-selected .hint {margin:5px 0 0 10px}
 .orbit-selected+.line-item {margin-top:8px}
@@ -594,7 +597,7 @@ dialog::backdrop {background:#1d1d1d40}
 .path-row {display:grid;grid-template-columns:var(--target) minmax(76px,1fr) repeat(var(--coords,3),minmax(0,1.22fr)) var(--target);gap:5px;align-items:center;padding:2px 0}
 .path-row input {width:100%;min-width:0}
 .path-row input:not(.num):focus {position:relative;width:clamp(100%,13ch,55cqw);max-width:none;z-index:1}
-.path-row .path-menu-button {padding:0;letter-spacing:1px;width:100%;border-color:transparent}
+.path-row button.icon {width:100%}
 .path-row .path-grip {padding:0;border:0;background:transparent;touch-action:none;cursor:grab;color:var(--muted)}
 .path-grip .ico {stroke-width:3px;width:18px}
 .path-grip:active {cursor:grabbing}
@@ -622,12 +625,6 @@ dialog::backdrop {background:#1d1d1d40}
   #placement .primary {padding:6px 9px}
 }
 /* Sites and coordinates */
-.cell-controls {border-top:1px solid var(--line);padding-top:9px;margin-top:6px}
-.cell-controls>.row,.conventional {flex-wrap:wrap}
-.cell-controls .field,.conventional .field {margin:0}
-.cell-controls .field .num,.conventional .field>input.num {width:72px}
-.cell-controls .boundary .inline {gap:8px;margin:0}
-.cell-controls .boundary label {gap:4px}
 .cell-actions {display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;margin-top:8px}
 .cell-actions:empty {display:none}
 .cell-actions .supercell-actions {display:contents}
@@ -635,8 +632,19 @@ dialog::backdrop {background:#1d1d1d40}
 .cell-actions p {flex-basis:100%}
 .block input[data-set=spin] {width:92px}
 
-.conventional {display:flex;align-items:center;gap:6px 12px;margin-block:8px;font-size:15px}
-.conventional .field {gap:4px}
+.conventional {display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-block:8px;font-size:15px}
+.conventional .field {gap:5px;margin:0;white-space:nowrap}
+.conventional .field>input.num {width:72px;flex-shrink:0}
+.conventional .angle-unit {margin-left:-3px}
+.conventional.many {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:8px}
+.conventional.many.full>span {grid-column:1/-1}
+.conventional.many .field {display:grid;grid-template-columns:26px minmax(0,1fr) 6px;gap:4px}
+.conventional.many .field>input.num {min-width:0;width:100%;padding-inline:3px}
+@container (max-width:335px) {
+  .conventional.many {column-gap:4px;font-size:14px}
+  .conventional.many .field {grid-template-columns:24px minmax(0,1fr) 6px;gap:3px}
+}
+.cell-actions>button:only-child {width:100%}
 .sym-cell [data-primitive]:not([value="0"]) {color:var(--ink)}
 .domain-mix {font-size:14px;margin:9px 0 5px;padding:0 0 10px;border-bottom:1px solid var(--line)}
 .domain-mix .row {margin:6px 0}
@@ -687,10 +695,6 @@ dialog::backdrop {background:#1d1d1d40}
 }
 @container (max-width:330px) {
   .field>select[data-set=channel] {font-size:15px}
-  .cell-controls {display:grid;grid-template-columns:1fr auto;gap:8px}
-  .cell-controls>.row {display:contents}
-  .cell-actions {grid-column:1/-1;margin:0}
-  .cell-controls .boundary {grid-row:2;grid-column:1/-1;justify-content:start}
   #pin-status {font-size:13px}
 }
 .site-table {--tools:var(--target);margin-top:8px}
@@ -717,10 +721,21 @@ dialog::backdrop {background:#1d1d1d40}
 .group-trigger>span {overflow:hidden;text-overflow:ellipsis;padding-block:1px}
 body:has(#group-picker:popover-open) .group-trigger {border-color:var(--ink)}
 body:has(#group-picker:popover-open) .group-trigger .ico {transform:rotate(180deg)}
-#group-picker {position:fixed;inset:auto;margin:0;border:1px solid var(--border);border-radius:6px;
+.field-picker {position:fixed;inset:auto;margin:0;border:1px solid var(--border);border-radius:6px;
   padding:12px;background:white;color:var(--ink);box-shadow:0 4px 16px #0002;overflow:auto;overscroll-behavior:contain}
-#group-picker:popover-open {display:flex;flex-direction:column;gap:9px}
-#group-search {width:100%;flex:none}
+.field-picker:popover-open {display:flex;flex-direction:column;gap:9px}
+.field-picker input[type=search] {width:100%;flex:none}
+#ion-shells button {flex:1;padding:4px;min-height:30px}
+#ion-elements {display:grid;grid-template-columns:repeat(6,1fr);gap:4px;overflow:auto;overscroll-behavior:contain;min-height:38px}
+#ion-elements button {padding:4px 0;min-height:38px;font-weight:500;outline-offset:-2px}
+#ion-elements button[aria-pressed=true],#ion-states button[aria-current=true] {background:var(--ink);border-color:var(--ink);color:white}
+#ion-picker .row {border-top:1px solid var(--line);padding-top:8px}
+#ion-states {display:flex;gap:5px}
+#ion-states:empty,#ion-elements:empty {display:none}
+#ion-states button {padding:4px;flex:1;min-height:38px}
+#ion-states .katex {font-size:18px}
+#ion-status strong {font-weight:600}
+#ion-status small {white-space:nowrap}
 .group-filters {display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .group-filters label {display:grid;gap:4px;min-width:0}
 .group-columns {display:grid;grid-template-columns:46px 1fr 1.24fr .94fr;gap:6px;text-align:left;align-items:center;padding:0 8px}
@@ -733,7 +748,7 @@ body:has(#group-picker:popover-open) .group-trigger .ico {transform:rotate(180de
 #group-list button>span:is(:first-child,:nth-child(3)) {color:var(--muted);font-size:14px}
 #group-list .katex {font-size:18px}
 @media(max-width:465px) {
-  #group-picker {padding:10px}
+  .field-picker {padding:10px}
   .group-columns {grid-template-columns:38px 1fr auto}
   .group-columns>span:nth-child(3) {display:none}
   .group-filters {gap:8px;font-size:14px}
@@ -1354,7 +1369,7 @@ main.empty-results {display:grid;grid-template-columns:minmax(0,480px);place-con
   .with-sheet #foot:has(#export-plot) button {margin:0;padding-inline:6px;font-size:14px}
   .with-sheet #foot:has(#export-plot) .ico {display:none}
   .with-sheet #foot:has(#export-plot) #export-plot {margin-right:auto}
-  .with-sheet :is(.path-grip,.path-menu-button),.file-menu button {min-height:44px}
+  .with-sheet .path-row button,.file-menu button {min-height:44px}
   .with-sheet :is(#run-header,#run-info) {display:block}
   .with-sheet #run-details summary {min-height:30px}
   .with-sheet #foot:has(#export-plot) button.primary {margin-left:auto}
@@ -1418,6 +1433,78 @@ main.empty-results {display:grid;grid-template-columns:minmax(0,480px);place-con
 .katex-display {margin:.45em 0;overflow-x:auto;overflow-y:hidden;padding:.12em 0}
 .katex-display>.katex {color:var(--ink);font-size:17px;text-align:center;min-width:max-content}
 .averages td .katex {font-size:1.05em;font-variant-numeric:tabular-nums}
+
+/* Inline site and exchange forms */
+#panel .append-control {width:100%;margin-top:9px;gap:6px;font-weight:500;min-height:35px}
+#panel .append-control .ico {width:17px;height:17px}
+#panel .add-pane {margin-top:10px;background:#f4f5f6;border:1px solid #dddfe3;border-radius:8px;padding:9px 13px 12px}
+.add-pane .append-head {margin-bottom:8px}
+.add-pane .append-head .icon {margin-right:-6px}
+.add-pane .append-head h2 {letter-spacing:-.02em}
+.add-pane .append-foot {margin:12px 0 0;gap:10px}
+.add-pane .append-foot .primary {min-width:104px}
+#panel .add-pane :is(input,select):enabled:not([aria-invalid=true]) {background-color:white}
+.add-pane .hint {font-size:14px}
+.add-pane .switch {background:#e4e7eb}
+.add-pane .block {border:0;padding-block:12px 0}
+.add-pane .block h2,.add-pane .add-terms h3 {font-size:15px;font-weight:600}
+.add-pane .block small,.add-pane .add-terms small {font-size:14px;font-weight:400}
+.add-pane .generated-sites {background:white;border-radius:5px;border:1px solid var(--line);max-height:184px}
+.add-pane .generated-sites .column-head {padding-top:5px;margin-bottom:0}
+.add-pane .generated-sites .list {margin:0;padding-block:6px;border-radius:0}
+.add-pane .orbit-select select {width:100%;max-width:100%}
+#panel .add-pane .orbit-select+.row {margin:4px 0 0}
+.add-pane .orbit-select+.row button {background:transparent;border:none;text-decoration:underline;text-underline-offset:3px;padding-inline:0}
+.add-pane .exchange-format {margin-block:8px}
+.add-pane .add-bond {margin-top:12px;border-top:1px solid #d9dcdf;padding-top:10px}
+.add-bond>summary {font-weight:500;font-size:15px}
+.add-bond>.block>.row:first-child h2 {display:none}
+.add-bond>.block>.row:first-child {justify-content:flex-end}
+.add-position {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.add-position label,.add-order label {display:flex;flex-direction:column;align-items:center;font-size:14px;gap:5px}
+.add-position label:first-child {align-items:flex-start}
+.add-position input,.add-order input {width:100%;min-width:0}
+.add-spin {margin-top:9px}
+.add-order {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:6px}
+.add-order label {flex-direction:row;gap:8px}
+.add-pane .available-shells {border:1px solid var(--line);background:white;border-radius:6px;margin-top:10px;max-height:172px;overflow:auto;scrollbar-width:thin}
+.add-pane .available-shells button {padding-block:6px;font-size:14px;min-height:33px}
+.add-pane .available-shells .small {margin:6px}
+.add-terms {margin-top:12px}
+aside:has(.add-pane) #panel>.block:last-child {padding-bottom:16px}
+@media (max-width:850px) {
+  .with-sheet aside:has(.add-pane)[data-height=half] {height:59dvh}
+  #panel .add-pane {padding:6px 11px 12px}
+  .add-pane .append-foot button {min-height:40px}
+  #panel .add-pane .switch button {padding-inline:4px}
+  .add-pane .orbit-select+.row .hint {font-size:13px}
+}
+.preview-check {display:inline-flex;align-items:center;gap:7px;cursor:pointer}
+.preview-check input {margin:0;width:16px;height:16px}
+.append-foot {border-top:1px solid var(--line);padding-top:11px}
+.add-bond+.append-foot {padding-top:0;border:0}
+#panel .add-pane .orbit-select+.row .hint {margin:0}
+#panel .add-pane .generated-sites .column-head span:first-child {padding-left:0}
+@media(max-width:850px) {
+  .with-sheet aside:has(.add-pane) #foot {display:none}
+}
+.add-coupling {border-top:1px solid var(--line);margin-top:6px;padding-top:12px}
+.add-coupling .row .field {margin:0;min-width:0;gap:11px}
+.add-coupling .row .field input {width:96px;min-width:0;max-width:100%}
+#panel .add-coupling .row .switch {flex-shrink:0}
+#panel .add-coupling .row .switch button {padding-inline:10px}
+@media(max-width:850px){
+  #panel .add-coupling .row .switch button {padding-inline:8px}
+  #panel .add-coupling .row .field input {width:76px}
+  .add-pane .append-head {margin-bottom:5px}
+  .add-coupling {padding-top:8px;margin-top:4px}
+  #panel .add-pane .parameters {margin-block:8px}
+}
+@container(max-width:325px) {
+  #panel .add-coupling .row .switch button {padding-inline:5px}
+  .add-coupling .row .field {gap:6px}
+  #panel .add-coupling .row .field input {width:59px}
+}
 
 
 /* Let the document scroll while the site header and current index stay in view. */
@@ -3928,7 +4015,7 @@ call. Each independent bond has one <code>crystal.add_exchange</code> call. Edit
 named <code>coefficients</code> to change all symmetry-related bonds together.</p>
 <p>For <a href="#api-single-ion-anisotropy">single-ion anisotropy</a>, a symmetry model
 uses <code>crystal.add_single_ion(i, coefficients=...)</code> once per affected
-orbit. An unconstrained model uses <code>model.add_single_ion(i, K)</code> at
+orbit. An explicit model uses <code>model.add_single_ion(i, K)</code> at
 each affected site. Both forms use K in the model's spin axes, even
 if you edited it in <strong>Local</strong> view. Each call stores 2K in the
 directed exchange list.</p>
@@ -3941,7 +4028,7 @@ an explicit magnetic cell, the script also puts the expanded sites
 back in the original order and adjusts bond shifts for translated
 images. It removes bonds across open edges only after the final
 expansion, then sets each site's field and spin direction.
-<strong>Unconstrained</strong> models keep explicit sites and exchange matrices.</p>
+<strong>No symmetry</strong> models keep explicit sites and exchange matrices.</p>
 <p>For example, the <a href="#symmetry-type-iii-order-on-the-fcc-lattice">K₂IrCl₆ script</a>
 builds the cubic parent from space group 225, Wyckoff position 4a and one
 nearest-neighbour exchange. <code>parent.supercell(q=[1, 0, .5])</code> gives four
@@ -3986,8 +4073,10 @@ Export again after changing the lattice or grid to update the cell
 boundaries.</li>
 </ul>
 <p>For an older plane in <strong>History</strong>, the grid readout and <strong>Results →
-Export → Python script</strong> preserve the original tie rule. To apply the
-current rule, choose <strong>Load inputs</strong> and run the plane again.</p>
+Export → Python script</strong> preserve the original tie rule and the
+momentum used for projection and form factors. To use the nearest grid
+point consistently for all three, choose <strong>Load inputs</strong> and run the
+plane again.</p>
 <h3 id="api-match-a-static-website-result">Match a static website result</h3>
 <p>Choose the Python call that matches the website's
 <a href="#solver-choose-an-observable">Observable</a>. Both interfaces default
@@ -9726,8 +9815,13 @@ drawer for more settings. <strong>Layers</strong> controls what the model view s
 <p>Under <strong>Model → Lattice</strong>, choose 2D or 3D and switch to <strong>Symmetry</strong>
 before adding sites. Swim starts with a group that fits the empty
 lattice. Choose the layer or space group you want. You can also stay
-in <strong>Unconstrained</strong> mode to enter sites and bonds individually.
+in <strong>No symmetry</strong> mode to enter sites and bonds individually.
 For a worked example, see <a href="#solver-compare-notebook-07">the K₂IrCl₆ parent</a>.</p>
+<p>Choose <strong>Add site</strong> or <strong>Add exchange</strong> below the corresponding list.
+The new item opens in place. Use <strong>Preview</strong> to see it in the model,
+then press <strong>Add site</strong> or <strong>Add exchange</strong> at the bottom of the form
+to save it in one undoable step. Close the form with × to leave the
+model unchanged.</p>
 <h3 id="solver-set-the-spin-length">Set the spin length</h3>
 <p>Open <strong>Model → Sites</strong>. Under <strong>Spin · All sites</strong>, enter a positive
 number or a fraction such as <code>5/2</code> beside <strong>S =</strong>. This sets one spin
@@ -9751,7 +9845,7 @@ directions at the selected site. Here the local z axis changes from
 the other sites' <a href="#symmetry-axes-and-moments">local axes</a> by symmetry.
 Under <strong>g tensor</strong>, edit the independent coefficients at the reference
 site. Expand <strong>Tensor at</strong> to inspect the selected site's matrix.
-In <strong>Unconstrained</strong> mode, edit each site's <strong>Site frame</strong> directly.</p>
+In <strong>No symmetry</strong> mode, edit each site's <strong>Site frame</strong> directly.</p>
 <h3 id="solver-set-a-magnetic-field">Set a magnetic field</h3>
 <p>Under <strong>Lattice</strong> or <strong>Sites</strong>, enter <strong>Field</strong> along the laboratory
 x, y and z axes in the <a href="#solver-project-units">selected field unit</a> (T by
@@ -9782,7 +9876,7 @@ is four times as large. Spin correlations are unchanged.</p>
 shows the solver spin axes. <strong>Local</strong> shows the same tensor in the
 site's <strong>Local axes</strong>. Switching views leaves the interaction unchanged.</p>
 <ul>
-<li>In <strong>Unconstrained</strong> mode you edit six entries on one site. For
+<li>In <strong>No symmetry</strong> mode you edit six entries on one site. For
 example, editing Kxy also sets Kyx.</li>
 <li>In <strong>Symmetry</strong> mode you edit the independent entries allowed by
 site symmetry. Shaded entries follow automatically. The edit applies
@@ -9874,8 +9968,11 @@ to <strong>Total</strong> and see <strong>Connected</strong> and <strong>Bragg</
 nonlinear runs then start with a <a href="#solver-bragg-sum-progress">Bragg sum</a>.</p>
 <p>Paths use exact grid points. For a plane, <strong>Match grid</strong> puts every
 sample on the grid when possible. <strong>Grid cells</strong> uses the nearest
-grid point for the tensor and basis phases while keeping the requested
-Q for the projection. On an exact tie, Swim compares the primitive grid
+grid point for the tensor, basis phases, projection and optional form
+factor. This gives one intensity per cell in a fully periodic model.
+Nonperiodic momentum components remain continuous. Each domain uses
+its own grid, so an average can show boundaries from multiple grids.</p>
+<p>On an exact tie, Swim compares the primitive grid
 indices from left to right before periodic wrapping. It chooses the
 larger value at the first difference, consistently selecting one point
 across the shared face without interpolation.</p>
@@ -9978,12 +10075,11 @@ your choice for when you switch back.</p>
 <p>In any project you can choose from the
 <a href="#api-form-factors-and-kinematics">80 Python entries</a> and the
 four-Gaussian Ir⁴⁺ fit from <a href="https://github.com/jeffrau/swim/blob/main/notebooks/07_k2ircl6.ipynb">notebook 07</a>.</p>
-<p>Swim uses the full requested <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">∣</mo><mi mathvariant="bold">Q</mi><mo stretchy="false">∣</mo></mrow><annotation encoding="application/x-tex">\lvert\mathbf Q\rvert</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">∣</span><span class="mord mathbf">Q</span><span class="mclose">∣</span></span></span></span> in <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mover accent="true"><mtext>A</mtext><mo>˚</mo></mover><mrow><mo>−</mo><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">\text{Å}^{-1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.1508em;"></span><span class="mord"><span class="mord text"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord">A</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.375em;"><span class="mord">˚</span></span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:1.1508em;"><span style="top:-3.3997em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span></span></span></span>, including the reciprocal
+<p>Swim uses the full <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">∣</mo><mi mathvariant="bold">Q</mi><mo stretchy="false">∣</mo></mrow><annotation encoding="application/x-tex">\lvert\mathbf Q\rvert</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">∣</span><span class="mord mathbf">Q</span><span class="mclose">∣</span></span></span></span> in <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mover accent="true"><mtext>A</mtext><mo>˚</mo></mover><mrow><mo>−</mo><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">\text{Å}^{-1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.1508em;"></span><span class="mord"><span class="mord text"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord">A</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.375em;"><span class="mord">˚</span></span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:1.1508em;"><span style="top:-3.3997em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span></span></span></span>, including the reciprocal
 lattice translation. Each sample gets one factor of
 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">∣</mo><mi>F</mi><mo stretchy="false">(</mo><mi>Q</mi><mo stretchy="false">)</mo><msup><mo stretchy="false">∣</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">\lvert F(Q)\rvert^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mopen">∣</span><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="mopen">(</span><span class="mord mathnormal">Q</span><span class="mclose">)</span><span class="mclose"><span class="mclose">∣</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span> for every projection and channel, including any Bragg weight.
-With <strong>Grid cells</strong>, the requested Q sets the factor even when two
-pixels share a solver point. Band energies and ordered moments stay
-the same.</p>
+With <strong>Grid cells</strong>, Swim evaluates this factor at each domain’s nearest
+grid point before averaging. Band energies and ordered moments stay the same.</p>
 <p>Try the <a href="#solver-compare-notebook-07">K₂IrCl₆ equal-time calculation</a> in the
 Z domain. The path starts at (001). The distance along the path is
 zero there, but <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">∣</mo><mi mathvariant="bold">Q</mi><mo stretchy="false">∣</mo></mrow><annotation encoding="application/x-tex">\lvert\mathbf Q\rvert</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">∣</span><span class="mord mathbf">Q</span><span class="mclose">∣</span></span></span></span> is 0.650231 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mover accent="true"><mtext>A</mtext><mo>˚</mo></mover><mrow><mo>−</mo><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">\text{Å}^{-1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.1508em;"></span><span class="mord"><span class="mord text"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord">A</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.375em;"><span class="mord">˚</span></span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:1.1508em;"><span style="top:-3.3997em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span></span></span></span>. The connected intensity is
@@ -10093,8 +10189,8 @@ its own frame. <a href="#solver-momentum-planes-on-the-website">Planes</a> have 
 controls.</p>
 <h3 id="solver-edit-a-momentum-path">Edit a momentum path</h3>
 <p>Under <strong>Waypoints</strong>, drag a row by its handle or focus the handle and
-press ↑ or ↓. The <strong>•••</strong> menu offers <strong>Move up</strong>, <strong>Move down</strong> and
-<strong>Remove</strong> for waypoints and breaks.</p>
+press ↑ or ↓. Use the trash can at the end of a row to remove a
+waypoint or break.</p>
 <p><strong>Add break</strong> appends a divider. Add new points below it or move it
 between existing points to skip the line connecting them. Each segment
 needs at least two waypoints. Delete the divider to reconnect the path.</p>
@@ -10330,7 +10426,7 @@ group, Wyckoff positions and independent exchanges. Edit a coefficient
 once to update all its images. <strong>Magnetic cell</strong> shows the enlarged
 translations. In <strong>Sites</strong> you can change each copy's spin direction
 and local field independently. To break the parent constraints on the
-bonds, switch to <strong>Unconstrained</strong>.</p>
+bonds, switch to <strong>No symmetry</strong>.</p>
 <p>Paths and planes keep their physical momenta. The solver grid length
 stays the same. Review the domain populations if the orbit changes.
 <strong>Undo</strong> restores the original model and plan.</p>
@@ -10349,6 +10445,10 @@ apply a supercell first. See the <a href="#guide-find-the-triangular-order">tria
 The <a href="#api-python-scripts-from-the-website">Python export</a> uses
 <a href="#api-magnetic-supercells"><code>model.supercell</code></a> to repeat the parent.</p>
 <h3 id="solver-edit-a-supercell">Edit a supercell</h3>
+<p>Open <strong>Supercell</strong> below the cell parameters in <strong>Model → Lattice</strong>.
+Use <strong>Open edges</strong> to cut bonds that cross a selected boundary.
+New repeats start at 1, so you can change the boundaries alone.
+For an enlarged cell, <strong>Edit supercell</strong> opens its current settings.</p>
 <p>To shrink an 8 × 1 supercell to 3 × 1, open <strong>Model → Lattice → Edit supercell</strong>.
 Under <strong>Repeats</strong>, set a to 3 and b to 1. Choose <strong>Update supercell</strong>
 to replace the last step using the same parent cell. <strong>+ Add step</strong>
@@ -10375,7 +10475,7 @@ spins (+,+,−,−) and their local fields. To try a two-site cell, enter
 the copies from the first copy's spins and fields. With a single
 ordering vector, <strong>Regenerate</strong> does this even if the vector is unchanged.
 Edits specific to later copies are lost.</p>
-<p>You can edit existing <strong>Symmetry</strong> supercells and new <strong>Unconstrained</strong>
+<p>You can edit existing <strong>Symmetry</strong> supercells and new <strong>No symmetry</strong>
 supercells whose repeated sites and bonds still match. Older explicit
 models without a saved construction have no step to reopen.</p>
 <h3 id="solver-relax-the-order-on-the-website">Relax the order on the website</h3>
@@ -10698,7 +10798,7 @@ It uses a 0.005 meV Lorentzian width and a Gaussian resolution with
 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>σ</mi><mo>=</mo><mn>0.07</mn><mtext> </mtext><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">V</mi></mrow></mrow><annotation encoding="application/x-tex">\sigma=0.07\,\mathrm{meV}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">σ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">0.07</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathrm" style="margin-right:0.0139em;">meV</span></span></span></span></span> and averages over finite momentum windows.</p>
 <h3 id="solver-edit-a-model-and-restore-symmetry">Edit a model and restore symmetry</h3>
 <p>In <a href="index.html">Swim</a>, open <strong>Examples → Spin-wave
-models → Er₂Ti₂O₇</strong>. Choose <strong>Lattice → Unconstrained</strong> to edit individual
+models → Er₂Ti₂O₇</strong>. Choose <strong>Lattice → No symmetry</strong> to edit individual
 sites and bonds. Select a site, choose <strong>Flip spin</strong>, then return to
 <strong>Lattice → Symmetry</strong>. The exchange controls return, the spin stays
 flipped and the calculation plan stays in place. The group constrains
@@ -10720,12 +10820,12 @@ site image, Swim also tries subgroups in the supplied basis. If no
 group fits, the draft stays unchanged.</p>
 <h3 id="solver-find-doublets-on-the-website">Find doublets on the website</h3>
 <p>To test which doublets fit an existing layer or crystal, choose
-<strong>Lattice → Unconstrained → Find doublets</strong>. Swim checks the moment
+<strong>Lattice → No symmetry → Find doublets</strong>. Swim checks the moment
 tensors and exchanges in the specified axes. A unique fit restores
 the symmetry controls. If several assignments fit, choose a key for
 each listed site and click <strong>Apply</strong>. Each site represents a whole
 orbit. Swim checks the choices together because exchange can couple
-the orbits. <strong>Cancel</strong> leaves the unconstrained model as it was.</p>
+the orbits. <strong>Cancel</strong> leaves the explicit model as it was.</p>
 <p>For example, the ytterbium titanate preset gives <code>G4g</code>. In K₂IrCl₆
 both <code>G6g</code> and <code>G7g</code> fit the tensors. Deciding between them requires
 additional information about the ion. See the

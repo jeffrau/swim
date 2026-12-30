@@ -51,41 +51,7 @@ const GroupPicker=(()=>{
     search.value=system.value=point.value='';
     point_options();filter();
   }
-  // A native popover handles light dismissal, Escape and the trigger's expanded
-  // state. Keep the wider filter grid attached to the field in the scroll pane.
-  function place() {
-    const trigger=$('group-trigger');
-    const rect=trigger?.getBoundingClientRect(),panel=$('panel').getBoundingClientRect();
-    const view=window.visualViewport,top=view?.offsetTop||0,left=view?.offsetLeft||0;
-    const right=left+(view?.width||innerWidth),bottom=top+(view?.height||innerHeight);
-    if (!rect?.height||rect.bottom<=panel.top||rect.top>=panel.bottom) {
-      if (picker.matches(':popover-open')) picker.hidePopover();
-      return;
-    }
-    const width=Math.min(452,panel.width,right-left-16);
-    // A phone's keyboard can cover the trigger while the search field has focus.
-    const y1=Math.min(bottom-4,rect.top),y2=Math.max(top+4,rect.bottom);
-    const below=bottom-y2-12,above=y1-top-12;
-    const up=below<320&&above>below;
-    Object.assign(picker.style,{
-      width:width+'px',left:Math.max(left+8,Math.min(rect.left,panel.right-width,right-width-8))+'px',
-      top:up?'auto':y2+4+'px',bottom:up?innerHeight-y1+4+'px':'auto',
-      maxHeight:Math.max(0,up?above:below)+'px'
-    });
-  }
-  const size=new ResizeObserver(place);
-  picker.addEventListener('beforetoggle',e=>{
-    const opening=e.newState==='open';
-    if (opening) {
-      place();
-      size.observe($('panel'));
-    } else size.disconnect();
-    const listen=opening?'addEventListener':'removeEventListener';
-    $('panel')[listen]('scroll',place);
-    window[listen]('resize',place);
-    window.visualViewport?.[listen]('resize',place);
-    window.visualViewport?.[listen]('scroll',place);
-  });
+  anchor_picker(picker,'group-trigger',search,452);
   picker.addEventListener('toggle',e=>{
     if (e.newState!=='open') return;
     // Start on a full row even when an even number of rows fits.
@@ -114,12 +80,6 @@ const GroupPicker=(()=>{
     for (const {g,button} of rows) button.setAttribute('aria-current',String(g.number===current));
     clear();
   }
-  $('panel').addEventListener('keydown',e=>{
-    if (e.key!=='ArrowDown'||e.target.id!=='group-trigger') return;
-    e.preventDefault();
-    if (!picker.matches(':popover-open')) e.target.click();
-    search.focus();
-  });
   reset.onclick=()=>{clear();search.focus();};
   system.onchange=()=>{point_options();filter();};
   point.onchange=search.oninput=filter;

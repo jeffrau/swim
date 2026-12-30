@@ -496,7 +496,7 @@ function plane_sampling(m,p,preview_pixels=Infinity,preview_reuse=false) {
   }
   return summary;
 }
-async function map_layout(m,p,progress) {
+async function map_layout(m,p,progress,ion=active_factor(p,m)) {
   const {dot,mul}=Model,L=periodic_lengths(m,p),d=L.length,axes=Model.periodic_axes(m.cell);
   const plane=p.kind==='plane',a=plane?p.plane:p.powder;
   const group=members(m,p),arms=group.length;
@@ -546,7 +546,10 @@ async function map_layout(m,p,progress) {
     });
     if ((i+1)%2048===0) await progress(0,0);
   }
-  return {x,y,group,sample_at,vector_at,phase_at:nodes?phase_at:null,head,next,sample,weight,solves,L,axes};
+  // Different domains can choose different nearest lifted nodes. Weight
+  // each contribution at its own momentum before summing the domains.
+  const cell_weight=nodes&&ion?q=>magnetic_weight(ion,Model.norm(q)/m.units):null;
+  return {x,y,group,sample_at,vector_at,phase_at:nodes?phase_at:null,cell_weight,head,next,sample,weight,solves,L,axes};
 }
 // Keep one request per worker in flight, including any replies waiting for
 // earlier nodes. Merge in grid order so sums do not depend on scheduling.
@@ -635,10 +638,12 @@ function magnetic_weight(ion,radius) {
   }
   let f=radial(ion.j??ion.j0);
   if (ion.g&&ion.g!==2) f+=(2/ion.g-1)*s2*radial(ion.j2);
-  return f*f;
+  const weight=f*f;
+  Model.ensure(Number.isFinite(weight),'Form factor outside its numerical range. Check momentum and model units.');
+  return weight;
 }
-// Domains and powder directions share |Q| at each output sample. Apply
-// the common factor once, outside the periodic-node and quartic caches.
+// Paths, interpolated planes and powder share |Q| across all contributions
+// to one sample. Apply this common factor outside the solver caches.
 function weight_measurement(m,p,data,ion) {
   const {points,x,y,channels}=data;
   const plane=p.kind==='plane'?plane_tools.convert(m,p.plane,'cartesian'):null;
@@ -649,7 +654,6 @@ function weight_measurement(m,p,data,ion) {
     const q=plane?Model.norm(plane_tools.point(plane,x[i%cols],y[Math.floor(i/cols)])):
       points?Model.norm(Model.cartesian(dual,Model.grid_rlu(points[i],L)))*2*Math.PI/m.units:x[i];
     const weight=magnetic_weight(ion,q);
-    Model.ensure(Number.isFinite(weight),'Form factor outside its numerical range. Check momentum and model units.');
     for (const c of channels) for (let j=0;j<rows;j++) c[j*cols+i]*=weight;
   }
 }
@@ -691,7 +695,8 @@ function path_request(node) {
   return {grid:node.grid,uses:Float64Array.from(node.uses)};
 }
 function map_request(layout,p,node) {
-  const {L,axes,head,next,weight,sample,group,vector_at,phase_at,sample_at}=layout;
+  const {L,axes,head,next,weight,sample,group,vector_at,phase_at,cell_weight,sample_at}=layout;
+  const momentum=phase_at??vector_at;
   const grid=reuse_tools.grid_at(node,L,axes);
   let count=0;
   for (let link=head[node];link!==-1;link=next[link]) count++;
@@ -699,13 +704,13 @@ function map_request(layout,p,node) {
   const uses=new Float64Array(size*count);
   let j=0;
   for (let link=head[node];link!==-1;link=next[link]) {
-    const i=sample[link],t=sample_at(i),q=vector_at(i),arm=i%group.length;
+    const i=sample[link],t=sample_at(i),q=momentum(i),arm=i%group.length;
     uses[j]=p.kind==='plane'?t:Math.floor(t/p.powder.angles);
-    uses[j+1]=weight[link];
+    uses[j+1]=weight[link]*(cell_weight?cell_weight(q):1);
     if (stat) uses[j+2]=arm;
     const origin=!stat&&p.domains&&Model.norm(q)<1e-12;
     uses.set(origin?group[arm].R[0]:q,j+(stat?3:2));
-    if (cells||stat) uses.set(phase_at?phase_at(i):q,j+(stat?6:5));
+    if (cells||stat) uses.set(q,j+(stat?6:5));
     j+=size;
   }
   return {grid,uses,cells};
@@ -843,7 +848,7 @@ async function spectrumRun(m,p,job,progress) {
   const ion=active_factor(p,m);
   const route=p.kind==='path'?path_layout(m,p):null;
   const path=route?pathSamples(m,p,route):null;
-  const layout=path?null:await map_layout(m,p,progress);
+  const layout=path?null:await map_layout(m,p,progress,ion);
   const tasks=path?path_nodes(m,p,route,path):null;
   let work=reuse_tools.plan(m,p,layout,tasks);
   const count=work.count;
@@ -919,10 +924,13 @@ async function spectrumRun(m,p,job,progress) {
     const data=stat?await static_response(p,path,layout,tasks,workers,report,work):layout?await map_spectrum(p,layout,workers,progress,work):
       await path_spectrum(m,p,path,workers,progress,route.group,tasks,work);
     if (job.bragg_reused) data.bragg_reused=true;
-    if (ion) weight_measurement(m,p,data,ion);
+    if (ion&&!layout?.cell_weight) weight_measurement(m,p,data,ion);
     data.solves=work.count;
     data.requested_points=work.requested;
-    if (p.kind==='plane'&&p.plane.sampling==='cells') data.cell_ties='lexicographic';
+    if (layout?.phase_at) {
+      data.cell_ties='lexicographic';
+      data.cell_q='node';
+    }
     if (work.reason) data.reuse_reason=work.reason;
     // Wasm memory grows but cannot shrink. Each worker's last reply
     // therefore records its peak heap capacity, including allocator slack.

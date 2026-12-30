@@ -18,7 +18,7 @@ const BondEditor=(()=>{
     // exchange. Navigation elsewhere simply drops this temporary matrix.
     for (const control of document.querySelectorAll(
       '[data-set="inspected"],[data-set="draft.index"],[data-act="commitGroup"],'+
-      '#panel .block:has(.exchange-frame) :is(input,button)')) control.disabled=true;
+      '#panel .add-coupling :is(input,button),#panel .block:has(.exchange-frame) :is(input,button)')) control.disabled=true;
   }
   function open(analysis,index,local,initial,commit) {
     const source=model;

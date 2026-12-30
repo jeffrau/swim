@@ -135,6 +135,7 @@ function load_shells(count=5) {
 function replace(next,reset=false,nextPlan=plan,nextUnits=null) {
   if (next.symmetry) Symmetry.rebuild(next);
   else Model.validate(next);
+  if (adding_item()) {draft=first=pickedBond=null;SymmetryUI.resetSelection();}
   // A plain model edit must not roll back a later calculation setting.
   // Loading a project or remapping a supercell replaces both together.
   historyBack.push({model,plan:nextPlan===plan?null:plan,units:nextUnits&&Units.snapshot()});
@@ -198,7 +199,7 @@ function siteList() {
       const actions=editing?
         (model.cell.dimension===1?'':tool('place:'+i,'centre','Place '+s.name+' in cell'))+tool('deleteSite:'+i,'trash','Remove '+s.name+' and its bonds'):
         tool('site:'+i,'right','Edit site '+s.name);
-      return '<div class="site-row" data-site="'+i+'" '+(editing&&i===site?'aria-current="true"':'')+'>'+
+      return '<div class="site-row" data-site="'+i+'" '+(editing&&!draft&&i===site?'aria-current="true"':'')+'>'+
         textBox('sites.'+i+'.name',s.name,'Site '+(i+1)+' label')+
         points.map((x,k)=>num('position.'+i+'.'+k,x,s.name+' '+axes[k])).join('')+
         '<span class="inline">'+actions+'</span></div>';
@@ -241,16 +242,15 @@ function latticePanel() {
   if (draft?.mode==='supercell') return supercellPanel();
   const {dimension:d,vectors:v}=model.cell;
   const dims=switches('dim',[[1,'1D'],[2,'2D'],[3,'3D']],d);
-  const mode=d===1?'':switches('constraint',[['free','Unconstrained'],['sym','Symmetry']],model.symmetry?'sym':'free');
+  const mode=d===1?'':switches('constraint',[['free','No symmetry'],['sym','Symmetry']],model.symmetry?'sym':'free');
   const reset=btn('resetCell',icon('undo')+'Reset','small','title="Restore lattice vectors and length unit. Keep sites and exchanges."');
   const cellActions=!model.sites.length?'':Supercell.step_of(model)?
     '<div class="row supercell-actions">'+btn('editSupercell',icon('edit')+'Edit supercell','small')+
     plus('supercell','Add step')+'</div>':plus('supercell','Supercell');
-  const exchange=block('Exchanges',groupList(),plus('addGroup','Add exchange'));
-  const length='<div class="cell-controls">'+
-    '<div class="row">'+edge_controls(model.cell.open,d)+'</div><div class="cell-actions">'+cellActions+
-    (model.symmetry?'':SymmetryUI.constraint_status())+'</div></div>';
-  if (model.symmetry) return block((model.symmetry.supercells?'Parent cell':'Unit cell')+length_label(),mode+SymmetryUI.cell(reset)+length,dims)+fieldSection()+SymmetryUI.orbits()+exchange;
+  const exchange=exchange_section();
+  const length='<div class="cell-actions">'+cellActions+
+    (model.symmetry?'':SymmetryUI.constraint_status())+'</div>';
+  if (model.symmetry) return block((model.symmetry.supercells?'Parent cell':'Unit cell')+length_label(),mode+SymmetryUI.cell(reset)+length,dims)+fieldSection()+(adding_site()?SymmetryUI.sites():SymmetryUI.orbits())+exchange;
   const id=Model.preset(model);
   const choices=Model.presets[d].map(key=>[key,({bcc:'BCC · Body-centred cubic',fcc:'FCC · Face-centred cubic'})[key]||Model.lattices[key][0]]);
   if (!id) choices.unshift(['','Custom']);
@@ -262,23 +262,69 @@ function latticePanel() {
   }
   return block('Unit cell'+length_label(),mode+presets+axisLabels()+v.slice(0,d).map((a,i)=>vector('cell.vectors.'+i,a,'abc'[i],d)).join('')+
     '<div class="cell-summary"><div class="metrics">'+metrics.join('')+'</div>'+length+'</div>',dims)+fieldSection()+
-    block('Basis sites',siteList(),plus('addSite','Add site'))+exchange;
+    basis_section()+exchange;
 }
 function sitesPanel() {
   if (model.symmetry) return SymmetryUI.sites();
   const s=model.sites[site];
-  const list=block('Basis sites',siteList(),plus('addSite','Add site'));
+  const list=basis_section();
+  if(adding_site()) return list;
   if (!s) return list+spinSection();
   const frame=block('Site frame '+tex(bold('F'))+' <small>· '+esc(s.name)+'</small>',
     '<p class="hint">Maps spin to magnetic moment, including '+tex('g')+' factors.</p>'+
     tensor('sites.'+site+'.frame',s.frame,'Site frame'));
   return list+siteProperties(frame);
 }
+function anchor_picker(picker,trigger_id,search,preferred_width) {
+  // A native popover handles light dismissal, Escape and the trigger's expanded
+  // state. Keep the picker attached to its field inside the scroll pane.
+  function place() {
+    const trigger=$(trigger_id);
+    const rect=trigger?.getBoundingClientRect(),panel=$('panel').getBoundingClientRect();
+    const view=window.visualViewport,top=view?.offsetTop||0,left=view?.offsetLeft||0;
+    const right=left+(view?.width||innerWidth),bottom=top+(view?.height||innerHeight);
+    if (!rect?.height||rect.bottom<=panel.top||rect.top>=panel.bottom) {
+      if (picker.matches(':popover-open')) picker.hidePopover();
+      return;
+    }
+    const width=Math.min(preferred_width,panel.width,right-left-16);
+    // A phone's keyboard can cover the trigger while the search field has focus.
+    const y1=Math.min(bottom-4,rect.top),y2=Math.max(top+4,rect.bottom);
+    const below=bottom-y2-12,above=y1-top-12;
+    const up=below<320&&above>below;
+    Object.assign(picker.style,{
+      width:width+'px',left:Math.max(left+8,Math.min(rect.left,panel.right-width,right-width-8))+'px',
+      top:up?'auto':y2+4+'px',bottom:up?innerHeight-y1+4+'px':'auto',
+      maxHeight:Math.max(0,up?above:below)+'px'
+    });
+  }
+  const size=new ResizeObserver(place);
+  picker.addEventListener('beforetoggle',e=>{
+    const opening=e.newState==='open';
+    if (opening) {
+      place();
+      size.observe($('panel'));
+    } else size.disconnect();
+    const listen=opening?'addEventListener':'removeEventListener';
+    $('panel')[listen]('scroll',place);
+    window[listen]('resize',place);
+    window.visualViewport?.[listen]('resize',place);
+    window.visualViewport?.[listen]('scroll',place);
+  });
+  $('panel').addEventListener('keydown',e=>{
+    if (e.key!=='ArrowDown'||e.target.id!==trigger_id) return;
+    e.preventDefault();
+    if (!picker.matches(':popover-open')) e.target.click();
+    search.focus();
+  });
+}
 function spinSection(doublet='') {
   const magnitude=num('spin',model.spin,'Spin S · All sites',!!minimum_job?.visible);
-  const ions=[['','None'],...Object.keys(ion_table).map(key=>[key,ion_label(key)])];
+  const key=model.ion||'';
+  const trigger='<button id="ion-trigger" data-set="ion" popovertarget="ion-picker" value="'+esc(key)+
+    '" aria-label="Magnetic ion, '+(key?ion_label(key):'None')+'">'+(key?ion_symbol(key):'None')+icon('down')+'</button>';
   const all=' <small>· All sites</small>';
-  const ion='<div class="row"><h2>Magnetic ion'+all+'</h2>'+choose('ion',ions,model.ion??'','Magnetic ion')+'</div>';
+  const ion='<div class="row"><h2>Magnetic ion'+all+'</h2>'+trigger+'</div>';
   return block('Spin'+all,doublet+ion,'<label class="inline">'+tex('S =')+magnitude+'</label>');
 }
 function siteProperties(response,doublet='') {
@@ -390,7 +436,7 @@ function open_supercell(editing) {
   const method=step?.q?'vector':diagonal&&step?.method!=='matrix'?'repeat':'matrix';
   tab='lattice';
   draft={mode:'supercell',method,previous,matrix,
-    repeat:diagonal?matrix.map((row,i)=>row[i]):[2,1,1],
+    repeat:!previous?[1,1,1]:diagonal?matrix.map((row,i)=>row[i]):[2,1,1],
     vector:clone(step?.q?.[0]||[.5,0,0]),extra:clone(step?.q?.slice(1)||[]),
     axis:clone(step?.axis||[0,1,0]),wave_basis:step?.basis||(step?.q&&model.symmetry?'conventional':'primitive'),
     open:model.cell.open?.slice()||Array(model.cell.dimension).fill(false)};
@@ -418,7 +464,7 @@ function supercellPanel() {
   const controls=(repeat?'':supercellRows(d,waves?values:values.slice(0,d),frame))+edge_controls(draft.open,d,repeat);
   const basis=previous?'parent':'current';
   const hint=repeat?(previous?'Set every repeat to 1 to return to the parent cell.':
-    'Repeat the current cell along each translation.'):
+    'Leave repeats at 1 to change only the open edges.'):
     !waves?'Enter the new translations as integer rows in the '+basis+' lattice basis.':
     !single?'Use the smallest common cell. Spin directions are copied for you to edit.':
     frame.basis==='primitive'?'Enter '+tex(bold('k'))+' in '+basis+' cell reciprocal units. Fractions work.':
@@ -532,23 +578,23 @@ function draftPanel() {
   const {mode,shell,link}=draft;
   const items=model.sites.map((s,i)=>[i,s.name]);
   const body=mode==='shell'?
-    '<p class="hint">Choose a distance to preview the unassigned bonds in a shell.</p>'+
+    '<div class="available-shells">'+
     (shellError?'<p class="error">'+esc(shellError)+'</p>':shells.map((s,i)=>{
       const count=available(s).length;
       return btn('shell:'+i,'Shell '+(i+1)+'<span class="info">'+distance_label(s.distance)+'</span>'+(count?plural(count,'bond'):'Assigned'),
         'line-item','aria-pressed="'+(shell===i)+'" '+(!count?'disabled':''));
-    }).join('')+btn('more_shells','More shells','small')) :
+    }).join('')+btn('more_shells','More shells','small'))+'</div>' :
     '<p class="hint">Pick two sites in the view, including neighbouring cells, or enter the translation below.</p>'+
     field('From',choose('draft.link.a',items,link.a,'From site'))+field('To',choose('draft.link.b',items,link.b,'To site'))+
     axisLabels('abc')+vector('draft.link.shift',link.shift,'Δ',model.cell.dimension);
   if (draft.index!=null) return block('Edit bond in '+math_name(model.groups[group].name),body);
-  return block('New exchange',switches('mode',[['shell','Neighbour shell'],['link','Single bond']],mode)+body)+
-    block('Interaction <small>('+Units.energy+')</small>',exchangeFields(draft,'draft'));
+  return free_exchange_form(body);
 }
 function exchangesPanel() {
+  if (adding_exchange()) return exchange_section();
   if (model.symmetry) return SymmetryUI.exchanges();
   if (draft) return draftPanel();
-  const list=block('Exchanges',groupList(),plus('addGroup','Add exchange'));
+  const list=exchange_section();
   const g=model.groups[group];
   if (!g) return list;
   return list+block('Edit '+math_name(g.name)+' <small>('+Units.energy+')</small>',exchangeFields(g,'groups.'+group),tool('deleteGroup','trash','Remove exchange'))+
@@ -559,14 +605,13 @@ function exchangesPanel() {
     btn('flip','Reverse','small'));
 }
 function modelFooter() {
+  if (adding_item()) return '<div class="inline">'+tool('undo','undo','Undo',true)+tool('redo','redo','Redo',true)+'</div>'+
+    btn('calculate','Plan calculation '+icon('arrow'),'primary','disabled');
   if (!draft) return '<div class="inline">'+tool('undo','undo','Undo',!historyBack.length)+tool('redo','redo','Redo',!historyNext.length)+
     '<span class="status">'+(saved?icon('check')+'Saved locally':'In memory')+'</span></div>'+btn('calculate','Plan calculation '+icon('arrow'),'primary');
-  const {mode,index,shell,preview}=draft;
-  const cancel=mode==='supercell'?'cancelSupercell':mode==='wyckoff'?'cancelOrbit':'cancelGroup';
-  const apply=mode==='supercell'?btn('applySupercell',draft.previous?'Update supercell':'Apply supercell','primary',preview?'':'disabled'):
-    mode==='wyckoff'?btn('commitOrbit','Add position','primary',preview?'':'disabled'):
-    mode==='link' && index!=null?btn('applyLink','Apply bond','primary'):
-    btn('commitGroup','Add exchange','primary',mode==='shell'&&shell<0?'disabled':'');
+  const cell=draft.mode==='supercell',cancel=cell?'cancelSupercell':'cancelGroup';
+  const apply=cell?btn('applySupercell',draft.previous?'Update supercell':'Apply supercell','primary',draft.preview?'':'disabled'):
+    btn('applyLink','Apply bond','primary');
   return '<span class="inline draft-label">'+icon('edit')+'Draft</span><div class="inline draft-actions">'+btn(cancel,'Cancel')+apply+'</div>';
 }
 function showModel(reset=false) {
@@ -576,13 +621,15 @@ function showModel(reset=false) {
   // Build the preview first so its validation determines the available action.
   patch($('panel'),({lattice:latticePanel,sites:sitesPanel,exchanges:exchangesPanel})[tab]());
   patch($('foot'),modelFooter());
-  const displayed=draft?.preview||model;
+  const show=!(adding_item()&&draft.show===false);
+  const displayed=show&&draft?.preview||model;
   $('field-toggle').hidden=!displayed.sites.some(s=>norm(s.field)>0);
   $('title').innerHTML=math_title(displayed.name,displayed);
   const select={};
   select.show_cuts=tab==='lattice'||!!draft?.preview;
   if (tab==='sites' && !draft) select.site=site;
-  if (tab==='exchanges') {
+  if (draft?.mode==='site'&&draft.preview) select.site=model.sites.length;
+  if (tab==='exchanges'||adding_exchange()) {
     if (!draft) {
       select.group=group;
       if (pickedBond) {select.inspected=pickedBond.key;select.origin=pickedBond.origin;}
@@ -601,11 +648,14 @@ function showModel(reset=false) {
     const ref=target?.J&&exchangeKind(target)==='matrix'&&manual_reference(target);
     if (ref) select.local_axes=[ref.a,ref.b];
   }
-  hint.hidden=!draft || ['wyckoff','supercell'].includes(draft.mode)&&!draft.preview;
-  if (!hint.hidden) hint.textContent=draft.mode==='supercell'?'Magnetic supercell · preview':
-    draft.mode==='wyckoff'?'Preview · '+plural(draft.preview.sites.length-model.sites.length,'new site')+' per cell':
-    draft.mode==='orbit'?plural(select.preview.length,'equivalent bond')+' per cell':
-    draft.mode==='shell'?(draft.shell>=0?'Shell '+(draft.shell+1)+' · '+plural(select.preview.length,'unassigned bond'):'Choose a shell'):
+  if(!show) {
+    delete select.site; delete select.orbit; delete select.preview;
+    delete select.inspected; delete select.local_axes;
+  }
+  const preview_cell=draft?.mode==='supercell'&&draft.preview;
+  const picking=draft?.mode==='link'&&(!adding_item()||first);
+  hint.hidden=!(preview_cell||picking);
+  if (!hint.hidden) hint.textContent=preview_cell?'Magnetic supercell · preview':
     first?'Pick the second site':'Pick two sites or enter the cell offset';
   view.update(displayed.spin_axes?{...displayed,sites:display_sites(displayed)}:displayed,select,reset);
   $('repeat').value=view.options.repeat;
@@ -649,7 +699,7 @@ $('panel').addEventListener('toggle',panelScroll,true);
 new ResizeObserver(panelScroll).observe($('panel'));
 
 function canLeaveDraft() {
-  return !draft || confirm('Discard this draft and switch views?');
+  return !draft || adding_item() || confirm('Discard this draft and switch views?');
 }
 function goTab(name) {
   pending.clear();
@@ -714,7 +764,7 @@ function hover(hit,p) {
   tip.hidden=!hit;
   if (!hit) return;
   if (hit.n) {
-    const s=(draft?.preview||model).sites[hit.n.i];
+    const s=(draft?.show!==false&&draft?.preview||model).sites[hit.n.i];
     if (!s) {tip.hidden=true;return;}
     tip.innerHTML=esc(s.name)+' · '+(hit.field?field_label(s.field):
       hit.axis!=null?tex('\\hat{'+bold('xyz'[hit.axis])+'} = '+tuple(Model.site_axes(s)[hit.axis])):
@@ -750,6 +800,11 @@ function handleAction(action) {
   if (act==='fit_cut'||act==='reset_cut'||act==='channel') pending.delete('b_cut_range');
   if (act==='fit_cut'||act==='reset_cut'||act==='channel') pending.delete('cut_range');
   if (workspace!=='model') return calculationAction(act,k);
+  if (act==='closeAdd') return close_addition();
+  if (act==='commitSite'&&draft?.preview) {
+    const trial=draft.preview;
+    site=model.sites.length;draft=null;replace(trial);view.fit();return;
+  }
   if (act==='addGroup') load_shells();
   if (act==='more_shells') {
     const next=Model.findShells(Symmetry.parent(model),shells.length*2);
@@ -821,9 +876,7 @@ function handleAction(action) {
         if (model.sites.every(r=>norm(cartesian(model.cell,sub(s.position,r.position).map((x,i)=>i<model.cell.dimension?x-Math.round(x):x)))>1e-8)) break;
         ensure(d<=model.sites.length,'No free position found. Check the lattice spacing.');
       }
-      edit(m=>m.sites.push(s),true);
-      selectSite(model.sites.length-1);
-      $('panel').querySelector('[data-set="position.'+site+'.0"]').select();return;
+      draft={mode:'site',site:s};return open_addition();
     }
     case 'deleteSite': {
       const index=i;
@@ -883,10 +936,9 @@ function handleAction(action) {
     case 'reverseSite':return edit(m=>m.sites[i].order=mul(m.sites[i].order,-1));
     case 'addGroup': {
       ensure(model.sites.length,'Add at least one basis site first.');
-      tab='exchanges';
       const shell=shells.findIndex(s=>available(s).length);
       draft={name:nextName(),J:1,mode:shell<0?'link':'shell',shell,link:{a:0,b:model.sites.length>1?1:0,shift:[model.sites.length>1?0:1,0,0]}};
-      $('panel').scrollTop=0;return render();
+      return open_addition();
     }
     case 'cancelGroup':return goTab('exchanges');
     case 'editLink':
@@ -986,6 +1038,13 @@ function inputChanged(el,values) {
     if (i<0) draft.vector=v;else draft.extra[i]=v;
     render();view.fit();return;
   }
+  if (path.startsWith('draft.coords.')) {
+    const cart=tab==='sites'&&coordinateMode==='cartesian',s=draft.site;
+    const point=cart?cartesian(model.cell,s.position):[...s.position];
+    for (const [k,v] of Object.entries(values)) point[Number(k.split('.').at(-1))]=v;
+    s.position=cart?fractional(model.cell,point):point;
+    render();view.fit();return;
+  }
   if (path.startsWith('draft.')) {
     if (path.startsWith('draft.link.')) first=null;
     for (const [key,v] of Object.entries(values)) setValue(draft,key.slice(6),el.tagName==='SELECT'?Number(v):v);
@@ -1042,7 +1101,7 @@ function guard_inputs() {
     button.disabled=false;delete button.dataset.editBlocked;
   }
   if (!error) return;
-  for (const act of ['run','calculate','find_minimum','applySupercell','commitOrbit','commitGroup','applyLink']) {
+  for (const act of ['run','calculate','find_minimum','applySupercell','commitSite','commitOrbit','commitGroup','applyLink']) {
     const button=document.querySelector('[data-act="'+act+'"]');
     if (button&&!button.disabled) {button.dataset.editBlocked='';button.disabled=true;}
   }
@@ -1164,14 +1223,8 @@ $('panel').onclick=e=>{
 $('panel').onchange=e=>{
   const el=e.target;
   if (el.id==='magnetic-factor') return calculationInput('form_factor',el.checked);
-  if (el.hasAttribute('data-boundary')) {
-    const i=Number(el.dataset.boundary);
-    if (draft?.mode==='supercell') {draft.open[i]=el.checked;render();view.fit();return;}
-    const next=clone(model);
-    next.cell.open??=Array(next.cell.dimension).fill(false);
-    next.cell.open[i]=el.checked;
-    if (!next.cell.open.some(Boolean)) delete next.cell.open;
-    replace(next,false,validatePlan(boundary_plan(model.cell,next.cell,plan)));view.fit();return;
+  if (el.hasAttribute('data-boundary')&&draft?.mode==='supercell') {
+    draft.open[Number(el.dataset.boundary)]=el.checked;render();view.fit();return;
   }
   if (el.tagName!=='SELECT'||!el.dataset.set) return;
   try {inputChanged(el,{[el.dataset.set]:el.value});}
@@ -1228,7 +1281,7 @@ window.addEventListener('keydown',e=>{
   if (e.key==='Escape') {
     if (pending.size) {pending.clear();return render();}
     document.querySelector('main').classList.remove('expanded');
-    if (draft && workspace==='model') goTab(tab);
+    if (draft && workspace==='model') adding_item()?close_addition():goTab(tab);
   }
   if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z' && workspace==='model' && !draft && e.target.tagName!=='INPUT') {
     e.preventDefault(); undoRedo(!e.shiftKey);

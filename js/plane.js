@@ -157,8 +157,8 @@ const Plane=(()=>{
       }
       return q;
     }
-    // As in the Monte Carlo rasterizer, phase at the lifted grid node,
-    // polarize at the requested Q. Transverse coordinates stay continuous.
+    // Grid cells use one lifted Q for phase, projection and form factor.
+    // Only periodic directions are discretized.
     function vector(x,y,node) {
       const q=point(a,x,y);
       if (node && m.cell.open) {

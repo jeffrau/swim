@@ -1,7 +1,7 @@
 "use strict";
 // Keep the editable model representation in a standalone Python script.
 // Both draft and Results exports use the supplied snapshot, never the open editor.
-function python_script(m,input,build=globalThis.swim_build,legacy_cells=false) {
+function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,legacy_pixel_q=legacy_cells) {
   const node=typeof module!=='undefined';
   const M=node?require('./model.js'):Model;
   const planes=node?require('./plane.js'):Plane;
@@ -251,6 +251,12 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false) {
   }
   if (split) lines.push('','# Each break starts a new segment at the same accumulated distance.',
     'breaks = '+py(p.path_breaks));
+  // Older History runs snapped the phase but used the pixel for the
+  // projector and form factor. Preserve that choice independently of tie handling.
+  const snap=plane&&p.plane.sampling==='cells'&&!legacy_pixel_q;
+  const ion=S.active_factor(p,m);
+  if (ion) lines.push('','ion = '+(ion.source?
+    'sw.form_factor('+py(ion.j0)+', source='+py(ion.source)+')':'sw.ion('+py(S.ion_key(m,p))+')'));
   if (path && stat) {
     lines.push('','# Waypoints in the magnetic primitive basis. Use common exact grid intervals.',
       'waypoints = np.array('+rows(p.path.map(row=>row.slice(1)))+')',
@@ -352,9 +358,11 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false) {
       '        g = np.where(np.abs(g - np.rint(g)) < 1e-9, np.rint(g), g)',
       '        for node, fraction in nodes(g):','            index = np.zeros(3, dtype=int)',
       '            index[active] = node % lengths',
-      '            phase_q = q'+(cells?' + (node - g) @ step':''),
+      '            phase_q = '+(snap&&axes.length===3?'node @ step':cells?'q + (node - g) @ step':'q'),
+      ...(snap&&ion?['            fraction *= ion(np.linalg.norm(phase_q) / cell.angstrom_per_unit)**2']:[]),
       '            uses.setdefault(tuple(index), []).append(',
-      '                (pixel, '+(stat?'lab, phase_q, R':'q, phase_q, R[0]')+', share * weight * fraction))');
+      '                (pixel, '+(stat?(snap?'phase_q @ R.T':'lab'):(snap?'phase_q':'q'))+
+        ', phase_q, '+(stat?'R':'R[0]')+', share * weight * fraction))');
     if (stat) lines.push('',
       'intensity = np.zeros('+(plane?'(len(y), len(x))':'len(x)')+')',
       'for index, requests in sorted(uses.items()):',
@@ -380,10 +388,8 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false) {
       plane||integrated?'        intensity[pixel] += weight * value[0]':'        intensity[:, pixel] += weight * value');
     }
   }
-  const ion=S.active_factor(p,m);
-  if (ion) {
-    lines.push('','# Common magnetic form factor at the requested |Q| in inverse angstroms.',
-      'ion = '+(ion.source?'sw.form_factor('+py(ion.j0)+', source='+py(ion.source)+')':'sw.ion('+py(S.ion_key(m,p))+')'));
+  if (ion&&!snap) {
+    lines.push('','# Common magnetic form factor at the requested |Q| in inverse angstroms.');
     if (plane) lines.push('lab_q = origin + x[None, :, None] * u + y[:, None, None] * v',
       'radius = np.linalg.norm(lab_q, axis=-1)');
     else if (path) lines.push('radius = np.linalg.norm(q, axis=-1)'+(stat?' / cell.angstrom_per_unit':''));
@@ -448,8 +454,8 @@ function python_build(build,stat) {
   lines.push('# '+worker+' SHA256 '+digest);
   return lines;
 }
-function save_python(m,p,build=globalThis.swim_build,legacy_cells=false) {
-  try {download(slug(m.name)+'.py',python_script(m,p,build,legacy_cells),'text/x-python;charset=utf-8');}
+function save_python(m,p,build=globalThis.swim_build,legacy_cells=false,legacy_pixel_q=legacy_cells) {
+  try {download(slug(m.name)+'.py',python_script(m,p,build,legacy_cells,legacy_pixel_q),'text/x-python;charset=utf-8');}
   catch(e) {message(e);}
 }
 if (typeof module!=='undefined') module.exports=python_script;

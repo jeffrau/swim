@@ -16,7 +16,7 @@ function ion_label(key) {
   return key[0].toUpperCase()+key.slice(1).replace(/[0-4+]/g,c=>'⁰¹²³⁴⁺'['01234+'.indexOf(c)]);
 }
 function ion_symbol(key) {
-  const label=ion_label(key),parts=/^([a-z]+)(\d\+)$/i.exec(key);
+  const label=ion_label(key),parts=/^([a-z]+)(0|\d\+)$/i.exec(key);
   if (!parts) return esc(label);
   return '<span aria-label="'+esc(label)+'">'+tex('\\mathrm{'+label.slice(0,parts[1].length)+'}^{'+parts[2]+'}')+'</span>';
 }
@@ -238,22 +238,6 @@ function move_path(from,to) {
   rows.splice(to,0,...rows.splice(from,1));
   update_path(rows,to);
 }
-function path_menu(i,index) {
-  const name=i===null?'Break':'Point '+(i+1)+' · '+plan.path[i][0];
-  return '<button class="path-menu-button" popovertarget="path-menu" aria-label="Actions for '+
-    esc(name)+' at row '+(index+1)+'">•••</button>';
-}
-$('panel').addEventListener('click',e=>{
-  const anchor=e.target.closest('.path-menu-button');
-  if (!anchor) return;
-  const index=+anchor.closest('[data-path-row]').dataset.pathRow;
-  const rows=path_rows(plan),i=rows[index],menu=$('path-menu');
-  patch(menu,btn('move_up:'+index,'Move up','',index===0?'disabled':'')+
-    btn('move_down:'+index,'Move down','',index===rows.length-1?'disabled':'')+
-    btn(i===null?'remove_break:'+index:'remove:'+i,'Remove','danger'));
-  position_menu(menu,anchor);
-});
-$('path-menu').onclick=e=>{if (e.target.closest('button')) $('path-menu').hidePopover();};
 function path_controls(row) {
   const name=row===null?'break':'point '+(row+1);
   return '<button class="path-grip" aria-label="Reorder '+name+
@@ -369,7 +353,7 @@ function grid_note(m,p,details='') {
     '<p>Each worker can grow within the 4 GiB wasm32 address space. Available memory may be lower. Fewer workers reduce total memory use.</p>'+sampling+
     (p.kind==='path'?'<p>Each length must be divisible by the waypoint denominators in the current periodic cell, whichever input coordinates you use.</p>':
       p.kind==='plane'&&p.plane.sampling==='cells'?
-      '<p>Each pixel uses the nearest grid point in Cartesian space. Basis phases use the grid point and neutron polarization uses the requested '+tex(bold('Q'))+'.</p>':
+      '<p>Each cell uses the nearest grid point for phases, projection and any form factor. Nonperiodic directions stay continuous.</p>':
       '<p>Off-grid samples use linear interpolation along each periodic axis. Basis phases and neutron projection use the requested '+tex(bold('Q'))+'. Increase '+tex('L')+' to check convergence.</p>')+'</details>';
 }
 function plane_panel(p,summary) {
@@ -412,11 +396,11 @@ function measurePanel(summary,domain_error) {
     const rows=path_rows(p).map((i,index)=>{
       const start='<div class="path-row" data-path-row="'+index+'"'+layout+'>'+path_controls(i);
       if (i===null) return start+'<span class="path-break">Break</span>'+
-        path_menu(i,index)+'</div>';
+        tool('remove_break:'+index,'trash','Remove break at row '+(index+1))+'</div>';
       const [name,...point]=p.path[i],shown=frame.show(point);
       return start+textBox('path.'+i+'.0',name,'Label '+(i+1))+
         axes.map(j=>num('path.'+i+'.'+(j+1),shown[j],'Point '+(i+1)+' '+cols[j])).join('')+
-        path_menu(i,index)+'</div>';
+        tool('remove:'+i,'trash','Remove waypoint '+(i+1)+(name?' · '+name:''))+'</div>';
     }).join('');
     const markers=zone_geometry?.points.map(({row},i)=>btn('zone_point:'+i,math_name(row[0]),'',
       'title="'+esc(coord(axes.map(j=>frame.show(row.slice(1))[j])))+'" aria-label="Append '+esc(row[0])+'"')).join('');
@@ -731,7 +715,6 @@ function calculationAction(act,key) {
       return append_waypoint(['Q'+plan.path.length,...q]);
     }
     case 'add_break':return update_path([...path_rows(plan),null],path_rows(plan).length);
-    case 'move_up':case 'move_down':return move_path(+key,+key+(act==='move_up'?-1:1));
     case 'remove_break':case 'remove': {
       const rows=path_rows(plan);
       rows.splice(act==='remove'?rows.indexOf(+key):+key,1);
@@ -753,7 +736,7 @@ function calculationAction(act,key) {
     }
     case 'run_python': {
       const data=key==='b'?Comparison.data:result;
-      return save_python(data.model,data.plan,data.build??null,!data.cell_ties);
+      return save_python(data.model,data.plan,data.build??null,!data.cell_ties,data.cell_q!=='node');
     }
     case 'run_inputs':return download(slug(result.model.name)+'.json',
       JSON.stringify({version:3,model:result.model,plan:result.plan,displayUnits:Units.snapshot()},null,2),'application/json');
