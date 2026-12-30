@@ -193,7 +193,8 @@ const RunHistory=(()=>{
       const size=grid.length?tex('L = '+(uniform?grid[0]:grid.join('\\times '))):'Finite cluster';
       return '<div class="run-row"><button class="open-run" data-run="'+id+'" aria-current="'+(id===current)+'">'+
         '<span class="run-line"><strong>'+math_title(name)+'</strong></span>'+
-        '<span class="run-when"><time>'+esc(short_when.format(row.when))+'</time>'+(id===current?' <b>Current</b>':'')+'</span>'+
+        '<span class="run-when"><time>'+esc(short_when.format(row.when))+'</time>'+
+          '<span class="run-size">'+size_label(row.bytes)+'</span>'+(id===current?'<b>Current</b>':'')+'</span>'+
         '<span>'+labels[kind]+' · '+method+' · '+measurement_label(row)+mixture+'</span>'+
         '<span class="run-route">'+(route?route.split(/( → | \| )/).map((v,i)=>i%2?v:math_name(v)).join('')+' · ':'')+count_label+'</span>'+
         (is_static(row)?'':'<span class="run-settings">'+energy_window(row)+' · '+nw+' energies</span>')+
@@ -201,10 +202,10 @@ const RunHistory=(()=>{
           thermal_label(temperature)+' · '+size+(field?' · '+field:'')+'</span>'+
         (row.iterations?'<span class="run-settings">'+quartic_methods[row.quartic_solver??'mixing']+' · '+(row.quartic_reused?'Reused solution':plural(row.iterations,'iteration'))+' · '+
           with_unit('\\mu = '+quantity(energy_value(row.mu)),Units.energy)+' · Mixing '+esc(row.mixing)+'</span>':'')+'</button>'+
+        (comparing?'':'<button class="icon" data-remove-run="'+id+'" title="Remove from history" aria-label="Remove '+esc(name)+' from history, '+esc(date)+'">'+icon('trash')+'</button>')+
         '<details class="run-more"><summary aria-label="Run details for '+esc(name)+'">•••</summary>'+
-        '<div><span>'+esc(date)+'</span><span class="run-size">'+size_label(row.bytes)+'</span>'+
+        '<div><span>'+esc(date)+'</span>'+
         (row.build?'<span>Swim '+esc(row.build.version)+' · '+esc(row.build.revision||'')+'</span>':'')+
-        (comparing?'':'<button class="small danger" data-remove-run="'+id+'">'+icon('trash')+'Remove</button>')+
         '</div></details></div>';
     }).join('')||'<p class="muted">'+(entries.length?'No matching calculations.':'No saved calculations in this browser.')+'</p>';
     if (comparing&&!count&&!query) list.innerHTML='<p>Save another '+labels[result.plan.kind].toLowerCase()+
@@ -239,7 +240,7 @@ const RunHistory=(()=>{
           };
         };
       });
-      const label=list.querySelector('[data-run="'+row.id+'"] + .run-more .run-size');
+      const label=list.querySelector('[data-run="'+row.id+'"] .run-size');
       if (label) label.textContent=size_label(row.bytes);
     }
   }

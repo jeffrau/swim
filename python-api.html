@@ -1015,18 +1015,24 @@ dialog::backdrop {background:#1d1d1d40}
 #runs>.row:last-child {min-height:52px;flex-wrap:wrap}
 #runs-status {flex:1}
 #clear-runs:hover {color:var(--error)}
-.run-row {display:grid;grid-template-columns:minmax(0,1fr) 46px;align-items:start}
+.run-row {display:grid;grid-template-columns:minmax(0,1fr) 46px;grid-template-rows:auto 1fr;align-items:start}
 .run-row+.run-row {border-top:1px solid var(--line)}
+.run-row .open-run {grid-area:1/1/3/2}
+.run-row [data-remove-run] {grid-area:1/2;width:100%;height:44px}
+.run-row [data-remove-run] .ico {width:19px;height:19px}
+.run-row [data-remove-run]:is(:hover,:focus-visible) {color:var(--error)}
+.run-row :is([data-remove-run],summary):focus-visible {outline-offset:-3px}
 .run-more {display:contents}
-.run-more summary {list-style:none;cursor:pointer;display:grid;place-content:center;min-height:44px;letter-spacing:1px}
+.run-more summary {grid-area:2/2;list-style:none;cursor:pointer;display:grid;place-content:center;min-height:44px;letter-spacing:1px;color:var(--muted)}
 .run-more[open] summary,.run-more summary:hover {background:var(--soft)}
 .run-more summary::-webkit-details-marker,#run-details summary::-webkit-details-marker {display:none}
 .run-more>div {grid-column:1/-1;padding:8px 14px;display:flex;align-items:center;gap:6px 15px;flex-wrap:wrap;font-size:14px;color:var(--muted);background:var(--soft);overflow-wrap:anywhere}
-.run-more button {margin-left:auto;color:var(--error)}
-.run-when {display:flex;align-items:center;gap:8px;font-size:14px}
+.run-when {display:flex;align-items:center;flex-wrap:wrap;gap:3px 10px;font-size:14px}
+.run-size {white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--muted)}
 .run-when b {color:var(--error)}
 @media(min-width:600px) {
   #runs .open-run {grid-template-columns:minmax(0,1fr) auto;column-gap:10px}
+  .run-when b {order:-1}
   .open-run>span:nth-child(n+3) {grid-column:1/-1}
 }
 .open-run {display:grid;flex:1;grid-template-columns:minmax(0,1fr);gap:5px;border:0;border-radius:0;padding:13px 14px 13px 18px;text-align:left;white-space:normal;line-height:1.3}
@@ -10755,8 +10761,9 @@ Each new run records these details and the SHA-256 hashes of the four
 worker bundles. Search <strong>History</strong> by version or revision to find runs
 from a particular build. Reopening a result preserves its original
 record. Runs saved without build information remain unversioned.</p>
-<p>Open <strong>•••</strong> on a History row to see the timestamp, build and estimated
-size of the saved spectra and inputs, or to remove that run.
+<p>Each History row shows the estimated size of the saved spectra and inputs.
+Use the trash button to remove a run. <strong>Undo</strong> restores it while History
+is open. Open <strong>•••</strong> for the full timestamp and build.
 Browser storage overhead and compression can change
 the actual disk usage. Runs saved before the linear comparison was
 added need a new calculation to include those bands.</p>
