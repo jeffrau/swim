@@ -191,13 +191,16 @@ async function set_pinning() {
   }
 }
 function dipolar_limit(p) {
+  const notes=' Dipoles use direct solves.'+(p.self_consistent?' Quartic iteration omits cubic dipolar terms.':'');
+  if (Model.periodic_axes(model.cell).length<3)
+    return '<p class="hint">'+dipole_geometry(model)+'. No directional Γ limit.'+notes+'</p>';
   const mode=p.dipolar_direction??'x';
   return '<div class="dipolar-limit">'+field('Dipolar Γ limit',choose('dipolar_direction',
     [['x','x'],['y','y'],['z','z'],['custom','Custom']],mode,'Dipolar Γ limit'))+
     (mode==='custom'?axisLabels()+vector('dipolar_axis',p.dipolar_axis,'n'):'')+
     '<p class="hint">Cartesian direction on the entire grid, including paths.'+
     (p.domains?' It rotates with each domain.':'')+
-    ' Dipoles use direct solves.'+(p.self_consistent?' Quartic iteration omits cubic dipolar terms.':'')+'</p></div>';
+    notes+'</p></div>';
 }
 function solver_panel(p) {
   if (Backends.active(p)) return block('Solver settings',
@@ -1184,9 +1187,9 @@ function showCalculation() {
     else if (result.model.sites[0]?.field.some(Boolean)) parameters.push(field_label(result.model.sites[0].field));
     const details=[tex('S = '+quantity(fmt(result.model.spin))),grid_label(result.model,p.L)];
     if (result.model.dipolar?.enabled) {
-      const d=result.model.dipolar;
+      const d=result.model.dipolar,{approach}=Model.ewald(result.model,p);
       details.push('Ewald cutoff '+d.cutoff,'λ '+(d.manual?'':'auto ')+decimal((d.manual?d.lambda:auto_splitting(result.model))*Units.q)+' '+Units.inverse,
-        'Γ limit ['+Model.ewald(result.model,p).approach.map(decimal).join(', ')+']');
+        approach?'Γ limit ['+approach.map(decimal).join(', ')+']':dipole_geometry(result.model));
     }
     if (!p.temperature) details.push(temperature);
     if (p.temperature) {

@@ -17,7 +17,8 @@ function classical_cell(model) {
   M.ensure(order.length && field.every(Number.isFinite) && bonds.every(b=>b.J.every(Number.isFinite)),'Check the fields, exchange energies and spin length.');
   const cell={order,field,bonds};
   if (model.dipolar?.enabled) cell.dipolar={...M.ewald(model),spin,units:model.units,
-    vectors:model.cell.vectors,positions:model.sites.map(s=>M.cartesian(model.cell,s.position)),
+    vectors:M.periodic_axes(model.cell).map(i=>model.cell.vectors[i]),
+    positions:model.sites.map(s=>M.cartesian(model.cell,s.position)),
     frames:model.sites.map(s=>s.frame)};
   return cell;
 }

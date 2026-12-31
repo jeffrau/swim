@@ -262,7 +262,7 @@ function grid_bytes(m,p) {
   const data=solver_bytes(m,p);
   if (m.dipolar?.enabled) {
     const n=m.sites.length;
-    data.ewald=(2*m.dipolar.cutoff+1)**3*(96*n*n+32*n+32);
+    data.ewald=(2*m.dipolar.cutoff+1)**Model.periodic_axes(m.cell).length*(96*n*n+32*n+32);
     data.minimum+=data.ewald;
   }
   return data;
@@ -636,11 +636,12 @@ async function map_spectrum(p,layout,workers,progress,work={count:layout.solves}
 // space, including when the measured moment map has no inverse.
 function solver_input(m,p,scan=false) {
   const rotation=m.spiral?spiral_tools.prepare(m,p,scan):null;
+  const dipolar=Model.ewald(m,p),lengths=Model.grid_lengths(m,p);
   return {custom:Model.native(rotation?.periodic??m),
     ...(rotation?{sectors:rotation.sectors,rotation:rotation.info}:{}),
-    ...(m.dipolar?.enabled?{dipolar:Model.ewald(m,p)}:{}),
+    ...(dipolar?{dipolar}:{}),
     spin:m.spin,temperature:p.temperature??0,pinning:p.pinning??0,
-    grid:[...Model.grid_lengths(m,p),1,1].slice(0,3)};
+    grid:dipolar?.axes?Model.pack_axes(dipolar.axes,lengths,1):[...lengths,1,1].slice(0,3)};
 }
 // Static jobs share the exact path and map sampling rules with spectra.
 // Group lifted path points by periodic grid node too. In particular the
@@ -889,7 +890,8 @@ const EwaldMemory=(()=>{
     // on browsers without shared memory. Otherwise stream rows natively.
     const budget=Math.min(512*2**20,(globalThis.navigator?.deviceMemory||4)*2**26);
     if (bytes>128*2**20 || (workers+2)*bytes>budget) return;
-    const key=JSON.stringify([grid,cutoff,lambda,m.units,Model.momentum_cell(m.cell).vectors,
+    const axes=Model.periodic_axes(m.cell);
+    const key=JSON.stringify([grid,cutoff,lambda,m.units,axes,axes.map(i=>m.cell.vectors[i]),
       m.sites.map(s=>Model.cartesian(m.cell,s.position))]);
     return {key,total,width,hit:key===saved?.key?saved.table:null};
   }

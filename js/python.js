@@ -13,7 +13,8 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
   const rotation=m.spiral&&(node?require('./spiral.js'):Spiral).prepare(m,p);
   if (rotation?.info.follow_basis)
     m.sites.forEach((site,i)=>{site.order=rotation.periodic.sites[i].order;});
-  const dip=M.ewald(m,p);
+  const dip=M.ewald(m,p),periods=dip?.axes;
+  const pack=v=>periods?M.pack_axes(periods,v):v;
   const path=p.kind==='path',plane=p.kind==='plane';
   const route=path?S.path_layout(m,p):null;
   const group=route?route.group:domains.resolve(m,p);
@@ -31,7 +32,8 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
   const ylabel=integrated?'Integrated intensity':
     '$'+(first?(p.symmetrized?'F':'M_1'):chi?'\\chi':'S')+
     '\\,('+(first?'\\mathrm{meV}\\,':'')+unit+(chi?'/\\mathrm{meV}':'')+')$';
-  const grid=M.grid_lengths(m,p),vectors=M.momentum_cell(m.cell).vectors.slice(0,m.cell.dimension);
+  const grid=M.grid_lengths(m,p);
+  const vectors=periods?periods.map(i=>m.cell.vectors[i]):M.momentum_cell(m.cell).vectors.slice(0,m.cell.dimension);
   // JSON quotes are valid Python strings. User labels never become identifiers.
   const py=v=>Array.isArray(v)?'['+v.map(py).join(', ')+']':JSON.stringify(v);
   const rows=a=>'[\n'+a.map(row=>'    '+py(row)+',').join('\n')+'\n]';
@@ -75,7 +77,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
         const key='J'+(++n);
         tensors.set(literal,key);lines.push(key+' = '+(iso?literal:rows(J)));
       }
-      lines.push('model.add_exchange('+[l.a,l.b,py(l.shift),tensors.get(literal)].join(', ')+')');
+      lines.push('model.add_exchange('+[l.a,l.b,py(pack(l.shift)),tensors.get(literal)].join(', ')+')');
     }
   }
 
@@ -209,16 +211,18 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
         }
       } else lines.push('model = parent');
       if (open.length) lines.push('','# Cut only the outer faces of the final cell.',
-        'periodic = model','vectors = periodic.cell.vectors.copy()',
-        'open_axes = '+py(open),'basis = []',
+        'periodic = model','open_axes = '+py(open),
+        ...(periods?['periods = '+py(periods),'vectors = periodic.cell.vectors[periods]']:[
+        'vectors = periodic.cell.vectors.copy()','basis = []',
         'for i in '+py([...M.periodic_axes(m.cell),...open])+':',
         '    v = vectors[i].copy()', '    for u in basis:', '        v -= (v @ u) * u',
-        '    basis.append(v / np.linalg.norm(v))','    if i in open_axes:', '        vectors[i] = basis[-1]',
+        '    basis.append(v / np.linalg.norm(v))','    if i in open_axes:', '        vectors[i] = basis[-1]']),
         'cell = sw.unit_cell(vectors, sites=periodic.cell.cartesian_positions, frames=periodic.cell.frames,',
         '                    angstrom_per_unit=crystal.angstrom_per_unit)',
         'model = sw.spin_model(cell)',
         'for i, j, shift, tensor in periodic.exchanges:',
         '    if np.any(shift[open_axes]):', '        continue',
+        ...(periods?['    shift = np.r_[shift[periods], np.zeros(3 - len(periods), dtype=int)]']:[]),
         '    model.add_exchange(i, j, shift, tensor, reverse=False)');
       lines.push('','# Independent fields and spin directions in magnetic site order.');
       fields('model.fields');
@@ -232,7 +236,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
     'model = model.rotating_frame(q='+py(m.spiral.q)+', axis='+py(m.spiral.axis)+', frame="primitive")');
   lines.push('', '# Energies and k_B T are in meV.',
     ...(stat?[]:['lo, hi, bins = '+[p.lo,p.hi,p.nw].join(', ')]),'calc = sw.calculation(',
-    '    model, grid='+py(grid)+', spin='+m.spin+',',
+    '    model, grid='+py(periods?periods.map(i=>grid[i]):grid)+', spin='+m.spin+',',
     ...(stat?[]:['    energy=(lo, hi), bins=bins, delta='+p.delta+', supersample=1,']),
     '    kbt='+p.temperature+', pinning='+(p.pinning??0)+', linear='+bool(p.linear)+',');
   if (m.spiral) lines.push('    spiral_q='+py(p.spiral_q??'exact')+',');
@@ -246,7 +250,8 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
     '                quartic_solver='+py(p.quartic_solver)+',',
     '                quartic_tol='+p.mf_tol+', quartic_max_iter='+p.mf_iter+'),');
   lines.push(')');
-  if (dip) lines.push('# Fixed Cartesian limit in the reference domain, independent of the neutron projector.',
+  if (periods&&!stat) lines.push('# At Q = 0, +x supplies the neutron convention only. The isolated dipole sum has a unique limit.');
+  if (dip?.approach) lines.push('# Fixed Cartesian limit in the reference domain, independent of the neutron projector.',
     'gamma_direction = np.array('+py(dip.approach)+')',
     'grid_direction = gamma_direction @ np.linalg.inv(calc.step)');
   if (!stat) lines.push('# The browser takes one sample per bin at the lower edge.',
@@ -278,7 +283,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
     'sw.form_factor('+py(ion.j0)+', source='+py(ion.source)+')':'sw.ion('+py(S.ion_key(m,p))+')'));
   if (path && (stat||dip)) {
     lines.push('','# Waypoints in the magnetic primitive basis. Use common exact grid intervals.',
-      'waypoints = np.array('+rows(route.effective.map(row=>row.slice(1)))+')',
+      'waypoints = np.array('+rows(route.effective.map(row=>pack(row.slice(1))))+')',
       'labels = '+py(p.path.map(w=>w[0])), 'intervals = '+py(route.intervals),
       'pieces = [np.linspace(a, b, n, endpoint=False)'+(split?' if n else a[None, :]':''),
       '          for a, b, n in zip(waypoints, waypoints[1:], intervals)]',
@@ -290,7 +295,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
       'ticks = x[indices]');
     if (stat) lines.push('intensity = np.zeros(len(q))',
       'for R, weight in zip(domain_rotations, domain_populations):',
-      '    data = '+response+'(q @ R, frame="cartesian", '+(dip?'approach=gamma_direction, ':'')+options+')',
+      '    data = '+response+'(q @ R, frame="cartesian", '+(dip?.approach?'approach=gamma_direction, ':'')+options+')',
       '    intensity += weight * project(R @ data.'+part+' @ R.T, q)');
     else {
       // sw.path uses segment tangents. Preserve Studio's fixed limit at
@@ -303,7 +308,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
         '    direction = lab / norm if norm >= 1e-12 else [1., 0., 0.]',
         '    projector -= np.outer(direction, direction)');
       lines.push('    for R, weight in zip(domain_rotations, domain_populations):',
-        '        point = sw.point(lab @ R, frame="cartesian", approach=gamma_direction)',
+        '        point = sw.point(lab @ R, frame="cartesian", approach='+(dip.approach?'gamma_direction':'(1, 0, 0)')+')',
         '        tensor = calc.run(point).tensor(row=0)',
         '        intensity[:, i] += weight * np.einsum("ij,wij->w", R.T @ projector @ R, tensor).real',
         'q = q / cell.angstrom_per_unit');
@@ -350,7 +355,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
     const interval=(lo,hi)=>'np.linspace('+[lo,hi,a.n].join(', ')+')';
     const vertical=plane&&a.min2!==undefined?interval(a.min2,a.max2):'x';
     lines.push('x = '+interval(a.min,a.max),
-      ...((stat||integrated)&&!plane?[]:['y = '+(plane?vertical:'omega')]),'active = np.array('+py(axes)+', dtype=int)',
+      ...((stat||integrated)&&!plane?[]:['y = '+(plane?vertical:'omega')]),'active = np.array('+py(periods?axes.map((_,i)=>i):axes)+', dtype=int)',
       'step = calc.step[active]', 'lengths = np.asarray(calc.grid)[active]',
       'direct = np.asarray(vectors)[active]','');
     if (plane) {
@@ -401,7 +406,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
     if (stat) lines.push('',
       'intensity = np.zeros('+(plane?'(len(y), len(x))':'len(x)')+')',
       'for index, requests in sorted(uses.items()):',
-      '    data = '+response+'(index, frame="grid", sites=True, '+(dip?'approach=grid_direction, ':'')+options+')',
+      '    data = '+response+'(index, frame="grid", sites=True, '+(dip?.approach?'approach=grid_direction, ':'')+options+')',
       '    tensor = data.'+part+'.reshape(len(positions), 3, len(positions), 3)',
       '    for pixel, lab, phase_q, R, weight in requests:',
       '        phase = np.exp(-1j * (positions @ phase_q))',
@@ -410,7 +415,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
     else {
     lines.push(
       '',integrated?'intensity = np.zeros(len(x))':'intensity = np.zeros((len(y), len(x)))',
-      'for index, requests in sorted(uses.items()):','    point = sw.point(index, frame="grid", approach='+(dip?'grid_direction':'(1, 0, 0)')+')',
+      'for index, requests in sorted(uses.items()):','    point = sw.point(index, frame="grid", approach='+(dip?.approach?'grid_direction':'(1, 0, 0)')+')',
       '    cut = calc.run(point, keep="sites"'+(plane||integrated?', energy_window=(lo, hi)':'')+')',
       '    response = cut.array("sites", row=0).sum(axis=0)',
       '    for pixel, q, phase_q, approach, weight in requests:',

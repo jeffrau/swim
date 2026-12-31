@@ -595,14 +595,20 @@ function draftPanel() {
   return free_exchange_form(body);
 }
 function auto_splitting(m) {
-  const [a,b,c]=m.cell.vectors;
-  return Math.sqrt(Math.PI/Math.abs(Model.dot(a,Model.cross(b,c))))/m.units;
+  const [a,b,c]=Model.periodic_axes(m.cell).map(i=>m.cell.vectors[i]);
+  if (!b) return Math.sqrt(Math.PI)/Model.norm(a)/m.units;
+  const measure=c?Math.abs(Model.dot(a,Model.cross(b,c))):Model.norm(Model.cross(a,b));
+  return Math.sqrt(Math.PI/measure)/m.units;
+}
+function dipole_geometry(m) {
+  return ['','Isolated chain','Isolated layer','Periodic bulk'][Model.periodic_axes(m.cell).length];
 }
 function dipole_panel() {
-  const d=model.dipolar,enabled=!!d?.enabled,available=!model.spiral&&Model.periodic_axes(model.cell).length===3;
+  const axes=Model.periodic_axes(model.cell);
+  const d=model.dipolar,enabled=!!d?.enabled,available=!model.spiral&&axes.length>0;
   const a=model.symmetry?.params?.a;
   const scale=a?'Conventional a = '+decimal(a*model.units*Units.l):
-    '|a₁| = '+decimal(Model.norm(model.cell.vectors[0])*model.units*Units.l);
+    axes.length?'|a'+'₁₂₃'[axes[0]]+'| = '+decimal(Model.norm(model.cell.vectors[axes[0]])*model.units*Units.l):'';
   const selector='<div class="switch" role="group" aria-label="Dipolar interactions">'+
     btn('dipoles:off','Off','','aria-pressed="'+!enabled+'"')+
     btn('dipoles:on','On','','aria-pressed="'+enabled+'" aria-controls="ewald-tools"'+(available?'':' disabled'))+'</div>';
@@ -611,10 +617,10 @@ function dipole_panel() {
     switches('ewald_split',[['auto','Auto'],['manual','Manual']],d.manual?'manual':'auto')+'</div>'+
     (d.manual?field('λ ('+Units.inverse+')',num('dipolar.lambda',d.lambda,'Ewald splitting in '+Units.inverse,false,x=>String(decimal(x)))):
       '<p class="hint">Auto λ = '+decimal(auto_splitting(model)*Units.q)+' '+Units.inverse+'</p>')+
-    '<p class="hint">Uses site '+tex('g')+' tensors and lattice distances. '+scale+' '+Units.length+'. Check the order after changes. Find minimum can select a different state.</p>':'';
+    '<p class="hint">'+(axes.length<3?dipole_geometry(model)+'. ':'')+'Uses site '+tex('g')+' tensors and lattice distances. '+scale+' '+Units.length+'. Check the order after changes. Find minimum can select a different state.</p>':'';
   return '<section class="block dipole-panel"><div class="row"><h2>Dipolar interactions</h2>'+selector+'</div>'+
     '<div id="ewald-tools"'+(enabled?'':' hidden')+'>'+settings+'</div>'+
-    (available?'':model.spiral?'<p class="hint">Remove the spiral to enable dipolar interactions.</p>':'<p class="hint">Requires a 3D cell with periodic boundaries.</p>')+'</section>';
+    (available?'':model.spiral?'<p class="hint">Remove the spiral to enable dipolar interactions.</p>':'<p class="hint">Requires at least one periodic direction.</p>')+'</section>';
 }
 function exchangesPanel() {
   if (adding_exchange()) return exchange_section();

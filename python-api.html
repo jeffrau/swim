@@ -1696,8 +1696,13 @@ and linewidths on the grid.</p>
 <span class="n">cell</span><span class="o">.</span><span class="nf">delta</span><span class="p">(</span><span class="n">bond</span><span class="p">)</span>
 </code></pre>
 <p>Supply one to three independent Cartesian translations, individually or as
-rows of <code>vectors</code>. Use the x axis for a chain and the xy plane for a layer.
-All positions and translations have three components.</p>
+rows of <code>vectors</code>. For explicit cells and spin models, a chain or layer
+can have any orientation in three-dimensional space. Give all positions
+and translations as Cartesian triples. The order of the translations
+sets the order of bond shifts, grid lengths and primitive coordinates.</p>
+<p>For example, <code>sw.unit_cell([0, 1, 0], [0, 0, 1])</code> is a layer in the yz
+plane. The shift <code>[1, 0, 0]</code> advances by one cell along laboratory y.
+The <a href="#api-models-from-glc">GLC import</a> has its own orientation convention.</p>
 <ul>
 <li><code>sites</code> has shape <code>(n, 3)</code> for <strong>n</strong> magnetic sites. Positions are Cartesian
 in the same units as the translations. <code>add_site</code> returns the new site index.</li>
@@ -1712,7 +1717,9 @@ radians per model length. See <a href="#api-momentum-coordinates">momentum coord
 <p>Read the geometry from <code>cell.dim</code>, <code>cell.a1</code>, <code>cell.a2</code>, <code>cell.a3</code>,
 <code>cell.vectors</code>, <code>cell.cartesian_positions</code>, <code>cell.frames</code>, <code>cell.reciprocal</code>,
 <code>cell.volume</code>, <code>cell.angstrom_per_unit</code> and <code>cell.hkl_basis</code>. Unused direct axes are
-<code>None</code>. The reciprocal basis has three rows even for a chain or layer.</p>
+<code>None</code>. The reciprocal basis has three rows even for a chain or layer.
+The number of translations determines which directions repeat in
+the <a href="#api-dipoles-in-chains-layers-and-bulk">dipole sum</a>.</p>
 <h3 id="api-neighbour-shells">Neighbour shells</h3>
 <p><code>cell.neighbours(shell=1)</code> and <code>sw.neighbours(cell, shell=1)</code> return one
 distance shell, with one bond per reverse pair. Both accept the spelling
@@ -2535,8 +2542,9 @@ physical tensor is the half-sum after transposing the reverse.
 A link from a site to its translated copy is valid.</li>
 <li><strong>Limits.</strong> Zero-shift self interactions, on-site terms, mixed spins,
 classical GLC spaces, blocks and general operator products are outside
-this conversion. Inputs convert to binary64. Swim requires chains along
-x and layers in xy. Sites keep their full Cartesian heights. Order,
+this conversion. Inputs convert to binary64. The <code>from_glc</code> importer
+requires chains along x and layers in xy. Sites keep their full
+Cartesian heights. Order,
 site labels, symmetry declarations, measurement settings, length scale
 and custom reciprocal basis do not travel through GLC. Restore the
 last two with <code>angstrom_per_unit</code> and <code>hkl_basis</code> where needed.</li>
@@ -2606,7 +2614,8 @@ at fixed order and does not impose this identity on general tensors.</p>
 cell. Pass an array to evaluate a different order. Both CPU and CUDA builds
 include <code>model.minimize</code>, also available as <code>sw.minimize(model, ...)</code>.
 Both energy and minimization include single-ion terms and, with
-<code>dipolar=True</code>, Ewald dipoles. The minimizer uses conjugate gradients
+<code>dipolar=True</code>, <a href="#api-dipoles-in-chains-layers-and-bulk">Ewald dipoles</a>.
+The minimizer uses conjugate gradients
 on unit spins and checks the constrained Hessian within the supplied cell.</p>
 <p>Try the <a href="#api-first-calculation">square ferromagnet</a> with its spin pointing
 against the field. The torque vanishes, but tilting the spin lowers the
@@ -2714,10 +2723,11 @@ coordinates, <code>"primitive"</code> uses primitive reciprocal coefficients
 and <code>"cartesian"</code> uses radians per model length. Short vectors use
 the first d basis rows. Use all three components for a tilted plane.</li>
 </ul>
-<p>With <code>dipolar=True</code>, any request containing a zone centre, including a
-reciprocal image of <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span>, needs a nonzero <strong>Cartesian</strong> <code>approach</code> even
-when <code>q</code> is in another frame. The default <code>ewald_lambda=None</code> selects
-the solver's volume-dependent splitting. All three methods run on the CPU.</p>
+<p>With <code>dipolar=True</code> in <strong>3D</strong>, any request containing a zone centre,
+including a reciprocal image of <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span>, needs a nonzero <strong>Cartesian</strong>
+<code>approach</code> even when <code>q</code> is in another frame. Chains and layers have
+a <a href="#api-dipoles-in-chains-layers-and-bulk">unique limit</a>. Omit <code>ewald_lambda</code>
+to use the automatic splitting for the cell. All three methods run on the CPU.</p>
 <h3 id="api-find-a-wavevector">Find a wavevector</h3>
 <p>Here is a square antiferromagnet with unit nearest-neighbour exchange.</p>
 <pre><code class="language-python"><span class="n">unit</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">unit_cell</span><span class="p">(</span><span class="na">a1</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">a2</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">sites</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]])</span>
@@ -2891,12 +2901,13 @@ See <a href="#solver-static-stiffness">the C++ API</a> for the single-point call
 <span class="nb">print</span><span class="p">(</span><span class="n">stiffness</span><span class="o">.</span><span class="n">distortions</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>           <span class="c1"># (1, 3), first point and mode</span>
 </code></pre>
 <p>Supply one momentum, an array of shape <code>(..., 3)</code> or a point, path,
-plane or volume. <strong>Every momentum must lie on the calculation grid</strong>,
-including for <code>level="harmonic"</code>. The minimum is over the requested
-momenta only. For arrays, <code>approach</code> uses the same <a href="#api-momentum-coordinates">frame</a>
+plane or volume. The <a href="#api-momentum-coordinates">periodic components</a> of
+every momentum must lie on the grid, including for <code>level="harmonic"</code>.
+The minimum is over the requested momenta only. For arrays, <code>approach</code> uses the same <a href="#api-momentum-coordinates">frame</a>
 as <code>q</code>. For geometries supply <code>frame</code> and <code>approach</code> on the geometry itself.
-Paths use the segment direction. Dipolar zone centres need a nonzero approach. Check Ewald
-cutoff convergence when comparing reciprocal images of q and −q.</p>
+Paths use the segment direction. Only 3D dipolar zone centres need
+a nonzero approach. Check Ewald cutoff convergence when comparing
+reciprocal images of q and −q.</p>
 <div class="table-scroll"><table>
 <thead>
 <tr>
@@ -3050,19 +3061,9 @@ with cubic interactions and coupled particle and hole blocks. Swim
 recomputes only sensitive frequencies on the CPU, including in CUDA
 builds. Harmonic preparation stays automatic. See the
 <a href="#guide-check-a-soft-mode">triangular example</a>.</li>
-<li><strong>Solver.</strong> <code>dipolar=True</code> enables <a href="#api-match-a-dipolar-website-result">Ewald sums</a>
-for a fully periodic 3D cell. The <code>solver</code> dictionary
-accepts <code>ewald_cutoff</code> (8), <code>ewald_lambda</code> (<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msqrt><mrow><mi>π</mi><mi mathvariant="normal">/</mi><mo stretchy="false">∣</mo><msub><mi>V</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">l</mi></mrow></msub><mo stretchy="false">∣</mo></mrow></msqrt></mrow><annotation encoding="application/x-tex">\sqrt{\pi/\lvert V_\mathrm{cell}\rvert}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.24em;vertical-align:-0.305em;"></span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.935em;"><span class="svg-align" style="top:-3.2em;"><span class="pstrut" style="height:3.2em;"></span><span class="mord" style="padding-left:1em;"><span class="mord mathnormal" style="margin-right:0.0359em;">π</span><span class="mord">/</span><span class="mopen">∣</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.2222em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathrm mtight">cell</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">∣</span></span></span><span style="top:-2.895em;"><span class="pstrut" style="height:3.2em;"></span><span class="hide-tail" style="min-width:1.02em;height:1.28em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.28em" viewBox="0 0 400000 1296" preserveAspectRatio="xMinYMin slice"><path d="M263,681c0.7,0,18,39.7,52,119
-c34,79.3,68.167,158.7,102.5,238c34.3,79.3,51.8,119.3,52.5,120
-c340,-704.7,510.7,-1060.3,512,-1067
-l0 -0
-c4.7,-7.3,11,-11,19,-11
-H40000v40H1012.3
-s-271.3,567,-271.3,567c-38.7,80.7,-84,175,-136,283c-52,108,-89.167,185.3,-111.5,232
-c-22.3,46.7,-33.8,70.3,-34.5,71c-4.7,4.7,-12.3,7,-23,7s-12,-1,-12,-1
-s-109,-253,-109,-253c-72.7,-168,-109.3,-252,-110,-252c-10.7,8,-22,16.7,-34,26
-c-22,17.3,-33.3,26,-34,26s-26,-26,-26,-26s76,-59,76,-59s76,-60,76,-60z
-M1001 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.305em;"><span></span></span></span></span></span></span></span></span>),
+<li><strong>Solver.</strong> <code>dipolar=True</code> enables <a href="#api-dipoles-in-chains-layers-and-bulk">Ewald sums</a>
+for a chain, layer or bulk cell. The <code>solver</code> dictionary
+accepts <code>ewald_cutoff</code> (8), <code>ewald_lambda</code> (automatic when omitted),
 <code>order_max_iter</code> (1,000,000) and <code>order_tol</code> (<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>10</mn><mrow><mo>−</mo><mn>14</mn></mrow></msup></mrow><annotation encoding="application/x-tex">10^{-14}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">14</span></span></span></span></span></span></span></span></span></span></span></span>). The last two apply
 to <code>order="minimize"</code>. Quartic calculations also accept the iteration
 settings below.</li>
@@ -3088,6 +3089,80 @@ scans the bare grid at construction. <code>calc.prepare()</code> prepares the fu
 calculation early and returns <code>calc</code>. Reuse it for successive calls, one at a time.
 <code>calc.close()</code> releases native tables. A later call prepares them again.
 Existing results remain usable.</p>
+<h3 id="api-dipoles-in-chains-layers-and-bulk">Dipoles in chains, layers and bulk</h3>
+<p>Set <code>dipolar=True</code> to add the dipole interaction between magnetic
+moments. Swim takes the periodic directions from the cell. There is
+no separate boundary switch. Use <code>angstrom_per_unit</code> to set the
+physical scale. The moment at site <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi></mrow><annotation encoding="application/x-tex">i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6595em;"></span><span class="mord mathnormal">i</span></span></span></span> is its frame times its spin.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Translations in the cell</th>
+<th>Dipolar system</th>
+<th>Limit at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One</td>
+<td>Isolated chain, open in both transverse directions</td>
+<td>Unique</td>
+</tr>
+<tr>
+<td>Two</td>
+<td>Isolated layer, open along the normal</td>
+<td>Unique</td>
+</tr>
+<tr>
+<td>Three</td>
+<td>Periodic bulk</td>
+<td>Directional for fluctuations</td>
+</tr>
+</tbody>
+</table></div>
+<p>For a finite stack, give two translations and put <strong>all</strong> sites of the
+stack in the basis at their actual heights. A third translation makes
+the stack repeat, even with <code>grid=(16, 16, 1)</code>. The number of momentum
+points does not change the boundary conditions. All three components
+of the separation enter the interaction.</p>
+<p><strong>Check the energy.</strong> These examples have unit spacing in Å, one
+spin of length 1, identity moment frames, no field and no exchange.
+Compare the energy of the axial chain and the perpendicular square
+layer for the specified directions.</p>
+<pre><code class="language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">swim</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sw</span>
+
+<span class="n">wire</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">unit_cell</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">sites</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]],</span> <span class="na">angstrom_per_unit</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">sheet</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">unit_cell</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">sites</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]],</span> <span class="na">angstrom_per_unit</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">axial</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">spin_model</span><span class="p">(</span><span class="n">wire</span><span class="p">,</span> <span class="na">order</span><span class="o">=</span><span class="p">[[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]])</span>
+<span class="n">normal</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">spin_model</span><span class="p">(</span><span class="n">sheet</span><span class="p">,</span> <span class="na">order</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]])</span>
+
+<span class="n">D0</span> <span class="o">=</span> <span class="mf">0.05368151</span>  <span class="c1"># meV Å³</span>
+<span class="k">for</span> <span class="n">magnet</span> <span class="ow">in</span> <span class="p">(</span><span class="n">axial</span><span class="p">,</span> <span class="n">normal</span><span class="p">):</span>
+    <span class="n">e</span> <span class="o">=</span> <span class="n">magnet</span><span class="o">.</span><span class="nf">energy</span><span class="p">(</span><span class="na">spin</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="na">dipolar</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="mi">2</span><span class="o">*</span><span class="n">e</span><span class="o">/</span><span class="n">D0</span><span class="si">:</span><span class="s2">.9f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>  <span class="c1"># -4.808227613, 9.033621683</span>
+</code></pre>
+<p>The factor of two removes the pair-counting factor in the energy.
+These are trial energies. The layer needs a field or anisotropy to
+stabilize the perpendicular order. See the <a href="#guide-dipoles-in-an-isolated-layer">gapped layer example</a>.</p>
+<p><strong>Which direction is needed?</strong> In a chain or layer the uniform dipole
+tensor equals the limit at the zone centre. You can evaluate the raw
+modes there without <code>approach</code>. For a 3D cell supply a nonzero direction
+for the fluctuation limit. In <strong>every</strong> dimension the neutron projector
+at physical <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> still needs a direction. For example, use
+<code>sw.point([0, 0, 0], approach=[1, 0, 0])</code> to measure the components
+perpendicular to the first reciprocal axis.</p>
+<p><strong>Convergence.</strong> Pass <code>ewald_cutoff</code> and <code>ewald_lambda</code> directly to
+<code>energy</code>, <code>minimize</code>, <code>luttinger_tisza</code> or <code>stability</code>. For
+<code>sw.calculation</code> put them in <code>solver</code>, for example
+<code>solver=dict(ewald_cutoff=10)</code>. Increase the cutoff and vary the
+splitting at fixed geometry to check convergence. See the
+<a href="#solver-preparing-the-ewald-grid">automatic splitting rules</a>
+and the <a href="https://github.com/jeffrau/swim/blob/main/docs/ewald.md">Ewald derivation</a>. The <a href="#api-conditions-and-limits">rotating-frame solver</a>
+does not support dipoles. On the website, the <a href="#solver-dipolar-interactions-on-the-website">open edges</a>
+determine which translations remain periodic.</p>
+<p><strong>Earlier calculations.</strong> Older builds used a padded 3D sum for
+chains and layers. Recompute those dipolar results to use isolated
+boundaries. The 3D convention is unchanged.</p>
 <h2 id="api-zero-modes-and-pinning">Zero modes and pinning</h2>
 <pre><code class="language-text"><span class="n">calc</span><span class="o">.</span><span class="nf">zero_modes</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="na">approach</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">require_gap</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">calc</span><span class="o">.</span><span class="nf">pinning_scale</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="na">approach</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">require_gap</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
@@ -3213,10 +3288,12 @@ calculation. For example, take a ferromagnetic chain at zero temperature.</p>
 <span class="n">chi_gamma</span> <span class="o">=</span> <span class="n">gapped</span><span class="o">.</span><span class="nf">static_susceptibility</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
 </code></pre>
 <p>This susceptibility is for the pinned chain. Automatic pinning uses
-<code>require_gap=False</code>. For dipoles the zone-centre limit depends on
-direction. Supply a nonzero Cartesian <code>approach</code> to the scan or
-estimate, then use the numerical field and the same direction for the
-measurement. <code>pinning="auto"</code> cannot choose a dipolar direction.</p>
+<code>require_gap=False</code>. The option <code>pinning="auto"</code> also works for
+dipolar chains and layers.</p>
+<p>For 3D dipoles the zone-centre limit depends on direction. Supply
+a nonzero Cartesian <code>approach</code> to the scan or estimate, then use the
+numerical field and the same direction for the measurement.
+<code>pinning="auto"</code> cannot choose a dipolar direction.</p>
 <p>The estimate always uses the bare problem. With
 <a href="#api-quartic-self-consistency">quartic self-consistency</a>, the solver checks
 the dressed Hamiltonian at each iteration. A bare zero can acquire a
@@ -3385,7 +3462,7 @@ the <a href="#symmetry-type-iii-order-on-the-fcc-lattice">12³ calculation in th
 <p><code>run</code>, <code>site_averages</code>, <code>quasiparticles</code>, <code>self_energy</code> and the
 <a href="#api-self-consistent-quartic-free-energy">quartic free-energy calls</a>
 solve automatically. Use <code>convergence()</code> to inspect the iteration.
-For dipoles pass a nonzero Cartesian <code>approach</code>.</p>
+For 3D dipoles pass a nonzero Cartesian <code>approach</code>.</p>
 <div class="table-scroll"><table>
 <thead>
 <tr>
@@ -3491,7 +3568,7 @@ accept this key. See the <a href="#guide-checking-a-dipolar-calculation">dipolar
 <p>Each iteration diagonalizes the Hamiltonian at every grid point, even
 for one requested Q. With N grid points and n sites per cell the FFT
 <a href="#solver-quartic-contraction">contraction costs <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msup><mi>n</mi><mn>2</mn></msup><mi>N</mi><mi>log</mi><mo>⁡</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n^2 N\log N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mclose">)</span></span></span></span></a>.
-The choice of sum leaves <code>ewald_cutoff</code>, <code>ewald_lambda</code> and the directional
+The choice of sum leaves <code>ewald_cutoff</code>, <code>ewald_lambda</code> and the 3D directional
 limit at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span> unchanged.</p>
 <p>The same calculation gives access to two dispersions.</p>
 <ul>
@@ -3552,7 +3629,7 @@ site averages use the converged modes and <code>boson_mean</code> is zero.
 </tbody>
 </table></div>
 <p><code>calc.length()</code> returns the number of Å per model unit and raises
-<code>ValueError</code> if the scale is missing. For the example above, X is
+<code>ValueError</code> if the scale is missing. For the <a href="#api-first-calculation">square model</a>, X is
 <code>(0.5, 0, 0)</code> in <code>"hkl"</code>, <code>(4, 0, 0)</code> in <code>"grid"</code> and <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>π</mi><mo separator="true">,</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(\pi,0,0)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">π</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mclose">)</span></span></span></span> in
 <code>"cartesian"</code>.</p>
 <p>The website's <strong>Cartesian</strong> coordinates give laboratory Q in <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mover accent="true"><mtext>A</mtext><mo>˚</mo></mover><mrow><mo>−</mo><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">\text{Å}^{-1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.1508em;"></span><span class="mord"><span class="mord text"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord">A</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.375em;"><span class="mord">˚</span></span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:1.1508em;"><span style="top:-3.3997em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span></span></span></span> or
@@ -3562,9 +3639,25 @@ Divide values in <span class="katex"><span class="katex-mathml"><math xmlns="htt
 radians per model length unit.</p>
 <p>Individual spectra, <code>calc.susceptibility</code>, <code>calc.static_structure_factor</code>,
 <code>calc.static_susceptibility</code>, <code>calc.first_moment</code>, <code>calc.stability</code>,
-quasiparticles and self-energies require grid points.
-An off-grid request reports the nearest index and Cartesian offset.
-<a href="#api-harmonic-modes-and-equal-time-correlations">Bare harmonic modes and one-magnon tensors</a>
+quasiparticles and self-energies require grid points along the
+<strong>periodic directions only</strong>. An off-grid request reports the nearest
+index and Cartesian offset in the periodic directions.</p>
+<p>For each translation <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="bold">a</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">\mathbf a_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5944em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathbf">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> with grid length <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>L</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">L_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>, the number
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>L</mi><mi>i</mi></msub><mtext> </mtext><mi mathvariant="bold">Q</mi><mo>⋅</mo><msub><mi mathvariant="bold">a</mi><mi>i</mi></msub><mi mathvariant="normal">/</mi><mo stretchy="false">(</mo><mn>2</mn><mi>π</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">L_i\,\mathbf Q\cdot\mathbf a_i/(2\pi)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathbf">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">/</span><span class="mopen">(</span><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.0359em;">π</span><span class="mclose">)</span></span></span></span> must be an integer.
+Components perpendicular to the periodic directions are continuous.
+For a chain along x these are <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Q</mi><mi>y</mi></msub></mrow><annotation encoding="application/x-tex">Q_y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">y</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span> and <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Q</mi><mi>z</mi></msub></mrow><annotation encoding="application/x-tex">Q_z</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.044em;">z</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>. For a layer in the yz
+plane, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Q</mi><mi>x</mi></msub></mrow><annotation encoding="application/x-tex">Q_x</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">x</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> is continuous. The open components enter the basis phases
+and neutron projection while the periodic Hamiltonian momentum stays
+fixed. Use <code>frame="cartesian"</code> or
+<code>frame="inverse_angstrom"</code> to give them in physical units.</p>
+<p>For example, the <a href="#api-first-calculation">square model</a> has grid length
+8 in x and y. In the default frame <code>[.25, 0, .137]</code> is allowed.
+Moving .137 to the first coordinate would put the point off the grid.</p>
+<pre><code class="language-python"><span class="n">lifted</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">point</span><span class="p">([</span><span class="mf">.25</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mf">.137</span><span class="p">])</span>
+<span class="n">observed</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">lifted</span><span class="p">)</span><span class="o">.</span><span class="n">q</span><span class="o">.</span><span class="nf">reshape</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">observed</span><span class="p">,</span> <span class="mi">2</span><span class="o">*</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span><span class="o">*</span><span class="n">np</span><span class="o">.</span><span class="nf">array</span><span class="p">([</span><span class="mf">.25</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mf">.137</span><span class="p">]))</span>
+</code></pre>
+<p><a href="#api-harmonic-modes-and-equal-time-correlations">Bare harmonic modes and one-magnon tensors</a>
 and the <a href="#api-evaluate-between-grid-points">model-level ordering methods</a>
 accept continuous momenta. Swim uses the physical Q for basis phases
 and neutron projection and treats Q and −Q separately.</p>
@@ -3579,7 +3672,7 @@ and neutron projection and treats Q and −Q separately.</p>
 <code>calc.susceptibility</code>, <code>calc.static_structure_factor</code>, <code>calc.static_susceptibility</code>,
 <code>calc.first_moment</code>, <code>calc.harmonic_modes</code> and <code>calc.harmonic_structure_factor</code>.
 Supply a nonzero <code>approach</code> in the
-geometry's frame for neutron projection at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> and for dipolar limits
+geometry's frame for neutron projection at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> and for 3D dipolar limits
 at any zone centre.
 Paths take the direction from each segment.</p>
 <ul>
@@ -3587,7 +3680,9 @@ Paths take the direction from each segment.</p>
 <li><strong>Path.</strong> Supply two or more waypoints and optionally one label per
 waypoint. The default visits every common grid point on each segment,
 including both ends. <code>count</code> sets the number of equally spaced centres on a
-two-point path. The path coordinate is cumulative Cartesian distance.</li>
+two-point path. A path purely along an open direction visits its
+two endpoints by default. Set <code>count</code> to sample the interior.
+The path coordinate is cumulative Cartesian distance.</li>
 <li><strong>Plane.</strong> Each centre is <code>origin + x*u + y*v</code>. Give <code>u</code> and <code>v</code>
 explicitly, or use a pattern such as <code>"hk0"</code> or <code>"hhk"</code>. For <code>"hhk"</code>,
 the directions are (1, 1, 0) and (0, 0, 1). The two letters in
@@ -3720,7 +3815,7 @@ keep their usual evaluation.</p>
 64 distinct solver points on the 8 × 8 grid. With native symmetry this
 example needs 18 direct solves. The output still contains all 81 points.</p>
 <p><code>job.summary()["symmetry_reuse"]</code> reports the request. The plan counts
-distinct keys before symmetry, including any separate dipolar approach
+distinct keys before symmetry, including any separate 3D dipolar approach
 directions. After a run with reuse requested, <code>shared.reuse</code> and
 <code>shared.summary()</code> report three fields.</p>
 <div class="table-scroll"><table>
@@ -3820,8 +3915,10 @@ zero thickness. You can also give <code>axes</code> and a scalar or list of half
 <p>Here each <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi></mrow><annotation encoding="application/x-tex">h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span> averages five <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span> values from <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mn>0.25</mn></mrow><annotation encoding="application/x-tex">-0.25</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">0.25</span></span></span></span> to <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.25</mn></mrow><annotation encoding="application/x-tex">0.25</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.25</span></span></span></span> inclusive at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>l</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">l=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0197em;">l</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>.
 Widths measure distance along the normalized direction in the chosen
 coordinates. Multiplying a direction by two leaves the box unchanged.
-Window centres can fall between nodes. For a path with off-grid endpoints,
-give an explicit <code>count</code>.</p>
+Window centres can fall between nodes. A grid window varies only
+periodic components and holds open components at the centre.
+To scan an open direction, vary the centres themselves. For a path
+with off-grid endpoints, give an explicit <code>count</code>.</p>
 <p><code>momentum_sampling="exact"</code> averages every eligible grid point. <code>sw.sample(n, seed)</code>
 draws up to n points uniformly without replacement per centre or shell.
 All energy bins use the same draws. Phases, neutron projection, form
@@ -3974,8 +4071,8 @@ momenta in the reference state and rotates each response back. See the
 <p>Existing scripts can still pass <code>rotations</code> and <code>weights</code> together. These
 names also remain in saved recipes. In that older interface every supplied
 rotation constrains the grid, even at zero weight.</p>
-<p><strong>Exact momenta.</strong> Each requested point must lie on every selected
-grid. A path with no <code>count</code> takes the common grid points along each
+<p><strong>Exact momenta.</strong> Each point must match the periodic components
+of every selected grid in that domain's coordinates. A path with no <code>count</code> takes the common grid points along each
 segment, keeping both visits to an interior waypoint. With an explicit
 <code>count</code>, all requested momenta must be available.</p>
 <p><strong>Momentum windows.</strong> The box stays fixed in the laboratory. Swim
@@ -4465,9 +4562,9 @@ with the bin widths included. The script sets <code>lo</code> and <code>hi</code
 continuous segment. Waypoints use the parent's conventional <code>hkl</code>
 coordinates for periodic symmetry supercells and <code>primitive</code>
 coordinates otherwise. <a href="#api-match-a-dipolar-website-result">Dipolar paths</a>
-use <code>sw.point</code> to keep a fixed limit. Both exports keep one copy of
-each junction within a segment and use laboratory x for neutron
-projection at zero momentum.</li>
+use <code>sw.point</code> at each sampled momentum, with a fixed dipolar limit
+in bulk. Both exports keep one copy of each junction within a segment
+and use laboratory x for neutron projection at zero momentum.</li>
 <li><strong>Planes and powder.</strong> The script calls <code>calc.run</code> with <code>sw.point</code> and
 <code>keep="sites"</code> at each distinct grid node. It applies the browser's
 momentum sampling, phases and projection to the site tensors.
@@ -4485,13 +4582,39 @@ point consistently for all three, choose <strong>Load inputs</strong> and run th
 plane again.</p>
 <h3 id="api-match-a-dipolar-website-result">Match a dipolar website result</h3>
 <p>With <a href="#solver-dipolar-interactions-on-the-website"><strong>Dipolar interactions</strong></a>
-on, the script passes <code>dipolar=True</code> and sets <code>ewald_cutoff</code> in <code>solver</code>.
+enabled, the exported script passes <code>dipolar=True</code> and sets
+<code>ewald_cutoff</code> in <code>solver</code>. The periodic translations determine whether
+Swim sums over a chain, a layer or a bulk crystal.
 <strong>Auto</strong> uses the default splitting. For <strong>Manual</strong>, the exporter converts
 the splitting to inverse model length units for <code>ewald_lambda</code>. For
 example, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.46</mn><mtext> </mtext><msup><mover accent="true"><mtext>A</mtext><mo>˚</mo></mover><mrow><mo>−</mo><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">0.46\,\text{Å}^{-1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.1508em;"></span><span class="mord">0.46</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord text"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord">A</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.375em;"><span class="mord">˚</span></span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:1.1508em;"><span style="top:-3.3997em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span></span></span></span> with <code>angstrom_per_unit=3.5</code> gives
 <code>ewald_lambda=1.61</code>.</p>
-<p>Studio uses one Cartesian <code>gamma_direction</code> in the reference domain.
-A Python <code>sw.path</code> takes its limit from each segment's tangent. To
+<p><strong>Chain or layer.</strong> The raw modes have a unique limit at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span>.
+With open edges, the script keeps the surviving translations in their
+original order. For example, open <strong>a</strong> in a crystal. The resulting
+slab has <code>model.cell.dim == 2</code>. Its first two translations are <strong>b</strong>
+and <strong>c</strong>, so a retained shift <code>[0, 1, -1]</code> becomes <code>[1, -1, 0]</code>.
+All sites keep their Cartesian positions, moment frames and fields.
+A third translation with a single grid point would still repeat the
+slab. Use Swim 0.8.0 or later for <a href="https://github.com/jeffrau/swim/blob/main/docs/ewald.md">isolated dipoles</a>.</p>
+<p>Here is the <a href="#solver-dipolar-interactions-on-the-website">chain check</a>
+with isotropic ferromagnetic exchange and the spin along the chain.</p>
+<pre><code class="language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">swim</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sw</span>
+
+<span class="n">chain</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">unit_cell</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">sites</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]],</span> <span class="na">frames</span><span class="o">=</span><span class="p">[</span><span class="mi">2</span><span class="o">*</span><span class="n">np</span><span class="o">.</span><span class="nf">eye</span><span class="p">(</span><span class="mi">3</span><span class="p">)],</span>
+                     <span class="na">angstrom_per_unit</span><span class="o">=</span><span class="mf">1.</span><span class="p">)</span>
+<span class="n">axial</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">spin_model</span><span class="p">(</span><span class="n">chain</span><span class="p">,</span> <span class="na">order</span><span class="o">=</span><span class="p">[[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]])</span>
+<span class="n">axial</span><span class="o">.</span><span class="nf">add_exchange</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="o">-</span><span class="mf">1.</span><span class="p">)</span>
+<span class="n">wire</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">calculation</span><span class="p">(</span><span class="n">axial</span><span class="p">,</span> <span class="na">spin</span><span class="o">=</span><span class="mf">.5</span><span class="p">,</span> <span class="na">grid</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="na">linear</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="na">dipolar</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">gap</span> <span class="o">=</span> <span class="n">wire</span><span class="o">.</span><span class="nf">harmonic_modes</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span><span class="o">.</span><span class="n">energies</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">gap</span><span class="si">:</span><span class="s2">.6f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>  <span class="c1"># 0.774339 meV</span>
+</code></pre>
+<p>For neutron intensity at physical <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> use
+<code>wire.run(sw.point([0, 0, 0], approach=[1, 0, 0]))</code> to match Studio's
+laboratory x projector. This direction has no effect on the chain gap.</p>
+<p><strong>Bulk.</strong> Studio uses one Cartesian <code>gamma_direction</code> in the reference
+domain. A Python <code>sw.path</code> takes its limit from each segment's tangent. To
 reproduce Studio even at corners, the inelastic script evaluates
 <code>sw.point</code> at each exact momentum with <code>frame="cartesian"</code> and
 <code>approach=gamma_direction</code>. The static script passes this direction to
@@ -4782,7 +4905,7 @@ equal-time one-magnon tensor. If you already have the modes, read
 peaks, the longitudinal continuum, form factors and neutron projection.
 For the interacting tensor or Bragg scattering, use
 <a href="#api-static-structure-factor"><code>calc.static_structure_factor</code></a>.</p>
-<p>At <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>, <code>intensity()</code> needs an approach direction. For dipoles, supply
+<p>At <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>, <code>intensity()</code> needs an approach direction. For 3D dipoles, supply
 one at every zone centre, even for the raw modes. At a degeneracy only
 the sum of the weights over the degenerate bands is unique. If a zero
 mode prevents normalization, check the order and
@@ -4811,7 +4934,7 @@ and M have energies 0.5, 2.5 and 4.5 meV. They occur at path indices
 an array of shape <code>(..., 3)</code> or a <a href="#api-points-paths-planes-and-volumes">point, path, plane or volume</a>
 on the exact grid. For arrays, <code>approach</code> uses the frame of <code>q</code>.
 For a geometry, set the frame and direction on the geometry.
-A dipolar zone centre requires a nonzero approach.</li>
+A 3D dipolar zone centre requires a nonzero approach.</li>
 <li><strong>Frequency.</strong> Pass a nonempty vector of finite real energies <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi><mo>=</mo><mi mathvariant="normal">ℏ</mi><mi>ω</mi></mrow><annotation encoding="application/x-tex">E=\hbar\omega</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6889em;"></span><span class="mord">ℏ</span><span class="mord mathnormal" style="margin-right:0.0359em;">ω</span></span></span></span>
 in exchange units. Negative values, repeats and the input order are
 preserved. A single sample takes a list such as <code>frequencies=[0.]</code>.
@@ -4857,7 +4980,7 @@ For the <a href="#api-first-calculation">square ferromagnet</a> this selects the
 <span class="nb">print</span><span class="p">(</span><span class="n">esr</span><span class="o">.</span><span class="n">absorption</span><span class="p">)</span>  <span class="c1"># [10.]</span>
 </code></pre>
 <p>Use a finite nonzero laboratory three-vector for a drive
-<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">R</mi><mi mathvariant="normal">e</mi></mrow><mo stretchy="false">[</mo><mi mathvariant="bold">b</mi><mtext> </mtext><msup><mi>e</mi><mrow><mo>−</mo><mi>i</mi><mi>ω</mi><mi>t</mi></mrow></msup><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">\mathrm{Re}[\mathbf b\,e^{-i\omega t}]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0747em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">Re</span></span><span class="mopen">[</span><span class="mord mathbf">b</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">e</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8247em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mathnormal mtight" style="margin-right:0.0359em;">iω</span><span class="mord mathnormal mtight">t</span></span></span></span></span></span></span></span></span><span class="mclose">]</span></span></span></span>. A dipolar calculation requires
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">R</mi><mi mathvariant="normal">e</mi></mrow><mo stretchy="false">[</mo><mi mathvariant="bold">b</mi><mtext> </mtext><msup><mi>e</mi><mrow><mo>−</mo><mi>i</mi><mi>ω</mi><mi>t</mi></mrow></msup><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">\mathrm{Re}[\mathbf b\,e^{-i\omega t}]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0747em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">Re</span></span><span class="mopen">[</span><span class="mord mathbf">b</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">e</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8247em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mathnormal mtight" style="margin-right:0.0359em;">iω</span><span class="mord mathnormal mtight">t</span></span></span></span></span></span></span></span></span><span class="mclose">]</span></span></span></span>. A 3D dipolar calculation requires
 a Cartesian <code>approach</code>. To compare several drives, compute
 <code>calc.susceptibility(frequencies=energies)</code> once and call <code>project</code> on the result.
 For a <a href="#api-laboratory-measurements">spiral</a> on an incompatible grid, call
@@ -4984,7 +5107,7 @@ including bonds to a periodic image of the same site. It uses unit
 bond directions and the full exchange matrix, including Dzyaloshinskii–Moriya
 couplings. Fields, single-ion terms, pinning and dipoles affect the modes
 only. There is no neutron projection, moment tensor or magnetic form factor.</p>
-<p>Use a stable bare harmonic grid with <code>self_consistent=None</code>. For dipoles
+<p>Use a stable bare harmonic grid with <code>self_consistent=None</code>. For 3D dipoles
 supply a nonzero Cartesian <code>approach</code> to the zone centre. Both settings
 of <code>linear</code> give the same Raman response, including the quadratic terms
 of the optical operator. Quantum and <a href="https://github.com/jeffrau/swim/blob/main/docs/classical.md#harmonic-raman-scattering">classical</a>
@@ -5053,7 +5176,7 @@ displacement of the spins through order <span class="katex"><span class="katex-m
 magnetic cell.</p>
 <p>Use <code>linear=False</code> and <code>self_consistent=None</code> with a stationary order
 and positive bare modes. Quantum and classical statistics both work.
-For dipoles pass a nonzero Cartesian <code>approach</code>. See the
+For 3D dipoles pass a nonzero Cartesian <code>approach</code>. See the
 <a href="https://github.com/jeffrau/swim/blob/main/docs/raman.md#strict-expansion-through-order-s-squared">expansion and checks</a>
 and <a href="#solver-perturbative-raman-scattering">C++ interface</a>.</p>
 <h2 id="api-elastic-scattering-and-static-observables">Elastic scattering and static observables</h2>
@@ -5139,10 +5262,11 @@ transverse fluctuations survive even away from <span class="katex"><span class="
 <span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">diffuse</span><span class="p">,</span> <span class="mf">0.25</span><span class="p">)</span>
 </code></pre>
 <p>Supply a single vector, an array of shape <code>(..., 3)</code>, or a point, path,
-plane or volume. Every Q must lie on the <a href="#api-momentum-coordinates">finite grid</a>.
+plane or volume. The periodic components of Q must lie on the
+<a href="#api-momentum-coordinates">finite grid</a>.
 For arrays, <code>approach</code> uses the same frame as <code>q</code>. For a geometry, set both
-on the geometry. Projection at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> needs a direction. Dipolar calculations
-also need one at every zone centre, even for the raw tensor.</p>
+on the geometry. Projection at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> needs a direction. With 3D dipoles,
+supply one at every zone centre, even for the raw tensor.</p>
 <p>Momentum axes precede each tensor's last two axes.</p>
 <div class="table-scroll"><table>
 <thead>
@@ -5166,7 +5290,7 @@ also need one at every zone centre, even for the raw tensor.</p>
 </tr>
 <tr>
 <td><code>bragg</code></td>
-<td>Disconnected product of the means, zero away from reciprocal vectors of the magnetic cell. Its weight scales with the number of grid points.</td>
+<td>Disconnected product of the means. Its weight scales with the number of grid points.</td>
 </tr>
 <tr>
 <td><code>total</code></td>
@@ -5174,6 +5298,10 @@ also need one at every zone centre, even for the raw tensor.</p>
 </tr>
 </tbody>
 </table></div>
+<p>Bragg weight requires reciprocal coordinates of the magnetic cell
+that are integers along every periodic direction. In a layer,
+this allows a <a href="https://github.com/jeffrau/swim/blob/main/docs/normalization.md#fourier-convention">Bragg rod</a> along
+the normal. The basis phases can modulate its intensity.</p>
 <p>The equal-time tensor, static and dynamic susceptibilities and first
 moment use the same two switches for <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span> sites.</p>
 <div class="table-scroll"><table>
@@ -5267,7 +5395,7 @@ without this factor. See the <a href="#guide-check-the-field-derivative">field d
 <p>Pass a single vector, an array of shape <code>(..., 3)</code>, or a point, path,
 plane or volume on the <a href="#api-momentum-coordinates">exact grid</a>. For arrays,
 <code>approach</code> uses the same frame as <code>q</code>. For geometries set both on the
-geometry. A dipolar zone centre needs a nonzero approach direction.</p>
+geometry. A 3D dipolar zone centre needs a nonzero approach direction.</p>
 <ul>
 <li><code>chi.q</code> gives Cartesian momenta in radians per model length.
 <code>chi.approach</code> holds unit directions of approach, or zeros where
@@ -5330,7 +5458,7 @@ can still be complex at nonzero Q. See the
 <p>Pass a vector, an array of shape <code>(..., 3)</code>, or a point, path, plane
 or volume on the <a href="#api-momentum-coordinates">exact grid</a>. For arrays,
 <code>approach</code> uses the same frame as <code>q</code>. For geometries set both on the
-geometry. Dipolar zone centres require a nonzero approach.</p>
+geometry. 3D dipolar zone centres require a nonzero approach.</p>
 <ul>
 <li><code>first.q</code> and <code>first.approach</code> hold Cartesian momenta in radians per
 model length and unit directions (zero when omitted). <code>first.sites</code>,
@@ -5359,7 +5487,7 @@ moment can still have an imaginary antisymmetric part. See the
 <pre><code class="language-text"><span class="n">calc</span><span class="o">.</span><span class="nf">site_averages</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="na">approach</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">cell</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre>
 <p>Swim averages over the full internal grid to calculate the ordered spin
-and magnetic moment at each site. For dipoles, supply a nonzero <strong>Cartesian</strong>
+and magnetic moment at each site. For 3D dipoles, supply a nonzero <strong>Cartesian</strong>
 <code>approach</code>.
 With a <a href="#api-rotating-frames">rotating frame</a>, <code>cell</code> selects an integer
 translation from the origin (the default). The spin rotates before
@@ -5389,7 +5517,7 @@ separate results.</p>
 <p>Compute the ordered spin magnitude, boson density and local pair average
 through absolute order <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mi>S</mi></mrow><annotation encoding="application/x-tex">1/S</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span></span></span></span>. The calculation uses no energy bins or
 spectral broadening. Use a stable nonlinear calculation with
-<code>linear=False</code> and <code>self_consistent=None</code>. For dipoles, pass a nonzero
+<code>linear=False</code> and <code>self_consistent=None</code>. For 3D dipoles, pass a nonzero
 Cartesian <code>approach</code>. If the model has a cubic interaction, start with
 a small grid. The double momentum sum uses CPU threads on both backends.
 With <code>diagrams="auto"</code>, Swim skips that sum when exact bond symmetries
@@ -5518,7 +5646,7 @@ harmonic value or <code>calc.free_energy(interacting=True)</code> to include the
 interaction correction. For a converged quartic state, use
 <a href="#api-self-consistent-quartic-free-energy"><code>calc.quartic_free_energy()</code></a>.
 To inspect the bare or perturbative contributions, call
-<code>thermodynamics</code> once and read <code>total</code> from the result. For dipoles,
+<code>thermodynamics</code> once and read <code>total</code> from the result. For 3D dipoles,
 pass a nonzero Cartesian <code>approach</code> to specify the limit at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span>.</p>
 <p>For the <a href="#api-first-calculation">square ferromagnet</a> the cubic interaction
 vanishes. The entire correction comes from the quartic term.</p>
@@ -5637,7 +5765,7 @@ same breakdown from <code>fq.energy</code>.</p>
 </tr>
 </tbody>
 </table></div>
-<p>Both calls solve on demand and reuse the converged state. For dipoles,
+<p>Both calls solve on demand and reuse the converged state. For 3D dipoles,
 pass the same nonzero Cartesian <code>approach</code> as for <code>convergence()</code>.
 Swim keeps the spin directions fixed and omits cubic interactions.
 At an exact fixed point the counterterm subtracts the expectation of
@@ -5718,7 +5846,7 @@ to the entropy. Inactive terms are zero. With
 <a href="#api-free-energy"><code>derivatives=False</code></a> the contributions are scalar energies.</p>
 <p>Quantum and <a href="https://github.com/jeffrau/swim/blob/main/docs/classical.md#entropy-and-heat-capacity">classical</a>
 calculations on CPU and CUDA require positive bare modes across the
-grid. For dipoles pass a nonzero Cartesian <code>approach</code>. At zero temperature
+grid. For 3D dipoles pass a nonzero Cartesian <code>approach</code>. At zero temperature
 the quantum entropy and heat capacity vanish. Classical calculations
 require positive <code>kbt</code>.</p>
 <p>The strict perturbative option <code>interacting=True</code>
@@ -5777,7 +5905,7 @@ directly. Thus <code>quartic_entropy()</code> and <code>quartic_internal_energy(
 skip the linear response solve. The heat capacity measures how that
 entropy changes with temperature. <code>quartic_heat_capacity()</code> and
 <code>quartic_thermodynamics(derivatives=True)</code> solve for the response of the
-dressed modes. For dipoles pass the same nonzero Cartesian <code>approach</code>
+dressed modes. For 3D dipoles pass the same nonzero Cartesian <code>approach</code>
 as for <code>convergence()</code>. Check convergence with <code>ewald_cutoff</code>
 separately from the two solver tolerances.</p>
 <h3 id="api-checking-the-thermal-response">Checking the thermal response</h3>
@@ -5830,7 +5958,16 @@ well as <code>response_tol</code> and check which branch the iteration reaches.<
                            <span class="na">method</span><span class="o">=</span><span class="s2">"velocity"</span><span class="p">,</span> <span class="na">approach</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre>
 <p>Use a 2D or 3D cell. Cartesian components are ordered <strong>(yz, zx, xy)</strong>.
-Only xy is active in 2D.</p>
+For a layer, the curvature and Hall vectors are normal to the plane.
+Only xy can be nonzero for a layer in the xy plane. In the yz plane
+read yz (index 0). For a tilted layer, project the three components onto
+a chosen unit normal. For the <a href="#api-first-calculation">first model</a>, use
+the normal set by the order of the translations.</p>
+<pre><code class="language-python"><span class="n">warm</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">calculation</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="na">grid</span><span class="o">=</span><span class="mi">16</span><span class="p">,</span> <span class="na">kbt</span><span class="o">=</span><span class="mf">.5</span><span class="p">,</span> <span class="na">threads</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="n">unit_normal</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="nf">cross</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">cell</span><span class="o">.</span><span class="n">a1</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">cell</span><span class="o">.</span><span class="n">a2</span><span class="p">)</span>
+<span class="n">unit_normal</span> <span class="o">/=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="nf">norm</span><span class="p">(</span><span class="n">unit_normal</span><span class="p">)</span>
+<span class="n">hall_per_layer</span> <span class="o">=</span> <span class="n">warm</span><span class="o">.</span><span class="nf">thermal_hall</span><span class="p">()</span> <span class="o">@</span> <span class="n">unit_normal</span>
+</code></pre>
 <ul>
 <li><code>berry_curvature()</code> gives squared model lengths. Its axes are the
 active grid lengths, band, then component. For the square example
@@ -5852,8 +5989,9 @@ W/K per layer in 2D or W/(K m) in 3D. The 3D conversion needs <code>angstrom_per
 <span class="p">)</span>
 </code></pre>
 <p>The default method uses analytic velocities. Use <code>method="plaquette"</code>
-for a mesh-based check. Chern numbers always use plaquettes. Dipolar
-calculations require plaquettes and a nonzero Cartesian <code>approach</code>.
+for a mesh-based check. Chern numbers always use plaquettes.
+With dipoles, use plaquettes in both 2D and 3D. Only 3D dipoles
+require a nonzero Cartesian <code>approach</code>.
 Plaquette Hall sums require individually isolated bands. Check convergence
 on finer grids. See the <a href="#solver-berry-curvature-and-thermal-hall-conductivity">sign and normalization conventions</a>.</p>
 <h2 id="api-earlier-python-names">Earlier Python names</h2>
@@ -6255,7 +6393,7 @@ to match symmetry-related components at <code>rtol=2e-10</code> and <code>atol=2
 when testing real and imaginary parts separately. Full spectra always
 evaluate each distinct momentum directly.</p>
 <h2 id="guide-conventions-and-reuse">Conventions and reuse</h2>
-<p><strong>Geometry.</strong> Specify <code>a1</code> for a chain, add <code>a2</code> for a layer and <code>a3</code> for a 3D cell. Each primitive translation and site position has three Cartesian components. One length unit equals <code>angstrom_per_unit</code> Å. Inspect <code>cell.a1</code>, <code>cell.a2</code> and <code>cell.a3</code> directly. Unused axes are <code>None</code>. The solver includes perpendicular padding in the reciprocal basis for low-dimensional cells.</p>
+<p><strong>Geometry.</strong> Specify <code>a1</code> for a chain, add <code>a2</code> for a layer and <code>a3</code> for a 3D cell. Each primitive translation and site position has three Cartesian components. One length unit equals <code>angstrom_per_unit</code> Å. Inspect <code>cell.a1</code>, <code>cell.a2</code> and <code>cell.a3</code> directly. Unused axes are <code>None</code>. Chains and layers can have any orientation. The extra reciprocal axes complete the coordinate system without introducing periodic images.</p>
 <p><strong>Moments.</strong> Give one 3 × 3 frame per site. Its columns map local spin components into the Cartesian magnetic moment, including the g tensor. Frames default to the identity. The order consists of unit vectors in the local spin basis.</p>
 <p><strong>Fields.</strong> For energies in meV, set <code>fields = 0.05788382 * field_tesla</code>
 with one laboratory vector per site in a NumPy array. Swim applies
@@ -6283,7 +6421,7 @@ returned by <code>neighbours</code> can change even when the distances are ident
 put one scalar on every first neighbour. For a near-degenerate shell,
 <code>cell.neighbours(tolerance=1.e-8)</code> uses the inclusive tolerance of GLC.
 For a matrix, loop over bonds and choose each orientation explicitly. <code>model.add_exchange(bond, exchange)</code> adds its reverse with the transposed matrix and opposite offset. This gives four directed terms from two nearest-neighbour bonds on the square lattice. A scalar exchange means that scalar times the identity. You can still enter an individual bond with <code>model.add_exchange(i, j, shift, exchange)</code>. Set unused shift entries to zero. An on-site term appears once. Use <code>reverse=False</code> only when entering the directed terms yourself.</p>
-<p><strong>Reuse.</strong> A calculation takes a snapshot. Editing the original model or array leaves earlier calculations unchanged. The first run prepares the order automatically. Call <code>fm.prepare()</code> to do that ahead of time. For nonlinear calculations the first spectrum builds the modes and response tables. Later cuts share these tables until a dipolar approach changes or you call <code>fm.close()</code>. A later run can prepare the calculation again.</p>
+<p><strong>Reuse.</strong> A calculation takes a snapshot. Editing the original model or array leaves earlier calculations unchanged. The first run prepares the order automatically. Call <code>fm.prepare()</code> to do that ahead of time. For nonlinear calculations the first spectrum builds the modes and response tables. Later cuts share these tables until the 3D dipolar approach changes or you call <code>fm.close()</code>. A later run can prepare the calculation again.</p>
 <h2 id="guide-using-a-glc-model">Using a GLC model</h2>
 <p>For a spin-3/2 ferromagnetic chain take <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mo>=</mo><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">J=-1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0962em;">J</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">1</span></span></span></span> and <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">g=2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span>. The laboratory
 field energy is 0.25, so the gap is 0.5. With both packages installed,
@@ -6583,6 +6721,34 @@ mixing in the accelerated methods.</p>
 residual. Different methods can reach different roots at the same tolerance.
 See the <a href="#symmetry-type-iii-order-on-the-fcc-lattice">K₂IrCl₆ comparison</a>
 and <a href="#api-quartic-self-consistency">convergence diagnostics</a>.</p>
+<h3 id="guide-dipoles-in-an-isolated-layer">Dipoles in an isolated layer</h3>
+<p>Two translations give a single layer. The <a href="#solver-preparing-the-ewald-grid">Ewald sum</a>
+repeats it in the plane and keeps the height of each site. To add
+a second sheet at a fixed distance, put its sites in the same cell.
+Adding a third translation would make the stack periodic.</p>
+<p>In this square layer the dipolar interaction favours in-plane spins.
+A 1 meV field along z holds the spins perpendicular to the layer.
+Use a 1 Å lattice spacing, an identity moment frame and <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">S=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span> to
+check the energy scale against the <a href="#api-dipoles-in-chains-layers-and-bulk">dipole energy</a>.</p>
+<pre><code class="language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">swim</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sw</span>
+
+<span class="n">sheet</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">unit_cell</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">sites</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]],</span> <span class="na">angstrom_per_unit</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">film</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">spin_model</span><span class="p">(</span><span class="n">sheet</span><span class="p">,</span> <span class="na">fields</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]],</span> <span class="na">order</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]])</span>
+<span class="n">film_calc</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">calculation</span><span class="p">(</span><span class="n">film</span><span class="p">,</span> <span class="na">spin</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="na">grid</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="na">dipolar</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="na">linear</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">origin</span> <span class="o">=</span> <span class="n">film_calc</span><span class="o">.</span><span class="nf">harmonic_modes</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">origin</span><span class="o">.</span><span class="n">energies</span><span class="p">)</span>  <span class="c1"># [0.27259232] meV</span>
+
+<span class="n">vertical</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">path</span><span class="p">([[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mf">.1</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mf">.4</span><span class="p">]],</span> <span class="na">count</span><span class="o">=</span><span class="mi">7</span><span class="p">)</span>
+<span class="n">scan_z</span> <span class="o">=</span> <span class="n">film_calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">vertical</span><span class="p">)</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">scan_z</span><span class="o">.</span><span class="n">q</span><span class="p">[:,</span> <span class="mi">2</span><span class="p">],</span> <span class="mi">2</span><span class="o">*</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span><span class="o">*</span><span class="n">np</span><span class="o">.</span><span class="nf">linspace</span><span class="p">(</span><span class="mf">.1</span><span class="p">,</span> <span class="mf">.4</span><span class="p">,</span> <span class="mi">7</span><span class="p">))</span>
+</code></pre>
+<p>At <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span> the raw modes need no direction in 1D or 2D. To project
+the neutron response at physical <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>, use
+<code>film_calc.run(sw.point([0, 0, 0], approach=[1, 0, 0]))</code>.
+The vertical scan keeps the same in-plane momentum at all seven points.
+For this one-site layer the energies are constant. In a buckled layer,
+relative phases can change the intensity along the scan.</p>
 <h3 id="guide-checking-a-dipolar-calculation">Checking a dipolar calculation</h3>
 <p>On a small grid you can check the default FFT result against the direct
 momentum sum. Here the field opens a gap in a cubic ferromagnet. The
@@ -7016,8 +7182,9 @@ over the full internal grid. Changing the path or plane has no effect.</p>
 </code></pre>
 <p>The square lattice has identity site frames, so the last two vectors
 coincide. If a frame includes a g tensor, <code>moment</code> includes it too.
-For dipoles pass a Cartesian direction, for example
-<code>warm.site_averages(approach=(1, 0, 0))</code>. See <a href="#api-site-averages">site averages</a>.</p>
+With dipoles the same call works for a chain or layer. In 3D, pass a
+Cartesian direction to <a href="#api-site-averages"><code>site_averages</code></a>
+to set the limit at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span>.</p>
 <h2 id="guide-perturbative-averages">Perturbative averages</h2>
 <p>To see the effect of interactions on the ordered spin length, compare
 the leading value with the result through order <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mi>S</mi></mrow><annotation encoding="application/x-tex">1/S</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span></span></span></span>. This example uses
@@ -7166,14 +7333,17 @@ thermal Hall response.</p>
 <span class="n">parts</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">thermal_hall_spectrum</span><span class="p">(</span><span class="na">si</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">parts</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="nf">sum</span><span class="p">(</span><span class="na">axis</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">)))</span>           <span class="c1"># contributions by band</span>
 </code></pre>
-<p>The component order is (yz, zx, xy). The first axes are the active grid
-lengths. Select one band or a group with <code>bands=0</code> or <code>bands=[0,1]</code> to
+<p>The component order is (yz, zx, xy). The kagome example lies in the xy
+plane, so its normal is along z and the code reads component 2. For
+a tilted layer, project the <a href="#api-berry-curvature-and-thermal-hall-conductivity">three components onto the layer normal</a>.
+The first axes are the active grid lengths. Select one band or a group with <code>bands=0</code> or <code>bands=[0,1]</code> to
 sum over the selected bands, removing the band axis. Group bands that
 touch. In 3D use <code>calc.chern_number([0,1], axes=(0,1), slice=2)</code> for a
 plane at the third grid index along the remaining primitive direction.</p>
 <p>Curvature and Hall calculations use analytic velocities by default.
 Use <code>method="plaquette"</code> to check mesh convergence independently for isolated
-bands. Dipoles require this method and an explicit Cartesian <code>approach</code>.
+bands. Dipoles require this method in both 2D and 3D. Only the 3D
+dipolar calculation requires an explicit Cartesian <code>approach</code>.
 The default units set <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>k</mi><mi mathvariant="normal">B</mi></msub><mo>=</mo><mi mathvariant="normal">ℏ</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">k_{\mathrm B}=\hbar=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0315em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathrm mtight">B</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6889em;"></span><span class="mord">ℏ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span>. With energies in meV, <code>si=True</code>
 returns W/K per layer in 2D or W/(K m) in 3D. Set <code>angstrom_per_unit</code> on the cell
 for the 3D conversion. See the <a href="#solver-berry-curvature-and-thermal-hall-conductivity">sign, normalization and band conventions</a>.</p>
@@ -7338,9 +7508,10 @@ when you request <a href="#api-symmetry-reuse">symmetry reuse</a> on
 an energy cut. Omit the option for a direct check. Full spectra in
 Python always use direct evaluation.</p>
 <h2 id="guide-grid-order-and-coordinates">Grid, order and coordinates</h2>
-<p>A scalar grid repeats along active dimensions. A 2D cell gets (32, 32, 1) from <code>grid=32</code>. Use <code>grid=(32, 24)</code> in 2D or <code>grid=(32, 24, 8)</code> in 3D. The C++ cell constructors use x for 1D and xy for 2D.</p>
+<p>A scalar grid repeats along active dimensions. A 2D cell gets (32, 32, 1) from <code>grid=32</code>. Use <code>grid=(32, 24)</code> in 2D or <code>grid=(32, 24, 8)</code> in 3D. Grid lengths follow the <a href="#api-unit-cells-and-bonds">translation vectors</a> in the order you supply them, even for a tilted cell.</p>
 <p>Pass a direction array directly with <code>order=order</code>, or set <code>model.order</code> and use the default <code>order="ansatz"</code>. Choose <code>order="minimize"</code> to relax the model's initial directions automatically. With no stored order this uses one random start with seed 0. Inspect the prepared order with <code>calc.order</code>.</p>
-<p>The optional <code>solver</code> dictionary accepts <code>order_max_iter</code>, <code>order_tol</code>, <code>ewald_lambda</code> and <code>ewald_cutoff</code>. <a href="#guide-quartic-self-consistency">Quartic self-consistency</a> adds <code>initial_shift</code>, <code>quartic_solver</code>, <code>mixing</code>, <code>quartic_tol</code>, <code>quartic_max_iter</code> and <code>quartic_sum</code>. Use <code>dipolar=True</code> to enable Ewald interactions. The linewidth <code>delta</code> enters the solve. The display width <code>energy_sigma</code> is an energy standard deviation.</p>
+<p>The optional <code>solver</code> dictionary accepts <code>order_max_iter</code>, <code>order_tol</code>, <code>ewald_lambda</code> and <code>ewald_cutoff</code>. <a href="#guide-quartic-self-consistency">Quartic self-consistency</a> adds <code>initial_shift</code>, <code>quartic_solver</code>, <code>mixing</code>, <code>quartic_tol</code>, <code>quartic_max_iter</code> and <code>quartic_sum</code>. Use <code>dipolar=True</code> for <a href="#guide-dipoles-in-an-isolated-layer">chains and layers</a>
+or <a href="#guide-checking-a-dipolar-calculation">bulk cells</a>. The linewidth <code>delta</code> enters the solve. The display width <code>energy_sigma</code> is an energy standard deviation.</p>
 <p>All frames use three components.</p>
 <ul>
 <li><strong>hkl</strong> uses <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>π</mi></mrow><annotation encoding="application/x-tex">2\pi</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.0359em;">π</span></span></span></span> times the supplied coordinates by default, as in the cubic Monte Carlo plots. Supply a conventional reciprocal basis as three rows via <code>hkl_basis</code> on the unit cell for a different cell.</li>
@@ -7355,7 +7526,7 @@ Python always use direct evaluation.</p>
 <span class="p">)</span>
 <span class="n">spectrum</span> <span class="o">=</span> <span class="n">calc</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">q</span><span class="p">)</span>
 </code></pre>
-<p>An approach is a direction in the same frame. At <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> it determines the neutron projector. Dipolar zone centers also require a direction. Each path segment keeps both endpoints so a corner can have two different limits. For individual spectra, quasiparticles and self-energies, off-grid queries report the nearest node and offset. <a href="#guide-harmonic-modes-between-grid-points">Harmonic modes</a> accept continuous Q without interpolation.</p>
+<p>An approach is a direction in the same frame. At <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> it determines the neutron projector. Only 3D dipoles also need a direction at reciprocal images of the zone centre. Each path segment keeps both endpoints so a corner can have two different limits. For individual spectra, quasiparticles and self-energies, off-grid queries report the nearest node and offset. Only the <a href="#api-momentum-coordinates">periodic components</a> have to match the grid. <a href="#guide-harmonic-modes-between-grid-points">Harmonic modes</a> accept continuous Q without interpolation.</p>
 <h2 id="guide-reopen-and-analyze">Reopen and analyze</h2>
 <pre><code class="language-python"><span class="n">cut</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">load</span><span class="p">(</span><span class="s2">"yb.h5"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">cut</span><span class="o">.</span><span class="nf">summary</span><span class="p">())</span>
@@ -9204,21 +9375,11 @@ The legacy <code>spin_waves::tabulate_ks</code> rejects nonzero grid shifts.
 or opt into a field estimate.</li>
 <li><code>statistics</code> defaults to <code>"quantum"</code>. To use <a href="https://github.com/jeffrau/swim/blob/main/docs/classical.md">classical spin waves</a>,
 set <code>statistics = "classical"</code> and supply a positive <code>temperature</code> in energy units.</li>
-<li>For dipoles set <code>dipolar = true</code>. The default <code>ew_lambda = 0</code> selects
-<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msqrt><mrow><mi>π</mi><mi mathvariant="normal">/</mi><mo stretchy="false">∣</mo><msub><mi>V</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">l</mi></mrow></msub><mo stretchy="false">∣</mo></mrow></msqrt></mrow><annotation encoding="application/x-tex">\sqrt{\pi/\lvert V_\mathrm{cell}\rvert}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.24em;vertical-align:-0.305em;"></span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.935em;"><span class="svg-align" style="top:-3.2em;"><span class="pstrut" style="height:3.2em;"></span><span class="mord" style="padding-left:1em;"><span class="mord mathnormal" style="margin-right:0.0359em;">π</span><span class="mord">/</span><span class="mopen">∣</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.2222em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathrm mtight">cell</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">∣</span></span></span><span style="top:-2.895em;"><span class="pstrut" style="height:3.2em;"></span><span class="hide-tail" style="min-width:1.02em;height:1.28em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.28em" viewBox="0 0 400000 1296" preserveAspectRatio="xMinYMin slice"><path d="M263,681c0.7,0,18,39.7,52,119
-c34,79.3,68.167,158.7,102.5,238c34.3,79.3,51.8,119.3,52.5,120
-c340,-704.7,510.7,-1060.3,512,-1067
-l0 -0
-c4.7,-7.3,11,-11,19,-11
-H40000v40H1012.3
-s-271.3,567,-271.3,567c-38.7,80.7,-84,175,-136,283c-52,108,-89.167,185.3,-111.5,232
-c-22.3,46.7,-33.8,70.3,-34.5,71c-4.7,4.7,-12.3,7,-23,7s-12,-1,-12,-1
-s-109,-253,-109,-253c-72.7,-168,-109.3,-252,-110,-252c-10.7,8,-22,16.7,-34,26
-c-22,17.3,-33.3,26,-34,26s-26,-26,-26,-26s76,-59,76,-59s76,-60,76,-60z
-M1001 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.305em;"><span></span></span></span></span></span></span></span></span>. The default <code>ew_cutoff</code> is 8. Call
-<code>solver.prepare(approach)</code> to specify or change the Cartesian direction
-of approach to the zone center. Repeated calculations can reuse
-the <a href="#solver-preparing-the-ewald-grid">Ewald grid</a>.</li>
+<li>For dipoles set <code>dipolar = true</code>. The cell determines which
+translations repeat in the <a href="#solver-preparing-the-ewald-grid">Ewald sum</a>.
+The default <code>ew_lambda = 0</code> selects the automatic splitting.
+The default <code>ew_cutoff</code> is 8. In 3D, call <code>solver.prepare(approach)</code>
+to specify or change the Cartesian direction at the zone centre.</li>
 <li><code>point(indices, lo, hi, samples, delta)</code> samples the half-open interval
 [lo, hi) at uniform spacing with positive broadening delta. The three
 integer indices are coefficients of the reciprocal primitive vectors
@@ -9234,6 +9395,132 @@ density-of-states bins in <code>dos</code> and on-shell <code>shifts</code>.</li
 <li><code>swim::solver::backend()</code> reports <code>cpu</code>, <code>cuda</code> or <code>wasm</code>.</li>
 </ul>
 <h3 id="solver-preparing-the-ewald-grid">Preparing the Ewald grid</h3>
+<p>Construct <code>unit_cell</code> with one vector for an isolated chain, two for
+an isolated layer or three for bulk. Swim sums the 3D dipole tensor
+over translations of that cell. Site displacements include transverse
+offsets in a chain and height differences in a layer. To model a stack
+with open top and bottom faces, use two translations and include all
+layers of the stack in the basis. A third translation repeats the
+stack even when <code>settings.size[2]</code> is one. See the
+<a href="https://github.com/jeffrau/swim/blob/main/docs/ewald.md">Ewald sums for chains and layers</a> for the derivation.</p>
+<p>For example, this square layer has one spin per cell, unit moment
+frame, spacing 1 Å and a field of 1 meV along <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>z</mi></mrow><annotation encoding="application/x-tex">z</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.044em;">z</span></span></span></span>. The field stabilizes
+the perpendicular order. At <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span> the dipoles reduce the harmonic
+energy from 1 meV to about 0.27259232 meV.</p>
+<pre><code class="language-cpp"><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;swim/solver.hpp&gt;</span>
+
+<span class="kt">double</span><span class="w"> </span><span class="nf">layer_gap</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="n">heisenberg_model</span><span class="w"> </span><span class="n">model</span><span class="p">;</span>
+<span class="w">  </span><span class="n">model</span><span class="p">.</span><span class="n">cell</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">unit_cell</span><span class="p">(</span><span class="n">vec3</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">),</span><span class="w"> </span><span class="n">vec3</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">));</span>
+<span class="w">  </span><span class="n">model</span><span class="p">.</span><span class="n">cell</span><span class="p">.</span><span class="n">units</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">1.</span><span class="p">;</span>
+<span class="w">  </span><span class="n">model</span><span class="p">.</span><span class="n">cell</span><span class="p">.</span><span class="n">add_site</span><span class="p">(</span><span class="n">vec3</span><span class="o">::</span><span class="n">Zero</span><span class="p">());</span>
+<span class="w">  </span><span class="n">model</span><span class="p">.</span><span class="n">fields</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="n">vec3</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">)};</span>
+<span class="w">  </span><span class="n">swim</span><span class="o">::</span><span class="n">settings</span><span class="w"> </span><span class="n">options</span><span class="p">;</span>
+<span class="w">  </span><span class="n">options</span><span class="p">.</span><span class="n">size</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="mi">8</span><span class="p">,</span><span class="mi">8</span><span class="p">,</span><span class="mi">1</span><span class="p">};</span>
+<span class="w">  </span><span class="n">options</span><span class="p">.</span><span class="n">spin</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">1.</span><span class="p">;</span>
+<span class="w">  </span><span class="n">options</span><span class="p">.</span><span class="n">linear</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">true</span><span class="p">;</span>
+<span class="w">  </span><span class="n">options</span><span class="p">.</span><span class="n">dipolar</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">true</span><span class="p">;</span>
+<span class="w">  </span><span class="n">swim</span><span class="o">::</span><span class="n">solver</span><span class="w"> </span><span class="n">solver</span><span class="p">(</span><span class="n">model</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="n">vec3</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">)},</span><span class="w"> </span><span class="n">options</span><span class="p">);</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="n">solver</span><span class="p">.</span><span class="n">modes</span><span class="p">(</span><span class="n">vec3</span><span class="o">::</span><span class="n">Zero</span><span class="p">()).</span><span class="n">energies</span><span class="p">[</span><span class="mi">0</span><span class="p">];</span>
+<span class="p">}</span>
+</code></pre>
+<p><strong>Splitting and cutoff.</strong> The automatic inverse length <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi></mrow><annotation encoding="application/x-tex">\lambda</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">λ</span></span></span></span>
+depends on the supplied cell. In Python use <code>ewald_lambda</code> and
+<code>ewald_cutoff</code> for <code>ew_lambda</code> and <code>ew_cutoff</code>.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Periodicity</th>
+<th>Cell measure</th>
+<th>Automatic <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi></mrow><annotation encoding="application/x-tex">\lambda</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">λ</span></span></span></span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Chain</td>
+<td>Length <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi></mrow><annotation encoding="application/x-tex">L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span></span></span></span></td>
+<td><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msqrt><mi>π</mi></msqrt><mi mathvariant="normal">/</mi><mi>L</mi></mrow><annotation encoding="application/x-tex">\sqrt{\pi}/L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0503em;vertical-align:-0.25em;"></span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8003em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord mathnormal" style="margin-right:0.0359em;">π</span></span></span><span style="top:-2.7603em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2397em;"><span></span></span></span></span></span><span class="mord">/</span><span class="mord mathnormal">L</span></span></span></span></td>
+</tr>
+<tr>
+<td>Layer</td>
+<td>Area <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi></mrow><annotation encoding="application/x-tex">A</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">A</span></span></span></span></td>
+<td><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msqrt><mrow><mi>π</mi><mi mathvariant="normal">/</mi><mi>A</mi></mrow></msqrt></mrow><annotation encoding="application/x-tex">\sqrt{\pi/A}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.24em;vertical-align:-0.305em;"></span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.935em;"><span class="svg-align" style="top:-3.2em;"><span class="pstrut" style="height:3.2em;"></span><span class="mord" style="padding-left:1em;"><span class="mord mathnormal" style="margin-right:0.0359em;">π</span><span class="mord">/</span><span class="mord mathnormal">A</span></span></span><span style="top:-2.895em;"><span class="pstrut" style="height:3.2em;"></span><span class="hide-tail" style="min-width:1.02em;height:1.28em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.28em" viewBox="0 0 400000 1296" preserveAspectRatio="xMinYMin slice"><path d="M263,681c0.7,0,18,39.7,52,119
+c34,79.3,68.167,158.7,102.5,238c34.3,79.3,51.8,119.3,52.5,120
+c340,-704.7,510.7,-1060.3,512,-1067
+l0 -0
+c4.7,-7.3,11,-11,19,-11
+H40000v40H1012.3
+s-271.3,567,-271.3,567c-38.7,80.7,-84,175,-136,283c-52,108,-89.167,185.3,-111.5,232
+c-22.3,46.7,-33.8,70.3,-34.5,71c-4.7,4.7,-12.3,7,-23,7s-12,-1,-12,-1
+s-109,-253,-109,-253c-72.7,-168,-109.3,-252,-110,-252c-10.7,8,-22,16.7,-34,26
+c-22,17.3,-33.3,26,-34,26s-26,-26,-26,-26s76,-59,76,-59s76,-60,76,-60z
+M1001 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.305em;"><span></span></span></span></span></span></span></span></span></td>
+</tr>
+<tr>
+<td>Bulk</td>
+<td>Absolute volume <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi></mrow><annotation encoding="application/x-tex">V</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span></span></span></span></td>
+<td><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msqrt><mrow><mi>π</mi><mi mathvariant="normal">/</mi><mi>V</mi></mrow></msqrt></mrow><annotation encoding="application/x-tex">\sqrt{\pi/V}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.24em;vertical-align:-0.305em;"></span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.935em;"><span class="svg-align" style="top:-3.2em;"><span class="pstrut" style="height:3.2em;"></span><span class="mord" style="padding-left:1em;"><span class="mord mathnormal" style="margin-right:0.0359em;">π</span><span class="mord">/</span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span></span></span><span style="top:-2.895em;"><span class="pstrut" style="height:3.2em;"></span><span class="hide-tail" style="min-width:1.02em;height:1.28em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.28em" viewBox="0 0 400000 1296" preserveAspectRatio="xMinYMin slice"><path d="M263,681c0.7,0,18,39.7,52,119
+c34,79.3,68.167,158.7,102.5,238c34.3,79.3,51.8,119.3,52.5,120
+c340,-704.7,510.7,-1060.3,512,-1067
+l0 -0
+c4.7,-7.3,11,-11,19,-11
+H40000v40H1012.3
+s-271.3,567,-271.3,567c-38.7,80.7,-84,175,-136,283c-52,108,-89.167,185.3,-111.5,232
+c-22.3,46.7,-33.8,70.3,-34.5,71c-4.7,4.7,-12.3,7,-23,7s-12,-1,-12,-1
+s-109,-253,-109,-253c-72.7,-168,-109.3,-252,-110,-252c-10.7,8,-22,16.7,-34,26
+c-22,17.3,-33.3,26,-34,26s-26,-26,-26,-26s76,-59,76,-59s76,-60,76,-60z
+M1001 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.305em;"><span></span></span></span></span></span></span></span></span></td>
+</tr>
+</tbody>
+</table></div>
+<p>For a chain or layer, <code>ew_cutoff</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi></mrow><annotation encoding="application/x-tex">C</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span></span></span></span> gives a real-space radius
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><msqrt><mi>π</mi></msqrt><mi mathvariant="normal">/</mi><mi>λ</mi></mrow><annotation encoding="application/x-tex">C\sqrt{\pi}/\lambda</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0503em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8003em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord mathnormal" style="margin-right:0.0359em;">π</span></span></span><span style="top:-2.7603em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2397em;"><span></span></span></span></span></span><span class="mord">/</span><span class="mord mathnormal">λ</span></span></span></span> for the full distance <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∣</mi><mi mathvariant="bold">R</mi><mo>+</mo><mi mathvariant="bold">d</mi><mi mathvariant="normal">∣</mi></mrow><annotation encoding="application/x-tex">|\mathbf R+\mathbf d|</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">∣</span><span class="mord mathbf">R</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathbf">d</span><span class="mord">∣</span></span></span></span>
+and a reciprocal radius <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>C</mi><msqrt><mi>π</mi></msqrt><mi>λ</mi></mrow><annotation encoding="application/x-tex">2C\sqrt{\pi}\lambda</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.04em;vertical-align:-0.2397em;"></span><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8003em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord mathnormal" style="margin-right:0.0359em;">π</span></span></span><span style="top:-2.7603em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2397em;"><span></span></span></span></span></span><span class="mord mathnormal">λ</span></span></span></span> for
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∣</mi><msub><mi mathvariant="bold">q</mi><mo lspace="0em" rspace="0em">∥</mo></msub><mo>−</mo><mi mathvariant="bold">G</mi><mi mathvariant="normal">∣</mi></mrow><annotation encoding="application/x-tex">|\mathbf q_{\parallel}-\mathbf G|</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.1052em;vertical-align:-0.3552em;"></span><span class="mord">∣</span><span class="mord"><span class="mord mathbf">q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.5198em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mrel mtight">∥</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3552em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathbf">G</span><span class="mord">∣</span></span></span></span>. Here <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">d</mi></mrow><annotation encoding="application/x-tex">\mathbf d</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathbf">d</span></span></span></span> is the site
+offset, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="bold">q</mi><mo lspace="0em" rspace="0em">∥</mo></msub></mrow><annotation encoding="application/x-tex">\mathbf q_{\parallel}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7996em;vertical-align:-0.3552em;"></span><span class="mord"><span class="mord mathbf">q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.5198em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mrel mtight">∥</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3552em;"><span></span></span></span></span></span></span></span></span></span> is the component in the periodic span,
+and <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">G</mi></mrow><annotation encoding="application/x-tex">\mathbf G</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6861em;"></span><span class="mord mathbf">G</span></span></span></span> runs over the reciprocal lattice in that span.
+In 3D the existing cutoff acts on integer lattice indices. Test
+convergence by increasing <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi></mrow><annotation encoding="application/x-tex">C</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span></span></span></span> and varying <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi></mrow><annotation encoding="application/x-tex">\lambda</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">λ</span></span></span></span> at fixed geometry.</p>
+<p><strong>Zone centre.</strong> In one or two periodic dimensions the sum of
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><msup><mi>r</mi><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">1/r^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span> converges absolutely. The uniform and limiting dipole tensors
+agree at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span>. The layer tensor can still have a cusp there.
+In 3D the uniform tensor at exactly zero momentum enters the static
+energy and the directional limit enters the fluctuations. The
+<a href="#api-momentum-coordinates">neutron projector</a> at physical
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> needs a direction in all dimensions.</p>
 <p>Both CPU and CUDA builds prepare the dipolar tensors on the host.
 At each momentum Swim evaluates the site pairs together, using one
 common diagonal and one tensor per unordered pair. The <code>threads</code>
@@ -9244,10 +9531,8 @@ momentum list. Larger grids compute rows as needed. The cell vectors,
 length scale, site positions in input order, grid momenta, cutoff and
 splitting must match. The solver applies the moment frames and spin
 directions after lookup, so changes to either can reuse the same geometry.</p>
-<p>The uniform tensor at exactly zero momentum enters the static energy.
-The solver applies the directional limit at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span> separately for
-fluctuations. Changing direction can reuse the geometry. In the
-<a href="#solver-quartic-contraction">FFT quartic sum</a> the solver rebuilds the transformed
+<p>In 3D, changing direction can reuse the geometry. The
+<a href="#solver-quartic-contraction">FFT quartic sum</a> rebuilds the transformed
 exchange for the new limit.
 See the <a href="#api-match-a-dipolar-website-result">cubic example</a>.</p>
 <h3 id="solver-neighbour-shells-and-cutoffs">Neighbour shells and cutoffs</h3>
@@ -9323,8 +9608,9 @@ up to roundoff. <code>trial_gap</code> and <code>trial_density</code> cover only
 momenta. With no trial the gap is zero and the density vector is empty.</p>
 <p>To use the default estimate at construction, set
 <code>options.auto_pinning = true</code> and leave <code>options.pinning</code> at zero.
-The default for <code>auto_pinning</code> is <code>false</code>. For dipoles pass the Cartesian direction to
-<code>probe.pinning_scale(direction)</code> and set <code>options.pinning</code> explicitly.
+The default for <code>auto_pinning</code> is <code>false</code>. Automatic pinning works
+with dipoles in chains and layers. For 3D dipoles pass the Cartesian
+direction to <code>probe.pinning_scale(direction)</code> and set <code>options.pinning</code> explicitly.
 See <a href="#api-zero-modes-and-pinning">the Python reference</a> for the
 criterion and <a href="#guide-check-a-zero-mode">the grid comparison</a>
 for a singular antiferromagnetic mode.</p>
@@ -9493,7 +9779,7 @@ of size <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w
 grid point (i, j, l).</p>
 <p>All overloads use <code>options.threads</code> on the CPU and require positive
 <code>spin</code> and zero <code>pinning</code>. The trailing arguments default to <code>vectors=true</code>
-and <code>approach=vec3::Zero()</code>. With <code>options.dipolar=true</code>, supply a nonzero
+and <code>approach=vec3::Zero()</code>. With <code>options.dipolar=true</code> in 3D, supply a nonzero
 Cartesian approach whenever a requested momentum is a reciprocal image
 of <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span>, including <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span> itself. The order's energy gradient uses the uniform
 interaction.</p>
@@ -9886,7 +10172,7 @@ invalid trials caught before a solve. <code>history.restarts</code> counts reset
 of the acceleration history, including capacity and rank resets.
 If the starting Hamiltonian is unstable, recovery fails or the iteration
 limit <code>mf_iter</code> (default 1000 solves) is exhausted, Swim throws
-<code>std::runtime_error</code>. For dipoles call <code>sc.prepare(approach)</code> with a
+<code>std::runtime_error</code>. For 3D dipoles call <code>sc.prepare(approach)</code> with a
 nonzero Cartesian direction before inspecting convergence.</p>
 <p><code>point</code>, <a href="#solver-dynamic-susceptibility-and-esr"><code>susceptibility</code> and <code>esr</code></a>,
 <code>static_structure_factor</code>, <code>site_averages</code>, <code>quasiparticles</code> and <code>self_energy</code>
@@ -9964,7 +10250,7 @@ layer handles the cache, transformed responses and solve counts.</p>
 </table></div>
 <p>For N grid points and n sites per cell, the FFT contraction costs
 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msup><mi>n</mi><mn>2</mn></msup><mi>N</mi><mi>log</mi><mo>⁡</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n^2 N\log N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mclose">)</span></span></span></span> per iteration. The solver caches one transformed exchange
-per ordered site pair during the iteration. Changing the Cartesian
+per ordered site pair during the iteration. In 3D, changing the Cartesian
 approach to <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span> rebuilds the cache with the new directional Ewald value.
 The cutoff and splitting parameter retain their usual meanings.</p>
 <p>For B distinct directed exchange bonds the bond contraction costs
@@ -10026,7 +10312,7 @@ interacting stiffness at <span class="katex"><span class="katex-mathml"><math xm
 </code></pre>
 <p><code>solver.stability(indices, level, approach)</code> accepts one integer grid
 index per axis, wrapped periodically. The third argument defaults to
-<code>vec3::Zero()</code>. For dipolar <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span> supply a nonzero Cartesian approach.
+<code>vec3::Zero()</code>. For 3D dipolar <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span> supply a nonzero Cartesian approach.
 Check convergence in <code>ew_cutoff</code> when comparing the reciprocal images
 of q and −q.</p>
 <p><code>swim::stability_level::automatic</code> selects <code>harmonic</code> for linear runs,
@@ -10061,7 +10347,7 @@ projections and symmetry sectors.</p>
 <span class="k">auto</span><span class="w"> </span><span class="n">tensor</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">solver</span><span class="p">.</span><span class="n">harmonic_structure_factor</span><span class="p">(</span><span class="n">q</span><span class="p">);</span>
 </code></pre>
 <p>Both calls take a continuous <strong>Cartesian</strong> Q in radians per model length.
-At a dipolar zone centre pass a second Cartesian vector for the direction
+At a 3D dipolar zone centre pass a second Cartesian vector for the direction
 of approach. Both calls solve the bare harmonic problem at Q for either
 value of <code>settings.linear</code>. They need no grid indices or frequency samples.</p>
 <p><code>swim::mode_data</code> stores the positive branches in <code>energies</code> and the
@@ -10128,7 +10414,7 @@ mode has energy 0.5. Its loss for the resonant circular drive is
 </code></pre>
 <p>Pass exact integer grid indices and a nonempty vector of signed energies.
 The solver samples the retarded response at each <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi><mo>+</mo><mi>i</mi><mi>δ</mi></mrow><annotation encoding="application/x-tex">E+i\delta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">i</span><span class="mord mathnormal" style="margin-right:0.0379em;">δ</span></span></span></span> with finite
-<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>δ</mi><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\delta&gt;0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7335em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.0379em;">δ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>. For a dipolar zone centre, including ESR, first call
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>δ</mi><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\delta&gt;0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7335em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.0379em;">δ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>. For a 3D dipolar zone centre, including ESR, first call
 <code>solver.prepare(approach)</code> with a nonzero Cartesian direction.</p>
 <ul>
 <li><code>chi.q</code> gives the full Cartesian wavevector. At sample <code>i</code>,
@@ -10185,7 +10471,7 @@ signs, including those outside the window. The separate area
 <p>The optical operator weights off-site exchanges by unit bond directions
 at zero momentum transfer. Use positive bare modes, quantum or classical
 statistics and no quartic iteration. <code>settings.linear</code> leaves this response
-unchanged. For dipoles call <code>solver.prepare_harmonic(approach)</code> first
+unchanged. For 3D dipoles call <code>solver.prepare_harmonic(approach)</code> first
 with a nonzero Cartesian direction. The host evaluates the vertices
 and moments. CPU or CUDA integrates the Lorentzian lines of positive
 half width <code>delta</code> over each bin and divides by its width. The neutron
@@ -10233,7 +10519,7 @@ values, including those from derivatives of a shifted line. If the
 linear optical vertex vanishes, the result contains only the leading
 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>S</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">S^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span> response. Order <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi></mrow><annotation encoding="application/x-tex">S</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span></span></span></span> is outside this expansion.</p>
 <p>Use <code>settings.linear = false</code>, no self-consistency and positive bare modes.
-Both statistics are available. For dipoles first call
+Both statistics are available. For 3D dipoles first call
 <code>solver.prepare_harmonic(approach)</code> with a nonzero Cartesian direction.
 The host computes the contractions and treats repeated poles analytically.
 The selected CPU or CUDA backend sums the momentum-dependent lines in
@@ -10259,7 +10545,7 @@ uses no frequencies, broadening, form factors or polarization projector.</p>
 <ul>
 <li><code>q</code> is the full Cartesian momentum in radians per model length. The
 default 3 × 3 tensors include site moment frames and basis phases
-<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>exp</mi><mo>⁡</mo><mo stretchy="false">(</mo><mo>−</mo><mi>i</mi><mi mathvariant="bold">Q</mi><mo>⋅</mo><mi mathvariant="bold">r</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\exp(-i\mathbf Q\cdot\mathbf r)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">exp</span><span class="mopen">(</span><span class="mord">−</span><span class="mord mathnormal">i</span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathbf">r</span><span class="mclose">)</span></span></span></span> at that Q. For a dipolar zone centre call
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>exp</mi><mo>⁡</mo><mo stretchy="false">(</mo><mo>−</mo><mi>i</mi><mi mathvariant="bold">Q</mi><mo>⋅</mo><mi mathvariant="bold">r</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\exp(-i\mathbf Q\cdot\mathbf r)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">exp</span><span class="mopen">(</span><span class="mord">−</span><span class="mord mathnormal">i</span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathbf">r</span><span class="mclose">)</span></span></span></span> at that Q. For a 3D dipolar zone centre call
 <code>solver.prepare(approach)</code> first with a nonzero Cartesian direction.</li>
 <li><code>sites = true</code> returns unphased 3n × 3n matrices in site-major order
 for <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span> sites. <code>moments = false</code> omits the site frames. For example,
@@ -10310,7 +10596,7 @@ The 3 × 3 tensors include the same moment frames and basis phases as
 <a href="#solver-static-structure-factor"><code>static_structure_factor</code></a>. Set <code>sites = true</code>
 to keep unphased site blocks, or <code>moments = false</code> to omit the frames.
 For example, <code>solver.static_susceptibility({8, 0, 0}, true, false)</code>
-gives the spin blocks at X. For dipolar zone centres, first call
+gives the spin blocks at X. For 3D dipolar zone centres, first call
 <code>solver.prepare(approach)</code> with a nonzero Cartesian direction.</p>
 <p>Use a stationary order with a positive bare spectrum. The nonlinear
 calculation expands the transverse propagator to one self-energy
@@ -10350,7 +10636,7 @@ energy window, form factor or neutron projection.</p>
 <p><code>q</code> is the full Cartesian momentum in radians per model length. The
 default 3 × 3 tensors include the site moment frames and basis phases.
 Set <code>sites = true</code> for unphased 3n × 3n site blocks, or <code>moments = false</code>
-for spin components before the frames. At a dipolar zone centre, first
+for spin components before the frames. At a 3D dipolar zone centre, first
 call <code>solver.prepare(approach)</code> with a nonzero Cartesian direction.</p>
 <p>The default preserves operator order. <code>symmetrized = true</code> averages
 with the transpose at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mi mathvariant="bold">Q</mi></mrow><annotation encoding="application/x-tex">-\mathbf Q</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord">−</span><span class="mord mathbf">Q</span></span></span></span>. In quantum theory this gives half the
@@ -10365,7 +10651,7 @@ nonlinear calculation includes the strict relative <span class="katex"><span cla
 <pre><code class="language-cpp"><span class="k">auto</span><span class="w"> </span><span class="n">sites</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">solver</span><span class="p">.</span><span class="n">site_averages</span><span class="p">();</span>
 <span class="k">auto</span><span class="w"> </span><span class="n">moment</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sites</span><span class="p">.</span><span class="n">moment</span><span class="p">.</span><span class="n">row</span><span class="p">(</span><span class="mi">0</span><span class="p">);</span>
 </code></pre>
-<p>This call averages over the internal momentum grid. For dipoles call
+<p>This call averages over the internal momentum grid. For 3D dipoles call
 <code>solver.prepare(approach)</code> first with a nonzero Cartesian direction.
 <code>swim::site_data</code> holds one entry per site in <code>density</code> = <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⟨</mo><msup><mi>a</mi><mo>†</mo></msup><mi>a</mi><mo stretchy="false">⟩</mo></mrow><annotation encoding="application/x-tex">\langle a^\dagger a\rangle</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0991em;vertical-align:-0.25em;"></span><span class="mopen">⟨</span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">†</span></span></span></span></span></span></span></span><span class="mord mathnormal">a</span><span class="mclose">⟩</span></span></span></span>,
 <code>longitudinal</code> = <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>−</mo><mo stretchy="false">⟨</mo><msup><mi>a</mi><mo>†</mo></msup><mi>a</mi><mo stretchy="false">⟩</mo></mrow><annotation encoding="application/x-tex">S-\langle a^\dagger a\rangle</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0991em;vertical-align:-0.25em;"></span><span class="mopen">⟨</span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">†</span></span></span></span></span></span></span></span><span class="mord mathnormal">a</span><span class="mclose">⟩</span></span></span></span>, <code>fraction</code> = <code>longitudinal</code> / S,
@@ -10386,7 +10672,7 @@ See <a href="#api-site-averages"><code>calc.site_averages</code></a>.</p>
 </code></pre>
 <p><code>solver.perturbative_averages(bool matrices = false)</code> requires stable
 positive harmonic energies, <code>linear = false</code> and an empty <code>self_consistent</code>
-setting. For dipoles first call <code>solver.prepare(approach)</code> with a nonzero
+setting. For 3D dipoles first call <code>solver.prepare(approach)</code> with a nonzero
 Cartesian direction.</p>
 <p>The calculation keeps a single self-energy insertion in the harmonic
 Green function, including the static quartic term, the cubic tadpole and
@@ -10501,7 +10787,7 @@ for this ferromagnet. Quantum calculations include the
 <li><code>f.total()</code> returns <code>f.harmonic.total() + f.correction()</code>.</li>
 </ul>
 <p>Use a stationary order with strictly positive bare modes on the full
-grid. For dipoles call <code>solver.prepare(approach)</code> first with a nonzero
+grid. For 3D dipoles call <code>solver.prepare(approach)</code> first with a nonzero
 Cartesian direction. Both interacting calls reject <code>linear = true</code> or
 <code>self_consistent = "quartic"</code> with <code>std::invalid_argument</code>.</p>
 <p>The three-magnon term uses a direct double momentum sum on CPU or CUDA.
@@ -10529,7 +10815,7 @@ exchange energy units. The members <code>entropy</code> and <code>heat_capacity<
 are zero.</p>
 <p>For just one value call <code>solver.internal_energy()</code>, <code>solver.entropy()</code>
 or <code>solver.heat_capacity()</code>. Each defaults to the bare harmonic result
-and accepts <code>true</code> for the perturbative total. For dipoles call
+and accepts <code>true</code> for the perturbative total. For 3D dipoles call
 <code>solver.prepare_harmonic(approach)</code> first with a nonzero Cartesian
 direction. The derivatives hold fields, couplings and spin directions
 fixed for both quantum and classical statistics. They require a
@@ -10540,7 +10826,7 @@ For the converged quartic branch use
 See the <a href="#api-internal-energy-entropy-and-heat-capacity">Python example</a>
 and <a href="https://github.com/jeffrau/swim/blob/main/docs/free_energy.md#temperature-derivatives">derivation</a>.</p>
 <h3 id="solver-self-consistent-quartic-free-energy">Self-consistent quartic free energy</h3>
-<p>Reuse the <a href="#solver-quartic-self-consistency">quartic solver</a> <code>sc</code>. For dipoles,
+<p>Reuse the <a href="#solver-quartic-self-consistency">quartic solver</a> <code>sc</code>. For 3D dipoles,
 call <code>sc.prepare(direction)</code> first with a nonzero Cartesian direction.</p>
 <pre><code class="language-cpp"><span class="k">const</span><span class="w"> </span><span class="n">swim</span><span class="o">::</span><span class="n">quartic_energy_terms</span><span class="w"> </span><span class="n">fq</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sc</span><span class="p">.</span><span class="n">quartic_thermodynamics</span><span class="p">();</span>
 <span class="k">const</span><span class="w"> </span><span class="kt">double</span><span class="w"> </span><span class="n">subtotal</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">fq</span><span class="p">.</span><span class="n">gaussian</span><span class="p">.</span><span class="n">total</span><span class="p">();</span>
@@ -10564,7 +10850,7 @@ See the <a href="https://github.com/jeffrau/swim/blob/main/docs/free_energy.md#s
 and <a href="#api-self-consistent-quartic-free-energy">Python example</a>.</p>
 <h3 id="solver-self-consistent-temperature-derivatives">Self-consistent temperature derivatives</h3>
 <p>Use the same <code>sc</code> as for the <a href="#solver-self-consistent-quartic-free-energy">quartic free energy</a>.
-With dipoles call <code>sc.prepare(direction)</code> first. Both statistics require a
+With 3D dipoles call <code>sc.prepare(direction)</code> first. Both statistics require a
 converged, positive dressed spectrum. The spin directions and fields stay
 fixed, and the quartic calculation omits cubic interactions.</p>
 <pre><code class="language-cpp"><span class="k">const</span><span class="w"> </span><span class="k">auto</span><span class="w"> </span><span class="n">tq</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sc</span><span class="p">.</span><span class="n">quartic_thermal_properties</span><span class="p">();</span>
@@ -10610,15 +10896,19 @@ the static corrections. Neither call computes a neutron spectrum.</p>
 <span class="k">auto</span><span class="w"> </span><span class="n">by_band</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">solver</span><span class="p">.</span><span class="n">thermal_hall_spectrum</span><span class="p">();</span>
 <span class="k">auto</span><span class="w"> </span><span class="n">flux_density</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">solver</span><span class="p">.</span><span class="n">berry_curvature</span><span class="p">({</span><span class="mi">0</span><span class="p">},</span><span class="w"> </span><span class="n">swim</span><span class="o">::</span><span class="n">curvature_method</span><span class="o">::</span><span class="n">plaquette</span><span class="p">);</span>
 </code></pre>
-<p>The last three components are Cartesian (yz, zx, xy), with only xy active
-in a two-dimensional cell. A matrix row is indexed by grid point (last
+<p>The three components are Cartesian (yz, zx, xy). In two dimensions
+the Berry curvature and thermal Hall vectors lie along the layer normal.
+For a layer in the xy plane only xy can contribute. For a tilted layer
+take the dot product with the desired unit normal to obtain the signed
+response. A matrix row is indexed by grid point (last
 primitive index fastest), then positive band in ascending energy. A
 nonempty list of zero-based bands gives one sum per point. Combine
 touching bands, for example <code>solver.berry_curvature({0,1})</code>. The solver
 checks for degeneracies on the sampled grid. Check gaps between samples
 and refine the mesh before interpreting an integer.</p>
 <p>The default <code>velocity</code> method differentiates the exchange Hamiltonian using
-the full bond displacement, including the basis. With connection
+the bond displacement, including the basis. For a layer only the
+in-plane component enters the derivative. With connection
 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">A</mi><mo>=</mo><mi>i</mi><msup><mi>u</mi><mo>†</mo></msup><mi>η</mi><mi mathvariant="normal">∇</mi><mi>u</mi></mrow><annotation encoding="application/x-tex">\mathbf A=i u^\dagger\eta\nabla u</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6861em;"></span><span class="mord mathbf">A</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0435em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">i</span><span class="mord"><span class="mord mathnormal">u</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">†</span></span></span></span></span></span></span></span><span class="mord mathnormal" style="margin-right:0.0359em;">η</span><span class="mord">∇</span><span class="mord mathnormal">u</span></span></span></span>, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>η</mi><mo>=</mo><mi mathvariant="normal">diag</mi><mo>⁡</mo><mo stretchy="false">(</mo><mn>1</mn><mo separator="true">,</mo><mo>…</mo><mo separator="true">,</mo><mn>1</mn><mo separator="true">,</mo><mo>−</mo><mn>1</mn><mo separator="true">,</mo><mo>…</mo><mo separator="true">,</mo><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\eta=\operatorname{diag}(1,\ldots,1,-1,\ldots,-1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">η</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm" style="margin-right:0.0139em;">diag</span></span><span class="mopen">(</span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">−</span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">−</span><span class="mord">1</span><span class="mclose">)</span></span></span></span>, the curvature is
 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="normal">Ω</mi><mrow><mi>x</mi><mi>y</mi></mrow></msub><mo>=</mo><mo>−</mo><mn>2</mn><mi mathvariant="normal">Im</mi><mo>⁡</mo><mo stretchy="false">⟨</mo><msub><mi mathvariant="normal">∂</mi><mi>x</mi></msub><mi>u</mi><mi mathvariant="normal">∣</mi><mi>η</mi><mi mathvariant="normal">∣</mi><msub><mi mathvariant="normal">∂</mi><mi>y</mi></msub><mi>u</mi><mo stretchy="false">⟩</mo></mrow><annotation encoding="application/x-tex">\Omega_{xy}=-2\operatorname{Im}\langle\partial_x u\vert\eta\vert\partial_y u\rangle</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord">Ω</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">x</span><span class="mord mathnormal mtight" style="margin-right:0.0359em;">y</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0361em;vertical-align:-0.2861em;"></span><span class="mord">−</span><span class="mord">2</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop"><span class="mord mathrm">Im</span></span><span class="mopen">⟨</span><span class="mord"><span class="mord" style="margin-right:0.0556em;">∂</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0556em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">x</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord mathnormal">u</span><span class="mord">∣</span><span class="mord mathnormal" style="margin-right:0.0359em;">η</span><span class="mord">∣</span><span class="mord"><span class="mord" style="margin-right:0.0556em;">∂</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0556em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">y</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mord mathnormal">u</span><span class="mclose">⟩</span></span></span></span>.
 Both signs of the Bogoliubov spectrum enter
@@ -10644,13 +10934,15 @@ temperature. A constant shift of the weight integrates to zero for the
 complete positive subspace in the continuum. The spectrum includes the
 grid weights, so summing its rows gives the total. At a crossing the
 velocity method combines equal-energy contributions in the trace.</p>
-<p>For Ewald dipoles call <code>solver.prepare_harmonic(direction)</code> with a
-nonzero Cartesian direction before using the plaquette methods. The
-velocity at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span> has no unique limit. Pass <code>swim::curvature_method::plaquette</code>
-to <code>thermal_hall</code> or as the second argument to <code>thermal_hall_spectrum</code>.
+<p>Use plaquettes for dipolar models in <strong>both 2D and 3D</strong>. The
+layer has a unique value at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span> but its velocity can depend on
+the direction of approach. Only in 3D must you first call
+<code>solver.prepare_harmonic(direction)</code> with a nonzero Cartesian direction.
+Pass <code>swim::curvature_method::plaquette</code> to <code>thermal_hall</code> or as
+the second argument to <code>thermal_hall_spectrum</code>.
 This quadrature weights each face with the mean of the four corner weights
-and requires individually isolated bands. Check grid and direction
-dependence near a dipolar singularity.</p>
+and requires individually isolated bands. Check grid convergence and, in 3D,
+dependence on the chosen direction near a dipolar singularity.</p>
 <h2 id="solver-finite-temperature">Finite temperature</h2>
 <p>Set <code>settings.temperature</code> in C++, pass <code>temperature</code> to the browser
 constructor or Python calculation, or add <code>-temperature</code> to the native
@@ -10863,11 +11155,46 @@ unchanged. Each moment contributes one factor of g, so the
 <a href="#solver-units-in-plots-and-exports">moment intensity</a> is four times as large.</p>
 <h3 id="solver-dipolar-interactions-on-the-website">Dipolar interactions on the website</h3>
 <p>Open <strong>Model → Exchanges → Dipolar interactions</strong> and choose <strong>On</strong>.
-The default is <strong>Off</strong>. Dipoles require a fully periodic 3D cell.
-Turn them off before opening a boundary. Check the lattice dimensions
-and the site moment frames first. For isotropic moments the dipolar
-coupling scales as <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>g</mi><mn>2</mn></msup><mi mathvariant="normal">/</mi><msup><mi>r</mi><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">g^2/r^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">g</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mord">/</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span>, so changing g can shift the bands
-even at zero applied field.</p>
+The default is <strong>Off</strong>. Studio sums over the directions that still
+repeat after you set <a href="#solver-edit-a-supercell"><strong>Open edges</strong></a>. Count the
+periodic translations to determine the boundary conditions.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Periodic translations</th>
+<th>Example</th>
+<th>Dipolar limit at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One</td>
+<td><strong>Isolated chain</strong>, including a strip cut from a layer</td>
+<td>Unique</td>
+</tr>
+<tr>
+<td>Two</td>
+<td><strong>Isolated layer</strong>, including a slab cut from a crystal</td>
+<td>Unique</td>
+</tr>
+<tr>
+<td>Three</td>
+<td>Bulk crystal</td>
+<td>Choose a direction in <strong>Solver settings</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p>For example, to model a slab three cells thick, open <strong>Model → Lattice →
+Supercell</strong>, set the repeats to 1 × 1 × 3 and select <strong>c</strong> under
+<strong>Open edges</strong>. Apply the supercell. Sites in all three cells interact
+at their actual heights. The slab repeats
+along <strong>a</strong> and <strong>b</strong> only. Leaving <strong>c</strong> periodic and setting its grid
+length to 1 would still give a bulk calculation.</p>
+<p>Leave at least one direction periodic. Turn dipoles off to make a fully
+open cluster or apply a <a href="#solver-spirals-on-the-website">spiral</a>. Check the
+physical lattice scale and site moment frames before running. For
+isotropic moments the dipolar coupling scales as <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>g</mi><mn>2</mn></msup><mi mathvariant="normal">/</mi><msup><mi>r</mi><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">g^2/r^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">g</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mord">/</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span>, so changing
+g can shift the bands even at zero applied field.</p>
 <p>The material presets start with dipoles off. Before adding them to
 fitted effective exchanges, especially for Yb₂Ti₂O₇ and Er₂Ti₂O₇,
 check how the fit treated dipoles. An explicit Ewald sum can count
@@ -10876,34 +11203,37 @@ a contribution twice if the fitted exchange already includes it.</p>
 <li><strong>Ewald cutoff</strong> defaults to 8. This positive integer limits the
 real and reciprocal lattice sums. Increase it to check convergence,
 especially when comparing equivalent reciprocal images.</li>
-<li><strong>Splitting</strong> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi></mrow><annotation encoding="application/x-tex">\lambda</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">λ</span></span></span></span> defaults to <strong>Auto</strong>, which uses the cell
-volume. Choose <strong>Manual</strong> to enter a positive value in the project's
-inverse length unit. Check that a change of splitting leaves the
-result stable at your chosen cutoff.</li>
-<li>Under <strong>Calculation → Solver settings → Dipolar Γ limit</strong>, choose
-Cartesian <strong>x</strong> (default), <strong>y</strong>, <strong>z</strong> or <strong>Custom</strong>. Studio normalizes
-a nonzero custom vector. It uses this direction for the zone-centre
-limit throughout the grid, including internal sums and every segment
-of a path. In a <a href="#solver-magnetic-domains-on-the-website">domain average</a>
-the direction rotates with each domain. At <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> the neutron
-projector always uses laboratory x.</li>
+<li><strong>Splitting</strong> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi></mrow><annotation encoding="application/x-tex">\lambda</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">λ</span></span></span></span> defaults to <strong>Auto</strong>. It uses the repeat
+length of a chain, the periodic area of a layer or the volume of a
+bulk cell. See <a href="#solver-preparing-the-ewald-grid">splitting and cutoff</a>.
+Choose <strong>Manual</strong> to enter a positive value in the project's inverse
+length unit. Check that changing the splitting leaves the result
+stable at your chosen cutoff.</li>
+<li><strong>Bulk only.</strong> Under <strong>Calculation → Solver settings → Dipolar Γ
+limit</strong>, choose Cartesian <strong>x</strong> (default), <strong>y</strong>, <strong>z</strong> or <strong>Custom</strong>.
+Studio normalizes a nonzero custom vector. It uses this direction for
+internal sums and every segment of a path. In a <a href="#solver-magnetic-domains-on-the-website">domain average</a>
+the direction rotates with each domain.</li>
 </ul>
+<p>At physical <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> the neutron projector always uses laboratory x.
+This choice is independent of the dipolar limit in every dimension.</p>
 <p>Check the magnetic order after changing the interactions.
 <a href="#solver-relax-the-order-on-the-website"><strong>Find minimum</strong></a> can select another
 state. The order check and minimization use the static
-dipolar tensor at exactly zero momentum, without the directional term.
-The <a href="#solver-order-pinning-on-the-website">pinning check</a> uses the selected
-limit for the harmonic modes. Check the cutoff, splitting and direction
-under <strong>Results → Run details</strong>. To keep them, save the model and plan
-together or export a Python script. <strong>Solver cell</strong> text omits these settings.</p>
+dipolar tensor at exactly zero momentum. For a chain or layer the
+<a href="#solver-order-pinning-on-the-website">pinning check</a> uses the same tensor
+at Γ. For bulk fluctuations it uses the selected direction. <strong>Results →
+Run details</strong> lists the cutoff and splitting. The Γ limit appears only
+for bulk. Save the model and plan together or export a Python script
+to keep these settings. <strong>Solver cell</strong> text omits them.</p>
 <p><strong>Ewald sums</strong> counts completed grid points before the pinning scan or
 calculation. For example, a <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>6</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">6^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">6</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span> grid has 216 points across all workers.
 When memory permits, Studio divides the grid into contiguous blocks and
 keeps the last completed table on the open page. A pinning scan, an
 inelastic spectrum and a static measurement can use the same table.</p>
 <ul>
-<li>Keep the grid, cell vectors, physical length scale, site positions
-in input order, cutoff and splitting fixed. Changing display
+<li>Keep the boundaries, grid, cell vectors, physical length scale,
+site positions in input order, cutoff and splitting fixed. Changing display
 units leaves the geometry unchanged.</li>
 <li>Changing the spin directions, g tensors, exchanges, fields, temperature,
 measurement or <strong>Dipolar Γ limit</strong> can reuse the geometry. Swim still
@@ -10926,7 +11256,19 @@ negative. For example, reducing Er₂Ti₂O₇ to 8³ at the preset pinning
 of 0.00001 meV gives an unphysical negative nonlinear response even
 with dipoles off. A negative total here signals that the perturbative
 result is unreliable.</p>
-<p><strong>Check a zone-centre energy.</strong> Open <strong>Examples → Starting lattices →
+<p><strong>Check an isolated chain.</strong> Open <strong>Examples → Starting lattices →
+Chain ferromagnet</strong>. Use a 1 Å spacing, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mn>1</mn><mi mathvariant="normal">/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">S=1/2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/2</span></span></span></span>, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">g=2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">g</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span> and zero field.</p>
+<ol>
+<li>In <strong>Sites</strong>, point A along +x, parallel to the chain.</li>
+<li>In <strong>Exchanges → Matrix</strong>, set <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mrow><mi>z</mi><mi>z</mi></mrow></msub><mo>=</mo><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">J_{zz}=-1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0962em;">J</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0962em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.044em;">z</span><span class="mord mathnormal mtight" style="margin-right:0.044em;">z</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">1</span></span></span></span> meV so the three diagonal
+entries of J1 are equal. Turn <strong>Dipolar interactions</strong> on.</li>
+<li>Choose <strong>Linear</strong> at zero temperature with <strong>Order pinning</strong> set to
+zero. On a path through Γ with grid length 8, the
+<a href="#solver-bands-and-the-two-magnon-continuum">band energy</a> at Γ is
+0.774339 meV. The chain needs no Γ direction. See the
+<a href="#api-match-a-dipolar-website-result">Python check</a>.</li>
+</ol>
+<p><strong>Check the bulk limit.</strong> Open <strong>Examples → Starting lattices →
 Simple cubic ferromagnet</strong>. Use <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mn>1</mn><mi mathvariant="normal">/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">S=1/2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/2</span></span></span></span>, a 1 Å cube, zero field,
 order along z and nearest-neighbour exchange
 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">d</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">g</mi></mrow><mo stretchy="false">(</mo><mo>−</mo><mn>1</mn><mo separator="true">,</mo><mo>−</mo><mn>1</mn><mo separator="true">,</mo><mo>−</mo><mn>1.1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathrm{diag}(-1,-1,-1.1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm" style="margin-right:0.0139em;">diag</span></span><span class="mopen">(</span><span class="mord">−</span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">−</span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">−</span><span class="mord">1.1</span><span class="mclose">)</span></span></span></span> meV. Select <strong>Linear</strong> spin waves at zero
@@ -11121,7 +11463,7 @@ projection, domain average, worker count or symmetry reuse setting.</li>
 <li>The model, including moment frames, fields and spin directions, must
 match. So must S, temperature, pinning and the grid length along
 each axis. With <a href="#solver-dipolar-interactions-on-the-website">dipoles</a>,
-the Ewald settings and the Γ limit must also match.</li>
+the Ewald settings must match, including the Γ limit in bulk.</li>
 </ul>
 <h3 id="solver-magnetic-form-factor">Magnetic form factor</h3>
 <p>The material examples below start with <strong>Magnetic form factor</strong> on.
@@ -11873,6 +12215,8 @@ The <a href="#api-python-scripts-from-the-website">Python export</a> uses
 <h3 id="solver-edit-a-supercell">Edit a supercell</h3>
 <p>Open <strong>Supercell</strong> below the cell parameters in <strong>Model → Lattice</strong>.
 Use <strong>Open edges</strong> to cut bonds that cross a selected boundary.
+With <a href="#solver-dipolar-interactions-on-the-website">dipoles</a>, this also removes
+all periodic copies across that boundary.
 New repeats start at 1, so you can change the boundaries alone.
 For an enlarged cell, <strong>Edit supercell</strong> opens its current settings.</p>
 <p>To shrink an 8 × 1 supercell to 3 × 1, open <strong>Model → Lattice → Edit supercell</strong>.
@@ -11974,8 +12318,9 @@ For Python, see
 <h3 id="solver-symmetry-reuse-on-the-website">Symmetry reuse on the website</h3>
 <p>Under <strong>Calculation → Solver settings</strong>, <strong>Symmetry reuse</strong> starts
 <strong>On</strong>. With <a href="#solver-dipolar-interactions-on-the-website">dipoles</a> enabled,
-<strong>Dipolar Γ limit</strong> replaces this switch. Studio solves each distinct
-periodic grid point directly. <a href="#solver-spirals-on-the-website">Spirals</a> also
+Studio solves each distinct periodic grid point directly. Only in
+bulk does <strong>Dipolar Γ limit</strong> replace the switch.
+<a href="#solver-spirals-on-the-website">Spirals</a> also
 use direct solves. For ordinary finite-range models, reuse works for
 <a href="#solver-choose-an-observable">every observable</a> and component on paths,
 planes and powder scans, including full spectra and integrated
@@ -12196,7 +12541,8 @@ projection, energy window, bins, broadening or worker count.</li>
 fields or spin directions. The spin length S, effective grid,
 temperature, pinning, solver method and <a href="#solver-quartic-iteration-on-the-website">iteration settings</a>
 must also match. For dipolar calculations this includes the Ewald
-settings and the Γ limit. Each open direction counts as one grid point.</li>
+settings, including the Γ limit in bulk. Each open direction counts
+as one grid point.</li>
 </ul>
 <p>Before reuse, Swim checks that the quadratic Hamiltonian is positive
 and that the residual satisfies the tolerance. If either check fails,

@@ -97,12 +97,15 @@ const fractional = (cell,v) => reciprocal(cell).map(r => dot(r,v));
 function periodic_axes(cell) {
   return [0,1,2].filter(i=>i<cell.dimension && !cell.open?.[i]);
 }
+function pack_axes(axes,v,pad=0) {
+  return [0,1,2].map(i=>i<axes.length?v[axes[i]]:pad);
+}
 function cut_bond(cell,link) {
   return !!cell.open?.some((open,i)=>open && link.shift[i]!==0);
 }
 // Complete the surviving translations with perpendicular vectors. This
 // keeps their reciprocal dual in the physical strip or slab, even for an
-// oblique parent. The solver retains the original index slots with L_i=1
+// oblique parent. The editor retains the original index slots with L_i=1
 // along each open axis. The actual site positions stay in the lab frame.
 function momentum_cell(cell) {
   if (!cell.open?.some(Boolean)) return cell;
@@ -292,16 +295,18 @@ const tensor = m => Array.isArray(m) && m.length===3 && m.every(triple);
 const named = s => typeof s==='string' && s.trim().length;
 
 // A manual splitting is stored in inverse angstroms. The native solver
-// uses inverse model units and reserves zero for the volume-based choice.
+// uses inverse model units and reserves zero for automatic splitting.
 function ewald(m,p={}) {
   const d=m.dipolar;
   if (!d?.enabled) return;
-  ensure(periodic_axes(m.cell).length===3,'Dipoles require a fully periodic 3D cell. Turn them off in Exchanges before opening a boundary.');
+  const axes=periodic_axes(m.cell);
+  ensure(axes.length,'Dipoles require a periodic translation. Turn them off in Exchanges before opening the last boundary.');
+  const lambda=d.manual?d.lambda*m.units:0;
+  ensure(Number.isFinite(lambda)&&(!d.manual||lambda>0),'Use a positive Ewald splitting.');
+  if (axes.length<3) return {cutoff:d.cutoff,lambda,axes};
   const mode=p.dipolar_direction??'x';
   const v=mode==='custom'?p.dipolar_axis:identity['xyz'.indexOf(mode)];
   ensure(triple(v)&&norm(v)>0&&Number.isFinite(norm(v)),'Use a nonzero Cartesian dipolar Γ direction.');
-  const lambda=d.manual?d.lambda*m.units:0;
-  ensure(Number.isFinite(lambda)&&(!d.manual||lambda>0),'Use a positive Ewald splitting.');
   return {cutoff:d.cutoff,lambda,approach:unit(v)};
 }
 function validate(m) {
@@ -351,7 +356,7 @@ function validate(m) {
     ensure(triple(s.order) && norm(s.order)>1e-12 && Number.isFinite(norm(s.order)),'Choose a nonzero order direction.');
     if (Math.abs(norm(s.order)-1)>1e-15) s.order=unit(s.order);
     for (let j=0;j<i;j++) {
-      const d=sub(s.position,sites[j].position).map((x,k)=>k<dim?x-Math.round(x):x);
+      const d=sub(s.position,sites[j].position).map((x,k)=>k<dim&&!cell.open?.[k]?x-Math.round(x):x);
       ensure(norm(cartesian(cell,d))>eps,'Sites '+sites[j].name+' and '+s.name+' coincide under translation.');
     }
   }
@@ -399,13 +404,18 @@ function native(m) {
   const terms=sites.filter(s=>s.anisotropy).length+groups.reduce((n,g)=>n+2*g.links.filter(l=>!cut_bond(cell,l)).length,0);
   const lines=[];
   const row=(...parts)=>lines.push(parts.flat(Infinity).join(' '));
-  row(cell.dimension,units,sites.length,terms);
-  row(momentum_cell(cell).vectors.slice(0,cell.dimension));
+  // A dummy transverse period changes the Ewald sum, even at L_i = 1.
+  // Compact just the translations and their integer labels, never the sites.
+  const axes=ewald(m)?.axes;
+  const lattice=axes?axes.map(i=>cell.vectors[i]):momentum_cell(cell).vectors.slice(0,cell.dimension);
+  row(lattice.length,units,sites.length,terms);
+  row(lattice);
   for (const s of sites) row(cartesian(cell,s.position),s.frame,s.field,unit(s.order));
   for (const {link:l,J,onsite} of interactions(m)) {
     if (onsite) {row(l.a,l.b,l.shift,mul(J.flat(),2));continue;}
-    row(l.a,l.b,l.shift,J);
-    row(l.b,l.a,mul(l.shift,-1),transpose(J));
+    const shift=axes?pack_axes(axes,l.shift):l.shift;
+    row(l.a,l.b,shift,J);
+    row(l.b,l.a,mul(shift,-1),transpose(J));
   }
   return lines.join('\n')+'\n';
 }
@@ -428,7 +438,7 @@ const symmetric=A=>A.map((row,i)=>row.map((v,j)=>v/2+A[j][i]/2));
 // silently. Keep ordinary projects readable by existing Studio versions.
 const project_version=m=>m.spiral?4:3;
 return {project_version,identity,tesla_to_mev,field_tesla,symmetric,interactions,exchanges,local_fields,set_field,make_axes,site_axes,check_axes,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
-  ewald,periodic_axes,cut_bond,momentum_cell,reduced_cell,
+  ewald,periodic_axes,pack_axes,cut_bond,momentum_cell,reduced_cell,
   readNumber,format,site,template,matrix,dm,gamma,components,compose,transpose,key,flip,distance,findShells,validate,ensure,native,triple};
 })();
 if (typeof module!=='undefined') module.exports=Model;
