@@ -388,6 +388,11 @@ print(len(j3a.members), len(j3b.members))  # 12 12
 assert len(zn.model().exchanges) == 168  # both directions, all four shells
 ```
 
+Each Cr site has six neighbours of each kind. Only the $J_{3a}$ bonds
+pass through another Cr ion at their midpoint.
+In Studio, [compare the two networks](solver.md#compare-exchange-networks)
+at the same Cr site.
+
 For the [website helix](solver.md#a-helix-on-the-pyrochlore-lattice),
 take the spin at height $z=1/2$ along +x. The two spins at $z=1/4$
 lag by $4\pi/17$. Set those phases in the reference cell before

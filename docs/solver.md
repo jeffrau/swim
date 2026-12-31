@@ -1832,6 +1832,41 @@ then press **Add site** or **Add exchange** at the bottom of the form
 to save it in one undoable step. Close the form with × to leave the
 model unchanged.
 
+### Compare exchange networks
+
+In **Model → Lattice**, **Bonds → Strongest** keeps the full cell
+visible and fades weaker exchanges. Choose **All** to show all bonds
+without ranking them or **Off** to hide them. On a phone, open
+**Layers** for the **Bonds** menu.
+
+Studio ranks each exchange class by the largest singular value among
+its active bond tensors. For scalar exchange this is $|J|$. Bonds cut
+by open edges do not count. With exactly two nonzero classes, Studio
+highlights both. With more, it highlights the second only if it reaches
+at least a quarter of the strongest and exceeds the third. Ties stay
+together. If three or more classes tie for first, the legend gives
+their count and they share a neutral colour.
+
+To compare two classes of equal strength, try
+**Examples → Spin-wave models → ZnCr₂Se₄**.
+
+1. Under **Model → Lattice**, $J_1$ stands out. You can choose
+   **Remove spiral** to simplify the view. This edits the model,
+   so use **Undo** after the comparison to restore the helix.
+2. Open **Exchanges**, select $J_{3a}$ and press **+** beside $J_{3b}$.
+   Both rows show the same distance, 7.4225 Å. **Bonds → Network**
+   shows the two classes in different colours.
+   The small diagrams in the list rotate with the model.
+3. Choose **Bonds → One site** and set **Centre** to **A1**.
+   Six bonds of each colour meet there. The list counts each pair
+   once, giving $4 \times 6 / 2 = 12$ bonds per class per cell. See the
+   [two third-neighbour orbits](symmetry.md#two-third-neighbour-orbits).
+
+**Centre** lists sites touched by both classes. If they have no site
+in common, **One site** is unavailable. Press **−** to drop the second
+class from the comparison.
+The bond display choices leave the calculation and saved model unchanged.
+
 ### Set the spin length
 
 Open **Model → Sites**. Under **Spin · All sites**, enter a positive
@@ -2763,6 +2798,8 @@ steps along each of the first two axes on the $34^3$ grid. Keep
 **Exact** and use multiples of 17 for those two grid lengths. The
 [four reference spins](symmetry.md#two-third-neighbour-orbits) already
 include the phase between Cr planes inside the cell.
+You can also [compare the two third-neighbour networks](#compare-exchange-networks)
+around one Cr site.
 
 **Try a different grid.** For a quick comparison, stay in **Linear**
 with **Order pinning** set to `0`. Set both [grid choices](#pitch-and-waypoint-sampling)
