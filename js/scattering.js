@@ -660,6 +660,7 @@ function weight_measurement(m,p,data,ion) {
       points?Model.norm(Model.cartesian(dual,Model.grid_rlu(points[i],L)))*2*Math.PI/m.units:x[i];
     const weight=magnetic_weight(ion,q);
     for (const c of channels) for (let j=0;j<rows;j++) c[j*cols+i]*=weight;
+    if (data.pole_weights) for (const band of data.pole_weights) band[i]*=weight;
   }
 }
 function powder_integral(p) {return p?.kind==='powder'&&!is_static(p)&&p.powder_integrated===true;}

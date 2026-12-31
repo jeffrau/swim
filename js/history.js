@@ -59,9 +59,9 @@ const RunHistory=(()=>{
     while (bytes>=1024&&i<units.length-1) {bytes/=1024;i++;}
     return '≈ '+Number(bytes.toPrecision(3))+' '+units[i];
   }
-  function summary({model:m,plan:p,x,y,residuals,build,quartic_reused}) {
+  function summary({model:m,plan:p,x,y,residuals,build,quartic_reused,backend}) {
     const field=Model.local_fields(m)?null:m.sites[0].field;
-    return {when:Date.now(),build,name:m.name,kind:p.kind,channel:p.channel,linear:p.linear,field,
+    return {when:Date.now(),build,backend,name:m.name,kind:p.kind,channel:p.channel,linear:p.linear,field,
       observable:p.observable,ion:ion_key(m,p),form_factor:p.form_factor,powder_integrated:p.powder_integrated,component:p.component,moments:p.moments,include_bragg:p.include_bragg,
       symmetrized:p.symmetrized,
       domains:p.domains?.weights.filter(w=>w>0).length,iterations:residuals?.length,quartic_reused,quartic_solver:p.quartic_solver,mu:p.mu,mixing:p.mixing,
@@ -181,7 +181,7 @@ const RunHistory=(()=>{
     list.innerHTML=entries.map(row=>{
       const {id,name,kind,channel,linear,grid,width,height,nw,lo,hi,temperature,delta,route}=row;
       if (comparing&&(kind!==result.plan.kind||is_static(row)!==is_static(result.plan)||line_result(row)!==line_result(result.plan)||id===current)) return '';
-      const date=when.format(row.when),method=linear?'LSWT':row.iterations?'Quartic':'NLSWT';
+      const date=when.format(row.when),method=row.backend?Backends.label(row.backend)+' LSWT':linear?'LSWT':row.iterations?'Quartic':'NLSWT';
       const count_label=kind==='plane'?width+' × '+height+' pixels':kind==='path'?plural(width,'point'):width.toLocaleString()+' radii';
       const temp=decimal(temperature/kb_mev_per_k);
       const field=row.field===null?'Local fields':row.field?.some(Boolean)?field_label(row.field):'';

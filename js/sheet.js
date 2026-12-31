@@ -44,7 +44,8 @@ const StudioSheet=(()=>{
       sheet.style.removeProperty('height');
       return;
     }
-    handle.firstChild.textContent=results?(result.plan.kind==='plane'?'Site averages and coordinates':
+    handle.firstChild.textContent=results?(result.backend?'Mode energies and weights':
+      result.plan.kind==='plane'?'Site averages and coordinates':
       result.plan.kind==='powder'?'Site averages and sampling':'Site averages'):
       workspace==='calculation'?'Calculation settings':'Model editor';
     if (previous!==workspace) {

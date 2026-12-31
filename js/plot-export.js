@@ -89,9 +89,10 @@ const PlotExport=(()=>{
       field('info').textContent=png?nx+' × '+ny+' px':opts.width+' × '+opts.height+' in';
       warning(page.crowded?'Some waypoint labels overlap and were omitted. Try a wider figure.':'');
       const {model,plan}=sel[0].data;
+      const backends=sel.some(v=>v.data.backend)?sel.map(v=>v.data.backend||'swim').join('-')+'-':'';
       const suffix=sel.length===2?'comparison':(plan.linear?'lswt-':'')+
         (is_static(plan)?plan.observable+'-':'')+(opts.part==='cut'?'cut':plan.kind);
-      job={page,density,format:settings.format,name:slug(model.name)+'-'+suffix+'.'+settings.format};
+      job={page,density,format:settings.format,name:slug(model.name)+'-'+backends+suffix+'.'+settings.format};
       field('save').disabled=saving;
     } catch(e) {
       warning(e.message);paper.hidden=true;

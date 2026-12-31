@@ -142,6 +142,7 @@ function replace(next,reset=false,nextPlan=plan,nextUnits=null) {
   if (nextUnits) Units.set(nextUnits);
   historyNext.length=0;
   model=next;plan=nextPlan;
+  if (!plan.linear) Backends.reset();
   if (reset) {
     pending.clear();tab='lattice';site=group=0;draft=first=pickedBond=null;
     workspace='model';location.hash='model';
@@ -1437,10 +1438,12 @@ $('save').onclick=()=>{
   menu.innerHTML='<div class="file-source">Current draft</div>'+
     '<button id="project">Model and plan<small>JSON</small></button>'+
     '<button id="python">Python script<small>PY</small></button>'+
+    (Backends.unlocked?'<button id="sunny-export">Sunny script<small>.jl</small></button>':'')+
     '<button id="native">Solver cell'+(model.dipolar?.enabled?' (excludes Ewald settings)':'')+'<small>TXT</small></button>';
   menu.showPopover();
   $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:3,model,plan,displayUnits:Units.snapshot()},null,2),'application/json');};
   $('python').onclick=()=>{menu.hidePopover();save_python(model,plan);};
+  if (Backends.unlocked) $('sunny-export').onclick=()=>{menu.hidePopover();Backends.save(model);};
   $('native').onclick=()=>{
     menu.hidePopover();
     try {download(slug(model.name)+'.txt',Model.native(model));}
@@ -1488,6 +1491,7 @@ function route() {
   const requested=location.hash.slice(1);
   if (running?.scan&&requested!=='calculation') {running.cancelled=true;running.close();}
   workspace=['model','calculation','results'].includes(requested)?requested:'model';
+  Backends.route();
   document.querySelector('main').classList.remove('expanded');
   draft=first=null;
   $('panel').scrollTop=0;render();

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <title>Swim</title>
+  <rect width="48" height="48" rx="9" fill="#131313"/>
+  <style>
+    @media (prefers-reduced-motion:no-preference) {
+      .sun {animation:rise .65s ease-out both}
+      @keyframes rise {from {transform:translateY(13px)}}
+    }
+  </style>
+  <clipPath id="sky"><path d="M7 15C11 15 13 9 19 9S27 17 33 17 41 11 43 11V0H7Z"/></clipPath>
+  <g clip-path="url(#sky)"><circle class="sun" cx="32" cy="12" r="7" fill="#ffcf38"/></g>
+  <g fill="none" stroke="#fff" stroke-linecap="round" stroke-width="4.4">
+    <path stroke="#ff524d" d="M7 15C11 15 13 9 19 9S27 17 33 17 41 11 43 11"/>
+    <path d="M6 26C10 26 12 20 18 20S26 28 32 28 40 22 42 22"/>
+    <path d="M5 37C9 37 11 31 17 31S25 39 31 39 39 33 41 33"/>
+  </g>
+</svg>

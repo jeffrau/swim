@@ -1265,3 +1265,12 @@ aside:has(.add-pane) #panel>.block:last-child {padding-bottom:16px}
   .add-coupling .row .field {gap:6px}
   #panel .add-coupling .row .field input {width:59px}
 }
+.sun-glyph {color:#c18400;font-size:1.1em;line-height:1;vertical-align:-.04em}
+
+.brand {touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.spin-w {position:relative}
+.spin-w.red {color:#ff524d}
+.spin-w::before {content:"";position:absolute;inset:-3px -2px -3px 0}
+.field.engines {flex-wrap:wrap;row-gap:4px}
+.field.engines .switch:has(button:nth-child(3)) button {font-size:13px;gap:3px;padding-inline:6px}
+@media(max-width:370px){.field.engines .switch:has(button:nth-child(3)){width:100%}}

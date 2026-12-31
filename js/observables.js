@@ -22,7 +22,8 @@ function group_averages(sites,expectations) {
   }
   return groups;
 }
-function site_results({model,expectations,plan,resolvent_only}) {
+function site_results({model,expectations,plan,resolvent_only,backend}) {
+  if (backend==='sunny'||backend==='pyspinw') return block('Modes at '+tex(bold('Q')),'<div id="pole-weights" class="averages"></div>');
   if (resolvent_only) return '<p class="hint">Unregulated zero mode. The broadened linear spectrum is available at zero temperature. Site averages and continuum overlays require pinning.</p>';
   if (!expectations) return '<p class="hint">Reload with the current worker to see site averages.</p>';
   const groups=group_averages(model.sites,expectations);
@@ -40,3 +41,22 @@ function site_results({model,expectations,plan,resolvent_only}) {
     btn('site_csv',icon('save')+'Site CSV','small','title="Export per-site spin and boson averages"'));
 }
 if (typeof module!=='undefined') module.exports={group_averages};
+
+// A choice of eigenvectors in a degenerate subspace is arbitrary. Report
+// its invariant total weight, grouping only numerically coincident poles.
+function pole_table({modes,pole_weights},index) {
+  const rows=[];
+  for (let i=0;i<modes.length;i++) {
+    const e=modes[i][index],last=rows.at(-1);
+    if (last && Math.abs(e-last.e)<=1e-12*Math.max(1,Math.abs(e))) {
+      last.end=i+1;
+      last.weight+=pole_weights[i][index];
+    } else rows.push({start:i+1,end:i+1,e,weight:pole_weights[i][index]});
+  }
+  const number=x=>tex(quantity(Number(x.toPrecision(6))));
+  return '<table aria-label="Modes at the selected momentum"><thead><tr class="site-head">'+
+    '<th scope="col">Band</th><th scope="col">Energy ('+Units.energy+')</th>'+
+    '<th scope="col">Weight ('+tex('\\mu_{\\mathrm B}^2')+')</th></tr></thead><tbody>'+
+    rows.map(r=>'<tr class="site-result"><th scope="row">'+r.start+(r.start===r.end?'':'–'+r.end)+
+      '</th><td>'+number(energy_value(r.e))+'</td><td>'+number(r.weight)+'</td></tr>').join('')+'</tbody></table>';
+}

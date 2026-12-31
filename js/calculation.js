@@ -110,7 +110,7 @@ function measurement_settings(p,domain_error) {
   const kelvin=Units.temp==='K';
   return field('Observable',choose('observable',Object.entries(observables),p.observable??'dynamic','Observable'))+
     '<div class="field"><span>Spin waves</span>'+switches('theory',[['linear','Linear'],['nonlinear','Nonlinear']],p.linear?'linear':'nonlinear')+'</div>'+
-    QuarticUI.choice(p)+
+    Backends.control(model,p)+QuarticUI.choice(p)+
     static_options(p)+factor_control(p)+
     (p.kind==='powder'&&!is_static(p)?'<div class="field"><span>Output</span>'+
       switches('powder_output',[['spectrum','Spectrum'],['integral','Integrated']],powder_integral(p)?'integral':'spectrum')+'</div>':'')+
@@ -183,6 +183,10 @@ function dipolar_limit(p) {
     ' Dipoles use direct solves.'+(p.self_consistent?' Quartic iteration omits cubic dipolar terms.':'')+'</p></div>';
 }
 function solver_panel(p) {
+  if (Backends.active(p)) return block('Solver settings',
+    field('Order pinning ('+Units.energy+')',num('pinning',p.pinning??0,'Order pinning in '+Units.energy))+
+    '<p class="hint">'+Backends.label(Backends.selected)+' '+Backends.version(Backends.selected)+' · Direct path · 1 worker'+
+      (Backends.selected==='pyspinw'?' · <a href="pyspinw-source.zip" download>Source and licence</a>':'')+'</p>');
   const {available,auto}=worker_settings(model,p);
   const choices=Array.from({length:available},(_,i)=>[String(i+1),i+1]);
   choices.unshift(['0','Auto · up to '+auto]);
@@ -227,6 +231,7 @@ function preview_energy() {
     try {return readNumber(input.value)/input_factor(key);} catch {return NaN;}
   };
   if ($('energy-step')) $('energy-step').innerHTML=energy_step({lo:read('lo'),hi:read('hi'),nw:read('nw')});
+  if (!$('pin-status')) return;
   $('pin-status').innerHTML=pin_status(read('pinning'));
   $('pin-note').hidden=!(read('pinning')>0);
 }
@@ -256,7 +261,7 @@ function precisionNote(m,p) {
   return '<p class="error">On small grids, Thompson tests found TT precision differences near '+tex('\\Gamma')+' below '+decimal(energy_value(.01))+' '+Units.energy+'. Check this region against a reference before interpreting it.</p>';
 }
 function samples(m,p) {
-  check_grid(m,p);
+  if (!Backends.active(p)||p.kind!=='path') check_grid(m,p);
   if (p.kind==='path') return plural(path_layout(m,p).count,'momentum point');
   check_map(m,p);
   if (p.kind==='plane') return p.plane.n+' × '+p.plane.n+' pixels';
@@ -401,6 +406,8 @@ function preview_count(summary,p) {
   return solver_count(summary.projected??summary.solves,summary.solves,!!p.self_consistent);
 }
 function grid_note(m,p,details='') {
+  if (Backends.active(p)) return p.kind==='path'?
+    '<p class="hint">The grid sets the spacing of the path. '+Backends.label(Backends.selected)+' solves only the requested momenta and their opposites.</p>':'';
   const {minimum}=grid_bytes(m,p);
   let sampling='';
   try {
@@ -738,7 +745,9 @@ function calculationAction(act,key) {
     case 'operators':return calculationInput('moments',key==='moments');
     case 'sc':return QuarticUI.select(key);
     case 'sc_csv':return QuarticUI.csv();
+    case 'backend':return Backends.select(key);
     case 'theory':
+      if (key==='nonlinear') Backends.reset();
       if (key==='linear'&&plan.self_consistent) return QuarticUI.disable(true);
       return calculationInput('linear',key==='linear');
     case 'geometry':
@@ -805,12 +814,13 @@ function calculationAction(act,key) {
       const next=readProject(JSON.stringify({version:3,model:result.model,plan:result.plan}));
       replace(next.model,true,next.plan);return;
     }
+    case 'run_sunny':return Backends.save((key==='b'?Comparison.data:result).model);
     case 'run_python': {
       const data=key==='b'?Comparison.data:result;
       return save_python(data.model,data.plan,data.build??null,!data.cell_ties,data.cell_q!=='node');
     }
-    case 'run_inputs':return download(slug(result.model.name)+'.json',
-      JSON.stringify({version:3,model:result.model,plan:result.plan,displayUnits:Units.snapshot()},null,2),'application/json');
+    case 'run_inputs':return download(slug(result.model.name)+(result.backend?'-'+result.backend:'')+'.json',
+      JSON.stringify({version:3,model:result.model,plan:result.plan,backend:result.backend,displayUnits:Units.snapshot()},null,2),'application/json');
     case 'csv':return saveCSV(key==='b'?Comparison.data:result);
     case 'site_csv':return save_sites();
     case 'image':return PlotExport.open();
@@ -877,13 +887,15 @@ function show_progress(job) {
 async function run() {
   if (running||pending.size) return guard_inputs();
   ensure(model.sites.length,'Add a basis site before running.');
-  const job={model:clone(model),plan:clone(plan),worker_limit,cancelled:false};
+  const job={model:clone(model),plan:clone(plan),worker_limit,cancelled:false,backend:Backends.active(plan)?Backends.selected:null};
   // Record the effective solver, even for a plan with no explicit choice.
   if (job.plan.self_consistent) Object.assign(job.plan,quartic_options(job.plan));
   job.source_plan=plan;job.source_model=model;
   pin_report=null;
-  track_ewald(job);
-  QuarticUI.attach(job);
+  if (!job.backend) {
+    track_ewald(job);
+    QuarticUI.attach(job);
+  }
   running=job;render();
   let last=performance.now();
   async function progress(n,total,bragg=0) {
@@ -905,7 +917,7 @@ async function run() {
   try {
     await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
     if (job.cancelled) throw Error('Calculation stopped.');
-    const data=await spectrumRun(job.model,job.plan,job,progress);
+    const data=await (job.backend?Backends.run:spectrumRun)(job.model,job.plan,job,progress);
     if (job.cancelled) throw Error('Calculation stopped.');
     const snapshot={model:job.model,plan:job.plan,displayUnits:Units.snapshot(),...data,build:globalThis.swim_build};
     const total=data.channels[0];
@@ -919,11 +931,11 @@ async function run() {
     else render();
   } catch(e) {
     const unstable=/negative stiffness|unstable harmonic/i.test(e.message);
-    const pin_error=!job.cancelled&&workspace==='calculation'&&model===job.source_model&&plan===job.source_plan&&
+    const pin_error=!job.backend&&!job.cancelled&&workspace==='calculation'&&model===job.source_model&&plan===job.source_plan&&
       (unstable||/zero mode/i.test(e.message));
     if (pin_error) pin_report={model,plan,unstable,error:unstable?
       e.message.replace('Check order, fields and pinning.','Check the magnetic order and applied fields.'):e.message};
-    const reported=!pin_error&&QuarticUI.failure(job,e);
+    const reported=!job.backend&&!pin_error&&QuarticUI.failure(job,e);
     running=null;render();
     if (pin_error) return show_pinning();
     if (reported) $('quartic-tools')?.scrollIntoView({block:'nearest'});
@@ -1007,7 +1019,9 @@ function export_menu(data,second) {
     const key=label==='B'?':b':'',prefix=label?label+' · ':'';
     html+=item('csv'+key,prefix+kind+' data','CSV');
     if (!second&&data.residuals) html+=item('sc_csv','Convergence','CSV');
-    html+=item('run_python'+key,prefix+'Python script','PY');
+    if ((label==='B'?second:data).backend==='sunny') {
+      if (Backends.unlocked) html+=item('run_sunny'+key,prefix+'Sunny script','.jl');
+    } else if (!(label==='B'?second:data).backend) html+=item('run_python'+key,prefix+'Python script','PY');
   }
   return html+(second?'':item('run_inputs','Model and plan','JSON'));
 }
@@ -1077,7 +1091,7 @@ function showCalculation() {
     // original button alive until the browser delivers that click.
     patch(foot,running?progress_bar():
       btn('back','Back to model')+(is_static(plan)?'':btn('energy','Energy'+icon('down'),'energy-jump','title="Show energy settings"'))+
-      btn('run',icon('play')+' Run','primary',problem||incompatible?'disabled':''));
+      btn('run',icon('play')+' Run','primary',problem||incompatible||Backends.issue(model,plan)?'disabled':''));
     if (running) show_progress(running);
   } else if (!result) {
     $('plot-tools').replaceChildren();
@@ -1146,8 +1160,9 @@ function showCalculation() {
     }
     if (p.observable==='susceptibility') parameters.push('Response per '+Units.energy);
     if (p.observable==='first_moment') parameters.push(moment_units(p));
-    if (result.solves!=null) details.push(solver_count(result.solves,result.requested_points));
+    if (result.solves!=null) details.push(result.backend?solver_count(result.solves)+' including opposites':solver_count(result.solves,result.requested_points));
     if (result.bragg_reused) details.push('Bragg sum reused');
+    if (result.backend) details.push(Backends.label(result.backend)+' '+esc(result.backend_version)+' · Direct');
     details.push(worker_summary(result));
     if (result.build) details.push('Swim '+esc(result.build.version)+
       (result.build.revision?' · '+esc(result.build.revision.slice(0,10)):''));
@@ -1159,7 +1174,7 @@ function showCalculation() {
       parameters.push(kind+' · '+(equal?plural(d.weights.length,'domain')+' · equal weights':populations));
     }
     const title='<div class="run-name"><h2>'+math_title(result.model.name,result.model)+'</h2><span class="muted">'+
-      (p.kind==='powder'?'Powder · ':'')+(p.linear?'LSWT':'NLSWT')+' · '+measurement_label(p,result.model)+'</span></div>';
+      (p.kind==='powder'?'Powder · ':'')+(result.backend?Backends.label(result.backend)+' LSWT':p.linear?'LSWT':'NLSWT')+' · '+measurement_label(p,result.model)+'</span></div>';
     const meta=items=>'<div class="run-meta">'+items.map(s=>'<span>'+s+'</span>').join('')+'</div>';
     const summary='<div class="run-summary">'+title+'<div class="run-line-info">'+meta(parameters)+
       '<details id="run-details"'+($('run-details')?.open?' open':'')+'><summary>Run details '+icon('down')+'</summary>'+
@@ -1213,7 +1228,7 @@ function saveCSV(result) {
     (is_static(p)?','+p.observable+'_'+(p.moments===false?'spin':'moment')+'_'+(p.component??'perpendicular')+
       (p.observable==='first_moment'?(p.symmetrized?'_symmetrized_meV':'_ordered_meV'):
         p.observable==='susceptibility'?'_per_meV':p.include_bragg?'_total':'_connected'):',total')+
-    ',TT,LL,TL'+(channels.length===6?',connected,bragg':'');
+    ',TT,LL,TL'+(channels.length===6?',connected,bragg':'')+(result.backend?',backend':'');
   const rows=[header.replaceAll('A^-1',Units.qCSV).replaceAll('_meV','_'+Units.eCSV)];
   const amplitude=Units.response(p);
   function flush() {
@@ -1224,12 +1239,12 @@ function saveCSV(result) {
     const index=j*x.length+i;
     const axis=frame?momenta[i]:plane?Plane.point(plane,x[i],y[j]).map(t=>plane_view==='cartesian'?t*Units.q:t):[x[i]*Units.q];
     const energies=is_static(p)?[]:plane||powder_integral(p)?[p.lo*Units.e,p.hi*Units.e]:[y[j]*Units.e];
-    rows.push([...axis,...energies,...(p.temperature?[p.temperature*Units.e]:[]),...channels.map(c=>c[index]*amplitude)].join(','));
+    rows.push([...axis,...energies,...(p.temperature?[p.temperature*Units.e]:[]),...channels.map(c=>c[index]*amplitude),...(result.backend?[result.backend]:[])].join(','));
     if (rows.length>=4096) flush();
   }
   flush();
   const ion=active_factor(p,result.model)?ion_key(result.model,p)+'-':'';
-  download(slug(result.model.name)+(p.domains?'-domains':'')+(p.linear?'-lswt-':'-')+
+  download(slug(result.model.name)+(result.backend?'-'+result.backend:'')+(p.domains?'-domains':'')+(p.linear?'-lswt-':'-')+
     (is_static(p)?p.observable+'-':'')+ion+p.kind+'.csv',new Blob(chunks,{type:'text/csv'}));
 }
 
