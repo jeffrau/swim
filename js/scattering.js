@@ -439,13 +439,15 @@ const spaced=(lo,hi,n)=>Array.from({length:n},(_,i)=>lo+(hi-lo)*i/(n-1));
 function multiplicity(p) {
   return p.domains?p.domains.weights.filter(w=>w>0).length:1;
 }
+function map_corners(p,d) {
+  return p.kind==='plane'&&p.plane.sampling==='cells'?1:2**d;
+}
 function check_map(m,p) {
   const plane=p.kind==='plane',d=Model.periodic_axes(m.cell).length;
   const samples=plane?p.plane.n**2:p.powder.n*p.powder.angles;
   const pixels=plane?samples:p.powder.n*(line_result(p)?1:p.nw);
-  // Each interpolation entry holds two Int32 indices and one Float64 weight.
-  // A cell lookup uses one entry and d lifted indices for the basis phase.
-  const entries=multiplicity(p)*(plane&&p.plane.sampling==='cells'?samples:samples*2**d);
+  // One link per possible corner. The link index encodes sample and corner.
+  const entries=multiplicity(p)*samples*map_corners(p,d);
   require_inputs(entries<=2**31 && Number.isSafeInteger(pixels*8),
     'The interpolation lists use signed 32-bit indices. Reduce the sample count.',
     plane?['plane.n']:['powder.n','powder.angles']);
@@ -463,8 +465,11 @@ function sampling_bytes(m,p) {
   }
   const samples=check_map(m,p),plane=p.kind==='plane',d=Model.periodic_axes(m.cell).length;
   const pixels=plane?samples:p.powder.n*(line_result(p)?1:p.nw);
-  const per_sample=plane&&p.plane.sampling==='cells'?2+d:2*2**d;
-  return 8*((p.observable==='equal_time'&&p.include_bragg?6:4)*pixels+samples*multiplicity(p)*per_sample+(plane?2*p.plane.n:p.powder.n+(is_static(p)?0:p.nw)))+4*grid_count(m,p);
+  // Per sample store d coordinates, one Int32 link and one Float64 weight per corner.
+  const per_sample=8*d+12*map_corners(p,d);
+  const axes=plane?2*p.plane.n:p.powder.n+(is_static(p)?0:p.nw);
+  return 8*((p.observable==='equal_time'&&p.include_bragg?6:4)*pixels+axes)+
+    samples*multiplicity(p)*per_sample+4*grid_count(m,p);
 }
 // Enumerate distinct tensor contributions, wrapping only the solver index.
 function grid_uses(grid,L,weight,emit) {
@@ -478,7 +483,7 @@ function grid_uses(grid,L,weight,emit) {
       const size=L[k];
       index=index*size+((low+upper)%size+size)%size;
     }
-    if (w) emit(index,w);
+    if (w) emit(index,w,mask);
   }
 }
 // Plane parameters stay in the laboratory. Rotate the two directions
@@ -541,7 +546,11 @@ async function map_layout(m,p,progress,ion=active_factor(p,m)) {
   const count=check_map(m,p)*arms,x=spaced(a.min,a.max,a.n);
   const y=plane?spaced(a.min2??a.min,a.max2??a.max,a.n):null;
   const samplers=plane?plane_samplers(m,p,group):null;
-  const nodes=samplers?.[0].nearest?new Float64Array(count*d):null;
+  const cells=!!samplers?.[0].nearest,corners=map_corners(p,d);
+  // Store either a snapped node or the fractional position in its grid box.
+  const coords=new Float64Array(count*d);
+  const steps=Model.reciprocal(Model.reduced_cell(m.cell)).slice(0,d)
+    .map((b,k)=>mul(b,2*Math.PI/L[k]));
   // Interleave orientations so uses of a pixel/radius remain consecutive
   // within a grid node. The worker evaluates each periodic tensor once.
   const sample_at=i=>Math.floor(i/arms);
@@ -555,21 +564,29 @@ async function map_layout(m,p,progress,ion=active_factor(p,m)) {
   }
   function phase_at(i) {
     const t=sample_at(i);
-    return samplers[i%arms].vector(x[t%a.n],y[Math.floor(t/a.n)],nodes.subarray(i*d,(i+1)*d));
+    return samplers[i%arms].vector(x[t%a.n],y[Math.floor(t/a.n)],coords.subarray(i*d,(i+1)*d));
+  }
+  // A translated basis site contributes a phase at the solved node. Cancel
+  // it there, before interpolation. Move Q only in the periodic span and
+  // keep the reciprocal lift even if two corners use the same solver row.
+  function corner_phase(i,mask,q) {
+    const phase=q.slice();
+    for (let k=0;k<d;k++) {
+      const offset=((mask>>k)&1)-coords[i*d+k];
+      for (let j=0;j<3;j++) phase[j]+=offset*steps[k][j];
+    }
+    return phase;
   }
   // Group uses by grid node, in descending sample order within each node.
-  const head=new Int32Array(grid_count(m,p)).fill(-1),size=nodes?count:count*2**d;
-  const next=new Int32Array(size),sample=new Int32Array(size),weight=new Float64Array(size);
-  let used=0,solves=0;
+  const head=new Int32Array(grid_count(m,p)).fill(-1),size=count*corners;
+  const next=new Int32Array(size),weight=new Float64Array(size);
+  let solves=0;
   for (let i=0;i<count;i++) {
     let grid;
     if (plane) {
       const sampler=samplers[i%arms],t=sample_at(i);
       grid=sampler.grid(x[t%a.n],y[Math.floor(t/a.n)]);
-      if (nodes) {
-        grid=sampler.nearest(grid);
-        nodes.set(grid,i*d);
-      }
+      if (cells) grid=sampler.nearest(grid);
     } else {
       const q=vector_at(i);
       grid=axes.map((axis,k)=>{
@@ -578,16 +595,19 @@ async function map_layout(m,p,progress,ion=active_factor(p,m)) {
         return Math.abs(z-Math.round(z))<1e-9?Math.round(z):z;
       });
     }
-    grid_uses(grid,L,group[i%arms].weight/(plane?1:a.angles),(index,w)=>{
+    for (let k=0;k<d;k++) coords[i*d+k]=cells?grid[k]:grid[k]-Math.floor(grid[k]);
+    grid_uses(grid,L,group[i%arms].weight/(plane?1:a.angles),(index,w,mask)=>{
+      const link=i*corners+mask;
       if (head[index]===-1) solves++;
-      next[used]=head[index];head[index]=used;sample[used]=i;weight[used++]=w;
+      next[link]=head[index];head[index]=link;weight[link]=w;
     });
     if ((i+1)%2048===0) await progress(0,0);
   }
   // Different domains can choose different nearest lifted nodes. Weight
   // each contribution at its own momentum before summing the domains.
-  const cell_weight=nodes&&ion?q=>magnetic_weight(ion,Model.norm(q)/m.units):null;
-  return {x,y,group,sample_at,vector_at,phase_at:nodes?phase_at:null,cell_weight,head,next,sample,weight,solves,L,axes};
+  const cell_weight=cells&&ion?q=>magnetic_weight(ion,Model.norm(q)/m.units):null;
+  return {x,y,group,sample_at,vector_at,phase_at:cells?phase_at:null,corner_phase,corners,
+    cell_weight,head,next,weight,solves,L,axes};
 }
 // Keep one request per worker in flight, including any replies waiting for
 // earlier nodes. Merge in grid order so sums do not depend on scheduling.
@@ -730,25 +750,28 @@ function path_request(node) {
   return {grid:node.grid,uses:Float64Array.from(node.uses)};
 }
 function map_request(layout,p,node) {
-  const {L,axes,head,next,weight,sample,group,vector_at,phase_at,cell_weight,sample_at}=layout;
+  const {L,axes,head,next,weight,corners,corner_phase,group,vector_at,phase_at,cell_weight,sample_at}=layout;
   const momentum=phase_at??vector_at;
   const grid=reuse_tools.grid_at(node,L,axes);
   let count=0;
   for (let link=head[node];link!==-1;link=next[link]) count++;
-  const cells=!!phase_at||!!p.domains,stat=is_static(p),size=stat?9:cells?8:5;
+  // The projection format with separate detector and phase vectors is
+  // shared by linear poles, the full response and all static observables.
+  const stat=is_static(p),size=stat?9:8;
   const uses=new Float64Array(size*count);
   let j=0;
   for (let link=head[node];link!==-1;link=next[link]) {
-    const i=sample[link],t=sample_at(i),q=momentum(i),arm=i%group.length;
+    const i=Math.floor(link/corners),t=sample_at(i),q=momentum(i),arm=i%group.length;
+    const phase=phase_at?q:corner_phase(i,link%corners,q);
     uses[j]=p.kind==='plane'?t:Math.floor(t/p.powder.angles);
     uses[j+1]=weight[link]*(cell_weight?cell_weight(q):1);
     if (stat) uses[j+2]=arm;
     const origin=!stat&&p.domains&&Model.norm(q)<1e-12;
     uses.set(origin?group[arm].R[0]:q,j+(stat?3:2));
-    if (cells||stat) uses.set(q,j+(stat?6:5));
+    uses.set(phase,j+(stat?6:5));
     j+=size;
   }
-  return {grid,uses,cells};
+  return {grid,uses,cells:true};
 }
 // The origin is its own symmetry orbit. Find its slot in the actual
 // submission order, including paths that visit other points before Γ.
@@ -1039,7 +1062,7 @@ async function spectrumRun(m,p,job,progress) {
     if (layout?.phase_at) {
       data.cell_ties='lexicographic';
       data.cell_q='node';
-    }
+    } else if (layout) data.interpolation_phase='node';
     if (work.reason) data.reuse_reason=work.reason;
     // Wasm memory grows but cannot shrink. Each worker's last reply
     // therefore records its peak heap capacity, including allocator slack.

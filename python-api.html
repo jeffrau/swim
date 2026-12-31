@@ -2414,6 +2414,179 @@ origin, even after rounding. Changing the pitch can leave a torque on
 these spins. If preparation warns about a nonstationary order, check
 the directions or use <code>order="minimize"</code> to relax them at the
 <strong>effective</strong> pitch.</p>
+<h3 id="api-minimize-a-classical-pitch">Minimize a classical pitch</h3>
+<pre><code class="language-text"><span class="n">spiral</span><span class="o">.</span><span class="nf">minimize_pitch</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="na">spin</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">tol</span><span class="o">=</span><span class="mf">1.e-10</span><span class="p">,</span> <span class="na">max_iter</span><span class="o">=</span><span class="mi">1000</span><span class="p">)</span>
+</code></pre>
+<p>Use <code>spiral.minimize()</code> to relax the reference spins at a known pitch.
+Use <code>spiral.minimize_pitch()</code> to vary the pitch and spins together.
+The joint search starts from <code>spiral.rotation.q</code> and <code>spiral.order</code>.
+Supply reference directions with at least one spin off the rotation
+axis. The axis stays fixed and the Hamiltonian must allow continuous
+spin rotations about it.</p>
+<p>The search uses damped Newton steps in NumPy. <code>tol</code> sets the limit
+on the largest component of the spin or pitch gradient relative to a
+per-site energy scale. The pitch derivative here is per <strong>radian</strong>.
+For higher precision, try <code>tol=1.e-13</code>. <code>max_iter</code> limits the steps.</p>
+<p>After fixing the common spiral phase, Swim requires positive curvature
+in the remaining reference directions and in the relaxed pitch.
+This is a local test. Try several starting pitches for competing minima
+and use <a href="#api-zero-modes-and-pinning"><code>calc.zero_modes()</code></a> to check other
+momenta on the chosen grid.</p>
+<p><code>minimum = spiral.minimize_pitch()</code> returns a <strong>new model</strong>. Read
+<code>minimum.rotation.q</code> in the input frame and <code>minimum.order</code> for the
+reference directions. If you omit <code>spin</code>, the search uses <code>spiral.spin</code>
+when set and <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">1/2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/2</span></span></span></span> otherwise. The result carries that length in
+<code>minimum.spin</code>. Pass <code>minimum</code> directly to <code>sw.calculation</code>.</p>
+<h3 id="api-quantum-pitch-shift">Quantum pitch shift</h3>
+<pre><code class="language-text"><span class="n">calc</span><span class="o">.</span><span class="nf">quantum_pitch</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="na">order</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</code></pre>
+<p>Estimate the propagation vector of a single spiral at zero temperature.
+Start at the classical minimum and use <code>spiral_q="exact"</code>, the default.
+Swim evaluates the energy derivatives <strong>at the classical pitch</strong>, on
+the original grid. It needs no spin-wave spectra at neighbouring pitches.
+The model, <code>calc.effective_q</code> and subsequent spectra stay unchanged.
+The <a href="https://github.com/jeffrau/swim/blob/main/docs/quantum_pitch.md">derivation</a> follows the
+<a href="https://github.com/jeffrau/swim/blob/main/docs/quantum_pitch.md#relaxing-the-reference-spins">reference spins</a>,
+<a href="https://github.com/jeffrau/swim/blob/main/docs/quantum_pitch.md#harmonic-derivatives">harmonic modes</a> and
+<a href="https://github.com/jeffrau/swim/blob/main/docs/quantum_pitch.md#interaction-derivative">equal-time correlations</a>
+through both orders. A <a href="https://github.com/jeffrau/swim/blob/main/docs/quantum_pitch.md#reconstruct-both-shifts-from-the-example">worked example</a>
+reconstructs each shift from the returned derivatives.</p>
+<ul>
+<li><code>order=1</code> gives the leading <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mi>S</mi></mrow><annotation encoding="application/x-tex">1/S</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span></span></span></span> shift from the harmonic ground-state
+energy, including normal ordering. This also works with <code>linear=True</code>.</li>
+<li><code>order=2</code> adds the <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><msup><mi>S</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">1/S^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span> shift. It includes the interaction gradient,
+the harmonic curvature and the third derivative of the classical
+energy. Use <code>linear=False</code> and <code>diagrams="auto"</code> or <code>"full"</code>. The
+interaction gradient uses equal-time correlations and can require a
+double grid sum.</li>
+</ul>
+<p>Both shifts already include the spin factors for this calculation.
+Each pitch or shift is a three-component vector in the input frame.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Result</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>frame</code></td>
+<td>The pitch coordinates supplied to <code>rotating_frame</code>.</td>
+</tr>
+<tr>
+<td><code>classical_q</code></td>
+<td>The starting pitch.</td>
+</tr>
+<tr>
+<td><code>shift_1</code>, <code>shift_2</code></td>
+<td>Additive corrections. <code>shift_2</code> is <code>None</code> at first order.</td>
+</tr>
+<tr>
+<td><code>q</code></td>
+<td><code>classical_q + shift_1</code>, plus <code>shift_2</code> at second order.</td>
+</tr>
+<tr>
+<td><code>pinning</code></td>
+<td>Numeric pinning used for the spin waves, including the resolved value of <code>"auto"</code>.</td>
+</tr>
+<tr>
+<td><code>stiffness</code></td>
+<td>Hessian of the classical energy after relaxing the reference directions.</td>
+</tr>
+<tr>
+<td><code>harmonic_gradient</code></td>
+<td>Gradient of the harmonic energy correction.</td>
+</tr>
+<tr>
+<td><code>harmonic_curvature</code></td>
+<td>Hessian of the harmonic correction, <code>None</code> at first order.</td>
+</tr>
+<tr>
+<td><code>interaction_gradient</code></td>
+<td>Gradient of the interaction correction, <code>None</code> at first order.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The derivatives use energy per reference cell and <strong>turns per primitive
+translation</strong>. For <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi></mrow><annotation encoding="application/x-tex">d</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span></span></span></span> periodic directions, each gradient has <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi></mrow><annotation encoding="application/x-tex">d</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span></span></span></span> entries
+and each Hessian is <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>×</mo><mi>d</mi></mrow><annotation encoding="application/x-tex">d \times d</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7778em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">d</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span></span></span></span>. Swim fixes the rotation axis and one
+common azimuth. Canting and relative phases can relax as the pitch varies.</p>
+<p><strong>Check the starting state.</strong> Use quantum statistics, <code>kbt=0</code> and no
+quartic iteration.</p>
+<ul>
+<li>The classical energy must be stationary under both rotations of the
+reference spins and changes of pitch. <a href="#api-minimization">Minimizing the spins</a>
+at fixed pitch only addresses the first condition. You can
+<a href="#api-minimize-a-classical-pitch">optimize both</a> or supply a stationary
+spiral directly. See the <a href="#guide-does-the-quantum-correction-change-the-pitch">quarter-turn chain</a>.</li>
+<li>The Hamiltonian must allow continuous spin rotations about the chosen
+axis. A discrete half-turn symmetry alone is insufficient. At least
+one spin must have a component perpendicular to the axis.</li>
+<li>The remaining reference directions and the relaxed pitch must have
+positive stiffness. Swim rejects negative unpinned modes on the grid.
+For zero modes, use positive <a href="#api-zero-modes-and-pinning">pinning</a> or
+<code>pinning="auto"</code>. If <code>calc.pinning</code> is still zero, request a
+<a href="#api-choose-a-field">field for a gap</a> with
+<code>calc.pinning_scale(require_gap=True)</code> and pass it to a new calculation.</li>
+</ul>
+<p><strong>Cs₂CuCl₄.</strong> In this <a href="#symmetry-zigzag-exchange-in-a-copper-layer">single layer</a>
+the two primitive translations each advance by half a period along the
+chain direction <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>b</mi></mrow><annotation encoding="application/x-tex">b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span></span></span></span>. The first component of the conventional layer
+vector is <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>q</mi><mi>b</mi></msub></mrow><annotation encoding="application/x-tex">q_b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>. Each primitive component is <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>q</mi><mi>b</mi></msub><mi mathvariant="normal">/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">q_b/2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">/2</span></span></span></span>.</p>
+<pre><code class="language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">swim</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sw</span>
+
+<span class="n">half_c</span> <span class="o">=</span> <span class="mf">12.394</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="mf">7.607</span><span class="p">)</span>
+<span class="n">layer</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">spin_model</span><span class="p">([[</span><span class="mf">.5</span><span class="p">,</span> <span class="o">-</span><span class="n">half_c</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mf">.5</span><span class="p">,</span> <span class="n">half_c</span><span class="p">,</span> <span class="mi">0</span><span class="p">]],</span> <span class="na">angstrom_per_unit</span><span class="o">=</span><span class="mf">7.607</span><span class="p">)</span>
+<span class="n">layer</span><span class="o">.</span><span class="nf">add_site</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">order</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">frame</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="nf">diag</span><span class="p">([</span><span class="mf">2.08</span><span class="p">,</span> <span class="mf">2.30</span><span class="p">,</span> <span class="mf">2.20</span><span class="p">]))</span>
+<span class="n">layer</span><span class="o">.</span><span class="nf">add_exchange</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="mf">.374</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">shift</span> <span class="ow">in</span> <span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]):</span>
+    <span class="n">layer</span><span class="o">.</span><span class="nf">add_exchange</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">shift</span><span class="p">,</span> <span class="p">[[</span><span class="mf">.128</span><span class="p">,</span> <span class="o">-</span><span class="mf">.020</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mf">.020</span><span class="p">,</span> <span class="mf">.128</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mf">.128</span><span class="p">]])</span>
+
+<span class="n">qb</span> <span class="o">=</span> <span class="mf">.5532805259770576</span>
+<span class="n">cu_spiral</span> <span class="o">=</span> <span class="n">layer</span><span class="o">.</span><span class="nf">rotating_frame</span><span class="p">(</span><span class="na">q</span><span class="o">=</span><span class="p">[</span><span class="n">qb</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">axis</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
+<span class="n">cu_calc</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">calculation</span><span class="p">(</span><span class="n">cu_spiral</span><span class="p">,</span> <span class="na">spin</span><span class="o">=</span><span class="mf">.5</span><span class="p">,</span> <span class="na">grid</span><span class="o">=</span><span class="mi">12</span><span class="p">,</span> <span class="na">pinning</span><span class="o">=</span><span class="mf">5e-6</span><span class="p">,</span> <span class="na">threads</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+
+<span class="n">first</span> <span class="o">=</span> <span class="n">cu_calc</span><span class="o">.</span><span class="nf">quantum_pitch</span><span class="p">()</span>
+<span class="n">second</span> <span class="o">=</span> <span class="n">cu_calc</span><span class="o">.</span><span class="nf">quantum_pitch</span><span class="p">(</span><span class="na">order</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="n">shift_1</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">second</span><span class="o">.</span><span class="n">shift_2</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>  <span class="c1"># about -0.022899, -0.011413</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="n">q</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">second</span><span class="o">.</span><span class="n">q</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>              <span class="c1"># about 0.530381, 0.518969</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">cu_calc</span><span class="o">.</span><span class="n">effective_q</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>               <span class="c1"># still 0.5532805259770576</span>
+
+<span class="c1"># Recover the leading shift in primitive coordinates.</span>
+<span class="n">du</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="nf">solve</span><span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="n">stiffness</span><span class="p">,</span> <span class="o">-</span><span class="n">first</span><span class="o">.</span><span class="n">harmonic_gradient</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">du</span><span class="o">.</span><span class="nf">round</span><span class="p">(</span><span class="mi">6</span><span class="p">))</span>  <span class="c1"># [-0.01145 -0.01145] in primitive turns</span>
+</code></pre>
+<p>These are finite-grid estimates. Here the second shift is about half
+as large as the first. Check the dependence on grid size and pinning
+even if neither <a href="#api-pitch-shift-warnings">warning</a> appears. Before using
+an estimated pitch for a spectrum, prepare a new rotating frame and
+check its order, stability and <a href="#api-laboratory-measurements">laboratory sampling requirements</a>.</p>
+<p>To find the same classical minimum starting from a guess, reuse
+<code>layer</code> above. This time both the input and the result use primitive
+coordinates. Add the two components to recover <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>q</mi><mi>b</mi></msub></mrow><annotation encoding="application/x-tex">q_b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>.</p>
+<pre><code class="language-python"><span class="n">seed</span> <span class="o">=</span> <span class="n">layer</span><span class="o">.</span><span class="nf">rotating_frame</span><span class="p">(</span><span class="na">q</span><span class="o">=</span><span class="p">[</span><span class="mf">.275</span><span class="p">,</span> <span class="mf">.275</span><span class="p">],</span> <span class="na">frame</span><span class="o">=</span><span class="s2">"primitive"</span><span class="p">,</span> <span class="na">axis</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
+<span class="n">minimum</span> <span class="o">=</span> <span class="n">seed</span><span class="o">.</span><span class="nf">minimize_pitch</span><span class="p">(</span><span class="na">spin</span><span class="o">=</span><span class="mf">.5</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sum</span><span class="p">(</span><span class="n">minimum</span><span class="o">.</span><span class="n">rotation</span><span class="o">.</span><span class="n">q</span><span class="p">[:</span><span class="mi">2</span><span class="p">]))</span>  <span class="c1"># about 0.553280526</span>
+<span class="n">check</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">calculation</span><span class="p">(</span><span class="n">minimum</span><span class="p">,</span> <span class="na">grid</span><span class="o">=</span><span class="mi">12</span><span class="p">,</span> <span class="na">pinning</span><span class="o">=</span><span class="mf">5e-6</span><span class="p">,</span> <span class="na">threads</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sum</span><span class="p">(</span><span class="n">check</span><span class="o">.</span><span class="nf">quantum_pitch</span><span class="p">()</span><span class="o">.</span><span class="n">q</span><span class="p">[:</span><span class="mi">2</span><span class="p">]))</span>  <span class="c1"># about 0.530381</span>
+</code></pre>
+<h4 id="api-pitch-shift-warnings">Pitch shift warnings</h4>
+<p><code>order=2</code> can return an estimate with a <code>RuntimeWarning</code>.</p>
+<ul>
+<li><strong>Very weak pinning.</strong> With zero modes on the unpinned grid,
+cancellation can cost precision in the second shift. Repeat with
+larger pinning fields and finer grids. If the field is too small to
+resolve the zero modes, either order raises <code>ValueError</code>.</li>
+<li><strong>Second shift at least as large as the first.</strong> Swim compares
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>δ</mi><msubsup><mi>u</mi><mi>i</mi><mi mathvariant="sans-serif">T</mi></msubsup><mi>K</mi><mtext> </mtext><mi>δ</mi><msub><mi>u</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">\delta u_i^\mathsf{T} K\,\delta u_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.1078em;vertical-align:-0.2587em;"></span><span class="mord mathnormal" style="margin-right:0.0379em;">δ</span><span class="mord"><span class="mord mathnormal">u</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-2.4413em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathsf mtight">T</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2587em;"><span></span></span></span></span></span></span><span class="mord mathnormal" style="margin-right:0.0715em;">K</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0379em;">δ</span><span class="mord"><span class="mord mathnormal">u</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> for the two increments in
+primitive turns, with <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi></mrow><annotation encoding="application/x-tex">K</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">K</span></span></span></span> the relaxed classical <code>stiffness</code>. This
+gives more weight to changes along stiff directions. The warning
+ignores second shifts at the numerical noise floor. If the shifts
+remain comparable as you vary the grid and pinning, the expansion
+may be unreliable.</li>
+</ul>
 <h3 id="api-laboratory-measurements">Laboratory measurements</h3>
 <p><code>calc.order_at(cell)</code> returns the prepared unit directions at an integer
 primitive translation. <code>calc.site_averages(cell=...)</code> gives the ordered
@@ -2638,7 +2811,9 @@ include <code>model.minimize</code>, also available as <code>sw.minimize(model, 
 Both energy and minimization include single-ion terms and, with
 <code>dipolar=True</code>, <a href="#api-dipoles-in-chains-layers-and-bulk">Ewald dipoles</a>.
 The minimizer uses conjugate gradients
-on unit spins and checks the constrained Hessian within the supplied cell.</p>
+on unit spins and checks the constrained Hessian within the supplied cell.
+On a rotating frame it keeps the pitch fixed. To adjust the pitch and
+order together, use <a href="#api-minimize-a-classical-pitch"><code>spiral.minimize_pitch()</code></a>.</p>
 <p>Try the <a href="#api-first-calculation">square ferromagnet</a> with its spin pointing
 against the field. The torque vanishes, but tilting the spin lowers the
 energy. The minimizer detects the negative curvature and leaves this
@@ -4519,6 +4694,10 @@ spectrum includes negative samples. For example, <code>intensity[182, 31]</code>
 is about <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mn>8.70986</mn></mrow><annotation encoding="application/x-tex">-8.70986</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">8.70986</span></span></span></span> at <code>y[182]</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≃</mo><mn>0.33367</mn></mrow><annotation encoding="application/x-tex">\simeq 0.33367</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4637em;"></span><span class="mrel">≃</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.33367</span></span></span></span> meV. The default plot
 uses <code>vmin=0</code>. Use <code>vmin=intensity.min()</code> to see the negative range
 and keep the signed values when integrating.</p>
+<p>To <a href="#api-quantum-pitch-shift">estimate the quantum pitch shift</a>, make a
+separate calculation with the original classical pitch and
+<code>spiral_q="exact"</code>. The preset uses <code>"nearest"</code> to put the spiral and
+the marked path point on the same finite grid.</p>
 <p>The <a href="#solver-a-helix-on-the-pyrochlore-lattice">ZnCr₂Se₄ example</a>
 exports five exchange calls for four neighbour shells. The two
 <a href="#symmetry-two-third-neighbour-orbits">third-neighbour orbits</a> have
@@ -4609,11 +4788,43 @@ New <strong>Grid cells</strong> planes and their scripts use the same
 Export again after changing the lattice or grid to update the cell
 boundaries.</li>
 </ul>
-<p>For an older plane in <strong>History</strong>, the grid readout and <strong>Results →
-Export → Python script</strong> preserve the original tie rule and the
-momentum used for projection and form factors. To use the nearest grid
-point consistently for all three, choose <strong>Load inputs</strong> and run the
-plane again.</p>
+<h3 id="api-check-an-interpolated-sample">Check an interpolated sample</h3>
+<p>For <strong>Linear interpolation</strong> on planes and for powder scans, the
+<a href="#solver-sampling-between-grid-points">sampling rule</a> is the same for
+inelastic and static data. In the script, <code>q</code> is the requested Cartesian
+momentum in the reference domain and <code>g</code> gives its grid coordinates.
+For each corner <code>node</code>, the script uses
+<code>phase_q = q + (node - g) @ step</code> for the site phases. Only the lookup
+index wraps with <code>node % lengths</code>. The projection and optional form
+factor use the requested detector momentum. Since the same linear
+projection applies to every corner, the script can project each
+corner's contribution before adding it to the sample.</p>
+<p>To check a sample at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>7</mn><mi mathvariant="normal">/</mi><mn>8</mn></mrow><annotation encoding="application/x-tex">h=7/8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">7/8</span></span></span></span> on a four-cell chain, average the two
+neighbouring physical tensors. Here <code>t</code> moves the second site by whole
+periods. The two exchange shifts compensate that move. The interpolated
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>χ</mi><mrow><mi>x</mi><mi>x</mi></mrow></msub></mrow><annotation encoding="application/x-tex">\chi_{xx}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">χ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">xx</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> is the same for both choices of cell.</p>
+<pre><code class="language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">swim</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sw</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">midpoint</span><span class="p">(</span><span class="n">t</span><span class="p">):</span>
+    <span class="n">model</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">spin_model</span><span class="p">([[</span><span class="mf">1.</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]])</span>
+    <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="p">(</span><span class="mf">0.</span><span class="p">,</span> <span class="mf">.5</span> <span class="o">+</span> <span class="n">t</span><span class="p">):</span>
+        <span class="n">model</span><span class="o">.</span><span class="nf">add_site</span><span class="p">([</span><span class="n">x</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">order</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="na">field</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
+    <span class="n">model</span><span class="o">.</span><span class="nf">add_exchange</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="p">[</span><span class="o">-</span><span class="n">t</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="o">-</span><span class="mf">1.</span><span class="p">)</span>
+    <span class="n">model</span><span class="o">.</span><span class="nf">add_exchange</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="p">[</span><span class="o">-</span><span class="mi">1</span> <span class="o">-</span> <span class="n">t</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="o">-</span><span class="mf">.4</span><span class="p">)</span>
+    <span class="n">calc</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">calculation</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="na">grid</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="na">spin</span><span class="o">=</span><span class="mf">.5</span><span class="p">,</span> <span class="na">linear</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="na">threads</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="n">calc</span><span class="o">.</span><span class="nf">static_susceptibility</span><span class="p">([</span><span class="n">h</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span><span class="o">.</span><span class="n">total</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">real</span>
+               <span class="k">for</span> <span class="n">h</span> <span class="ow">in</span> <span class="p">(</span><span class="mf">.75</span><span class="p">,</span> <span class="mf">1.</span><span class="p">))</span> <span class="o">/</span> <span class="mi">2</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="nf">midpoint</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="mi">9</span><span class="p">),</span> <span class="nb">round</span><span class="p">(</span><span class="nf">midpoint</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="mi">9</span><span class="p">))</span>  <span class="c1"># 0.440068959 0.440068959</span>
+</code></pre>
+<p><strong>Replaying an older result.</strong> Open the run from <strong>History</strong> and choose
+<strong>Results → Export → Python script</strong> to keep its original sampling. Older
+interpolated planes and powder scans used the requested momentum for
+the site phases at every corner. For older <strong>Grid cells</strong> planes,
+the grid readout and script retain the original tie rule, and the
+script keeps the original momenta for projection and form factors.
+To use the current rules, choose <strong>Load inputs</strong> and run again, or
+export the draft with <strong>Save → Python script</strong>.</p>
 <h3 id="api-match-a-dipolar-website-result">Match a dipolar website result</h3>
 <p>With <a href="#solver-dipolar-interactions-on-the-website"><strong>Dipolar interactions</strong></a>
 enabled, the exported script passes <code>dipolar=True</code> and sets
@@ -4654,8 +4865,8 @@ reproduce Studio even at corners, the inelastic script evaluates
 <code>approach=gamma_direction</code>. The static script passes this direction to
 the tensor method. Plane and powder scripts use <code>frame="grid"</code> and
 convert the direction with <code>gamma_direction @ np.linalg.inv(calc.step)</code>.
-Studio's powder export uses individual grid points for its angular
-samples. The separate <a href="#api-momentum-windows-and-powder"><code>sw.powder</code> shell average</a>
+Studio's powder export interpolates the surrounding grid points for
+each direction. The separate <a href="#api-momentum-windows-and-powder"><code>sw.powder</code> shell average</a>
 requires <code>dipolar=False</code>.</p>
 <p>Check the zone-centre band of the <strong>Simple cubic ferromagnet</strong> starter.
 To repeat the calculation with an identity site frame, change <code>g</code>
@@ -4776,8 +4987,9 @@ Q and visits each junction once within a segment. A direct <code>sw.path</code>
 call visits each interior waypoint twice and uses each segment's
 direction at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>.</li>
 <li><strong>Plane and powder.</strong> The script requests unphased blocks with
-<code>sites=True</code> at the required grid points. It then applies basis phases,
-domain rotations and projection for each sample. Powder averages use
+<code>sites=True</code> at the required grid points. It <a href="#solver-sampling-between-grid-points">sums over sites</a>
+using each point's own phases, rotates the tensor into the laboratory
+frame and projects it onto the selected component. Powder averages use
 Fibonacci directions. To compare a plane directly with <code>sw.plane</code>, use
 <strong>Match grid</strong> on the website when available. Transpose the <code>(u, v)</code>
 scalar map from <code>sw.plane</code> to match the exported <code>(v, u)</code> array.</li>
@@ -6545,6 +6757,39 @@ from the saved cut. Swim remembers the original quarter turn.</p>
 <span class="nb">print</span><span class="p">(</span><span class="n">again</span><span class="o">.</span><span class="n">effective_q</span><span class="p">)</span>  <span class="c1"># [0.25 0.   0.  ]</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">again</span><span class="o">.</span><span class="nf">run</span><span class="p">(</span><span class="n">line</span><span class="p">)</span><span class="o">.</span><span class="nf">array</span><span class="p">(</span><span class="s2">"rotation_shifts"</span><span class="p">)[:,</span> <span class="mi">0</span><span class="p">])</span>  <span class="c1"># [ 0  3 -3]</span>
 </code></pre>
+<h3 id="guide-does-the-quantum-correction-change-the-pitch">Does the quantum correction change the pitch?</h3>
+<p>Use the exact quarter turn in <code>twist</code> above. In this chain the harmonic
+energy is symmetric about <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">1/4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/4</span></span></span></span>, so the leading shift vanishes.</p>
+<pre><code class="language-python"><span class="n">pitch</span> <span class="o">=</span> <span class="n">twist</span><span class="o">.</span><span class="nf">quantum_pitch</span><span class="p">()</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">pitch</span><span class="o">.</span><span class="n">shift_1</span><span class="p">,</span> <span class="mf">0.</span><span class="p">,</span> <span class="na">atol</span><span class="o">=</span><span class="mf">1.e-12</span><span class="p">)</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="nf">assert_allclose</span><span class="p">(</span><span class="n">pitch</span><span class="o">.</span><span class="n">q</span><span class="p">,</span> <span class="p">[</span><span class="mf">.25</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">atol</span><span class="o">=</span><span class="mf">1.e-12</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pitch</span><span class="o">.</span><span class="n">stiffness</span><span class="p">)</span>  <span class="c1"># [[9.8696044]]</span>
+</code></pre>
+<p>Why start at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">1/4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/4</span></span></span></span>? At <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mn>5</mn></mrow><annotation encoding="application/x-tex">1/5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/5</span></span></span></span> the two neighbours still exert equal
+and opposite torques on each spin. Increasing the pitch towards
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">1/4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/4</span></span></span></span> lowers the classical energy even though the net torque is zero.
+The pitch itself must also be stationary.</p>
+<p><code>spiral.minimize()</code> relaxes spins at a <strong>fixed</strong> pitch.
+To <a href="#api-minimize-a-classical-pitch">minimize the classical energy</a>
+over the pitch and reference spins together, start from a guess.</p>
+<pre><code class="language-python"><span class="n">guess</span> <span class="o">=</span> <span class="n">chain</span><span class="o">.</span><span class="nf">rotating_frame</span><span class="p">(</span><span class="na">q</span><span class="o">=</span><span class="p">[</span><span class="mf">.2</span><span class="p">],</span> <span class="na">axis</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
+<span class="n">minimum</span> <span class="o">=</span> <span class="n">guess</span><span class="o">.</span><span class="nf">minimize_pitch</span><span class="p">(</span><span class="na">spin</span><span class="o">=</span><span class="mf">.5</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">guess</span><span class="o">.</span><span class="n">rotation</span><span class="o">.</span><span class="n">q</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>              <span class="c1"># still 0.2</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">minimum</span><span class="o">.</span><span class="n">rotation</span><span class="o">.</span><span class="n">q</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="mi">6</span><span class="p">))</span>  <span class="c1"># 0.25</span>
+</code></pre>
+<p><code>minimum</code> is a new model. Pass it to <code>sw.calculation</code> with the default
+<code>spiral_q="exact"</code>. You can skip the search when you already know
+the classical minimum. <code>quantum_pitch()</code> requires an exact pitch,
+quantum statistics at zero temperature and no quartic iteration.</p>
+<p>For a nonzero shift, try the <a href="#api-quantum-pitch-shift">Cs₂CuCl₄ example</a>.
+On the <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>12</mn><mo>×</mo><mn>12</mn></mrow><annotation encoding="application/x-tex">12\times12</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">12</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">12</span></span></span></span> grid the classical value <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>q</mi><mi>b</mi></msub><mo>=</mo><mn>0.553281</mn></mrow><annotation encoding="application/x-tex">q_b=0.553281</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.553281</span></span></span></span> becomes
+about <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.530381</mn></mrow><annotation encoding="application/x-tex">0.530381</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.530381</span></span></span></span> at first order and <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.518969</mn></mrow><annotation encoding="application/x-tex">0.518969</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.518969</span></span></span></span> at second order.
+<code>calc.quantum_pitch(order=2)</code> returns both increments and their sum
+with the classical pitch in <code>q</code>. The calculation keeps its original
+pitch. Check the dependence on grid size and
+<a href="#api-zero-modes-and-pinning">pinning</a>. A <a href="#api-pitch-shift-warnings">second-order
+warning</a> can flag loss of
+precision at weak pinning or a large correction.</p>
 <h2 id="guide-single-ion-anisotropy">Single-ion anisotropy</h2>
 <p>For a spin-3/2 ion with an easy axis along z, add a negative zz entry.
 The tensor is in the same spin axes as the order. The field is in
@@ -9043,7 +9288,9 @@ Here <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.o
 Divide the <strong>target</strong> grid row by the grid lengths componentwise to get
 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi mathvariant="bold">k</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup></mrow><annotation encoding="application/x-tex">\mathbf k&#x27;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7519em;"></span><span class="mord"><span class="mord mathbf">k</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span></span></span></span>. Use <code>rotation</code> on
 both indices for moments, or <code>spin[i]</code> and <code>spin[j]</code> for bare spins.
-Apply the basis phases and projection at the full requested Q.
+For an exact point, apply the basis phases and projection at the
+full requested Q. When <a href="#solver-sampling-between-grid-points">interpolating in Studio</a>,
+apply each corner's basis phases and project at the detector Q.
 The <a href="#symmetry-plan-solver-points-in-the-browser">browser request</a> uses the
 same convention.</p>
 <h2 id="symmetry-browser-requests">Browser requests</h2>
@@ -11480,7 +11727,8 @@ its own grid, so an average can show boundaries from multiple grids.</p>
 indices from left to right before periodic wrapping. It chooses the
 larger value at the first difference, consistently selecting one point
 across the shared face without interpolation.</p>
-<p>Interpolated planes and powder scans combine neighbouring site tensors.
+<p>Planes with <strong>Linear interpolation</strong> and all powder scans
+<a href="#solver-sampling-between-grid-points">combine physical tensors at neighbouring grid points</a>.
 Powder averages over directions at each radius. With Bragg peaks included,
 the sampling can spread a peak across several pixels. Use an exact grid
 point to check its weight.</p>
@@ -11491,6 +11739,40 @@ moment, the total column names the operators, component and form.
 For example, <code>first_moment_moment_perpendicular_ordered_meV</code> uses
 <strong>Moments</strong>, <strong>Transverse to Q</strong> and <strong>Ordered</strong>.
 See <a href="#api-match-a-static-website-result">matching a static result in Python</a>.</p>
+<h3 id="solver-sampling-between-grid-points">Sampling between grid points</h3>
+<p>Each plane pixel or powder direction specifies a detector momentum
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi></mrow><annotation encoding="application/x-tex">\mathbf Q</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span></span></span></span>. For <strong>Linear interpolation</strong> on a plane and for powder
+scans, Studio uses the following rule for both inelastic and static
+observables, including <strong>Spectrum</strong> and <strong>Integrated</strong> powder output.</p>
+<ol>
+<li>Locate the surrounding grid points in each domain. Keep the full
+momentum <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="bold">Q</mi><mi>c</mi></msub></mrow><annotation encoding="application/x-tex">\mathbf Q_c</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathbf">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">c</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> of each corner, even across a zone boundary.
+For a chain or layer, keep the requested components perpendicular to
+the periodic directions. Only the lookup indices wrap around.</li>
+<li>At each corner, multiply the tensor for each site pair <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo separator="true">,</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">a,b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">a</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">b</span></span></span></span> by its
+<a href="https://github.com/jeffrau/swim/blob/main/docs/normalization.md#fourier-convention">basis phase</a>
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>e</mi><mrow><mo>−</mo><mi>i</mi><msub><mi mathvariant="bold">Q</mi><mi>c</mi></msub><mo>⋅</mo><mo stretchy="false">(</mo><msub><mi mathvariant="bold">r</mi><mi>a</mi></msub><mo>−</mo><msub><mi mathvariant="bold">r</mi><mi>b</mi></msub><mo stretchy="false">)</mo></mrow></msup></mrow><annotation encoding="application/x-tex">e^{-i\mathbf Q_c\cdot(\mathbf r_a-\mathbf r_b)}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.888em;"></span><span class="mord"><span class="mord mathnormal">e</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.888em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mathnormal mtight">i</span><span class="mord mtight"><span class="mord mathbf mtight">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1645em;"><span style="top:-2.357em;margin-left:0em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight">c</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span><span class="mbin mtight">⋅</span><span class="mopen mtight">(</span><span class="mord mtight"><span class="mord mathbf mtight">r</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1645em;"><span style="top:-2.357em;margin-left:0em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight">a</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span><span class="mbin mtight">−</span><span class="mord mtight"><span class="mord mathbf mtight">r</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.3488em;margin-left:0em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1512em;"><span></span></span></span></span></span></span><span class="mclose mtight">)</span></span></span></span></span></span></span></span></span></span></span></span> and sum over sites.
+This gives the physical tensor at that corner.</li>
+<li>Interpolate those tensors linearly along each periodic reciprocal
+axis. Use the requested <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi></mrow><annotation encoding="application/x-tex">\mathbf Q</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span></span></span></span> for the neutron projection and
+the optional <a href="#solver-magnetic-form-factor">magnetic form factor</a>.</li>
+</ol>
+<p>For example, on a chain with <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mo>=</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">L=4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span>, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>7</mn><mi mathvariant="normal">/</mi><mn>8</mn></mrow><annotation encoding="application/x-tex">h=7/8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">7/8</span></span></span></span> lies halfway between
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>3</mn><mi mathvariant="normal">/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">h=3/4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">3/4</span></span></span></span> and <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">h=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span>. Give the two tensors equal weight. The second
+uses solver index 0, but its basis phase uses <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">h=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span>. For sites half a
+period apart this gives a phase of <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">-1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">1</span></span></span></span>, whereas <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">h=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> gives <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">+1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">+</span><span class="mord">1</span></span></span></span>.
+See the <a href="#api-check-an-interpolated-sample">two-site Python check</a>.</p>
+<p>Moving a site to an equivalent cell and adjusting its bond offsets
+leaves each corner tensor unchanged. The basis phase cancels the change
+in phase of the corresponding site blocks. A uniform shift of the origin
+also leaves all pair separations unchanged.</p>
+<p>The finite grid alone does not determine a unique value between nodes.
+Check convergence by increasing the solver grid lengths. For powder,
+also increase the number of directions. Adding plane pixels alone
+samples the same interpolation more finely.</p>
+<p>Paths use exact points. <strong>Grid cells</strong> selects one nearest point per
+domain. The native Python <a href="#api-momentum-windows-and-powder"><code>sw.powder</code> shell average</a>
+uses grid points within a shell.</p>
 <h3 id="solver-bragg-sum-progress">Bragg sum progress</h3>
 <p>For <strong>Equal-time structure factor</strong> with <strong>Bragg peaks → Include</strong>,
 the progress bar can start with <strong>Bragg sum · x / y</strong>. This happens
@@ -11596,7 +11878,9 @@ four-Gaussian Ir⁴⁺ fit from <a href="https://github.com/jeffrau/swim/blob/ma
 lattice translation. Each sample gets one factor of
 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">∣</mo><mi>F</mi><mo stretchy="false">(</mo><mi>Q</mi><mo stretchy="false">)</mo><msup><mo stretchy="false">∣</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">\lvert F(Q)\rvert^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mopen">∣</span><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="mopen">(</span><span class="mord mathnormal">Q</span><span class="mclose">)</span><span class="mclose"><span class="mclose">∣</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span> for every projection and channel, including any Bragg weight.
 With <strong>Grid cells</strong>, Swim evaluates this factor at each domain’s nearest
-grid point before averaging. Band energies and ordered moments stay the same.</p>
+grid point before averaging. For <a href="#solver-sampling-between-grid-points">interpolated planes and powder</a>,
+it uses the requested pixel momentum or powder radius. Band energies
+and ordered moments stay the same.</p>
 <p>Try the <a href="#solver-compare-notebook-07">K₂IrCl₆ equal-time calculation</a> in the
 Z domain. The path starts at (001). The distance along the path is
 zero there, but <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">∣</mo><mi mathvariant="bold">Q</mi><mo stretchy="false">∣</mo></mrow><annotation encoding="application/x-tex">\lvert\mathbf Q\rvert</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">∣</span><span class="mord mathbf">Q</span><span class="mclose">∣</span></span></span></span> is 0.650231 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mover accent="true"><mtext>A</mtext><mo>˚</mo></mover><mrow><mo>−</mo><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">\text{Å}^{-1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.1508em;"></span><span class="mord"><span class="mord text"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9468em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord">A</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.375em;"><span class="mord">˚</span></span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:1.1508em;"><span style="top:-3.3997em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span></span></span></span>. The connected intensity is
@@ -12050,8 +12334,10 @@ explicitly in the model first.</p>
 for pitch <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">k</mi></mrow><annotation encoding="application/x-tex">\mathbf k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathbf">k</span></span></span></span>. This explains the three harmonic bands for
 one site in the chain. At a half turn the two shifted momenta coincide
 modulo a reciprocal vector. Swim combines their amplitudes before
-calculating intensities. The basis phases, neutron projector and form
-factor use the physical <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi></mrow><annotation encoding="application/x-tex">\mathbf Q</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span></span></span></span>. Weights are per reference cell.
+calculating intensities. At an exact point, the basis phases, neutron
+projector and form factor use the physical <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi></mrow><annotation encoding="application/x-tex">\mathbf Q</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span></span></span></span>. For
+<a href="#solver-sampling-between-grid-points">interpolation</a>, combine the spiral
+contributions at each grid corner first. Weights are per reference cell.
 To compare the chain with a four-site supercell on the same twelve
 spins, use three grid points for the supercell and divide its intensity
 by four for the <a href="https://github.com/jeffrau/swim/blob/main/docs/normalization.md#rotating-frames">same normalization</a>.
@@ -12442,12 +12728,14 @@ The same controls apply to every observable on paths, planes and powder scans.</
 25% and 25%. A zero weight excludes that domain. Weights must be
 nonnegative with at least one positive entry. <strong>Equal</strong> resets them.
 If an edit changes the orbit, use <strong>Refresh</strong> and check the populations.</p>
-<p>For each rotation <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi></mrow><annotation encoding="application/x-tex">R</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span></span>, Swim evaluates the reference domain at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>R</mi><mi mathvariant="sans-serif">T</mi></msup><mi mathvariant="bold">Q</mi></mrow><annotation encoding="application/x-tex">R^{\mathsf T}\mathbf Q</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0435em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathsf mtight">T</span></span></span></span></span></span></span></span></span><span class="mord mathbf">Q</span></span></span></span>.
-The full momentum sets the basis phases and neutron projection, even
+<p>For each rotation <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi></mrow><annotation encoding="application/x-tex">R</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span></span>, Swim looks up the reference domain at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>R</mi><mi mathvariant="sans-serif">T</mi></msup><mi mathvariant="bold">Q</mi></mrow><annotation encoding="application/x-tex">R^{\mathsf T}\mathbf Q</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0435em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathsf mtight">T</span></span></span></span></span></span></span></span></span><span class="mord mathbf">Q</span></span></span></span>.
+Each grid point retains its full momentum for the basis phases, even
 when the solver reuses a point from another zone. At <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> the
 neutron projection axis is laboratory x. A path contains only momenta on
 every active domain's grid. This also applies to <a href="#solver-pitch-and-waypoint-sampling">rounded waypoints</a>.
-For planes and powder, Swim rotates each sample before grid lookup.</p>
+For planes and powder, Swim rotates each sample before grid lookup.
+<a href="#solver-sampling-between-grid-points">Interpolation</a> uses that domain's
+corners and the requested laboratory direction for the neutron projection.</p>
 <p>The spectrum and its CSV export contain the weighted intensity.
 Band overlays show each active domain. The
 <a href="#solver-bands-and-the-two-magnon-continuum">shaded continuum</a> spans the
@@ -12508,9 +12796,9 @@ Swim still groups periodic copies, giving 72 or 116 direct solves here.</p>
 <p>On a path, Swim reads the <a href="#solver-bands-and-the-two-magnon-continuum">harmonic and dressed band energies</a>
 at each requested momentum, even when it reuses a symmetry-related response.
 Both settings keep every pixel, every powder direction and both
-endpoints of a <a href="#solver-edit-a-momentum-path">path break</a>. Each sample keeps
-its full Q for the neutron projection and its own basis phases under
-the selected <a href="#solver-choose-an-observable">sampling rule</a>.</p>
+endpoints of a <a href="#solver-edit-a-momentum-path">path break</a>. Reuse preserves
+the <a href="#solver-choose-an-observable">sampling rule</a>, including the separate
+momenta for <a href="#solver-sampling-between-grid-points">corner phases and detector projection</a>.</p>
 <p>An operation must preserve the Hamiltonian, prepared spin order,
 magnetic cell and whole finite grid. Opposite momenta share a solve
 only if an accepted unitary symmetry relates them.
@@ -12898,9 +13186,16 @@ edit either JSON project in Swim. For spiral files, check the
 data</strong> or <strong>Plane data</strong> under <strong>Export</strong>.</li>
 <li>To save a figure, choose <a href="#solver-export-a-plot"><strong>Export → Export plot…</strong></a>.</li>
 <li>To repeat the calculation in Python, choose <strong>Export → Python script</strong>.
-<strong>Save → Python script</strong> uses the current draft. See
+This keeps the original sampling for older planes and powder scans.
+<strong>Save → Python script</strong> uses the current draft and the current
+sampling rule. See
 <a href="#api-python-scripts-from-the-website">which build the script records</a>.</li>
 </ul>
+<p>For <a href="#solver-sampling-between-grid-points">interpolated planes and powder scans</a>,
+<strong>Load inputs</strong> followed by a new calculation uses each corner's own
+basis phases. Off-grid intensities can differ from an older saved run.
+Older Studio tabs cannot reopen these new <strong>History</strong> entries. Reload
+Studio to view them. The project file format is unchanged.</p>
 <p><strong>Clear all</strong> removes every saved run, including runs hidden by a search.
 To restore them, choose <strong>Undo</strong> before closing <strong>History</strong>. The current
 plot stays in memory and your draft stays intact.</p>

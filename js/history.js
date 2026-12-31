@@ -70,10 +70,11 @@ const RunHistory=(()=>{
       route:p.kind==='path'?p.path.map((t,i)=>(!i?'':p.path_breaks?.includes(i)?' | ':' → ')+t[0]).join(''):''};
   }
   function store_run(data,record=summary(data)) {
-    // Old tabs share this database. They require a top-level model and
-    // must not treat a spiral as an ordinary run on Load inputs or Export.
-    // Leave the catalogue and the transaction used by Clear / Undo intact.
-    const snapshot=data.model.spiral?{version:4,plan:data.plan,run:data}:data;
+    // Earlier tabs share this database. Keep them from exporting a spiral
+    // as its parent or an interpolated run with the old basis phases.
+    // The catalogue and Clear / Undo work with either snapshot shape.
+    const version=data.interpolation_phase==='node'?5:data.model.spiral?4:0;
+    const snapshot=version?{version,plan:data.plan,run:data}:data;
     record.bytes??=saved_bytes(snapshot);
     return transaction('readwrite',(catalogue,spectra,done)=>{
       // A failed structured clone must also roll back the catalogue entry.
@@ -91,7 +92,7 @@ const RunHistory=(()=>{
         get.onsuccess=()=>{
           if (get.result) {
             const snapshot=get.result;
-            done({id:key,data:snapshot.version===4?snapshot.run:snapshot});
+            done({id:key,data:[4,5].includes(snapshot.version)?snapshot.run:snapshot});
           }
           else if (latest&&key===id) newest();
         };

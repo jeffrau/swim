@@ -461,7 +461,7 @@ function grid_note(m,p,details='') {
     (p.kind==='path'?'<p>Each length must be divisible by the waypoint denominators in the current periodic cell, whichever input coordinates you use.</p>':
       p.kind==='plane'&&p.plane.sampling==='cells'?
       '<p>Each cell uses the nearest grid point for phases, projection and any form factor. Nonperiodic directions stay continuous.</p>':
-      '<p>Off-grid samples use linear interpolation along each periodic axis. Basis phases and neutron projection use the requested '+tex(bold('Q'))+'. Increase '+tex('L')+' to check convergence.</p>')+'</details>';
+      '<p>Each grid point includes its own basis phases before interpolation. Neutron projection and form factors use the requested '+tex(bold('Q'))+'. Increase '+tex('L')+' to check convergence.</p>')+'</details>';
 }
 function plane_panel(p,summary) {
   const a=p.plane,cart=a.basis==='cartesian',cells=a.sampling==='cells';
@@ -856,7 +856,7 @@ function calculationAction(act,key) {
     case 'run_sunny':return Backends.save((key==='b'?Comparison.data:result).model);
     case 'run_python': {
       const data=key==='b'?Comparison.data:result;
-      return save_python(data.model,data.plan,data.build??null,!data.cell_ties,data.cell_q!=='node');
+      return save_python(data.model,data.plan,data.build??null,data);
     }
     case 'run_inputs':return download(slug(result.model.name)+(result.backend?'-'+result.backend:'')+'.json',
       JSON.stringify({version:project_version(result.model),model:result.model,plan:result.plan,backend:result.backend,displayUnits:Units.snapshot()},null,2),'application/json');

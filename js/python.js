@@ -1,7 +1,7 @@
 "use strict";
 // Keep the editable model representation in a standalone Python script.
 // Both draft and Results exports use the supplied snapshot, never the open editor.
-function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,legacy_pixel_q=legacy_cells) {
+function python_script(m,input,build=globalThis.swim_build,saved) {
   const node=typeof module!=='undefined';
   const M=node?require('./model.js'):Model;
   const planes=node?require('./plane.js'):Plane;
@@ -277,7 +277,8 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
     'breaks = '+py(p.path_breaks));
   // Older History runs snapped the phase but used the pixel for the
   // projector and form factor. Preserve that choice independently of tie handling.
-  const snap=plane&&p.plane.sampling==='cells'&&!legacy_pixel_q;
+  const legacy_cells=saved&&!saved.cell_ties;
+  const snap=plane&&p.plane.sampling==='cells'&&(!saved||saved.cell_q==='node');
   const ion=S.active_factor(p,m);
   if (ion) lines.push('','ion = '+(ion.source?
     'sw.form_factor('+py(ion.j0)+', source='+py(ion.source)+')':'sw.ion('+py(S.ion_key(m,p))+')'));
@@ -352,6 +353,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
   } else {
     const a=plane?p.plane:p.powder,axes=M.periodic_axes(m.cell);
     const cells=plane&&a.sampling==='cells';
+    const node_phase=cells||!saved||saved.interpolation_phase==='node';
     const interval=(lo,hi)=>'np.linspace('+[lo,hi,a.n].join(', ')+')';
     const vertical=plane&&a.min2!==undefined?interval(a.min2,a.max2):'x';
     lines.push('x = '+interval(a.min,a.max),
@@ -387,7 +389,9 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
           '                node += np.array(offset)','                moved = True']),
         '        if not moved:','            yield node, 1.0','            return',
         '    raise ValueError("Cannot locate the nearest momentum for this cell.")');
-    } else lines.push('','# Interpolate the periodic site tensor before phase and projection.',
+    } else lines.push('',node_phase?
+      '# Apply basis phases at each lifted node before interpolating. Project at the detector Q.':
+      '# Saved run used the detector Q for the phases of all contributing nodes.',
       'def nodes(g):','    low = np.floor(g).astype(int)','    for corner in np.ndindex(*(2,) * len(g)):',
       '        node = low + corner','        w = np.prod(1 - np.abs(g - node))','        if w:',
       '            yield node, w');
@@ -398,7 +402,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
       '        g = np.where(np.abs(g - np.rint(g)) < 1e-9, np.rint(g), g)',
       '        for node, fraction in nodes(g):','            index = np.zeros(3, dtype=int)',
       '            index[active] = node % lengths',
-      '            phase_q = '+(snap&&axes.length===3?'node @ step':cells?'q + (node - g) @ step':'q'),
+      '            phase_q = '+(snap&&axes.length===3?'node @ step':node_phase?'q + (node - g) @ step':'q'),
       ...(snap&&ion?['            fraction *= ion(np.linalg.norm(phase_q) / cell.angstrom_per_unit)**2']:[]),
       '            uses.setdefault(tuple(index), []).append(',
       '                (pixel, '+(stat?(snap?'phase_q @ R.T':'lab'):(snap?'phase_q':'q'))+
@@ -494,8 +498,8 @@ function python_build(build,stat) {
   lines.push('# '+worker+' SHA256 '+digest);
   return lines;
 }
-function save_python(m,p,build=globalThis.swim_build,legacy_cells=false,legacy_pixel_q=legacy_cells) {
-  try {download(slug(m.name)+'.py',python_script(m,p,build,legacy_cells,legacy_pixel_q),'text/x-python;charset=utf-8');}
+function save_python(m,p,build=globalThis.swim_build,saved) {
+  try {download(slug(m.name)+'.py',python_script(m,p,build,saved),'text/x-python;charset=utf-8');}
   catch(e) {message(e);}
 }
 if (typeof module!=='undefined') module.exports=python_script;

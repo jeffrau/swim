@@ -37,7 +37,6 @@ const Examples=(()=>{
   const square_parent={number:61,params:{a:1}};
   const t=Math.SQRT1_2,r=Math.sqrt(3)/2;
   // The 1b parent puts the two spins at (0,½) and (½,0) in that order.
-  // Keep these images when interpolating site tensors for a powder average.
   const neel={...square_parent,letters:'b',bonds:[nearest],
     orientation:[[t,t,0],[-t,t,0],up],
     supercells:[{transform:[[1,-1,0],[1,1,0],up]}]};
