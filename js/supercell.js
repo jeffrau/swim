@@ -7,6 +7,7 @@ const {mul,dot,norm,clone,ensure}=M;
 const too_large='Even one momentum and two energies for this supercell exceed the wasm32 address space.';
 
 function geometry(m,mode,v) {
+  ensure(!m.spiral,'Remove the spiral before changing the supercell.');
   const S=typeof module!=='undefined'?require('./symmetry.js'):Symmetry;
   const {dimension,vectors}=m.cell;
   ensure(m.sites.length,'Add a site before enlarging the cell.');

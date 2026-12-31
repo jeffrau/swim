@@ -44,6 +44,7 @@ const Backends=(()=>{
     if (key==='swim'||!p.linear) return '';
     const name=label(key);
     if (p.kind!=='path'||is_static(p)||p.mode!=='inelastic') return name+' supports inelastic momentum paths only.';
+    if (m.spiral) return name+' cannot use rotating frames. Choose Swim or remove the spiral.';
     if (m.dipolar?.enabled) return name+' does not support long-range dipoles. Turn them off in Exchanges.';
     if (p.domains) return 'Choose Single domain for '+name+'.';
     if (p.temperature) return name+' requires zero temperature.';

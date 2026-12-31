@@ -117,8 +117,9 @@ let coordinateMode='fractional', draft=null, first=null, saved=false, plan=null,
 let pickedBond=null;
 let shells=[],shellError='';
 const view=latticeView($('lattice'),pick,hover);
+const project_version=Model.project_version;
 function persist() {
-  try {localStorage.setItem(storage,JSON.stringify({version:3,model,plan,displayUnits:Units.snapshot()}));saved=true;}
+  try {localStorage.setItem(storage,JSON.stringify({version:project_version(model),model,plan,displayUnits:Units.snapshot()}));saved=true;}
   catch {saved=false;}
 }
 // Enumerate only when adding exchanges. Five shells is the initial page.
@@ -240,18 +241,20 @@ function exchange_rows() {
     '<p class="hint">Connect two sites or select a neighbour shell.</p>';
 }
 function latticePanel() {
+  if (SpiralUI.active()) return SpiralUI.panel();
   if (draft?.mode==='supercell') return supercellPanel();
   const {dimension:d,vectors:v}=model.cell;
   const dims=switches('dim',[[1,'1D'],[2,'2D'],[3,'3D']],d);
   const mode=d===1?'':switches('constraint',[['free','No symmetry'],['sym','Symmetry']],model.symmetry?'sym':'free');
   const reset=btn('resetCell',icon('undo')+'Reset','small','title="Restore lattice vectors and length unit. Keep sites and exchanges."');
-  const cellActions=!model.sites.length?'':Supercell.step_of(model)?
+  const cellActions=!model.sites.length||model.spiral?'':Supercell.step_of(model)?
     '<div class="row supercell-actions">'+btn('editSupercell',icon('edit')+'Edit supercell','small')+
     plus('supercell','Add step')+'</div>':plus('supercell','Supercell');
   const exchange=exchange_section();
-  const length='<div class="cell-actions">'+cellActions+
+  const canSpiral=model.sites.length&&!model.spiral&&Model.periodic_axes(model.cell).length;
+  const length='<div class="cell-actions">'+cellActions+(canSpiral?plus('spiralEdit','Spiral'):'')+
     (model.symmetry?'':SymmetryUI.constraint_status())+'</div>';
-  if (model.symmetry) return block((model.symmetry.supercells?'Parent cell':'Unit cell')+length_label(),mode+SymmetryUI.cell(reset)+length,dims)+fieldSection()+(adding_site()?SymmetryUI.sites():SymmetryUI.orbits())+exchange;
+  if (model.symmetry) return block((model.symmetry.supercells?'Parent cell':'Unit cell')+length_label(),mode+SymmetryUI.cell(reset)+length,dims)+SpiralUI.overview()+fieldSection()+(adding_site()?SymmetryUI.sites():SymmetryUI.orbits())+exchange;
   const id=Model.preset(model);
   const choices=Model.presets[d].map(key=>[key,({bcc:'BCC · Body-centred cubic',fcc:'FCC · Face-centred cubic'})[key]||Model.lattices[key][0]]);
   if (!id) choices.unshift(['','Custom']);
@@ -262,7 +265,7 @@ function latticePanel() {
     metrics.push('<span>'+tex('\\gamma = '+angle_label(Math.acos(Math.min(1,Math.max(-1,cosine)))*180/Math.PI))+'</span>');
   }
   return block('Unit cell'+length_label(),mode+presets+axisLabels()+v.slice(0,d).map((a,i)=>vector('cell.vectors.'+i,a,'abc'[i],d)).join('')+
-    '<div class="cell-summary"><div class="metrics">'+metrics.join('')+'</div>'+length+'</div>',dims)+fieldSection()+
+    '<div class="cell-summary"><div class="metrics">'+metrics.join('')+'</div>'+length+'</div>',dims)+SpiralUI.overview()+fieldSection()+
     basis_section()+exchange;
 }
 function sitesPanel() {
@@ -596,7 +599,7 @@ function auto_splitting(m) {
   return Math.sqrt(Math.PI/Math.abs(Model.dot(a,Model.cross(b,c))))/m.units;
 }
 function dipole_panel() {
-  const d=model.dipolar,enabled=!!d?.enabled,available=Model.periodic_axes(model.cell).length===3;
+  const d=model.dipolar,enabled=!!d?.enabled,available=!model.spiral&&Model.periodic_axes(model.cell).length===3;
   const a=model.symmetry?.params?.a;
   const scale=a?'Conventional a = '+decimal(a*model.units*Units.l):
     '|a₁| = '+decimal(Model.norm(model.cell.vectors[0])*model.units*Units.l);
@@ -611,7 +614,7 @@ function dipole_panel() {
     '<p class="hint">Uses site '+tex('g')+' tensors and lattice distances. '+scale+' '+Units.length+'. Check the order after changes. Find minimum can select a different state.</p>':'';
   return '<section class="block dipole-panel"><div class="row"><h2>Dipolar interactions</h2>'+selector+'</div>'+
     '<div id="ewald-tools"'+(enabled?'':' hidden')+'>'+settings+'</div>'+
-    (available?'':'<p class="hint">Requires a 3D cell with periodic boundaries.</p>')+'</section>';
+    (available?'':model.spiral?'<p class="hint">Remove the spiral to enable dipolar interactions.</p>':'<p class="hint">Requires a 3D cell with periodic boundaries.</p>')+'</section>';
 }
 function exchangesPanel() {
   if (adding_exchange()) return exchange_section();
@@ -628,6 +631,8 @@ function exchangesPanel() {
     btn('flip','Reverse','small'));
 }
 function modelFooter() {
+  if (SpiralUI.active()) return btn('spiralCancel','Cancel')+
+    btn('spiralApply',model.spiral?'Update spiral':'Apply spiral','primary',draft.preview&&!draft.invalid?'':'disabled');
   if (adding_item()) return '<div class="inline">'+tool('undo','undo','Undo',true)+tool('redo','redo','Redo',true)+'</div>'+
     btn('calculate','Plan calculation '+icon('arrow'),'primary','disabled');
   if (!draft) return '<div class="inline">'+tool('undo','undo','Undo',!historyBack.length)+tool('redo','redo','Redo',!historyNext.length)+
@@ -680,6 +685,7 @@ function showModel(reset=false) {
   hint.hidden=!(preview_cell||picking);
   if (!hint.hidden) hint.textContent=preview_cell?'Magnetic supercell · preview':
     first?'Pick the second site':'Pick two sites or enter the cell offset';
+  if (displayed.spiral) select.spiral=SpiralUI.selection(displayed);
   view.update(displayed.spin_axes?{...displayed,sites:display_sites(displayed)}:displayed,select,reset);
   $('repeat').value=view.options.repeat;
 }
@@ -747,6 +753,7 @@ function nextName() {
   return 'J'+i;
 }
 function pick(hit) {
+  if (hit?.n&&tab==='lattice'&&(SpiralUI.active()?draft.preview:!draft&&model.spiral)) return SpiralUI.pick(hit.n);
   if (draft?.mode==='orbit' && hit?.rod) {
     const members=draft.analysis.members;
     return SymmetryUI.inspect(members.findIndex(m=>Model.key(m.link)===Model.key(hit.rod.link)));
@@ -824,6 +831,7 @@ function handleAction(action) {
     pending.delete('b_cut_range');pending.delete('cut_range');
   }
   if (workspace!=='model') return calculationAction(act,k);
+  if (act.startsWith('spiral')) return SpiralUI.action(act,k);
   if (act==='closeAdd') return close_addition();
   if (act==='commitSite'&&draft?.preview) {
     const trial=draft.preview;
@@ -1071,7 +1079,9 @@ function inputChanged(el,values) {
   }
   if (/^draft\.(vector|extra)\./.test(path)) {
     const i=path.startsWith('draft.extra.')?Number(path.split('.')[2]):-1;
-    const v=edit_momentum(Coordinates.reciprocal(draft.previous?.parent||model,draft.wave_basis),i<0?draft.vector:draft.extra[i],values,0);
+    const v=edit_momentum(Coordinates.reciprocal(draft.previous?.parent||model,draft.wave_basis,SpiralUI.active()),i<0?draft.vector:draft.extra[i],values,0);
+    if (SpiralUI.active()) ensure(v.every((x,j)=>!model.cell.open?.[j]||x===0),
+      'The pitch must lie in the periodic subspace. Edit the full row or press Escape to undo.');
     if (i<0) draft.vector=v;else draft.extra[i]=v;
     render();view.fit();return;
   }
@@ -1138,7 +1148,7 @@ function guard_inputs() {
     button.disabled=false;delete button.dataset.editBlocked;
   }
   if (!error) return;
-  for (const act of ['run','set_pinning','calculate','find_minimum','applySupercell','commitSite','commitOrbit','commitGroup','applyLink']) {
+  for (const act of ['run','set_pinning','calculate','find_minimum','applySupercell','spiralApply','commitSite','commitOrbit','commitGroup','applyLink']) {
     const button=document.querySelector('[data-act="'+act+'"]');
     if (button&&!button.disabled) {button.dataset.editBlocked='';button.disabled=true;}
   }
@@ -1438,13 +1448,13 @@ $('save').onclick=()=>{
   menu.innerHTML='<div class="file-source">Current draft</div>'+
     '<button id="project">Model and plan<small>JSON</small></button>'+
     '<button id="python">Python script<small>PY</small></button>'+
-    (Backends.unlocked?'<button id="sunny-export">Sunny script<small>.jl</small></button>':'')+
-    '<button id="native">Solver cell'+(model.dipolar?.enabled?' (excludes Ewald settings)':'')+'<small>TXT</small></button>';
+    (Backends.unlocked&&!model.spiral?'<button id="sunny-export">Sunny script<small>.jl</small></button>':'')+
+    (model.spiral?'':'<button id="native">Solver cell'+(model.dipolar?.enabled?' (excludes Ewald settings)':'')+'<small>TXT</small></button>');
   menu.showPopover();
-  $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:3,model,plan,displayUnits:Units.snapshot()},null,2),'application/json');};
+  $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:project_version(model),model,plan,displayUnits:Units.snapshot()},null,2),'application/json');};
   $('python').onclick=()=>{menu.hidePopover();save_python(model,plan);};
-  if (Backends.unlocked) $('sunny-export').onclick=()=>{menu.hidePopover();Backends.save(model);};
-  $('native').onclick=()=>{
+  if ($('sunny-export')) $('sunny-export').onclick=()=>{menu.hidePopover();Backends.save(model);};
+  if ($('native')) $('native').onclick=()=>{
     menu.hidePopover();
     try {download(slug(model.name)+'.txt',Model.native(model));}
     catch(e) {message(e);}
@@ -1453,7 +1463,7 @@ $('save').onclick=()=>{
 $('open').onclick=()=>$('file').click();
 function readProject(json,legacy=false) {
   const data=JSON.parse(json);
-  ensure([1,2,3].includes(data.version),'Open a Swim model and plan (.json).');
+  ensure([1,2,3].includes(data.version)||data.version===4&&data.model?.spiral,'Open a Swim model and plan (.json).');
   if (data.version===1) for (const s of data.model.sites) delete s.color;
   if (data.version===2) data.model.spin=data.plan.spin;
   const model=data.model?.symmetry?Symmetry.rebuild(data.model):Model.validate(data.model);

@@ -36,7 +36,7 @@ function show_order_tools() {
     '';
   pane.classList.toggle('compact-order',compact_order);
   let html='<div class="row order-head"><h2>Magnetic order</h2><div class="inline">'+
-    btn('domains','Domains','small','aria-expanded="'+!!view+'" '+(active||!model.sites.length?'disabled':''))+
+    (model.spiral?'':btn('domains','Domains','small','aria-expanded="'+!!view+'" '+(active||!model.sites.length?'disabled':'')))+
     (active?btn('stop_minimum','Stop','small search'):
       btn('find_minimum','Find minimum','small search',(can_run?'':'disabled ')+
         'title="Relax the spins in the current cell from five starting points. Use a supercell for longer periods."'))+

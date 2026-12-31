@@ -1,7 +1,7 @@
 "use strict";
 // The stored links are directed representatives of undirected bonds. A
 // boundary bond touches the home cell at each end in two different images.
-function lattice_patch(model,repeat,preview,showBonds=true) {
+function lattice_patch(model,repeat,preview,showBonds=true,spiral) {
   const {cartesian,add,mul,cut_bond}=typeof module!=='undefined'?require('./model.js'):Model;
   const {cell,sites,groups}=model;
   const nodes=[],rods=[],cuts=[],positions=new Map(),cells=[];
@@ -21,6 +21,15 @@ function lattice_patch(model,repeat,preview,showBonds=true) {
     cells.push(t);
     sites.forEach((_,i)=>node(i,t));
   }
+  // Add only the preview row, never a second solver cell or a full box.
+  const row=new Set();
+  if (spiral) for (let j=-1;j<=3;j++) {
+    const t=[0,0,0];t[spiral.axis]=j;
+    row.add(t.join('/'));
+    if (layer(t)<=repeat) continue;
+    cells.push(t);
+    sites.forEach((_,i)=>node(i,t));
+  }
   const visible=preview?[{links:preview}]:showBonds?groups:[];
   visible.forEach((g,index)=>{
     for(const link of g.links) {
@@ -35,12 +44,14 @@ function lattice_patch(model,repeat,preview,showBonds=true) {
       const connect=(t,end)=>rods.push({a:node(link.a,t),b:node(link.b,end),index,link});
       for(const t of cells) {
         const end=add(t,link.shift);
-        if (!layer(t)||layer(end)<=repeat) connect(t,end);
+        if (!layer(t)||layer(end)<=repeat||row.has(end.join('/'))) connect(t,end);
       }
       // If -shift was in the box, its link to zero was already emitted.
-      if (layer(link.shift)>repeat) connect(mul(link.shift,-1),[0,0,0]);
+      const reverse=mul(link.shift,-1);
+      if (layer(link.shift)>repeat&&!row.has(reverse.join('/'))) connect(reverse,[0,0,0]);
     }
   });
+  if (spiral) for (const n of nodes) n.order=spiral.order(n.i,n.t);
   return {nodes,rods,cuts};
 }
 const layer_fade=level=>level===0?0:1-.57*Math.pow(.64,level-1);
@@ -123,7 +134,7 @@ function latticeView(canvas, onPick, onHover) {
       corners.push(cartesian(cell,t));
       for (let i=0;i<cell.dimension;i++) if (t[i]) edges.push([corners[mask-(1<<i)],corners[mask]]);
     }
-    const {nodes,rods,cuts}=lattice_patch(model,options.repeat,selection.preview,options.bonds);
+    const {nodes,rods,cuts}=lattice_patch(model,options.repeat,selection.preview,options.bonds,selection.spiral);
     spacing=Math.min(...cell.vectors.slice(0,cell.dimension).map(norm));
     for (const g of groups) for (const l of g.links) spacing=Math.min(spacing,distance(model,l));
     for (const s of sites) for (const r of sites) if (s!==r)
@@ -219,7 +230,7 @@ function latticeView(canvas, onPick, onHover) {
       for (const [,end] of stubs) bounds.push(end);
       if (!sites.length || options.cell&&!options.repeat) bounds.push(...corners);
       if (options.spins) for (const n of nodes) {
-        const half=mul(unit(sites[n.i].order),spacing*halfLength);
+        const half=mul(unit(n.order??sites[n.i].order),spacing*halfLength);
         bounds.push(add(n.p,half),sub(n.p,half));
       }
       if (options.fields) for (const n of nodes) {
@@ -250,13 +261,13 @@ function latticeView(canvas, onPick, onHover) {
     for (const n of nodes) {
       n.at=screen(n.p);
       const s=sites[n.i];
-      const chosen=selection.first?.id===n.id || n.central && (selection.site===n.i ||
+      const chosen=selection.spiral?.id===n.id || selection.first?.id===n.id || n.central && (selection.site===n.i ||
         selection.orbit!=null && selection.orbit===s.orbit);
       const focus=chosen||hover?.n?.id===n.id;
-      const target={n,fade:focus?0:layer_fade(n.level)};
+      const target={n,fade:focus?0:selection.spiral&&n.order?(n.central?0:.14):layer_fade(n.level)};
       solids.atom(n.at,r,'#202020',focus,target);
       if (options.spins) {
-        const dir=project(unit(s.order));
+        const dir=project(unit(n.order??s.order));
         // The entire arrow is centred on the site. Each cap and the cone's
         // circular base participate in the same depth test as the bonds.
         const half=mul(dir,size*halfLength),join=add(n.at,mul(dir,size*halfLength*.61));
@@ -280,7 +291,7 @@ function latticeView(canvas, onPick, onHover) {
     label_boxes.length=0;
     for (const label of labels) label();
     if (options.labels) for (const n of nodes) if (n.central) {
-      const dy=project(unit(sites[n.i].order))[1]<0 ? 1 : -1;
+      const dy=project(unit(n.order??sites[n.i].order))[1]<0 ? 1 : -1;
       const offset=n.i===selection.site?1.55:1;
       const name=sites[n.i].name;
       const font=canvas_font(w<460?13:15,600);

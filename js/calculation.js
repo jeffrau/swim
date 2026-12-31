@@ -70,6 +70,7 @@ try {
   if (Number.isInteger(saved_count)&&saved_count>0) worker_limit=Math.min(saved_count,navigator.hardwareConcurrency||1);
 } catch {} // Local files can be opened with storage disabled.
 function domain_choices(m,p,error) {
+  if (m.spiral) return p.domains?btn('spiralSingle','Use single domain','small'):'';
   const d=p.domains,mode=d?.mode??'single';
   const options=[['single','Single domain']];
   if (m.sites.length) options.push(['symmetry','Domain average']);
@@ -155,7 +156,7 @@ async function set_pinning() {
     check_grid(model,{...plan,observable:'equal_time',include_bragg:false});
     ensure(globalThis.swim_static?.prototype.zero_modes,'Reload Studio with the current pinning solver.');
     track_ewald(job);
-    const config={...solver_input(model,plan),observable:plan.observable,on_ewald:job.on_ewald};
+    const config={...solver_input(model,plan,true),observable:plan.observable,on_ewald:job.on_ewald};
     const worker=new swim_static(config),workers=[worker];
     job.close=()=>{for (const w of workers) w.close();};
     running=job;pin_report=null;render();
@@ -211,7 +212,7 @@ function solver_panel(p) {
     '<div class="solver-fields"><label><span>Order pinning '+tex('\\eta')+' ('+Units.energy+')</span>'+
     num('pinning',p.pinning??0,'Order pinning in '+Units.energy,false,x=>String(Number(x.toPrecision(9))))+'</label>'+
     '<label><span>Workers</span>'+choose('workers',choices,String(worker_limit),'Workers')+'</label></div>'+pin_control(p)+
-    (model.dipolar?.enabled?dipolar_limit(p):
+    (model.spiral?'':model.dipolar?.enabled?dipolar_limit(p):
       '<div class="field"><span>Symmetry reuse</span>'+switches('reuse',[['off','Off'],['on','On']],p.symmetry_reuse===false?'off':'on')+'</div>')+
     QuarticUI.unavailable(p)+
     '<p class="hint" id="pin-note"'+(p.pinning?'':' hidden')+'>Pinning shifts the local field along each ordered spin for this calculation. Check low-energy features using smaller pinning.</p></section>';
@@ -375,14 +376,25 @@ function compatible_length(coords,current,budget) {
   for (let L=current-1;L>=1;L--) if (fits(L)) return L;
 }
 function suggested_grid(p) {
-  const coords=p.path.map(row=>row.slice(1));
+  const coords=p.kind==='path'?p.path.map(row=>row.slice(1)):[];
+  if (model.spiral&&p.spiral_q!=='nearest') {
+    const r=Spiral.law(model,p);
+    if (Spiral.sectors(model,p,r).some(row=>row.shift.some(x=>!Number.isInteger(x)))) coords.push(r.turns);
+  }
   if (p.domains) {
     try {for (const path of domain_waypoints(model,p)) for (const q of path) coords.push(q);}
     catch {return;}
   }
+  // Grid snapping for the spiral is deliberately stricter than waypoint
+  // matching. Never propose a grid that the actual worker would reject.
+  function compatible(L) {
+    if (!model.spiral||p.spiral_q==='nearest') return true;
+    const cfg={...p,L};
+    return Spiral.sectors(model,cfg).every(row=>row.shift.every(Number.isInteger));
+  }
   if (!Array.isArray(p.L)) {
     const L=compatible_length(coords.flat(),p.L,max_grid(model,p));
-    if (L!==p.L) return L;
+    if (L&&L!==p.L&&compatible(L)) return L;
     return;
   }
   const L=p.L.slice();
@@ -391,7 +403,7 @@ function suggested_grid(p) {
     if (!fit) return;
     L[i]=fit;
   }
-  if (L.some((n,i)=>n!==p.L[i])) return L;
+  if (L.some((n,i)=>n!==p.L[i])&&compatible(L)) return L;
 }
 function grid_label(m,L) {
   if (!m.cell.open) return Array.isArray(L)?tex(L.join('\\times ')):tex('L = '+L);
@@ -470,7 +482,7 @@ function plane_panel(p,summary) {
     (separate?bounds('H')+bounds('K','2'):bounds('H,K')),
     slab?btn('plane_axes:slab','Slab plane','small','title="Centre the cut on Γ in the plane of the two periodic translations"'):'')+
     block('Sampling',switches('plane_sampling',[['cells','Grid cells'],['linear','Linear interpolation']],a.sampling)+
-    grid_controls(model,p)+
+    grid_controls(model,p)+SpiralUI.grid(p)+
     field('Pixels per axis',num('plane.n',a.n,'Pixels per axis'))+counts+grid_note(model,p,details));
 }
 function measurePanel(summary,domain_error) {
@@ -499,7 +511,7 @@ function measurePanel(summary,domain_error) {
       '<div class="row path-actions">'+plus('waypoint','Add point')+
       btn('add_break',icon('plus')+'Add break','action',p.path.length&&p.path_breaks?.at(-1)!==p.path.length?'':'disabled')+
       '</div>'+
-      grid_controls(model,p)+
+      grid_controls(model,p)+SpiralUI.grid(p)+
       (L?btn('fit_grid','Use compatible grid '+grid_label(model,L),'small'):'')+grid_note(model,p),
       '<div class="inline">'+(model.cell.open&&axes.length===2?
         btn('slab_path','Zone path','small','title="Use the 2D zone of the periodic slab"'):'')+
@@ -513,7 +525,7 @@ function measurePanel(summary,domain_error) {
       field('Directions per point',num('powder.angles',a.angles,'Directions per point'))+
       '<p class="hint">Equal weights over a Fibonacci sphere. Increase the direction count to check convergence.</p>');
   }
-  if (p.kind==='powder') html+=grid_controls(model,p)+grid_note(model,p);
+  if (p.kind==='powder') html+=grid_controls(model,p)+SpiralUI.grid(p)+grid_note(model,p);
   return html+precisionNote(model,p);
 }
 
@@ -755,6 +767,8 @@ function calculationAction(act,key) {
       return calculationInput('domains.weights',plan.domains.weights.map(()=>1));
     }
     case 'powder_output':return calculationInput('powder_integrated',key==='integral');
+    case 'spiralSingle':return set_domains('single');
+    case 'spiralPolicy':return calculationInput('spiral_q',key);
     case 'reuse':return calculationInput('symmetry_reuse',key==='on');
     case 'bragg':return calculationInput('include_bragg',key==='on');
     case 'moment_form':return calculationInput('symmetrized',key==='symmetrized');
@@ -827,7 +841,7 @@ function calculationAction(act,key) {
     case 'open_b':return Comparison.open_b();
     case 'save_run':return RunHistory.retry();
     case 'load_inputs': {
-      const next=readProject(JSON.stringify({version:3,model:result.model,plan:result.plan}));
+      const next=readProject(JSON.stringify({version:project_version(result.model),model:result.model,plan:result.plan}));
       replace(next.model,true,next.plan);return;
     }
     case 'run_sunny':return Backends.save((key==='b'?Comparison.data:result).model);
@@ -836,7 +850,7 @@ function calculationAction(act,key) {
       return save_python(data.model,data.plan,data.build??null,!data.cell_ties,data.cell_q!=='node');
     }
     case 'run_inputs':return download(slug(result.model.name)+(result.backend?'-'+result.backend:'')+'.json',
-      JSON.stringify({version:3,model:result.model,plan:result.plan,backend:result.backend,displayUnits:Units.snapshot()},null,2),'application/json');
+      JSON.stringify({version:project_version(result.model),model:result.model,plan:result.plan,backend:result.backend,displayUnits:Units.snapshot()},null,2),'application/json');
     case 'csv':return saveCSV(key==='b'?Comparison.data:result);
     case 'site_csv':return save_sites();
     case 'image':return PlotExport.open();
@@ -1093,6 +1107,10 @@ function showCalculation() {
       active_factor(plan,model);
       ensure(model.sites.length,'Add a site to the model first.');
     } catch (e) {problem=e;$('counts').textContent='Check inputs';}
+    if (model.spiral) {
+      try {Spiral.prepare(model,plan);}
+      catch {problem=problem||true;$('counts').textContent='Check spiral pitch';}
+    }
     plane_ready=!!summary;
     patch(panel,measurePanel(summary,domain_error));
     if (problem?.fields) {
@@ -1177,6 +1195,8 @@ function showCalculation() {
     if (p.observable==='susceptibility') parameters.push('Response per '+Units.energy);
     if (p.observable==='first_moment') parameters.push(moment_units(p));
     if (result.solves!=null) details.push(result.backend?solver_count(result.solves)+' including opposites':solver_count(result.solves,result.requested_points));
+    if (result.rotation) details.push('Spiral · '+titleCase(result.rotation.policy)+' · '+SpiralUI.details(result.rotation),
+      'Normal '+tex(tuple(result.rotation.axis)));
     if (result.bragg_reused) details.push('Bragg sum reused');
     if (result.backend) details.push(Backends.label(result.backend)+' '+esc(result.backend_version)+' · Direct');
     details.push(worker_summary(result));

@@ -1,5 +1,6 @@
 "use strict";
 const ion_table=typeof module!=='undefined'?require('./ions.js'):magnetic_ions;
+const spiral_tools=typeof module!=='undefined'?require('./spiral.js'):Spiral;
 const reuse_tools=typeof module!=='undefined'?require('./momentum-reuse.js'):MomentumReuse;
 const domain_tools=()=>typeof module!=='undefined'?require('./domains.js'):Domains;
 const members=(m,p)=>domain_tools().resolve(m,p);
@@ -154,6 +155,7 @@ function boundary_plan(before,after,source) {
 function validatePlan(p,dimension) {
   const {ensure,triple,cross,norm}=Model;
   const bounded=(x,lo,hi=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
+  ensure(['exact','nearest'].includes(p.spiral_q??'exact'),'Choose Exact or Nearest for the spiral pitch.');
   delete p.spin;
   ensure(['x','y','z','custom'].includes(p.dipolar_direction??'x'),'Choose a dipolar Γ direction.');
   if (p.dipolar_direction==='custom') ensure(triple(p.dipolar_axis)&&norm(p.dipolar_axis)>0&&Number.isFinite(norm(p.dipolar_axis)),
@@ -271,7 +273,7 @@ function solver_bytes(m,p) {
     return {per_k,response,minimum:per_k*grid_count(m,p)+response};
   }
   return worker_arrays(m.sites.length,grid_count(m,p),p.nw||0,p.temperature>0,
-    p.linear&&!m.dipolar?.enabled,!p.linear&&(p.kind==='plane'||powder_integral(p)));
+    p.linear&&!m.dipolar?.enabled&&!m.spiral,!p.linear&&(p.kind==='plane'||powder_integral(p)));
 }
 // Even the smallest calculation needs a single momentum and two energies.
 function largest_basis() {
@@ -610,8 +612,12 @@ async function map_spectrum(p,layout,workers,progress,work={count:layout.solves}
 }
 // Use the same native model on every path. Pinning acts directly in spin
 // space, including when the measured moment map has no inverse.
-function solver_input(m,p) {
-  return {custom:Model.native(m),...(m.dipolar?.enabled?{dipolar:Model.ewald(m,p)}:{}),spin:m.spin,temperature:p.temperature??0,pinning:p.pinning??0,
+function solver_input(m,p,scan=false) {
+  const rotation=m.spiral?spiral_tools.prepare(m,p,scan):null;
+  return {custom:Model.native(rotation?.periodic??m),
+    ...(rotation?{sectors:rotation.sectors,rotation:rotation.info}:{}),
+    ...(m.dipolar?.enabled?{dipolar:Model.ewald(m,p)}:{}),
+    spin:m.spin,temperature:p.temperature??0,pinning:p.pinning??0,
     grid:[...Model.grid_lengths(m,p),1,1].slice(0,3)};
 }
 // Static jobs share the exact path and map sampling rules with spectra.
@@ -808,11 +814,14 @@ async function static_response(p,path,layout,nodes,workers,progress,work) {
 // A plot, projection, energy window or domain average is downstream of it.
 const QuarticMemory=(()=>{
   let saved;
-  function key(m,p,custom=Model.native(m)) {
+  function key(m,p,custom=solver_input(m,p,true).custom) {
     return JSON.stringify([custom,m.spin,Model.grid_lengths(m,p),p.temperature??0,p.pinning??0,
       quartic_options(p),Model.ewald(m,p)]);
   }
   function matches(m,p,custom) {
+    if (m.spiral&&!custom) {
+      try {custom=solver_input(m,p,true).custom;} catch {return false;}
+    }
     return !!saved && p.self_consistent==='quartic' && saved.key===key(m,p,custom);
   }
   async function prepare(workers,m,p,config,job,checks) {
@@ -906,6 +915,8 @@ async function spectrumRun(m,p,job,progress) {
   ensure(p.observable!=='first_moment'||Solver.supports_first_moment,'Reload Studio with the first moment solver.');
   check_grid(m,p);
   const ion=active_factor(p,m);
+  const config={...solver_input(m,p),linear:!!p.linear};
+  if (config.sectors?.length) ensure(Solver.supports_spiral===true,'Reload Studio for rotating-frame calculations.');
   const route=p.kind==='path'?path_layout(m,p):null;
   const path=route?pathSamples(m,p,route):null;
   const layout=path?null:await map_layout(m,p,progress,ion);
@@ -915,14 +926,15 @@ async function spectrumRun(m,p,job,progress) {
   job.requested=work.requested;
   const {available,auto}=worker_settings(m,p);
   // On small jobs avoid spending most of the run starting workers.
-  const origin=bragg_index(p,layout,tasks,work);
+  // A spiral may have more than one laboratory Bragg node. Let the
+  // resident periodic solver cache its own sum for every shifted origin.
+  const origin=config.sectors?.length?-1:bragg_index(p,layout,tasks,work);
   const pieces=origin>=0&&(m.dipolar?.enabled||cubic_bond(m))?Math.max(count,grid_count(m,p)):count;
   const limit=Math.min(pieces,available,job.worker_limit||Math.min(auto,Math.ceil(pieces/4)));
   const {lo,hi,nw,delta}=p;
   ensure(stat||!p.linear||swim.supports_linear,'Reload Studio to load the linear solver.');
   check_quartic(p);
   const quartic=p.self_consistent==='quartic';
-  const config={...solver_input(m,p),linear:!!p.linear};
   if (config.dipolar) {
     ensure(Solver.supports_dipoles,'Reload Studio with the current dipolar solver.');
     config.on_ewald=job.on_ewald;
@@ -938,7 +950,7 @@ async function spectrumRun(m,p,job,progress) {
   });
   if (quartic) {
     ensure(stat||swim.supports_quartic,'Reload Studio with the current quartic solver.');
-    ensure(!cubic_bond(m),'Quartic self-consistency requires vanishing three-boson terms.');
+    ensure(!cubic_bond(m.spiral?spiral_tools.periodic(m,p):m),'Quartic self-consistency requires vanishing three-boson terms.');
     Object.assign(config,quartic_options(p),{self_consistent:p.self_consistent});
     job.residuals=[];
     // Keep the original convergence curve even when reusing the solution.
@@ -994,7 +1006,8 @@ async function spectrumRun(m,p,job,progress) {
     }
     const report=origin>=0?await prepare_bragg(workers,origin,work.count,progress,config,job):progress;
     const data=stat?await static_response(p,path,layout,tasks,workers,report,work):layout?await map_spectrum(p,layout,workers,progress,work):
-      await path_spectrum(m,p,path,workers,progress,route.group,tasks,work);
+      await path_spectrum(m,p,path,workers,progress,route.group,tasks,work,config.sectors?.length||1);
+    if (config.rotation) data.rotation=config.rotation;
     if (job.bragg_reused) data.bragg_reused=true;
     if (ion&&!layout?.cell_weight) weight_measurement(m,p,data,ion);
     data.solves=work.count;
@@ -1017,10 +1030,11 @@ async function spectrumRun(m,p,job,progress) {
 }
 // A path keeps one set of overlay rows per domain, even when many
 // columns or arms use the same representative tensor.
-async function path_spectrum(m,p,path,workers,progress,group,tasks,work) {
+async function path_spectrum(m,p,path,workers,progress,group,tasks,work,sectors=1) {
+  const branches=m.sites.length*sectors;
   const {nw}=p,n=path.x.length;
   const channels=Array.from({length:4},()=>new Float64Array(n*nw));
-  const bands=()=>Array.from({length:m.sites.length*group.length},()=>new Float64Array(n));
+  const bands=()=>Array.from({length:branches*group.length},()=>new Float64Array(n));
   const modes=bands(),linear_modes=p.self_consistent==='quartic'?bands():null;
   const edges=[new Float64Array(n).fill(Infinity),new Float64Array(n).fill(-Infinity)];
   let onsets,y,expectations,resolvent_only;
@@ -1035,16 +1049,17 @@ async function path_spectrum(m,p,path,workers,progress,group,tasks,work) {
     point.images.forEach((row,i)=>contract(row,point.image_bands[i]));
     function contract(row,overlay) {
       // Sort at each Q without assigning eigenvectors at crossings.
-      const energies=Array.from(overlay.energies).sort((a,b)=>a-b);
-      if (linear_modes) Model.ensure(overlay.linear_energies?.length===m.sites.length,
+      const energies=Array.from(overlay.energies);
+      if (sectors===1) energies.sort((a,b)=>a-b); // keep separate spiral branches through crossings
+      if (linear_modes) Model.ensure(overlay.linear_energies?.length===branches,
         'Reload Swim to load the solver with linear comparison bands.');
       for (let k=0;k<row.length;) {
         const slot=row[k++],i=Math.floor(slot/group.length),j=slot%group.length;
         // Only intensities are averaged. Keep individual branches and
         // the outer edges of the union of the contributing continua.
-        energies.forEach((e,b)=>modes[j*m.sites.length+b][i]=e);
+        energies.forEach((e,b)=>modes[j*branches+b][i]=e);
         // The harmonic eigensolver already returns energies in ascending order.
-        if (linear_modes) overlay.linear_energies.forEach((e,b)=>linear_modes[j*m.sites.length+b][i]=e);
+        if (linear_modes) overlay.linear_energies.forEach((e,b)=>linear_modes[j*branches+b][i]=e);
         if (point.edges) {
           edges[0][i]=Math.min(edges[0][i],point.edges[0]);
           edges[1][i]=Math.max(edges[1][i],point.edges[1]);

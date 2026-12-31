@@ -53,7 +53,7 @@ const StudioSheet=(()=>{
       level=workspace==='calculation'?1:0;
     }
     previous=workspace;
-    if (workspace==='model'&&draft&&!drafting) level=adding_item()?Math.max(level,1):2;
+    if (workspace==='model'&&draft&&!drafting) level=(adding_item()||SpiralUI.active())?Math.max(level,1):2;
     drafting=!!draft;
     if (!drag) set(level);
   }

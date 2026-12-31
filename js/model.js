@@ -317,6 +317,7 @@ function validate(m) {
   ensure(Number.isFinite(units) && units>0,'Length unit must be positive.');
   ensure(cell && [1,2,3].includes(cell.dimension) && tensor(cell.vectors),'Invalid lattice vectors.');
   const dim=cell.dimension;
+  if (m.spiral!==undefined) (typeof module!=='undefined'?require('./spiral.js'):Spiral).validate(m);
   if (cell.open!==undefined) {
     ensure(Array.isArray(cell.open)&&cell.open.length===dim&&cell.open.every(x=>typeof x==='boolean'),
       'Specify one boundary condition per lattice direction.');
@@ -391,6 +392,7 @@ function* interactions(m) {
 }
 
 function native(m) {
+  ensure(!m.spiral,'A bare solver cell cannot encode a spiral. Save JSON or Python instead.');
   validate(m);
   ensure(m.sites.length,'Add a site before exporting.');
   const {cell,units,sites,groups}=m;
@@ -422,7 +424,10 @@ function format(x) {
   return String(Number(x.toPrecision(8)));
 }
 const symmetric=A=>A.map((row,i)=>row.map((v,j)=>v/2+A[j][i]/2));
-return {identity,tesla_to_mev,field_tesla,symmetric,interactions,exchanges,local_fields,set_field,make_axes,site_axes,check_axes,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
+// A reader that predates rotating frames must not solve the parent cell
+// silently. Keep ordinary projects readable by existing Studio versions.
+const project_version=m=>m.spiral?4:3;
+return {project_version,identity,tesla_to_mev,field_tesla,symmetric,interactions,exchanges,local_fields,set_field,make_axes,site_axes,check_axes,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
   ewald,periodic_axes,cut_bond,momentum_cell,reduced_cell,
   readNumber,format,site,template,matrix,dm,gamma,components,compose,transpose,key,flip,distance,findShells,validate,ensure,native,triple};
 })();

@@ -4,6 +4,7 @@ const PySpinWModel=(()=>{
 // Use the original editor validation and one-entry-per-bond iterator.
 function pack(project) {
   if(!project || typeof project!=='object')throw Error("Expected a Swim model.");
+  if ((project.model||project).spiral) throw Error('pySpinW cannot use rotating frames. Choose Swim or remove the spiral.');
   if(project.model && project.version!==3)throw Error("Choose a version 3 Swim project.");
   const source=project.model||project;
   if(!Array.isArray(source.sites)||source.sites.length<1||source.sites.length>32)throw Error("Use 1–32 sites.");

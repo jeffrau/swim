@@ -2,6 +2,7 @@
 // One editor link represents a pair of directed native terms. The cell is
 // periodic, so a translated endpoint uses the same local spin as its basis site.
 function classical_cell(model) {
+  if (model.spiral) model=(typeof module!=='undefined'?require('./spiral.js'):Spiral).periodic(model);
   const {spin}=model;
   const M=typeof module!=='undefined'?require('./model.js'):Model;
   const order=model.sites.flatMap(s=>M.unit(s.order));

@@ -10,6 +10,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
   m=M.validate(M.clone(m));
   M.ensure(m.sites.length,'Add a site before exporting.');
   const p=S.validatePlan(M.clone(input),m.cell.dimension);
+  if (m.spiral) (node?require('./spiral.js'):Spiral).prepare(m,p);
   const dip=M.ewald(m,p);
   const path=p.kind==='path',plane=p.kind==='plane';
   const route=path?S.path_layout(m,p):null;
@@ -221,11 +222,14 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
   }
   if (m.symmetry) crystal_model();
   else explicit_model();
+  if (m.spiral) lines.push('', '# Reference spins in cell zero. Pitch in turns per primitive translation.',
+    'model = model.rotating_frame(q='+py(m.spiral.q)+', axis='+py(m.spiral.axis)+', frame="primitive")');
   lines.push('', '# Energies and k_B T are in meV.',
     ...(stat?[]:['lo, hi, bins = '+[p.lo,p.hi,p.nw].join(', ')]),'calc = sw.calculation(',
     '    model, grid='+py(grid)+', spin='+m.spin+',',
     ...(stat?[]:['    energy=(lo, hi), bins=bins, delta='+p.delta+', supersample=1,']),
     '    kbt='+p.temperature+', pinning='+(p.pinning??0)+', linear='+bool(p.linear)+',');
+  if (m.spiral) lines.push('    spiral_q='+py(p.spiral_q??'exact')+',');
   const ew=dip?'ewald_cutoff='+dip.cutoff+(dip.lambda?', ewald_lambda='+dip.lambda:''):'';
   if (dip) {
     lines.push('    dipolar=True,');

@@ -6,6 +6,10 @@ const QuarticUI=(()=>{
   const blocked=new WeakMap();
   const energy=x=>with_unit(quantity(Number(energy_value(x).toPrecision(3))),Units.energy);
   function conflict(m) {
+    if (m.spiral) {
+      try {return cubic_bond(Spiral.periodic(m,plan));}
+      catch {return;} // The spiral panel reports incompatible terms.
+    }
     if (!blocked.has(m)) blocked.set(m,cubic_bond(m));
     return blocked.get(m);
   }

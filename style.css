@@ -1274,3 +1274,16 @@ aside:has(.add-pane) #panel>.block:last-child {padding-bottom:16px}
 .field.engines {flex-wrap:wrap;row-gap:4px}
 .field.engines .switch:has(button:nth-child(3)) button {font-size:13px;gap:3px;padding-inline:6px}
 @media(max-width:370px){.field.engines .switch:has(button:nth-child(3)){width:100%}}
+
+/* Spiral pitch and translated reference spins */
+.cell-actions > [data-act=spiralEdit],.cell-actions > [data-act=supercell] {flex:1}
+.spiral-heading {margin:14px 0 6px}
+.spiral-planes .switch,.spiral-steps {display:flex;width:100%}
+.spiral-planes button,.spiral-steps button {flex:1}
+.spiral-inspector,.spiral-grid {margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--wash,#f4f5f6)}
+.spiral-inspector .row,.spiral-grid .row {flex-wrap:wrap;gap:5px}
+.spiral-inspector .row + .row {margin-top:4px}
+.spiral-steps {margin:8px 0}
+.spiral-grid .row {margin-bottom:8px}
+.spiral-values {font-size:14px;line-height:1.65;overflow-wrap:anywhere}
+.spiral-error {color:var(--error,#af3029);margin:8px 0 2px}
