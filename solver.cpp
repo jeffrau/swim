@@ -132,6 +132,7 @@ struct solver::state {
           ? std::sqrt(pi / std::abs(sw.model.cell.volume())) : options.ew_lambda;
       sw.enable_dipolar(lambda, options.ew_cutoff);
 #ifdef SWIM_STUDIO
+      sw.ewald_row = options.ewald_row;
       sw.ewald_progress = options.ewald_progress;
 #endif
     }

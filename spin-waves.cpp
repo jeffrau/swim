@@ -304,7 +304,7 @@ complex spin_waves::J(int mu, int nu, int is1, int is2, vec3 k)
   return J(mu, nu, is1, is2, k, k / k.norm());
 }
 
-complex spin_waves::J(int mu, int nu, int is1, int is2, vec3 k, vec3 approach)
+complex spin_waves::exchange_J(int mu, int nu, int is1, int is2, vec3 k)
 {
   complex ret = 0.0;
   for (int it = 0; it < nt; it++)
@@ -316,6 +316,12 @@ complex spin_waves::J(int mu, int nu, int is1, int is2, vec3 k, vec3 approach)
       ret += ex.t(mu, nu) * (cos(p) + I * sin(p));
     }
   }
+  return ret;
+}
+
+complex spin_waves::J(int mu, int nu, int is1, int is2, vec3 k, vec3 approach)
+{
+  complex ret = exchange_J(mu,nu,is1,is2,k);
   if (ew_dipolar)
   {
 #ifdef SWIM_STUDIO
@@ -678,7 +684,11 @@ void spin_waves::tabulate_Js() {
   tJ_PM.resize(nk);
   tJ_PP.resize(nk);
 
-#pragma omp parallel for
+  const int threads=std::max(1,num_threads);
+#ifndef SWIM_STUDIO
+  const auto table=ew_dipolar ? ew.grid_table(tK,threads) : nullptr;
+#endif
+#pragma omp parallel for num_threads(threads) if(threads>1 && !omp_in_parallel())
   for (int ik = 0; ik < nk; ik++)
   {
 #ifdef SWIM_STUDIO
@@ -691,6 +701,34 @@ void spin_waves::tabulate_Js() {
     tJ_PM[ik] = mat::Zero(ns, ns);
     tJ_PP[ik] = mat::Zero(ns, ns);
 
+    if (ew_dipolar) {
+      vector<double> scratch;
+      const double *row;
+#ifndef SWIM_STUDIO
+      if (table) row=table->data()+size_t(ik)*ew.width();
+      else
+#endif
+      {
+        scratch.resize(ew.width());
+#ifdef SWIM_STUDIO
+        if (ewald_row) ewald_row(ik,scratch.data(),scratch.size());
+        else
+#endif
+          ew.row(k,scratch.data());
+        row=scratch.data();
+      }
+      for (int a=0; a<ns; ++a) for (int b=0; b<ns; ++b) {
+        const mat3c d=ew.project(row,a,b);
+        auto component=[&](int mu,int nu) {
+          return exchange_J(mu,nu,a,b,k) + es[mu][a].conjugate().dot(d * es[nu][b]);
+        };
+        tJ_ZZ[ik](a,b)=component(iZ,iZ);
+        tJ_PZ[ik](a,b)=component(iP,iZ);
+        tJ_PM[ik](a,b)=component(iP,iM);
+        tJ_PP[ik](a,b)=component(iP,iP);
+      }
+      continue;
+    }
     if (!shifts.empty()) {
       for (int i = 0; i < nt; ++i) {
         const auto &e = local_exchanges[i];
@@ -717,6 +755,15 @@ void spin_waves::tabulate_Js() {
 #ifdef SWIM_STUDIO
   if (ewald_progress) ewald_progress(nk,nk);
 #endif
+  // The first row is still the static origin. tabulate_zone_center
+  // installs the macroscopic fluctuation limit only after this copy.
+  if (ew_dipolar) {
+    tJ_ZZ_true_0=tJ_ZZ[0];
+    tJ_PZ_true_0=tJ_PZ[0];
+    tJ_PM_true_0=tJ_PM[0];
+    tJ_PP_true_0=tJ_PP[0];
+    return;
+  }
   tJ_ZZ_true_0 = mat::Zero(ns, ns);
   tJ_PZ_true_0 = mat::Zero(ns, ns);
   tJ_PM_true_0 = mat::Zero(ns, ns);

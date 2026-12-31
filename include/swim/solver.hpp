@@ -42,6 +42,7 @@ struct settings {
   string statistics = "quantum"; // classical uses equipartition at positive k_B T
   string broadening = "legacy";  // window projects onto positive energies before broadening at T=0
 #ifdef SWIM_STUDIO
+  void (*ewald_row)(int, double *, size_t) = nullptr;
   void (*ewald_progress)(int, int) = nullptr;
   void (*iteration)(int, double) = nullptr;
   // The browser can seed the grid from a previous converged calculation.

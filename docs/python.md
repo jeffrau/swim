@@ -2801,6 +2801,13 @@ for direction in ([1, 0, 0], [0, 0, 1]):
     print(f"{bulk.harmonic_modes(centre).energies[0]:.6f}")  # 0.703384 then 0.300000
 ```
 
+The [Ewald grid](solver.md#preparing-the-ewald-grid) depends on geometry,
+grid momenta, cutoff and splitting. Successive calculations in the same
+Python process and backend can share it automatically, up to 64 MiB.
+For example, changing `g` to 1 and rebuilding the model gives
+0.437250 meV along x and 0.300000 meV along z with the same geometry.
+The static uniform tensor stays separate from the directional limit.
+
 The limit also affects internal sums away from the zone centre.
 For [domain averages](#domains), the script uses the same direction
 in the reference domain and applies the neutron projector in laboratory

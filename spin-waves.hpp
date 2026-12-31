@@ -76,8 +76,10 @@ struct spin_waves {
   int last_a=-1, last_b=-1;
   vec3 last_k, last_limit;
   mat3c last_d;
+  void (*ewald_row)(int, double *, size_t) = nullptr;
   void (*ewald_progress)(int, int) = nullptr;
 #endif
+  complex exchange_J(int mu, int nu, int is1, int is2, vec3 k);
   complex J(int mu, int nu, int is1, int is2, vec3 k);
   complex J(int mu, int nu, int is1, int is2, vec3 k,vec3 approach);
 

@@ -61,7 +61,8 @@ on an instance. The returned spectra own their arrays.
 - For dipoles set `dipolar = true`. The default `ew_lambda = 0` selects
   $\sqrt{\pi/\lvert V_\mathrm{cell}\rvert}$. The default `ew_cutoff` is 8. Call
   `solver.prepare(approach)` to specify or change the Cartesian direction
-  of approach to the zone center.
+  of approach to the zone center. Repeated calculations can reuse
+  the [Ewald grid](#preparing-the-ewald-grid).
 - `point(indices, lo, hi, samples, delta)` samples the half-open interval
   [lo, hi) at uniform spacing with positive broadening delta. The three
   integer indices are coefficients of the reciprocal primitive vectors
@@ -75,6 +76,27 @@ on an instance. The returned spectra own their arrays.
   `edges`. A sixth argument from 2 through the sample count requests
   density-of-states bins in `dos` and on-shell `shifts`.
 - `swim::solver::backend()` reports `cpu`, `cuda` or `wasm`.
+
+### Preparing the Ewald grid
+
+Both CPU and CUDA builds prepare the dipolar tensors on the host.
+At each momentum Swim evaluates the site pairs together, using one
+common diagonal and one tensor per unordered pair. The `threads`
+setting controls parallel work across momenta.
+
+Solver instances in the same process and backend can share one
+read-only grid of Cartesian tensors. The 64 MiB budget includes the
+momentum list. Larger grids compute rows as needed. The cell vectors,
+length scale, site positions in input order, grid momenta, cutoff and
+splitting must match. The solver applies the moment frames and spin
+directions after lookup, so changes to either can reuse the same geometry.
+
+The uniform tensor at exactly zero momentum enters the static energy.
+The solver applies the directional limit at $\Gamma$ separately for
+fluctuations. Changing direction can reuse the geometry. In the
+[FFT quartic sum](#quartic-contraction) the solver rebuilds the transformed
+exchange for the new limit.
+See the [cubic example](python.md#match-a-dipolar-website-result).
 
 ### Neighbour shells and cutoffs
 
@@ -1848,11 +1870,29 @@ Check the magnetic order after changing the interactions.
 state. The order check and minimization use the static
 dipolar tensor at exactly zero momentum, without the directional term.
 The [pinning check](#order-pinning-on-the-website) uses the selected
-limit for the harmonic modes. Studio reports **Ewald sums** progress
-before the scan or any quartic iteration. Check the cutoff, splitting
-and direction under **Results → Run details**. To keep them, save the model
-and plan together or export a Python script. **Solver cell** text omits
-these settings.
+limit for the harmonic modes. Check the cutoff, splitting and direction
+under **Results → Run details**. To keep them, save the model and plan
+together or export a Python script. **Solver cell** text omits these settings.
+
+**Ewald sums** counts completed grid points before the pinning scan or
+calculation. For example, a $6^3$ grid has 216 points across all workers.
+When memory permits, Studio divides the grid into contiguous blocks and
+keeps the last completed table on the open page. A pinning scan, an
+inelastic spectrum and a static measurement can use the same table.
+
+- Keep the grid, cell vectors, physical length scale, site positions
+  in input order, cutoff and splitting fixed. Changing display
+  units leaves the geometry unchanged.
+- Changing the spin directions, g tensors, exchanges, fields, temperature,
+  measurement or **Dipolar Γ limit** can reuse the geometry. Swim still
+  applies the current magnetic parameters and limit to the calculation.
+  [Quartic solutions](#reuse-a-quartic-solution) and
+  [Bragg sums](#reuse-the-bragg-sum) have their own reuse rules.
+
+The page keeps a table of at most 128 MiB. The device memory and
+worker count can lower this limit. If the table does not fit, workers
+compute rows as needed on the same grid. Reloading clears the cache.
+Projects and History omit the table.
 
 For the K₂IrCl₆ type-III example, keep the supplied order and **Quartic**
 to compare the same branch with and without dipoles. At cutoff 8 with
@@ -1881,7 +1921,8 @@ with the default Ewald cutoff and splitting.
 | $I$ | 0.300000 meV | 0.437250 meV | 0.300000 meV |
 
 For the second row, set all three diagonal entries of **Model → Sites →
-Site frame** to 1. See the
+Site frame** to 1. Changing only the frame or limit lets Studio reuse
+the same Ewald grid for all four dipolar entries. See the
 [matching Python calculation](python.md#match-a-dipolar-website-result).
 
 ### Set single-ion anisotropy
@@ -3179,8 +3220,12 @@ response arrays against its heap limit. The website builds allow up to
 available memory and the number of simultaneous workers.
 
 Each Studio calculation worker uses the serial double-precision CPU solver with
-fixed order. With dipoles enabled, each worker needs its own Ewald
-table. Studio rejects table estimates above 512 MiB per worker.
+fixed order. With dipoles enabled, Studio rejects estimates above
+512 MiB per worker for the Ewald lattice sums. Reducing the cutoff or
+site count reduces this estimate. Check convergence again after changing
+the cutoff. The separate
+[page cache](#dipolar-interactions-on-the-website) holds the resulting
+momentum grid when it fits.
 To relax the order first, use [**Find minimum**](#relax-the-order-on-the-website)
 in the model editor. Use stable, gapped models.
 The Hamiltonian check covers the sampled momenta only. Near zero
