@@ -82,6 +82,9 @@ struct Batch : EqualTime {
   vector<complex> shifts(int k, double delta);
   Parts integrated(int k, const swim::energy_selection &cut, double delta);
   Parts parts(int k, const vector<double> &ws, double delta, bool spectral);
+  Parts retarded(int k, const vector<double> &ws, double delta, bool moments) {
+    return assemble(k, ws, delta, false, nullptr, nullptr, moments);
+  }
   Response response(int k, const vector<double> &ws, double delta,
                     const vector<double> *widths = nullptr);
 
@@ -91,7 +94,7 @@ private:
               vector<mat> &ret, vector<mat> *advanced);
   Parts assemble(int k, const vector<double> &ws, double delta, bool spectral,
                  const vector<double> *widths = nullptr,
-                 const swim::energy_selection *cut = nullptr);
+                 const swim::energy_selection *cut = nullptr, bool moments = true);
   Parts thermal_parts(int k, const vector<double> &ws, double delta);
   Parts window_parts(int k, const vector<double> &ws, double delta);
   vector<std::pair<double,double>> bose_nodes;

@@ -308,6 +308,8 @@ np.testing.assert_allclose(weight[2, 0], 1.)
 The [rotation axis](../docs/python.md#magnetic-supercells) is in solver
 spin coordinates. This constructs a trial order. Use [stability](../docs/python.md#check-an-order)
 to check the torques and curvatures.
+The [one-cell calculation](#calculate-a-spiral-in-one-cell) below compares
+a rotating frame with an explicit four-site spiral.
 
 ### Find the triangular order
 
@@ -455,6 +457,88 @@ can import a model without regenerating any bonds. See
 [models from GLC](../docs/python.md#models-from-glc) for the supported
 terms, units and conventions.
 
+## Calculate a spiral in one cell
+
+Take a chain with one spin per cell. The exchange on the positive
+bond favours a quarter turn from +x to +y. In this example the
+antisymmetric exchange has the opposite sign to the
+[mode example](#build-a-spiral-from-a-mode).
+
+```python
+import numpy as np
+import swim as sw
+
+cell = sw.unit_cell([1, 0, 0], sites=[[0, 0, 0]])
+chain = sw.spin_model(cell, order=[[1, 0, 0]])
+chain.add_exchange(0, 0, [1, 0, 0], [[0, -1, 0], [1, 0, 0], [0, 0, -.8]])
+
+spiral = chain.rotating_frame(q=[.25], axis=[0, 0, 1])
+print(spiral.order_at([1]))  # [[0. 1. 0.]]
+print(spiral.energy())       # -0.25 per spin at S = 1/2
+```
+
+The spins turn by 90° per cell. The rotating axes turn with them,
+so the solver can use a single site. Pinning regularizes the zero
+mode for the spin-wave calculation. It leaves the classical energy
+above unchanged.
+
+```python
+settings = dict(spin=.5, pinning=.2, bins=40, delta=.05, threads=1)
+twist = sw.calculation(spiral, grid=12, **settings)
+line = sw.path([[0, 0, 0], [.5, 0, 0]])
+cut = twist.run(line)
+print(cut.tensor().shape)  # (7, 40, 3, 3)
+print(twist.site_averages(cell=[1]).moment.round(6))
+# [[0.       0.489904 0.      ]]
+```
+
+Check the full nonlinear response against a four-site supercell.
+Both systems have twelve spins, so the larger cell needs only three
+grid points. Swim reports the tensor per input cell. Divide the
+four-site result by four to compare the same weight per spin.
+
+```python
+four = chain.supercell(q=[.25], axis=[0, 0, 1])
+explicit = sw.calculation(four, grid=3, **settings)
+np.testing.assert_allclose(cut.tensor(), explicit.run(line).tensor() / 4, atol=1.e-12)
+```
+
+What changes on ten cells? The requested quarter turn puts 2½ turns
+in the box. The spin at the far boundary points along −x. An axial
+microwave field can still probe the uniform component.
+
+```python
+ten = sw.calculation(spiral, grid=10, **settings)
+print(ten.order_at([10]))  # [[-1.  0.  0.]]
+axial = ten.esr(polarization=[0, 0, 1], frequencies=[1.])
+```
+
+A drive along x needs momenta at ±2.5 grid steps. That call raises
+on this grid. Keep twelve cells for the original pitch, or explicitly
+choose the nearest periodic spiral on ten cells.
+
+```python
+rounded = sw.calculation(spiral, grid=10, spiral_q="nearest", **settings)
+print(rounded.requested_q)  # [0.25 0.   0.  ]
+print(rounded.effective_q)  # [0.2 0.  0. ]
+transverse = rounded.esr(polarization=[1, 0, 0], frequencies=[1.])
+```
+
+The rounded spiral turns by 72° per cell. It is a different magnetic
+state. See [rotating frames](../docs/python.md#rotating-frames) for
+the symmetry test, coordinate conventions and available measurements.
+
+To repeat the calculation on a different grid, use the model and settings
+from the saved cut. Swim remembers the original quarter turn.
+
+```python
+rounded.run(line, save="spiral.h5")
+saved = sw.load("spiral.h5")
+again = sw.calculation(saved.spin_model(), grid=12, **saved.source["settings"])
+print(again.effective_q)  # [0.25 0.   0.  ]
+print(again.run(line).array("rotation_shifts")[:, 0])  # [ 0  3 -3]
+```
+
 ## Single-ion anisotropy
 
 For a spin-3/2 ion with an easy axis along z, add a negative zz entry.
@@ -482,6 +566,71 @@ Use [`crystal.add_single_ion`](../docs/symmetry.md#single-ion-anisotropy)
 to generate all symmetry-related tensors. See the
 [API reference](../docs/python.md#single-ion-anisotropy) for how Swim
 stores them.
+
+## Check a zero mode
+
+Consider the nearest-neighbour Heisenberg antiferromagnet on the
+diamond lattice. The two sites of the primitive cell point in opposite
+directions. Space group 227 generates the four nearest neighbours
+from one bond.
+
+```python
+import numpy as np
+import swim as sw
+
+crystal = sw.space_group(227, a=1.)
+crystal.add_orbit("a")
+bond = crystal.unit_cell().neighbours(1)[0]
+crystal.add_exchange(bond.i, bond.j, bond.shift, tensor=np.eye(3))
+diamond = crystal.model(order=[[0, 0, 1], [0, 0, -1]])
+
+bare = sw.calculation(diamond, spin=.5, grid=8)
+report = bare.zero_modes()
+for p in report.points:
+    print(p.index, p.nullity, p.singular)  # (0, 0, 0) 2 2
+```
+
+Both directions at $\Gamma$ are singular. The nonlinear calculation
+needs this point in its internal sum even for a spectrum away from
+$\Gamma$. Without pinning it stops with `Unregulated zero mode`.
+
+Inspect the suggested field and its effect on the zero modes before
+deciding whether to use it.
+
+```python
+print(f"{report.first_positive:.8f}")    # 0.11302884
+print(f"{report.suggested:.8f}")         # 0.01130288
+print(f"{report.trial_gap:.8f}")         # 0.15045832
+print(f"{report.trial_density[0]:.8f}")  # 0.01204129
+print(bare.pinning)                      # 0.0
+```
+
+Multiplying the suggested field by $S$ gives the stiffness shift,
+5% of the smallest positive stiffness. The trial density includes only $\Gamma$, with its weight of
+$1/8^3$. Compare that with the **full** density on two grids.
+
+```python
+for length in (8, 16):
+    pinned = sw.calculation(diamond, spin=.5, grid=length, pinning="auto")
+    density = pinned.site_averages().density[0]
+    print(length, f"{pinned.pinning:.8f}", f"{density:.8f}")
+# 8 0.01130288 0.12208517
+# 16 0.00287518 0.12008361
+```
+
+The estimate decreases on the finer grid. To isolate the effect of the
+field at a fixed size, repeat with a fraction of the estimate.
+
+```python
+weaker = sw.calculation(diamond, spin=.5, grid=8, pinning=bare.pinning_scale() / 2)
+print(weaker.site_averages().density.round(8))  # [0.12825259 0.12825259]
+```
+
+The density changes more on halving the field at size eight than it
+did on doubling the grid with `"auto"`. Check both dependences for
+the quantity you intend to report. The trial gap comes from the added
+field. See the [zero-mode reference](../docs/python.md#zero-modes-and-pinning)
+for regular ferromagnetic zeros, static inverses and dipolar directions.
 
 ## Linear spin waves
 
@@ -831,6 +980,62 @@ print(xx.shape)  # (51, 51)
 
 For the path above, the same tensor is already in `poles.equal_time`.
 See the [mode arrays and normalization](../docs/python.md#harmonic-modes-and-equal-time-correlations).
+
+## Electron spin resonance
+
+Which sense of rotation excites a spin along $+z$? Take a spin ½
+in a field with Zeeman energy 1 meV and an identity moment frame.
+Calculate the uniform response once, then change the polarization.
+
+```python
+import numpy as np
+import swim as sw
+
+cell = sw.unit_cell([1, 0, 0], sites=[[0, 0, 0]])
+ion = sw.spin_model(cell, fields=[[0, 0, 1]], order=[[0, 0, 1]])
+resonance = sw.calculation(ion, spin=.5, grid=4, delta=.05)
+energy = np.linspace(-1.5, 1.5, 601)
+chi = resonance.susceptibility(frequencies=energy)
+
+minus = chi.project([1, -1j, 0])
+plus = chi.project([1, 1j, 0])
+peak = np.argmax(minus.loss)
+print(minus.energy[peak], minus.loss[peak].round(6))  # 1.0 10.0
+print(plus.loss[peak].round(6))                       # -0.006246
+```
+
+For a field $\mathrm{Re}[\mathbf b\,e^{-i\omega t}]$, the drive
+$(1,-i,0)$ excites the positive-energy pole. Its peak loss is
+$S/\delta=10$ here. The opposite drive selects the pole at −1 meV.
+Its small signed tail at +1 meV comes from the finite width.
+The two curves retain this sign information.
+
+```python
+import matplotlib.pyplot as plt
+
+fig, ax = plt.subplots()
+ax.plot(energy, minus.loss, label=r"$(1,-i,0)$")
+ax.plot(energy, plus.loss, label=r"$(1,+i,0)$")
+ax.axhline(0, color="0.6", lw=.6)
+ax.set(xlabel="Energy (meV)", ylabel=r"Loss ($\mathrm{spin}^2$/meV per cell)")
+ax.legend()
+plt.show()
+```
+
+For one drive, use `esr` directly. It returns the same projection at
+$\mathbf Q=0$. Its `absorption` multiplies the loss by the signed energy.
+Both calls normalize the field vector.
+
+```python
+signal = resonance.esr(polarization=[1, -1j, 0], frequencies=energy)
+np.testing.assert_allclose(signal.total, minus.total)
+np.testing.assert_allclose(signal.absorption, energy * minus.loss)
+```
+
+For a spatially varying field, pass the wavevector or a path to
+[`susceptibility`](../docs/python.md#dynamic-susceptibility).
+See the [ESR reference](../docs/python.md#electron-spin-resonance)
+and [derivation](../docs/dynamic_susceptibility.md).
 
 ## Harmonic Raman scattering
 

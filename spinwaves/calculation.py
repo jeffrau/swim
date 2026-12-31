@@ -25,6 +25,25 @@ from .reduction import reduction
 from .result import result, load, publish, encode
 
 
+class zero_mode(NamedTuple):
+    index: tuple
+    nullity: int
+    singular: int
+    tolerance: float
+
+
+class zero_mode_report(NamedTuple):
+    points: tuple
+    minimum_index: tuple
+    minimum: float
+    first_positive: float
+    unstable: bool
+    suggested: float | None
+    trial_gap: float | None
+    trial_density: tuple
+    reason: str
+
+
 class energy_terms(NamedTuple):
     classical: float
     normal_ordering: float
@@ -255,6 +274,73 @@ class susceptibility_data(NamedTuple):
         return self.tt + self.ll + self.tl
 
 
+def _drive(polarization):
+    b = np.asarray(polarization, dtype=complex)
+    if b.shape != (3,) or not np.isfinite(b).all():
+        raise ValueError("Supply three finite polarization components")
+    scale = max(np.max(abs(b.real)), np.max(abs(b.imag)))
+    if not scale:
+        raise ValueError("Supply a nonzero polarization")
+    b = b.real / scale + 1j * (b.imag / scale)
+    return b / np.linalg.norm(b)
+
+
+class polarized_response(NamedTuple):
+    """Complex response to a normalized field phasor, with frequency last."""
+    q: np.ndarray
+    approach: np.ndarray
+    energy: np.ndarray
+    polarization: np.ndarray
+    tt: np.ndarray
+    ll: np.ndarray
+    tl: np.ndarray
+    moments: bool
+
+    @property
+    def total(self):
+        return self.tt + self.ll + self.tl
+
+    @property
+    def loss(self):
+        return self.total.imag
+
+    @property
+    def absorption(self):
+        """Energy times loss. Omits drive amplitude and power prefactors."""
+        return self.energy * self.loss
+
+
+class dynamic_susceptibility_data(NamedTuple):
+    """Retarded response to -b.M on the energy samples, in site or summed form."""
+    q: np.ndarray
+    approach: np.ndarray
+    energy: np.ndarray
+    tt: np.ndarray
+    ll: np.ndarray
+    tl: np.ndarray
+    sites: bool
+    moments: bool
+
+    @property
+    def total(self):
+        return self.tt + self.ll + self.tl
+
+    @property
+    def loss(self):
+        """Hermitian dissipative tensor (chi - chi†)/(2i)."""
+        x = self.total
+        return (x - x.swapaxes(-1, -2).conj()) / (2j)
+
+    def project(self, polarization):
+        """Contract with a normalized real or complex three-vector b as b† chi b."""
+        if self.sites:
+            raise ValueError("Use sites=False to project the summed response")
+        b = _drive(polarization)
+        parts = [np.einsum("i,...ij,j->...", b.conj(), x, b)
+                 for x in (self.tt, self.ll, self.tl)]
+        return polarized_response(self.q, self.approach, self.energy, b, *parts, self.moments)
+
+
 class first_moment_data(NamedTuple):
     q: np.ndarray
     approach: np.ndarray
@@ -327,7 +413,7 @@ class calculation:
                  bins=1024, delta=0.001, supersample=2, threads=8, use_gpu=None,
                  build_dir=None, dipolar=False, pinning=0., solver=None, kbt=0.,
                  diagrams="auto", linear=False, self_consistent=None, statistics="quantum",
-                 broadening="legacy", refine_green=False):
+                 broadening="legacy", refine_green=False, spiral_q="exact"):
         if not isinstance(model, models().spin_model):
             raise TypeError("Expected a spin_model")
         if spin is None:
@@ -349,7 +435,20 @@ class calculation:
             raise ValueError("Use statistics='quantum' or 'classical'")
         if statistics == "classical" and not kbt:
             raise ValueError("Classical spin waves require a positive temperature (kbt)")
-        self._model = model.copy()
+        self._spiral = None
+        self.grid = grid_size(grid, model.cell.dim)
+        if spiral_q not in ("exact", "nearest"):
+            raise ValueError("Use spiral_q='exact' or 'nearest'")
+        if hasattr(model, "_rotation"):
+            from ._rotation import transform
+            if dipolar:
+                raise ValueError("Ewald dipoles are unsupported in a rotating frame")
+            self._spiral = transform(model, self.grid, spiral_q)
+            self._model = self._spiral.parent
+        else:
+            if spiral_q != "exact":
+                raise ValueError("spiral_q requires model.rotating_frame()")
+            self._model = model.copy()
         if not isinstance(order, str):
             self._model.order = order
             order = "ansatz"
@@ -357,13 +456,17 @@ class calculation:
             raise ValueError("Supply an order array with one unit vector per site")
         self._backend, self.use_gpu = backend(build_dir, use_gpu)
         self.info = describe(self._model, self.use_gpu)
-        self.grid = grid_size(grid, self.info["dim"])
         self.angstrom = model.angstrom
         self.basis = np.asarray(indices(self.info, "b"))
         self.step = self.basis / np.array(self.grid)[:, None]
         self.hkl = 2*np.pi * np.eye(3) if model.hkl is None else _array(model.hkl, (3, 3))
         if np.linalg.matrix_rank(self.hkl) < 3:
             raise ValueError("Supply three independent conventional reciprocal vectors")
+        self._auto_pinning = isinstance(pinning, str)
+        if self._auto_pinning:
+            if pinning != "auto":
+                raise ValueError("Use numerical pinning or pinning='auto'")
+            pinning = 0.
         lo, hi = energy
         if (not np.isfinite([lo, hi, delta, spin, pinning]).all() or lo >= hi or delta <= 0
                 or spin <= 0 or order not in ("ansatz", "minimize")
@@ -422,8 +525,21 @@ class calculation:
             self.settings["linear"] = self.header["linear"] = True
         if self_consistent:
             self.settings["self_consistent"] = self.header["self_consistent"] = self_consistent
+        if self._spiral is not None:
+            self.settings["spiral_q"] = spiral_q
+            self.header["rotation"] = self._spiral.metadata()
+            if self._rotating and len(self._model.order):
+                self._spiral.periodic.order = self._model.order
         self._state = None
         self._lock = Lock()
+        if self._auto_pinning:
+            # Resolve before any plan or archive can record the settings.
+            self.settings["pinning"] = self.header["pinning"] = self._get_state(auto=True).pinning
+
+    @property
+    def pinning(self):
+        """Actual pinning in exchange units, including a resolved auto choice."""
+        return self.settings["pinning"]
 
     @property
     def kbt(self):
@@ -438,17 +554,33 @@ class calculation:
     def angstrom_per_unit(self):
         return self.angstrom
 
-    def _get_state(self):
+    @property
+    def requested_q(self):
+        """Requested spiral pitch in the input reciprocal frame."""
+        return None if self._spiral is None else np.array(self._spiral.spec.q)
+
+    @property
+    def effective_q(self):
+        """Spiral pitch used by the whole calculation, in the input frame."""
+        return None if self._spiral is None else self._spiral.effective.copy()
+
+    @property
+    def _rotating(self):
+        return self._spiral is not None and self._spiral.active
+
+    def _get_state(self, *, auto=False):
         with self._lock:
             if self._state is None:
                 s = self.settings
                 opts = s["solver"]
-                model = self._model
+                model = self._spiral.periodic if self._rotating else self._model
                 if s["order"] == "minimize":
                     model = model.copy()
                     model.order = model.minimize(
                         spin=s["spin"], tol=opts["order_tol"], max_iter=opts["order_iter"],
                         dipolar=self.dipolar, ew_lambda=opts["ew_lambda"], ew_cutoff=opts["ew_cutoff"])
+                if self._rotating:
+                    self._spiral.check_order(model, s["spin"])
                 iteration = ()
                 if "self_consistent" in s:
                     iteration = (s["self_consistent"], opts["mu"], opts["mixing"],
@@ -458,6 +590,8 @@ class calculation:
                     options["quartic_solver"] = opts["quartic_solver"]
                 if options.get("broadening") == "legacy":
                     del options["broadening"]  # Older native modules only support this convention.
+                if auto:
+                    options["auto_pinning"] = True
                 self._state = self._backend.state(
                     model, s["spin"], self.grid, self.threads, s["pinning"],
                     self.dipolar, opts["ew_lambda"], opts["ew_cutoff"],
@@ -492,10 +626,16 @@ class calculation:
             return convergence_data(np.asarray(history[0]), *history[1:])
         return convergence_data(np.asarray(history))  # Older native modules.
 
-    def site_averages(self, *, approach=None):
-        """Boson averages, ordered spin and frame-weighted moment per site on the internal grid."""
+    def site_averages(self, *, approach=None, cell=None):
+        """Local boson averages and physical spin and moment at a cell (default origin)."""
         values = self._get_state().site_averages(self._berry_direction(approach))
-        return site_data(*map(np.asarray, values))
+        result = site_data(*map(np.asarray, values))
+        if self._spiral is None:
+            if cell is not None:
+                raise ValueError("A translated cell requires a rotating frame")
+            return result
+        spin = result.spin if cell is None else result.spin @ self._spiral.at(cell).T
+        return result._replace(spin=spin, moment=np.einsum("nij,nj->ni", self._spiral.frames, spin))
 
     def perturbative_averages(self, *, matrices=False, approach=None):
         """Local spin magnitude, density and pair through absolute order 1/S.
@@ -552,7 +692,10 @@ class calculation:
         """
         p, v, shape = self._continuous(q, frame, approach)
         solve = self._get_state().modes
-        columns = zip(*(solve(k, d) for k, d in zip(p, v)))
+        if self._rotating:
+            columns = zip(*(self._spiral.modes(solve, k, d) for k, d in zip(p, v)))
+        else:
+            columns = zip(*(solve(k, d) for k, d in zip(p, v)))
         arrays = [np.stack(c).reshape(shape + np.shape(c[0])) for c in columns]
         return mode_data(p.reshape(shape + (3,)), v.reshape(shape + (3,)), *arrays)
 
@@ -597,15 +740,26 @@ class calculation:
         Includes site frames and basis phases. Excludes elastic Bragg peaks,
         multi-magnon terms, form factors and the neutron polarization projector.
         """
+        if self._rotating:
+            return self.harmonic_modes(q, frame=frame, approach=approach).equal_time
         p, v, shape = self._continuous(q, frame, approach)
         solve = self._get_state().harmonic_structure_factor
         return np.stack([solve(k, d) for k, d in zip(p, v)]).reshape(shape + (3, 3))
 
-    def _correlation(self, name, q, frame, approach, *options):
+    def _correlation(self, name, q, frame, approach, sites, moments, *options, drive=None):
         p, v, shape = self._continuous(q, frame, approach)
         iq = _exact(p @ np.linalg.inv(self.step), self.step)
         solve = getattr(self._get_state(), name)
-        rows = [solve(k, d, *options) for k, d in zip(iq, v)]
+        def arguments(site, moment):
+            if name == "first_moment":
+                return site, moment, *options
+            return *options, site, moment
+        if self._rotating:
+            rows = [self._spiral.correlation(solve, k, pos, d, arguments(True, False),
+                                             sites, moments, drive)
+                    for k, pos, d in zip(iq, p, v)]
+        else:
+            rows = [solve(k, d, *arguments(sites, moments)) for k, d in zip(iq, v)]
         arrays = [np.stack(col).reshape(shape + col[0].shape) if col[0].size else None
                   for col in zip(*rows)]
         return p.reshape(shape+(3,)), v.reshape(shape+(3,)), *arrays
@@ -625,7 +779,7 @@ class calculation:
         if any(type(x) is not bool for x in (include_bragg, sites, moments)):
             raise ValueError("include_bragg, sites and moments must be boolean")
         values = self._correlation("static_structure_factor", q, frame, approach,
-                                   include_bragg, sites, moments)
+                                   sites, moments, include_bragg)
         return static_data(*values, sites)
 
     def first_moment(self, q, *, frame="hkl", approach=None, sites=False, moments=True,
@@ -662,6 +816,45 @@ class calculation:
         values = self._correlation("static_susceptibility", q, frame, approach,
                                    sites, moments)
         return susceptibility_data(*values, sites)
+
+    def susceptibility(self, q=(0., 0., 0.), frequencies=None, *, frame="hkl", approach=None,
+                       sites=False, moments=True):
+        """Complex retarded susceptibility at Q and energy + i delta, per cell.
+
+        Defaults to Q=0 and point samples at the calculation's bin centers.
+        A vector of signed frequencies overrides those samples. The trailing
+        axes are (frequency, component, component). Use sites=True for 3N
+        components before basis phases, moments=False for raw spin axes.
+        loss is the dissipative tensor. project(polarization) contracts
+        a summed tensor with a unit complex drive. No neutron projection,
+        Bose conversion, bin averaging or zero-frequency thermal variance.
+        """
+        return self._response(q, frequencies, frame, approach, sites, moments)
+
+    def _response(self, q, frequencies, frame, approach, sites, moments, drive=None):
+        if type(sites) is not bool or type(moments) is not bool:
+            raise ValueError("sites and moments must be boolean")
+        if frequencies is None:
+            w = .5 * (self.edges[:-1] + self.edges[1:])
+        else:
+            w = np.asarray(frequencies)
+            if w.ndim != 1 or not w.size or w.dtype.kind not in "fiu":
+                raise ValueError("Supply a nonempty vector of finite real frequencies")
+            w = w.astype(float)
+        if not np.isfinite(w).all():
+            raise ValueError("Supply a nonempty vector of finite real frequencies")
+        p, v, *parts = self._correlation("susceptibility", q, frame, approach,
+                                         sites, moments, w, self.settings["delta"], drive=drive)
+        return dynamic_susceptibility_data(p, v, w, *parts, sites, moments)
+
+    def esr(self, *, polarization, frequencies=None, approach=None):
+        """Uniform magnetic response for a lab field Re[b exp(-i omega t)].
+
+        The complex polarization is normalized. Supply a Cartesian approach
+        for dipoles. absorption is energy times projected loss per cell.
+        """
+        return self._response((0.,0.,0.), frequencies, "cartesian", approach, False, True,
+                              _drive(polarization) if self._rotating else None).project(polarization)
 
     def thermodynamics(self, *, approach=(0., 0., 0.), interacting=False, derivatives=False):
         """Free energy per cell, harmonic by default. The approach is Cartesian.
@@ -782,6 +975,34 @@ class calculation:
             rows.append(evaluate(k, direction, *args, self.settings["delta"]))
         return tuple(np.asarray(v).reshape(g.shape + np.shape(v[0])) for v in zip(*rows))
 
+    def zero_modes(self, *, approach=None, require_gap=False):
+        """Scan the unpinned bare grid, independently of any prepared solution.
+
+        Each point gives primitive grid indices, nullity of H, and the number
+        of null directions singular in the bosonic metric. Trial gap and
+        per-site density refer only to the affected nodes. A nonempty reason
+        explains why a field could not be estimated.
+        """
+        if type(require_gap) is not bool:
+            raise TypeError("require_gap must be boolean")
+        raw = self._get_state().zero_modes(self._berry_direction(approach), require_gap)
+        points, index, minimum, first, unstable, field, gap, density, reason = raw
+        return zero_mode_report(tuple(zero_mode(tuple(p), *values) for p, *values in points),
+                                tuple(index), minimum, first, unstable, None if reason else field,
+                                gap or None, tuple(density), reason)
+
+    def pinning_scale(self, *, approach=None, require_gap=False):
+        """Suggest a field on this grid without changing the calculation.
+
+        Shift stiffness by 5% of the smallest resolved positive stiffness.
+        Return zero when unnecessary. At zero temperature use require_gap=True
+        for a static inverse even at a regular ferromagnetic zero.
+        """
+        report = self.zero_modes(approach=approach, require_gap=require_gap)
+        if report.reason:
+            raise ValueError(report.reason)
+        return report.suggested
+
     def stability(self, q, *, level=None, frame="hkl", approach=None):
         """Hermitian static stiffness on exact grid momenta, independent of delta.
 
@@ -804,7 +1025,7 @@ class calculation:
         axes = np.concatenate([ep.real,ep.imag])*np.sqrt(2.)
         cartesian = p.reshape(shape+(3,))
         return order_spectrum(level, cartesian, cartesian @ np.linalg.inv(self.hkl), e,
-                              modes, axes, None, self._model, h)
+                              modes, axes, None, self._model, h, self._rotating)
 
     def quasiparticles(self, q, *, frame="hkl", approach=None):
         """Reference and on-shell energies, half widths and complex shifts, band last.
@@ -885,6 +1106,12 @@ class calculation:
     def order(self):
         return self._get_state().order
 
+    def order_at(self, cell):
+        """Prepared unit directions at an integer cell translation."""
+        if self._spiral is None:
+            raise ValueError("A translated cell requires a rotating frame")
+        return self.order @ self._spiral.at(cell).T
+
     def close(self):
         """Release native tables. A later run will prepare them again."""
         with self._lock:
@@ -905,6 +1132,8 @@ class calculation:
 
     def symmetries(self, *, grid_compatible=False):
         """Hamiltonian point operations, optionally restricted to the full momentum grid."""
+        if self._rotating:
+            raise ValueError("Symmetry operations on rotating frames are unsupported")
         ops = rotations(self.info, model=self._model)
         if grid_compatible:
             return np.asarray([r for r in ops if preserves_grid(r, self.step)])
@@ -916,10 +1145,14 @@ class calculation:
         Each domain has a rotation, translation, magnetic cell, local order and
         Cartesian moments per unit spin. Chemical translations count only once.
         """
+        if self._rotating:
+            raise ValueError("Domains of rotating frames are unsupported")
         return rotations(self.info, model=self._model, order=self.order, cell=self._model.cell)
 
     def domain_rotations(self):
         """Cartesian rotation matrices in the same order as domains()."""
+        if self._rotating:
+            raise ValueError("Domains of rotating frames are unsupported")
         return rotations(self.info, model=self._model, order=self.order)
 
     @_measurement_keywords
@@ -969,6 +1202,11 @@ class plan:
         self.request = deepcopy(geometry)
         self.window, self.method = deepcopy(window), deepcopy(method)
         selected = domains is not None or rotations is not None
+        self.sectors = None
+        if calc._rotating:
+            if symmetry_reuse or selected:
+                raise ValueError("Domains and symmetry reuse are unsupported for a rotating frame")
+            self.sectors = list(calc._spiral.sectors())
         self.rotations, self.weights = select_domains(calc, domains, domain_populations, rotations, weights)
         self.rotated_grid = selected and any(
             not preserves_grid(r, calc.step) for r in self.rotations)
@@ -1130,7 +1368,9 @@ class plan:
         nw = self.nw
         q_chiral = self.window is not None and self.keep == "tensor"
         size = len(self.g.drawn) * 3 * nw * (8 + 16*dim**2 + 8*q_chiral)
-        return dict(eligible=int(self.g.eligible.sum()), samples=int(self.g.drawn.sum()), solver_points=self.count,
+        return dict(eligible=int(self.g.eligible.sum()), samples=int(self.g.drawn.sum()),
+                    solver_points=self.count*(len(self.sectors) if self.sectors else 1),
+                    **({"rotation":self.calc._spiral.metadata()} if self.calc._spiral else {}),
                     batches=len(self.groups), grid=self.calc.grid, use_gpu=self.calc.use_gpu,
                     keep=self.keep, response_bytes=size, symmetry_reuse=self.symmetry_reuse)
 
@@ -1145,6 +1385,8 @@ class plan:
                     instrument=asdict(self.instrument) if self.instrument else None,
                     hkl=c.hkl, angstrom=c.angstrom, grid=c.grid, cuda=c.use_gpu,
                     settings=c.settings, backend=c._backend.__name__,
+                    **({"pinning_requested":"auto"} if c._auto_pinning else {}),
+                    **({"rotation":c._spiral.metadata()} if c._spiral else {}),
                     sha256=c._backend.sha256, model_sha256=models().sha256,
                     environment={k:v for k,v in os.environ.items() if k.startswith("SW_")},
                     numpy=np.__version__, model=c.info)
@@ -1185,7 +1427,7 @@ class plan:
                               + np.hstack((ep.real, ep.imag)).tobytes())
                     f["order_bytes"] = np.frombuffer(record, dtype="u1")
                 reducer = reduction(self, f, Path(work) if work else None)
-                diagnostics = "dos" in f
+                diagnostics = "en0" in f
                 sharing = None
                 if self.symmetry_reuse:
                     from ._reuse import reuse
@@ -1201,7 +1443,10 @@ class plan:
                                            diagnostics, self.native_selection)
                     for i,k in enumerate(group):
                         t0 = time.perf_counter()
-                        raw, dos, modes = sharing.row(i, k, solve) if sharing else solve(k)
+                        if self.sectors:
+                            raw, dos, modes = c._spiral.spectrum(k, self.sectors, solve, diagnostics)
+                        else:
+                            raw, dos, modes = sharing.row(i, k, solve) if sharing else solve(k)
                         reducer.add(tuple(k), raw, dos, modes, 1000*(time.perf_counter()-t0))
                         del raw
                 reducer.finish()

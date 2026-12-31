@@ -42,12 +42,34 @@ struct settings {
   string statistics = "quantum"; // classical uses equipartition at positive k_B T
   string broadening = "legacy";  // window projects onto positive energies before broadening at T=0
 #ifdef SWIM_STUDIO
+  void (*ewald_progress)(int, int) = nullptr;
   void (*iteration)(int, double) = nullptr;
   // The browser can seed the grid from a previous converged calculation.
   void (*initial_shifts)(vector<mat> &) = nullptr;
 #endif
   bool refine_green = false;     // repeat sensitive cubic sums in host extended precision
   string quartic_solver = "auto";  // auto selects anderson, also mixing or broyden
+  bool auto_pinning = false;      // resolve once on the unpinned harmonic grid
+};
+
+struct zero_mode {
+  grid index;
+  int nullity, singular;  // dimensions of ker(H) and ker(Z^* eta Z), Z spans ker(H)
+  double tolerance;
+};
+
+struct zero_mode_report {
+  vector<zero_mode> points;
+  grid minimum_index{};
+  double minimum = 0., first_positive = 0.;
+  bool unstable = false;
+  double suggested = 0., trial_gap = 0.;
+  vector<double> trial_density; // per-site contribution from the affected grid points
+  string reason; // nonempty if no field can be recommended
+  double pinning_scale() const {
+    if (!reason.empty()) throw std::domain_error(reason);
+    return suggested;
+  }
 };
 
 // Unshifted grid, last axis fastest. The rows k*bands+b of eigenvectors
@@ -202,6 +224,28 @@ struct susceptibility_data {
   mat total() const { return tt + ll + tl; }
 };
 
+struct polarized_response {
+  vector<double> energy;
+  vec3c polarization;
+  vector<complex> tt, ll, tl;
+  complex total(size_t i) const { return tt.at(i) + ll.at(i) + tl.at(i); }
+  double loss(size_t i) const { return total(i).imag(); }
+  double absorption(size_t i) const { return energy.at(i) * loss(i); }
+};
+
+struct dynamic_susceptibility_data {
+  vec3 q;
+  vector<double> energy;
+  vector<mat> tt, ll, tl;  // retarded response to -b.M, per magnetic cell
+  bool sites, moments;
+  mat total(size_t i) const { return tt.at(i) + ll.at(i) + tl.at(i); }
+  mat loss(size_t i) const {
+    const mat x = total(i);
+    return (x - x.adjoint()) * complex(0., -.5);
+  }
+  polarized_response project(vec3c polarization) const;
+};
+
 struct first_moment_data {
   vec3 q;
   mat tt, ll, tl;  // signed energy times spectral weight per cell
@@ -309,6 +353,12 @@ public:
   const vector<vec3> &sites() const;
   matd order() const;
   mat ep() const;
+  double pinning() const;
+  // Unpinned bare Hamiltonian, including when the calculation itself is pinned.
+  zero_mode_report zero_modes(vec3 approach = vec3::Zero(), bool require_gap = false) const;
+  double pinning_scale(vec3 approach = vec3::Zero(), bool require_gap = false) const {
+    return zero_modes(approach, require_gap).pinning_scale();
+  }
   void prepare_harmonic(vec3 approach = vec3::Zero());
   void prepare(vec3 approach = vec3::Zero());
   const char *diagram_path();
@@ -327,6 +377,9 @@ public:
   perturbative_raman_data perturbative_raman(double lo, double hi, int bins, double delta);
   // Bare harmonic poles at continuous Cartesian Q, with the full basis phase.
   mode_data modes(vec3 q, vec3 approach = vec3::Zero());
+  // Custom 3 x 3N operator on site spins. Its blocks include any basis
+  // phases and moment tensors. q is the momentum of the periodic solver.
+  mode_data projected_modes(vec3 q, vec3 approach, const mat &vertex);
   mat3c harmonic_structure_factor(vec3 q, vec3 approach = vec3::Zero()) {
     return modes(q, approach).equal_time;
   }
@@ -338,6 +391,14 @@ public:
   // Bare harmonic or strict through relative order 1/S. No quartic iteration.
   susceptibility_data static_susceptibility(grid indices, bool sites = false,
                                             bool moments = true);
+  // Retarded tensor at the actual signed energies plus i*delta. No thermal
+  // weighting of the external legs, binning or neutron projection.
+  dynamic_susceptibility_data susceptibility(grid indices, const vector<double> &energy,
+                                              double delta, bool sites = false,
+                                              bool moments = true);
+  polarized_response esr(vec3c polarization, const vector<double> &energy, double delta) {
+    return susceptibility({0,0,0}, energy, delta).project(polarization);
+  }
   // Both energy signs, before broadening. Symmetrized averages with
   // the transposed tensor at the opposite momentum (quantum f-sum).
   first_moment_data first_moment(grid indices, bool sites = false, bool moments = true,

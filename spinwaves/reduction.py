@@ -50,15 +50,21 @@ class reduction:
             f["solver_iq"] = np.array([k for group in job.groups.values() for k in group],
                                       dtype=int).reshape(-1, 3)
         f.create_dataset("point_ms", (job.count,), dtype="f8")
+        sectors = len(job.sectors) if job.sectors else 1
+        if job.sectors:
+            f["rotation_shifts"] = np.stack([shift for shift, _ in job.sectors])
         axes = f.create_group("axes", track_order=True)
         for k, v in g.axes.items():
             axes[k] = v
         if not job.average and len(job.weights) == 1 and not job.integrated and job.at is None:
             f["dos_edges"] = np.linspace(c.edges[0], c.edges[-2], self.nc+1)
             for key in MODES:
-                f.create_dataset(key, (self.n,) if key.startswith("en2") else (self.n, self.ns),
+                f.create_dataset(key, (self.n,) if key.startswith("en2") else (self.n, sectors*self.ns),
                                  "f8", fillvalue=np.nan)
-            f.create_dataset("dos", (self.n, self.nc), "f8", fillvalue=np.nan)
+            if job.sectors:
+                f.create_dataset("sector_dos", (self.n, sectors, self.nc), "f8", fillvalue=np.nan)
+            else:
+                f.create_dataset("dos", (self.n, self.nc), "f8", fillvalue=np.nan)
         shapes = {"intensity": (3,)}
         if job.keep == "tensor":
             shapes[self.kind] = (3, 3, 3)
@@ -156,8 +162,8 @@ class reduction:
                     self.buffers[key][row] += data
             else:
                 self.write(row, values)
-            if "dos" in f:
-                f["dos"][row] = dos
+            if "en0" in f:
+                f["sector_dos" if job.sectors else "dos"][row] = dos
                 for key in MODES:
                     f[key][row] = modes[key]
         self.rows += 1

@@ -7,9 +7,12 @@ from .result import info, load, average
 from .plot import plot
 
 
+def minimize(model, order=None, **options):
+    """Relax the model's order, keeping any specified spiral pitch fixed."""
+    return model.minimize(order, **options)
+
+
 def __getattr__(name):
-    if name == "minimize":
-        return _models().spin_model.minimize
     if name in ("neighbours", "neighbors"):
         return _models().neighbours
     if name in ("unit_cell", "spin_model", "model"):

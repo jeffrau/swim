@@ -1,7 +1,8 @@
 # Swim
 
-Swim calculates magnon energies, linewidths, neutron scattering, Raman
-spectra and thermodynamics in ordered magnets at zero and finite temperature.
+Swim calculates magnon energies, linewidths, neutron scattering, magnetic
+susceptibility, ESR, Raman spectra and thermodynamics in ordered magnets
+at zero and finite temperature.
 It uses linear and nonlinear spin-wave theory and runs on CPUs and NVIDIA GPUs.
 
 [What's new in Swim 0.7.0](docs/releases.md)
@@ -94,6 +95,9 @@ non_spin_flip = saved.nsf(axis).values
 - [Compare linear and nonlinear spin waves in an antiferromagnetic chain](examples/linear.py)
 - [Plot momentum planes and powder spectra](spinwaves/README.md)
 - [Average over a finite momentum window](examples/yb_window.py)
+- [Check a zero mode and estimate pinning](spinwaves/README.md#check-a-zero-mode)
+- [Compare a rotating frame with a four-site spiral](spinwaves/README.md#calculate-a-spiral-in-one-cell)
+- [Compare circular polarizations in electron spin resonance](spinwaves/README.md#electron-spin-resonance)
 - [Calculate Chern numbers and thermal Hall conductivity on a kagome lattice](examples/kagome_hall.py)
 - [Use the solver from C++, the command line or JavaScript](docs/solver.md)
 

@@ -53,7 +53,9 @@ on an instance. The returned spectra own their arrays.
 - `settings.size` sets the three grid lengths. Set unused lengths to one.
   The full periodic grid includes $\Gamma$ and every other soft point.
   The legacy `spin_waves::tabulate_ks` rejects nonzero grid shifts.
-  `threads` defaults to one. `pinning` defaults to zero.
+  `threads` defaults to one. `pinning` defaults to zero. See
+  [zero modes and pinning](#zero-modes-and-pinning) to inspect the grid
+  or opt into a field estimate.
 - `statistics` defaults to `"quantum"`. To use [classical spin waves](classical.md),
   set `statistics = "classical"` and supply a positive `temperature` in energy units.
 - For dipoles set `dipolar = true`. The default `ew_lambda = 0` selects
@@ -110,6 +112,61 @@ historical tie order for typical small cells. The orientation and order
 can vary between the two calls, bases, cell sizes and standard library
 versions. For sign-sensitive exchange, specify the directed link and
 add its transposed reverse. See the [Python example](python.md#neighbour-shells).
+
+### Zero modes and pinning
+
+`solver.zero_modes(approach, require_gap)` returns a
+`swim::zero_mode_report` for the **bare, unpinned** grid, even if the
+solver already has pinning or a converged quartic correction. The
+defaults are `approach = vec3::Zero()` and `require_gap = false`.
+`solver.pinning()` returns the field actually in use.
+
+For example, the uniform mode of a ferromagnetic chain is regular at
+zero temperature. A static inverse at that momentum still needs a
+gap. This function estimates a field for that inverse.
+
+```cpp
+#include <swim/solver.hpp>
+
+double chain_pinning() {
+  heisenberg_model model;
+  model.cell = unit_cell(vec3(1, 0, 0));
+  model.cell.add_site(vec3::Zero());
+  model.fields = {vec3::Zero()};
+  auto bond = neighbours(model.cell, 1).front();
+  auto term = bond_to_term<mat3>(bond, -mat3::Identity());
+  model.exchanges.push_back(term);
+  model.exchanges.push_back(conjugate(term));
+
+  swim::settings options;
+  options.size = {8, 1, 1};
+  options.spin = .5;
+  swim::solver probe(model, {vec3(0, 0, 1)}, options);
+  auto report = probe.zero_modes(vec3::Zero(), true);
+  options.pinning = report.pinning_scale();
+  swim::solver pinned(model, {vec3(0, 0, 1)}, options);
+  return pinned.pinning();  // 0.02928932
+}
+```
+
+`report.points` contains `swim::zero_mode` entries with `index`,
+`nullity`, `singular` and `tolerance`. Inspect `report.unstable`,
+`minimum` and `minimum_index` before interpreting the zeros.
+`report.pinning_scale()` reuses the scan. `solver.pinning_scale()`
+runs a new one with the same optional arguments as `zero_modes`.
+Both return zero when no field is needed and throw `std::domain_error`
+when `report.reason` is nonempty. A successful trial satisfies
+`options.spin * report.suggested == 0.05 * report.first_positive`
+up to roundoff. `trial_gap` and `trial_density` cover only the affected
+momenta. With no trial the gap is zero and the density vector is empty.
+
+To use the default estimate at construction, set
+`options.auto_pinning = true` and leave `options.pinning` at zero.
+The default for `auto_pinning` is `false`. For dipoles pass the Cartesian direction to
+`probe.pinning_scale(direction)` and set `options.pinning` explicitly.
+See [the Python reference](python.md#zero-modes-and-pinning) for the
+criterion and [the grid comparison](../spinwaves/README.md#check-a-zero-mode)
+for a singular antiferromagnetic mode.
 
 ### Single-ion anisotropy
 
@@ -544,8 +601,9 @@ Both calls give densities per unit energy. The dynamical site matrices
 store iS before basis phases. Multiply by −i for the physical tensor,
 then sum the site pairs with their phases at full Q. Add TT, LL and TL
 once each. The result is [per magnetic cell](normalization.md#low-level-conventions).
-The equal-time, susceptibility and first-moment calls already return
-physical tensors.
+The equal-time and first-moment calls and both [static](#static-susceptibility)
+and [dynamic](#dynamic-susceptibility-and-esr) susceptibilities already
+return physical tensors.
 
 For integrals on a uniform grid, construct a `swim::energy_selection`
 once and reuse it at every momentum. Here 60 bins span [0, 6), with
@@ -642,8 +700,8 @@ $\delta$ it leaves `quasiparticles` and `self_energy` unchanged. The
 Singular harmonic modes or a nonpositive dressed static matrix can
 prevent the projection. For an unstable dressed response, the error
 reports the reduced grid index and the minimum static stiffness when
-available. The solver never adds pinning, drops a momentum or switches
-to legacy broadening automatically.
+available. The window leaves [pinning](#zero-modes-and-pinning)
+unchanged, retains every momentum and has no fallback to legacy broadening.
 
 ## Linear spin waves
 
@@ -656,6 +714,10 @@ Swim solves only the requested momenta on the CPU, including in a CUDA build.
 The static structure factor, static susceptibility, first energy moment,
 [harmonic Raman scattering](#harmonic-raman-scattering), site averages,
 thermodynamics and transport still prepare the full harmonic grid on demand.
+A [zero-mode scan](#zero-modes-and-pinning), including the one requested
+by `auto_pinning`, also visits the full grid. At zero temperature a
+finite-width linear resolvent can still be evaluated at a singular zero
+even when a normalized mode is unavailable.
 
 ### Default frequency convention
 
@@ -730,8 +792,9 @@ limit `mf_iter` (default 1000 solves) is exhausted, Swim throws
 `std::runtime_error`. For dipoles call `sc.prepare(approach)` with a
 nonzero Cartesian direction before inspecting convergence.
 
-`point`, `static_structure_factor`, `site_averages`, `quasiparticles` and
-`self_energy` solve automatically. The transverse and longitudinal responses
+`point`, [`susceptibility` and `esr`](#dynamic-susceptibility-and-esr),
+`static_structure_factor`, `site_averages`, `quasiparticles` and `self_energy`
+solve automatically. The transverse and longitudinal responses
 use the converged modes. The mixed response vanishes. Both `bare` and `energies` in
 `mode_shifts` contain the converged dispersion with zero additional shifts
 and intrinsic widths. `self_energy` returns the static corrections to the
@@ -920,6 +983,89 @@ requires a positive definite harmonic Hamiltonian. Check the order and
 use `settings.pinning` to regularize a singular zero mode if needed.
 See the [Python array shapes](python.md#harmonic-modes-and-equal-time-correlations).
 
+### Rotating frames
+
+Python's [`model.rotating_frame`](python.md#rotating-frames) prepares a
+periodic model and combines the laboratory response. The native solver
+takes the periodic model. For an allowed rotation $U_d$ through the
+translation $d$, its directed bond is $J_{ab}(d)U_d$. The reference
+order is the order at the origin. The pitch and grid choice belong to
+the Python calculation.
+
+For harmonic modes, `solver.projected_modes(q, approach, vertex)` returns
+`swim::mode_data` at a continuous Cartesian momentum in radians per model
+length. A finite complex `mat` of size $3\times 3n$ supplies the operator
+in site order. Each three-column block replaces the site's phase and
+moment map. The solver supplies the spin normalization. An empty `mat{}`
+gives the usual `solver.modes(q, approach)`.
+
+For example, insert this before the return in [`square()`](#c) to keep
+only the x component of the spin at the origin.
+
+```cpp
+  mat vertex = mat::Zero(3, 3);
+  vertex(0, 0) = 1.;
+  auto x = solver.projected_modes(vec3::Zero(), vec3::Zero(), vertex);
+  double area = x.equal_time(0, 0).real();  // S/2 = 0.25
+```
+
+In a spiral, each harmonic $m$ of the rotation uses solver momentum
+$\mathbf Q-m\mathbf k$. Its site block is
+$e^{-i\mathbf Q\cdot\mathbf r_a}g_a P_m$, evaluated at the **laboratory**
+momentum $\mathbf Q$. Combine blocks for coincident momenta before
+calculating weights. The [one-cell example](../spinwaves/README.md#calculate-a-spiral-in-one-cell)
+uses the ordinary nonlinear solver and checks its full tensor against a
+supercell. See the [derivation](rotating_frame.md) for the projectors.
+
+### Dynamic susceptibility and ESR
+
+```text
+solver.susceptibility(indices, energy, delta, sites=false, moments=true)
+solver.esr(polarization, energy, delta)
+```
+
+Insert this block before the return in [`square()`](#c). The uniform
+mode has energy 0.5. Its loss for the resonant circular drive is
+$S/\delta=10$ at that energy.
+
+```cpp
+const std::vector<double> energy{-.5, 0., .5};
+const vec3c b(1., std::complex<double>(0., -1.), 0.);
+const swim::dynamic_susceptibility_data chi =
+    solver.susceptibility({0, 0, 0}, energy, .05);
+const swim::polarized_response signal = chi.project(b);
+const double loss = signal.loss(2);              // 10
+const auto esr = solver.esr(b, energy, .05);    // same uniform response
+const double absorption = esr.absorption(2);     // 5
+```
+
+Pass exact integer grid indices and a nonempty vector of signed energies.
+The solver samples the retarded response at each $E+i\delta$ with finite
+$\delta>0$. For a dipolar zone centre, including ESR, first call
+`solver.prepare(approach)` with a nonzero Cartesian direction.
+
+- `chi.q` gives the full Cartesian wavevector. At sample `i`,
+  `chi.total(i)` adds the complex matrices `tt[i]`, `ll[i]` and `tl[i]`.
+  `chi.loss(i)` gives the Hermitian matrix $(\chi-\chi^\dagger)/(2i)$.
+  The result is already a physical response per magnetic cell, in squared
+  moments per energy. No neutron projection or thermal population factor
+  is applied to the output.
+- The default 3 × 3 tensor includes moment frames and full basis phases.
+  `sites=true` returns unphased $3n \times 3n$ matrices for $n$ sites.
+  `moments=false` leaves both operators in spin coordinates.
+- With `sites=false`, `chi.project(b)` normalizes the real or complex
+  drive and forms $b^\dagger\chi b$. Use it for several drives at one Q.
+  `solver.esr` computes this projection for moments at Q = 0.
+  `signal.total(i)` is complex, `signal.loss(i)` is its imaginary part and
+  `signal.absorption(i)` is `energy[i] * signal.loss(i)`. Drive amplitude
+  and power prefactors are omitted.
+
+The same spectral solver handles linear, nonlinear and converged quartic
+response, with quantum or classical statistics. At zero energy a conserved
+quantity can have zero retarded response and nonzero
+[static susceptibility](#static-susceptibility). See the [Python example](../spinwaves/README.md#electron-spin-resonance)
+and [derivation](dynamic_susceptibility.md).
+
 ### Harmonic Raman scattering
 
 ```text
@@ -1105,6 +1251,7 @@ mixed orders. The result is the connected isothermal response per
 magnetic cell in squared moments per energy. It includes the static
 variance of conserved quantities and excludes the disconnected Bragg
 term. No linewidth enters the zero Matsubara frequency calculation.
+For a drive at a specified frequency use [`solver.susceptibility`](#dynamic-susceptibility-and-esr).
 
 `q` holds the full Cartesian momentum in radians per model length.
 The 3 × 3 tensors include the same moment frames and basis phases as
@@ -1563,10 +1710,13 @@ below use the defaults in the middle column.
 | Field | $\mathrm T$ | $\mathrm{mT}$, $\mathrm{\mu T}$, $\mathrm G$ or $\mathrm{kG}$ for $B$. $\mathrm{Oe}$ and $\mathrm{kOe}$ specify $H$ using the vacuum equivalent $\mu_0 H$. For example, $5\,\mathrm{kOe}$ corresponds to $0.5\,\mathrm T$. |
 | Angles | Degrees | Radians for cell angles. |
 
-Changing **Length** preserves the physical lattice. To change the lattice
-scale itself, go to **Model → Units → Model scale** and edit **One model
-length**. This changes the physical size of the draft and its reciprocal
-lattice.
+Changing **Length** preserves the physical lattice. For example,
+K₂IrCl₆ has $a=9.663$ Å or $0.9663$ nm. Cartesian wavevectors and
+manual Ewald splitting both scale inversely with length, so
+$0.46\,\text{Å}^{-1}$ reads $4.6\,\mathrm{nm}^{-1}$.
+To change the physical lattice, go to **Model**, open **Units → Model
+scale** and edit **One model length**. This changes the reciprocal
+lattice and the strength of any dipolar coupling.
 
 The project JSON stores your choices in `displayUnits`. Older project
 files without these choices open with the defaults. Plots and CSV
@@ -1586,8 +1736,14 @@ drawer for more settings. **Layers** controls what the model view shows.
 Under **Model → Lattice**, choose 2D or 3D and switch to **Symmetry**
 before adding sites. Swim starts with a group that fits the empty
 lattice. Choose the layer or space group you want. You can also stay
-in **Unconstrained** mode to enter sites and bonds individually.
+in **No symmetry** mode to enter sites and bonds individually.
 For a worked example, see [the K₂IrCl₆ parent](#compare-notebook-07).
+
+Choose **Add site** or **Add exchange** below the corresponding list.
+The new item opens in place. Use **Preview** to see it in the model,
+then press **Add site** or **Add exchange** at the bottom of the form
+to save it in one undoable step. Close the form with × to leave the
+model unchanged.
 
 ### Set the spin length
 
@@ -1618,7 +1774,7 @@ Expand **Edit directions** to change the reference axes. Swim generates
 the other sites' [local axes](symmetry.md#axes-and-moments) by symmetry.
 Under **g tensor**, edit the independent coefficients at the reference
 site. Expand **Tensor at** to inspect the selected site's matrix.
-In **Unconstrained** mode, edit each site's **Site frame** directly.
+In **No symmetry** mode, edit each site's **Site frame** directly.
 
 ### Set a magnetic field
 
@@ -1638,16 +1794,95 @@ Its 62.19355 T field along z gives a stored field of 3.6 meV and
 $h=7.2\,\mathrm{meV}$, 90% of saturation. Use the unrounded value
 `3.6 / 0.05788382` to reproduce the field.
 
-Newly loaded **Starting lattices** and spin-only **Spin-wave models**
-use $g=2$, including K₂IrCl₆ and Lu₂V₂O₇. Yb₂Ti₂O₇ and Er₂Ti₂O₇
-use their material g tensors. Sites you add to a blank model start
-with an identity moment frame. Opening a saved project keeps its frames
-and field energies.
+**Starting lattices** and ideal spin-only models use $g=2$. Sites
+added to a blank model start with an identity moment frame. These
+cubic material presets use the conventional lattice constant $a$.
+The titanate components refer to the local trigonal axis.
 
-At fixed h, replacing an identity frame by $g=2$ keeps the spin
-directions and excitation energies unchanged. Each moment contributes
-one factor of g, so the [moment intensity](#units-in-plots-and-exports)
-is four times as large. Spin correlations are unchanged.
+| Fresh preset | $a$ (Å) | Moment frame |
+| --- | ---: | --- |
+| K₂IrCl₆ | 9.663 | Isotropic $g=1.79$ from [high-field ESR](https://journals.aps.org/prb/abstract/10.1103/PhysRevB.104.184404) |
+| Lu₂V₂O₇ | [9.94](https://arxiv.org/abs/cond-mat/0610680) | Spin-only estimate $g=2$ with [Mena et al. exchange parameters](https://doi.org/10.1103/PhysRevLett.113.047202) |
+| Yb₂Ti₂O₇ | 10.026 | $g_\perp=4.17$, $g_\parallel=2.14$ |
+| Er₂Ti₂O₇ | 10.0727 | $g_\perp=5.97$, $g_\parallel=2.45$ |
+
+Saved projects keep their frames and fields, including older K₂IrCl₆
+projects with $g=2$. Open a fresh example for the values above.
+
+With dipoles off and h fixed, replacing an identity frame by $g=2$
+keeps the spin directions, excitation energies and spin correlations
+unchanged. Each moment contributes one factor of g, so the
+[moment intensity](#units-in-plots-and-exports) is four times as large.
+
+### Dipolar interactions on the website
+
+Open **Model → Exchanges → Dipolar interactions** and choose **On**.
+The default is **Off**. Dipoles require a fully periodic 3D cell.
+Turn them off before opening a boundary. Check the lattice dimensions
+and the site moment frames first. For isotropic moments the dipolar
+coupling scales as $g^2/r^3$, so changing g can shift the bands
+even at zero applied field.
+
+The material presets start with dipoles off. Before adding them to
+fitted effective exchanges, especially for Yb₂Ti₂O₇ and Er₂Ti₂O₇,
+check how the fit treated dipoles. An explicit Ewald sum can count
+a contribution twice if the fitted exchange already includes it.
+
+- **Ewald cutoff** defaults to 8. This positive integer limits the
+  real and reciprocal lattice sums. Increase it to check convergence,
+  especially when comparing equivalent reciprocal images.
+- **Splitting** $\lambda$ defaults to **Auto**, which uses the cell
+  volume. Choose **Manual** to enter a positive value in the project's
+  inverse length unit. Check that a change of splitting leaves the
+  result stable at your chosen cutoff.
+- Under **Calculation → Solver settings → Dipolar Γ limit**, choose
+  Cartesian **x** (default), **y**, **z** or **Custom**. Studio normalizes
+  a nonzero custom vector. It uses this direction for the zone-centre
+  limit throughout the grid, including internal sums and every segment
+  of a path. In a [domain average](#magnetic-domains-on-the-website)
+  the direction rotates with each domain. At $\mathbf Q=0$ the neutron
+  projector always uses laboratory x.
+
+Check the magnetic order after changing the interactions.
+[**Find minimum**](#relax-the-order-on-the-website) can select another
+state. The order check and minimization use the static
+dipolar tensor at exactly zero momentum, without the directional term.
+The [pinning check](#order-pinning-on-the-website) uses the selected
+limit for the harmonic modes. Studio reports **Ewald sums** progress
+before the scan or any quartic iteration. Check the cutoff, splitting
+and direction under **Results → Run details**. To keep them, save the model
+and plan together or export a Python script. **Solver cell** text omits
+these settings.
+
+For the K₂IrCl₆ type-III example, keep the supplied order and **Quartic**
+to compare the same branch with and without dipoles. At cutoff 8 with
+the x limit on the 12³ grid, the dressed gap at (001) changes from
+0.655303 to 0.655483 meV. With dipoles on, the bare order has negative
+stiffness at Γ. The preset linear reference and automatic pinning are
+unsuitable for that unstable bare state.
+
+Check the grid and pinning when the total equal-time intensity is
+negative. For example, reducing Er₂Ti₂O₇ to 8³ at the preset pinning
+of 0.00001 meV gives an unphysical negative nonlinear response even
+with dipoles off. A negative total here signals that the perturbative
+result is unreliable.
+
+**Check a zone-centre energy.** Open **Examples → Starting lattices →
+Simple cubic ferromagnet**. Use $S=1/2$, a 1 Å cube, zero field,
+order along z and nearest-neighbour exchange
+$\mathrm{diag}(-1,-1,-1.1)$ meV. Select **Linear** spin waves at zero
+temperature on a $6^3$ grid with zero pinning. Read the
+[band energy](#bands-and-the-two-magnon-continuum) at $\Gamma$
+with the default Ewald cutoff and splitting.
+
+| Site frame | Dipoles off | Dipoles on, x limit | Dipoles on, z limit |
+| --- | ---: | ---: | ---: |
+| $2I$ (starter) | 0.300000 meV | 0.703384 meV | 0.300000 meV |
+| $I$ | 0.300000 meV | 0.437250 meV | 0.300000 meV |
+
+For the second row, set all three diagonal entries of **Model → Sites →
+Site frame** to 1. See the
+[matching Python calculation](python.md#match-a-dipolar-website-result).
 
 ### Set single-ion anisotropy
 
@@ -1656,7 +1891,7 @@ Select a site under **Model → Sites** and choose **Single-ion anisotropy
 shows the solver spin axes. **Local** shows the same tensor in the
 site's **Local axes**. Switching views leaves the interaction unchanged.
 
-- In **Unconstrained** mode you edit six entries on one site. For
+- In **No symmetry** mode you edit six entries on one site. For
   example, editing Kxy also sets Kyx.
 - In **Symmetry** mode you edit the independent entries allowed by
   site symmetry. Shaded entries follow automatically. The edit applies
@@ -1738,8 +1973,12 @@ nonlinear runs then start with a [Bragg sum](#bragg-sum-progress).
 
 Paths use exact grid points. For a plane, **Match grid** puts every
 sample on the grid when possible. **Grid cells** uses the nearest
-grid point for the tensor and basis phases while keeping the requested
-Q for the projection. On an exact tie, Swim compares the primitive grid
+grid point for the tensor, basis phases, projection and optional form
+factor. This gives one intensity per cell in a fully periodic model.
+Nonperiodic momentum components remain continuous. Each domain uses
+its own grid, so an average can show boundaries from multiple grids.
+
+On an exact tie, Swim compares the primitive grid
 indices from left to right before periodic wrapping. It chooses the
 larger value at the first difference, consistently selecting one point
 across the shared face without interpolation.
@@ -1801,7 +2040,8 @@ Reloading the page clears it.
   projection, domain average, worker count or symmetry reuse setting.
 - The model, including moment frames, fields and spin directions, must
   match. So must S, temperature, pinning and the grid length along
-  each axis.
+  each axis. With [dipoles](#dipolar-interactions-on-the-website),
+  the Ewald settings and the Γ limit must also match.
 
 ### Magnetic form factor
 
@@ -1835,18 +2075,17 @@ In any project you can choose from the
 [80 Python entries](python.md#form-factors-and-kinematics) and the
 four-Gaussian Ir⁴⁺ fit from [notebook 07](../notebooks/07_k2ircl6.ipynb).
 
-Swim uses the full requested $\lvert\mathbf Q\rvert$ in $\text{Å}^{-1}$, including the reciprocal
+Swim uses the full $\lvert\mathbf Q\rvert$ in $\text{Å}^{-1}$, including the reciprocal
 lattice translation. Each sample gets one factor of
 $\lvert F(Q)\rvert^2$ for every projection and channel, including any Bragg weight.
-With **Grid cells**, the requested Q sets the factor even when two
-pixels share a solver point. Band energies and ordered moments stay
-the same.
+With **Grid cells**, Swim evaluates this factor at each domain’s nearest
+grid point before averaging. Band energies and ordered moments stay the same.
 
 Try the [K₂IrCl₆ equal-time calculation](#compare-notebook-07) in the
 Z domain. The path starts at (001). The distance along the path is
 zero there, but $\lvert\mathbf Q\rvert$ is 0.650231 $\text{Å}^{-1}$. The connected intensity is
-**6.265958 $\mu_{\mathrm B}^2$** per magnetic cell with the preset Ir⁴⁺ factor and
-**6.911683 $\mu_{\mathrm B}^2$** with the box cleared.
+**5.019189 $\mu_{\mathrm B}^2$** per magnetic cell with the preset Ir⁴⁺ factor and
+**5.536431 $\mu_{\mathrm B}^2$** with the box cleared.
 The [Python example](symmetry.md#iridium-form-factor) compares
 (001) and (003) in two different zones.
 
@@ -1928,8 +2167,8 @@ controls.
 ### Edit a momentum path
 
 Under **Waypoints**, drag a row by its handle or focus the handle and
-press ↑ or ↓. The **•••** menu offers **Move up**, **Move down** and
-**Remove** for waypoints and breaks.
+press ↑ or ↓. Use the trash can at the end of a row to remove a
+waypoint or break.
 
 **Add break** appends a divider. Add new points below it or move it
 between existing points to skip the line connecting them. Each segment
@@ -1984,7 +2223,7 @@ axes and keep the origin. Try the cubic (H, K, 1) plane in
 2. Select **Conventional** and click **HK**. Set O to `[0 0 1]`.
 3. Keep **Linked**, set the range from −1 to 1 and **Pixels per axis**
    to 13. All 169 points fall on the preset 12³ grid. Run the calculation.
-   The centre (001) gives **6.265958 $\mu_{\mathrm B}^2$** per magnetic cell with the
+   The centre (001) gives **5.019189 $\mu_{\mathrm B}^2$** per magnetic cell with the
    [Ir⁴⁺ form factor](symmetry.md#iridium-form-factor).
 
 The [solver counts](#symmetry-reuse-on-the-website) can be much smaller
@@ -2053,6 +2292,14 @@ the largest positive value, or 1 if there is none. It rounds the upper
 limit to three significant figures. **Log** keeps the same upper limit
 and spans four decades for positive intensity. Signed maps use a
 symmetric logarithmic scale.
+
+On a path or powder spectrum, **Linear** and **Log** also change the
+linked cut, including the powder window integral and both panels in
+**Compare**. The cut keeps its own limits for each contribution and
+scale. Positive log cuts put zero at the lower edge. The mixed channel
+and cuts with significant negative values use a symmetric logarithmic
+scale so both signs remain visible. PDF and PNG follow the displayed
+scale. Cursor values and CSV keep the original intensities.
 
 [PDF and PNG plots](#export-a-plot)
 keep the current colours. The [Python script](python.md#python-scripts-from-the-website)
@@ -2169,7 +2416,7 @@ group, Wyckoff positions and independent exchanges. Edit a coefficient
 once to update all its images. **Magnetic cell** shows the enlarged
 translations. In **Sites** you can change each copy's spin direction
 and local field independently. To break the parent constraints on the
-bonds, switch to **Unconstrained**.
+bonds, switch to **No symmetry**.
 
 Paths and planes keep their physical momenta. The solver grid length
 stays the same. Review the domain populations if the orbit changes.
@@ -2193,6 +2440,11 @@ The [Python export](python.md#python-scripts-from-the-website) uses
 [`model.supercell`](python.md#magnetic-supercells) to repeat the parent.
 
 ### Edit a supercell
+
+Open **Supercell** below the cell parameters in **Model → Lattice**.
+Use **Open edges** to cut bonds that cross a selected boundary.
+New repeats start at 1, so you can change the boundaries alone.
+For an enlarged cell, **Edit supercell** opens its current settings.
 
 To shrink an 8 × 1 supercell to 3 × 1, open **Model → Lattice → Edit supercell**.
 Under **Repeats**, set a to 3 and b to 1. Choose **Update supercell**
@@ -2224,7 +2476,7 @@ the copies from the first copy's spins and fields. With a single
 ordering vector, **Regenerate** does this even if the vector is unchanged.
 Edits specific to later copies are lost.
 
-You can edit existing **Symmetry** supercells and new **Unconstrained**
+You can edit existing **Symmetry** supercells and new **No symmetry**
 supercells whose repeated sites and bonds still match. Older explicit
 models without a saved construction have no step to reopen.
 
@@ -2237,10 +2489,11 @@ the second trial and uses three random starts with seed 19. Each trial
 allows 10,000 steps with a scaled torque tolerance of $10^{-14}$.
 
 The browser runs the same [minimizer](python.md#minimization) as Python
-in a separate worker. It omits Ewald dipoles. At a stationary point the
-minimizer checks whether the spins can lower the energy together. If an
-instability remains unresolved, the editor warns you and keeps your
-order. A minimum in this cell can still be unstable at another wavevector.
+in a separate worker. It includes the static
+[dipolar interaction](#dipolar-interactions-on-the-website) when enabled.
+At a stationary point the minimizer checks whether the spins can
+lower the energy together. If an instability remains unresolved, the
+editor warns you and keeps your order. A minimum in this cell can still be unstable at another wavevector.
 
 ### Magnetic domains on the website
 
@@ -2275,8 +2528,8 @@ If an edit changes the orbit, use **Refresh** and check the populations.
 
 For each rotation $R$, Swim evaluates the reference domain at $R^{\mathsf T}\mathbf Q$.
 The full momentum sets the basis phases and neutron projection, even
-when the solver reuses a point from another zone. At $\mathbf Q=0$ the approach
-is along laboratory x. An exact path contains only momenta on every
+when the solver reuses a point from another zone. At $\mathbf Q=0$ the
+neutron projection axis is laboratory x. An exact path contains only momenta on every
 active domain's grid. Each waypoint must lie on all those grids.
 For planes and powder, Swim rotates each sample before grid lookup.
 
@@ -2291,9 +2544,12 @@ For Python, see
 ### Symmetry reuse on the website
 
 Under **Calculation → Solver settings**, **Symmetry reuse** starts
-**On**. It works for [every observable](#choose-an-observable)
-and component on paths, planes and powder scans, including full spectra
-and integrated intensities. The internal momentum sums stay unchanged.
+**On**. With [dipoles](#dipolar-interactions-on-the-website) enabled,
+**Dipolar Γ limit** replaces this switch. Studio solves each distinct
+periodic grid point directly. With dipoles off, reuse works for
+[every observable](#choose-an-observable) and component on paths,
+planes and powder scans, including full spectra and integrated
+intensities. The internal momentum sums stay unchanged.
 
 For example, open **Kagome antiferromagnet** with DM and switch to
 **Plane**. The 257 × 257 preview reads **4,976 grid points → 1,281 solves**.
@@ -2336,6 +2592,44 @@ that point directly.
 The [exported Python script](python.md#python-scripts-from-the-website)
 uses direct evaluation.
 
+### Order pinning on the website
+
+If a run stops with `Unregulated zero mode`, Studio shows the error
+beside **Order pinning**. Open **Calculation → Solver settings** and
+click **Set sensible pinning field**. Studio scans the unpinned harmonic
+grid once. If it finds a positive estimate, it fills in **Order pinning**
+in the project's energy units and shows the trial gap at the affected
+points. Review or edit the value, then run the calculation separately.
+Repeat the check if you change the grid, order, temperature or observable.
+
+At zero temperature a regular ferromagnetic zero can be harmless for
+a spectrum. **Static susceptibility** requires a gap even then, as do
+thermal populations at positive temperature. If no pinning is needed,
+the scan finds no positive stiffness, or any stiffness is negative,
+Studio leaves the current value unchanged. For negative stiffness,
+check the order and applied fields first.
+
+Pinning acts along each ordered spin, even for a singular moment
+frame. It leaves the applied field and all grid points in place.
+The estimate shifts the stiffness by $S\eta$, 5% of the smallest
+resolved positive stiffness. For the
+[isotropic diamond antiferromagnet](../spinwaves/README.md#check-a-zero-mode)
+with $J=1$ meV, $S=1/2$ and an $8^3$ grid, $\eta=0.01130$ meV gives a
+trial gap of $0.15046$ meV at $\Gamma$. Check smaller fields and finer
+grids before interpreting a low-energy feature. If Studio warns that
+the affected points alone exhaust the spin, their contribution to the
+boson density already reaches $S$ on at least one site.
+
+The estimate uses the bare modes even for
+[quartic iteration](#quartic-iteration-on-the-website). The solver
+checks the dressed modes separately. **Initial shift** affects only
+the start of iteration. **Order pinning** persists throughout the run.
+
+At zero temperature, **Linear** inelastic spectra with finite width
+can still be evaluated at a singular zero using the resolvent.
+Site averages and the two-magnon continuum overlay are unavailable
+in that case.
+
 ### Quartic iteration on the website
 
 In [Swim](https://jeffrau.github.io/swim/), open **Calculation → Measurement**.
@@ -2368,8 +2662,8 @@ solutions.
 The shift initializes the iteration and drops out of the converged
 equations. K₂IrCl₆ starts with **Quartic** enabled and a 0.1 meV initial shift.
 
-The website checks each active bond for three-boson terms in both
-directions. For spins $\mathbf n_i$ and $\mathbf n_j$ it requires $J_{ij}\mathbf n_j$ parallel to $\mathbf n_i$ and
+The website checks each explicit exchange bond for three-boson terms
+in both directions. For spins $\mathbf n_i$ and $\mathbf n_j$ it requires $J_{ij}\mathbf n_j$ parallel to $\mathbf n_i$ and
 $J_{ij}^{\mathsf T}\mathbf n_i$ parallel to $\mathbf n_j$, allowing a zero vector. For
 [single-ion anisotropy](#set-single-ion-anisotropy), $K_i\mathbf n_i$ must also
 be parallel to $\mathbf n_i$ or zero. A stationary order can still fail this check
@@ -2380,6 +2674,12 @@ calculation, the switch shows the conflict. Choose **Off** to resume ordinary no
 calculations. The [Python and C++
 iteration](#quartic-self-consistency) allows cubic terms in the model
 and omits them from the calculation.
+
+The bond check covers the explicit interactions only.
+With [dipoles](#dipolar-interactions-on-the-website), **Quartic** keeps
+the dipolar quadratic and quartic terms and omits all of $H_3$, including
+any cubic dipolar terms. Use **Nonlinear** with **Self-consistency** set
+to **Off** to include the cubic diagrams.
 
 Passing the bond check does not guarantee convergence. The zero-field
 square Néel and stripe examples offer optional starting values after
@@ -2418,7 +2718,8 @@ Each open page keeps the most recent converged solution in memory.
 - Swim solves again if you change the model, including moment frames,
   fields or spin directions. The spin length S, effective grid,
   temperature, pinning, solver method and [iteration settings](#quartic-iteration-on-the-website)
-  must also match. Each open direction counts as one grid point.
+  must also match. For dipolar calculations this includes the Ewald
+  settings and the Γ limit. Each open direction counts as one grid point.
 
 Before reuse, Swim checks that the quadratic Hamiltonian is positive
 and that the residual satisfies the tolerance. If either check fails,
@@ -2440,10 +2741,12 @@ sites and exchange parameters. Open a fresh example and choose
 To build the same magnetic order by hand, start with **New**.
 
 1. Under **Lattice**, choose 3D and **Symmetry**. Select space group
-   225, set a = 1 and the length unit to 9.663 Å.
+   225. In **Units → Model scale**, set **One model length** to
+   9.663 Å. In **Lattice**, check that the conventional $a$ reads
+   9.663 Å (one model unit).
 2. Under **Sites**, add the 4a orbit. Choose Ir⁴⁺ under **Magnetic ion**,
    set S to `1/2` and the spin direction to `[0 0 1]`.
-   Under **g tensor**, set gₓₓ to 2. Cubic symmetry fixes
+   Under **g tensor**, set gₓₓ to 1.79. Cubic symmetry fixes
    the other diagonal entries. The manually added site starts with $g=1$.
 3. Under **Exchanges**, use the [nearest-neighbour orbit](symmetry.md#type-iii-order-on-the-fcc-lattice)
    with $J=0.79$, $\Gamma_{xx}=0.10$ and $\Gamma_{yz}=0\,\mathrm{meV}$ on the reference bond
@@ -2472,10 +2775,10 @@ Select **Quartic** to return to the example settings.
 For an equal-time check in the initial Z domain, set **Observable** to
 **Equal-time structure factor**. Keep **Moments**, **Transverse to Q**
 and Bragg peaks excluded. The first of 43 points is (001), with a
-connected weight of **6.265958 $\mu_{\mathrm B}^2$** per magnetic cell. Turn off
-**Magnetic form factor** to get **6.911683 $\mu_{\mathrm B}^2$**. With the factor
-still off, select **Spins** for **1.727921** in spin units. The factor
-of four comes from $g=2$.
+connected weight of **5.019189 $\mu_{\mathrm B}^2$** per magnetic cell. Turn off
+**Magnetic form factor** to get **5.536431 $\mu_{\mathrm B}^2$**. With the factor
+still off, select **Spins** for **1.727921** in spin units. The moment weight
+before the form factor is $1.79^2=3.2041$ times the spin weight.
 
 Return to **Inelastic spectrum**. Under **Calculation → Measurement →
 Domains**, select **Domain average** and run again. The 48 spatial
@@ -2496,7 +2799,7 @@ count each junction once.
 
 The intensities are averaged with the chosen populations. The energies
 remain distinct. For a comparison with the notebook, start with the band
-energies. The website uses $g=2$ and 0.07 meV Lorentzian broadening.
+energies. The website uses $g=1.79$ and 0.07 meV Lorentzian broadening.
 The preset uses the notebook's [Ir⁴⁺ form factor](#magnetic-form-factor).
 If you turned it off for the check above, turn it back on for this comparison.
 The notebook uses unit moment frames and reports weight per Ir.
@@ -2506,7 +2809,7 @@ $\sigma=0.07\,\mathrm{meV}$ and averages over finite momentum windows.
 ### Edit a model and restore symmetry
 
 In [Swim](https://jeffrau.github.io/swim/), open **Examples → Spin-wave
-models → Er₂Ti₂O₇**. Choose **Lattice → Unconstrained** to edit individual
+models → Er₂Ti₂O₇**. Choose **Lattice → No symmetry** to edit individual
 sites and bonds. Select a site, choose **Flip spin**, then return to
 **Lattice → Symmetry**. The exchange controls return, the spin stays
 flipped and the calculation plan stays in place. The group constrains
@@ -2533,12 +2836,12 @@ group fits, the draft stays unchanged.
 ### Find doublets on the website
 
 To test which doublets fit an existing layer or crystal, choose
-**Lattice → Unconstrained → Find doublets**. Swim checks the moment
+**Lattice → No symmetry → Find doublets**. Swim checks the moment
 tensors and exchanges in the specified axes. A unique fit restores
 the symmetry controls. If several assignments fit, choose a key for
 each listed site and click **Apply**. Each site represents a whole
 orbit. Swim checks the choices together because exchange can couple
-the orbits. **Cancel** leaves the unconstrained model as it was.
+the orbits. **Cancel** leaves the explicit model as it was.
 
 For example, the ytterbium titanate preset gives `G4g`. In K₂IrCl₆
 both `G6g` and `G7g` fit the tensors. Deciding between them requires
@@ -2734,7 +3037,14 @@ has its own WebAssembly memory.
 | File in `web/studio` | Calculation |
 | --- | --- |
 | `spin-waves.js` | Inelastic spectra, including quartic iteration and comparison bands |
-| `swim-static.js` | [Equal-time structure factor, static susceptibility and first moment](#choose-an-observable) |
+| `swim-static.js` | [Equal-time structure factor, static susceptibility and first moment](#choose-an-observable), plus the [pinning estimate](#order-pinning-on-the-website) |
+
+Both Studio workers accept `dipolar: {cutoff: 8, lambda: 0, approach: [1, 0, 0]}`
+for a fully periodic 3D model. Omit `dipolar` to turn the interaction off.
+Zero selects automatic splitting. A positive `lambda` uses inverse model
+length units. Supply a nonzero Cartesian `approach` and optionally
+`on_ewald(done, total)` for progress over grid points.
+The standalone `swim.js` interface has no dipole option.
 
 For the full editor, run `make -C web/studio -j4`. This also builds the
 symmetry and minimization modules and the offline reference. In addition
@@ -2868,9 +3178,11 @@ response arrays against its heap limit. The website builds allow up to
 4 GiB per calculation worker. Actual capacity depends on the browser,
 available memory and the number of simultaneous workers.
 
-The spectrum worker uses the serial double-precision CPU solver with
-fixed order and omits Ewald dipoles. To relax the order first, use
-**Find minimum** in the model editor. Use stable, gapped models.
+Each Studio calculation worker uses the serial double-precision CPU solver with
+fixed order. With dipoles enabled, each worker needs its own Ewald
+table. Studio rejects table estimates above 512 MiB per worker.
+To relax the order first, use [**Find minimum**](#relax-the-order-on-the-website)
+in the model editor. Use stable, gapped models.
 The Hamiltonian check covers the sampled momenta only. Near zero
 frequency at Γ, small Thompson grids (lengths 3 and 4) have shown sensitivity
 to rounding in the transverse channel.

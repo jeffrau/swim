@@ -82,8 +82,8 @@ void validate(const heisenberg_model &model, const vector<vec3> &order,
         size_t(bond.site2) >= n || !bond.t.allFinite() || !bond.index.allFinite())
       throw std::invalid_argument("Invalid exchange or site index.");
 #ifdef __EMSCRIPTEN__
-  if (options.dipolar || options.threads != 1)
-    throw std::invalid_argument("The browser solver is serial and does not support dipoles.");
+  if (options.threads != 1)
+    throw std::invalid_argument("The browser solver is serial.");
 #endif
 }
 } // namespace
@@ -127,48 +127,99 @@ struct solver::state {
     sw.observation_window = options.broadening == "window";
     sw.refine_green = options.refine_green;
     bubbles::apply_bond_identities(sw, diagrams);
-#ifndef __EMSCRIPTEN__
     if (options.dipolar) {
       const double lambda = options.ew_lambda == 0
           ? std::sqrt(pi / std::abs(sw.model.cell.volume())) : options.ew_lambda;
       sw.enable_dipolar(lambda, options.ew_cutoff);
-    }
+#ifdef SWIM_STUDIO
+      sw.ewald_progress = options.ewald_progress;
 #endif
-    for (auto &h : sw.local_fields)
-      h += options.pinning * vec3(0, 1, 0);
+    }
+    // Row sum bound for ||H(k)||, including at a cancellation such as
+    // the uniform ferromagnet at Gamma. No matrix scan on the linear path.
+    vector<double> scale(sw.ns);
+    for (int i = 0; i < sw.ns; ++i) {
+      sw.local_fields[i][iZ] += options.pinning;
+      scale[i] = std::abs(sw.local_fields[i][iZ]);
+    }
+    for (const auto &bond : sw.local_exchanges) {
+      const auto &t = bond.t;
+      scale[bond.site1] += std::abs(t(iZ,iZ)) + std::abs(t(iP,iM)) + std::abs(t(iP,iP));
+    }
+    sw.stiffness_scale = sw.S * *std::max_element(scale.begin(),scale.end());
+    sw.soft_energy = sw.stiffness_scale *
+                     std::sqrt(64 * sw.ns * std::numeric_limits<double>::epsilon());
+  }
+
+  grid coordinates(int k) const {
+    return {k / size[2] / size[1], k / size[2] % size[1], k % size[2]};
+  }
+
+  [[noreturn]] void fail_mode(int k, bool dressed, const char *problem) const {
+    const auto q = coordinates(k);
+    std::ostringstream message;
+    message << problem << " at grid index " << k << " (" << q[0] << ", " << q[1]
+            << ", " << q[2] << "). Hamiltonian is not positive definite";
+    if (dressed)
+      message << " in quartic iteration " << history.iterations()+1
+              << ". Check the initial mu, mixing and order.";
+    else
+      message << ". Check order, fields and pinning.";
+    throw std::runtime_error(message.str());
   }
 
   void diagonalize(bool dressed, detail::quartic_steps *steps = nullptr,
                    const bubbles::quartic_grid *grid = nullptr) {
     Eigen::LLT<mat> chol;
     mat shifted;
-    for (int k = 0; k < sw.nk; ++k) {
-      if (dressed) shifted = sw.tM[k] + sw.tdM[k];
-      const mat &h = dressed ? shifted : sw.tM[k];
-      if (!h.allFinite() || !h.isApprox(h.adjoint(), 1e-10) ||
-          chol.compute(h).info() != Eigen::Success) {
-        if (steps && steps->backtrack(history)) {
-          grid->install(sw,steps->x);
-          k = -1;
-          continue;
+    for (;;) {
+      int bad = -1;
+      double screen = sw.soft_energy;
+      for (int k = 0; k < sw.nk; ++k) {
+        if (dressed) shifted = sw.tM[k] + sw.tdM[k];
+        const mat &h = dressed ? shifted : sw.tM[k];
+        if (!h.allFinite() || !h.isApprox(h.adjoint(), 1e-10))
+          fail_mode(k, dressed, "Nonfinite or non-Hermitian matrix");
+        if (chol.compute(h).info() != Eigen::Success) {
+          bad = k;
+          break;
         }
-        std::ostringstream message;
-        message << "Hamiltonian is not positive definite or Hermitian at grid index " << k;
-        if (dressed)
-          message << " in quartic iteration " << history.iterations()+1
-                  << ". Check the initial mu, mixing and order.";
-        else
-          message << ". Check order, fields and pinning.";
-        throw std::runtime_error(message.str());
+        if (dressed || sw.ew_dipolar)
+          screen = std::max(screen, h.norm() *
+                            std::sqrt(64 * sw.ns * std::numeric_limits<double>::epsilon()));
       }
-    }
-    sw.tabulate_eig0();
-    for (int k = 0; k < sw.nk; ++k) {
-      if (!sw.tX[k].allFinite() || !sw.tY[k].allFinite())
-        throw std::runtime_error("Nonfinite modes. Check order, fields and pinning.");
-      for (double e : sw.tE[k])
-        if (!(e >= 0 && std::isfinite(e)))
-          throw std::runtime_error("Unstable spectrum. Check order, fields and pinning.");
+      if (bad < 0) {
+        sw.tabulate_eig0();
+        for (int k = 0; k < sw.nk; ++k) {
+          // min |omega|^2 <= lambda_min(H) ||H||, by applying
+          // sqrt(H) eta sqrt(H) to a soft eigenvector of H. The opposite
+          // sign is checked at -k. Reuse the existing sorted energies.
+          if (sw.tE[k].front() <= screen) {
+            if (dressed) shifted = sw.tM[k] + sw.tdM[k];
+            const mat &h = dressed ? shifted : sw.tM[k];
+            auto z = sw.check_kernel(h, sw.stiffness_tolerance(h));
+            if (z.negative || z.singular || (temperature > 0. && z.nullity)) {
+              bad = k;
+              break;
+            }
+          }
+          if (!sw.tX[k].allFinite() || !sw.tY[k].allFinite())
+            throw std::runtime_error("Nonfinite modes. Check order, fields and pinning.");
+          for (double e : sw.tE[k])
+            if (!(e >= 0 && std::isfinite(e)))
+              throw std::runtime_error("Unstable spectrum. Check order, fields and pinning.");
+        }
+      }
+      if (bad < 0) return;
+      if (steps && steps->backtrack(history)) {
+        grid->install(sw,steps->x);
+        continue;
+      }
+      if (dressed) shifted = sw.tM[bad] + sw.tdM[bad];
+      const mat &h = dressed ? shifted : sw.tM[bad];
+      auto z = sw.check_kernel(h, sw.stiffness_tolerance(h));
+      fail_mode(bad, dressed, z.negative ? "Unstable order (negative stiffness)" :
+                z.nullity ? "Unregulated zero mode" : "Failed harmonic factorization");
     }
   }
 
@@ -244,6 +295,101 @@ solver::solver(const heisenberg_model &model, const vector<vec3> &order, setting
     options.quartic_solver = "anderson";
   thread_scope scope(options.threads);
   data = std::make_unique<state>(model, order, options);
+  if (options.auto_pinning) {
+    if (options.pinning != 0.)
+      throw std::invalid_argument("Choose either automatic or explicit pinning.");
+    options.pinning = pinning_scale();
+    if (options.pinning > 0.) data = std::make_unique<state>(model, order, options);
+  }
+}
+
+double solver::pinning() const { return data->options.pinning; }
+
+zero_mode_report solver::zero_modes(vec3 approach, bool require_gap) const {
+  if (!approach.allFinite()) throw std::invalid_argument("Invalid approach direction.");
+  if (data->options.dipolar && approach.isZero())
+    throw std::invalid_argument("Dipoles need a direction. Use pinning_scale with an approach and set an explicit pinning.");
+  if (!approach.isZero()) approach.normalize();
+  // A private workspace leaves prepared modes, including a converged quartic
+  // solution, unchanged. Rebuild at zero pinning rather than subtracting it.
+  auto options = data->options;
+  options.pinning = 0.;
+  options.auto_pinning = false;
+  thread_scope scope(options.threads);
+  state bare(data->sw.model, data->sw.order, options);
+  bare.tabulate();
+  auto &sw = bare.sw;
+  if (sw.ew_dipolar) sw.tabulate_zone_center(approach);
+  sw.tabulate_ham0(approach);
+  zero_mode_report out;
+  bool needs_gap = require_gap || options.temperature > 0.;
+  Eigen::SelfAdjointEigenSolver<mat> eig;
+  for (int k = 0; k < sw.nk; ++k) {
+    const auto &h = sw.tM[k];
+    if (!h.allFinite() || !h.isApprox(h.adjoint(), 1.e-10))
+      throw std::domain_error("Nonfinite or non-Hermitian harmonic matrix.");
+    const double tol = sw.stiffness_tolerance(h);
+    eig.compute(h, Eigen::EigenvaluesOnly);
+    if (eig.info() != Eigen::Success)
+      throw std::runtime_error("Cannot determine harmonic stiffness.");
+    const auto &v = eig.eigenvalues();
+    if (!k || v[0] < out.minimum) {
+      out.minimum = v[0];
+      out.minimum_index = bare.coordinates(k);
+    }
+    if (v[0] < -tol) out.unstable = true;
+    if (v[0] <= tol && v[0] >= -tol) {
+      auto z = sw.check_kernel(h, tol);
+      out.points.push_back({bare.coordinates(k), z.nullity, z.singular, tol});
+      needs_gap |= z.singular > 0;
+    }
+    for (int i = 0; i < v.size(); ++i)
+      if (v[i] > tol) {
+        if (!out.first_positive || v[i] < out.first_positive) out.first_positive = v[i];
+        break;
+      }
+  }
+  if (out.unstable) {
+    out.reason = "Negative harmonic stiffness. Check the order before choosing pinning.";
+    return out;
+  }
+  if (out.points.empty() || !needs_gap) return out;
+  if (!out.first_positive || int(out.points.size()) == sw.nk) {
+    out.reason = "No resolved grid spacing for a pinning estimate. Check for a flat zero band or increase the grid.";
+    return out;
+  }
+  // Pinning adds S*eta to every eigenvalue of H. Limit the change
+  // of the softest resolved stiffness to five percent.
+  const double shift = .05 * out.first_positive;
+  out.suggested = shift / sw.S;
+  out.trial_density.resize(sw.ns);
+  for (const auto &point : out.points) {
+    if (shift <= 2 * point.tolerance || !std::isfinite(out.suggested)) {
+      out.reason = "No resolvable pinning within five percent of the first positive stiffness.";
+      return out;
+    }
+    mat h = sw.tM[bare.index(point.index)];
+    h.diagonal().array() += shift;
+    if (h.llt().info() != Eigen::Success)
+      throw std::domain_error("Pinning trial has nonpositive stiffness.");
+    auto &trial = sw.eigensolver;
+    trial.compute(sw.eta, h, Eigen::ABx_lx | Eigen::ComputeEigenvectors);
+    if (trial.info() != Eigen::Success)
+      throw std::runtime_error("Cannot verify pinning estimate.");
+    for (int j = 0; j < sw.ns; ++j) {
+      const double e = trial.eigenvalues()[sw.ns+j];
+      if (!(e > 0. && std::isfinite(e)))
+        throw std::domain_error("Invalid mode in pinning trial.");
+      if (!out.trial_gap || e < out.trial_gap) out.trial_gap = e;
+      const double n = options.temperature > 0. ?
+          bubbles::population(e, options.temperature, sw.classical) : 0.;
+      const auto v = trial.eigenvectors().col(sw.ns+j);
+      for (int i = 0; i < sw.ns; ++i)
+        out.trial_density[i] += e/sw.nk * (std::norm(v[i])*n +
+            std::norm(v[i+sw.ns])*(n + (sw.classical ? 0. : 1.)));
+    }
+  }
+  return out;
 }
 
 solver::~solver() = default;
@@ -366,10 +512,8 @@ void solver::prepare_grid(vec3 approach, bool quartic) {
   data->grid_ready = false;
   sw.no_decay = quartic;
   if (sw.tK.empty()) data->tabulate();
-#ifndef __EMSCRIPTEN__
   if (sw.ew_dipolar)
     sw.tabulate_zone_center(approach);
-#endif
   sw.tabulate_ham0(approach);
   if (quartic) {
     data->iterate_quartic();
@@ -510,11 +654,86 @@ susceptibility_data solver::static_susceptibility(grid indices, bool sites, bool
     throw std::invalid_argument("Static susceptibility requires a calculation without self-consistency.");
   thread_scope scope(data->sw.num_threads);
   const int k = prepare_correlation(indices, false);
+  auto &sw = data->sw;
+  const mat &h = sw.tM[k];
+  if (sw.soft_pair(h, std::min(sw.tE[k].front(), sw.tE[sw.ineg(k)].front())) &&
+      sw.check_kernel(h, sw.stiffness_tolerance(h)).nullity)
+    throw std::domain_error("Static susceptibility at a zero mode requires pinning.");
   return bubbles::susceptibility(data->sw, data->linear ? nullptr : data->batch.get(), k,
                                  data->momentum(indices,false), sites, moments);
 }
 
+polarized_response dynamic_susceptibility_data::project(vec3c polarization) const {
+  if (sites) throw std::invalid_argument("Use sites=false to project the summed response.");
+  const double scale = std::max(polarization.real().cwiseAbs().maxCoeff(),
+                                polarization.imag().cwiseAbs().maxCoeff());
+  if (!polarization.allFinite() || scale == 0.)
+    throw std::invalid_argument("Supply a finite nonzero polarization.");
+  polarization /= scale;
+  polarization.normalize();
+  polarized_response out{energy, polarization, {}, {}, {}};
+  for (size_t i = 0; i < energy.size(); ++i) {
+    out.tt.push_back(polarization.dot(tt[i] * polarization));
+    out.ll.push_back(polarization.dot(ll[i] * polarization));
+    out.tl.push_back(polarization.dot(tl[i] * polarization));
+  }
+  return out;
+}
+
+dynamic_susceptibility_data solver::susceptibility(grid indices, const vector<double> &energy,
+                                                   double delta, bool sites, bool moments) {
+  if (!(delta > 0. && std::isfinite(delta)) || energy.empty() ||
+      energy.size() > size_t(std::numeric_limits<int>::max()) ||
+      !std::all_of(energy.begin(), energy.end(), [](double e) { return std::isfinite(e); }))
+    throw std::invalid_argument("Supply finite frequencies and positive finite broadening.");
+  auto &sw = data->sw;
+  thread_scope scope(sw.num_threads);
+  const vec3 k = data->momentum(indices, true);
+  if (sw.ew_dipolar && k.isZero() && data->direction.isZero())
+    throw std::invalid_argument("A dipolar zone center needs an approach direction.");
+  dynamic_susceptibility_data out{data->momentum(indices, false), energy, {}, {}, {}, sites, moments};
+  if (data->linear) {
+    out.tt = sw.linear_spectrum(k, data->direction, energy, delta, data->temperature,
+                                true, moments).second;
+  } else {
+    prepare(data->direction);
+    const int ik = data->index(indices);
+    data->batch->prepare_sweep(ik, energy.size(), delta);
+    // The internal G(z) has the convention (z eta - H)^-1. For the
+    // perturbation -b.M the response is -G, including both mixed legs.
+    tie(out.tt, out.ll, out.tl) = data->batch->retarded(ik, energy, delta, moments);
+  }
+  vec phase(sw.ns);
+  if (!sites)
+    for (int a = 0; a < sw.ns; ++a)
+      phase[a] = std::exp(-I * out.q.dot(sw.model.cell.sites[a]));
+  for (auto channel : {&out.tt, &out.ll, &out.tl}) {
+    for (mat &value : *channel) {
+      if (!sites) {
+        mat3c summed = mat3c::Zero();
+        for (int a = 0; a < sw.ns; ++a)
+          for (int b = 0; b < sw.ns; ++b)
+            summed += phase[a] * std::conj(phase[b]) * value.block<3,3>(3*a, 3*b);
+        value = summed;
+      }
+      if (!data->linear) value *= -1.;
+      if (!value.allFinite())
+        throw std::domain_error("Nonfinite retarded susceptibility. Check order and broadening.");
+    }
+  }
+  if (data->linear) {
+    const int size = sites ? 3 * sw.ns : 3;
+    out.ll.assign(energy.size(), mat::Zero(size, size));
+    out.tl = out.ll;
+  }
+  return out;
+}
+
 mode_data solver::modes(vec3 q, vec3 approach) {
+  return projected_modes(q, approach, mat{});
+}
+
+mode_data solver::projected_modes(vec3 q, vec3 approach, const mat &vertex) {
   if (!q.allFinite() || !approach.allFinite())
     throw std::invalid_argument("Momentum and approach must be finite.");
   auto &sw = data->sw;
@@ -540,13 +759,26 @@ mode_data solver::modes(vec3 q, vec3 approach) {
   eig.compute(sw.eta, h, Eigen::ABx_lx | Eigen::ComputeEigenvectors);
   if (eig.info() != Eigen::Success)
     throw std::runtime_error("Could not determine the spin-wave modes.");
-  mode_data out;
   const int n = sw.ns;
+  if (sw.soft_pair(h, std::min(-eig.eigenvalues()[n-1], eig.eigenvalues()[n]))) {
+    auto z = sw.check_kernel(h, sw.stiffness_tolerance(h));
+    if (z.negative || z.singular || (data->temperature > 0. && z.nullity))
+      throw std::domain_error("Unregulated zero mode. Normalized modes need positive stiffness. Check pinning.");
+  }
+  mode_data out;
   out.x.resize(n, n);
   out.y.resize(n, n);
   out.amplitudes.resize(n, 3);
   mat projection(3, 2*n);
+  if (vertex.size() && (vertex.rows()!=3 || vertex.cols()!=3*n || !vertex.allFinite()))
+    throw std::invalid_argument("Expected a finite 3 by 3N site vertex.");
   for (int a = 0; a < n; ++a) {
+    if (vertex.size()) {
+      const auto block = vertex.middleCols<3>(3*a);
+      projection.col(a) = std::sqrt(sw.S) * (block * sw.em[a]);
+      projection.col(a+n) = std::sqrt(sw.S) * (block * sw.ep[a]);
+      continue;
+    }
     const complex phase = std::sqrt(sw.S) * std::exp(-I * q.dot(cell.sites[a]));
     projection.col(a) = phase * (cell.frames[a] * sw.em[a]);
     projection.col(a+n) = phase * (cell.frames[a] * sw.ep[a]);

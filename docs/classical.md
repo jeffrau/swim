@@ -21,6 +21,28 @@ In C++, set `swim::settings` fields `statistics` and `temperature` to
 command-line runs accept `-statistics classical -temperature 0.016`.
 Use Python or C++ for the finite-temperature quartic iteration.
 
+## Rotating frames
+
+A [rotating frame](python.md#rotating-frames) works with classical
+statistics. The spins at the origin set the reference order. The twist
+rotates these directions between cells without changing their lengths.
+The temperature and pinning use the same energy units as the exchange.
+
+For the [quarter-turn chain](../spinwaves/README.md#calculate-a-spiral-in-one-cell),
+check the classical relation between the connected equal-time tensor
+and the isothermal susceptibility at an ordering wavevector. Exclude
+the disconnected Bragg peak in this comparison.
+
+```python
+# Continue with spiral from the one-cell example.
+hot = sw.calculation(spiral, statistics="classical", spin=.5, kbt=.02,
+                     grid=12, pinning=.2, threads=1)
+q = [.25, 0, 0]
+chi = hot.static_susceptibility(q).total
+corr = hot.static_structure_factor(q, include_bragg=False).connected
+np.testing.assert_allclose(.02 * chi, corr, atol=1.e-12)
+```
+
 ## Reading a spectrum
 
 Choose a negative lower energy bound to see energy gain. The loss and
@@ -79,6 +101,24 @@ The longitudinal response is $0.01/0.07$ even though $S^z$ is conserved.
 The Bragg weight of 0.64 does not enter. Use positive bare modes with
 self-consistency off. See the [Python API](python.md#static-susceptibility)
 and the [derivation](static_susceptibility.md).
+
+## Dynamic susceptibility and ESR
+
+The [same classical spin](#reading-a-spectrum) precesses in a transverse
+field. Its conserved longitudinal component has no retarded response,
+even at zero frequency.
+
+```python
+ac = calc.susceptibility(frequencies=[0., .7])
+print(abs(ac.total[:, 2, 2]))  # [0. 0.]
+signal = calc.esr(polarization=[1, -1j, 0], frequencies=[.7])
+print(signal.loss.round(6))  # [40.]
+```
+
+Here the transverse pole has weight $S-k_B T/h=0.4$, so its loss at
+resonance is $0.4/0.01=40$. The equilibrium longitudinal susceptibility
+above remains finite. Use [`susceptibility`](python.md#dynamic-susceptibility)
+directly for the driven response. No external equipartition factor is needed.
 
 ## First energy moment
 
@@ -248,6 +288,22 @@ makes the first covariance finite. The target self-energy contains no such
 shift. The calculation keeps all $40^2$ periodic momenta, including the zone
 center, with `pinning=0`. The gap comes from the thermal quartic terms.
 The cubic vertex vanishes for this order.
+
+You can [inspect the unpinned harmonic grid](python.md#zero-modes-and-pinning)
+without changing the converged solution.
+
+```python
+report = calc.zero_modes()
+print(report.points[0].index)       # (0, 0, 0)
+print(f"{report.suggested:.8f}")    # 0.00123117
+print(calc.pinning)                # 0.0
+```
+
+Every classical calculation has positive temperature, so a zero mode
+in the spectrum used for the thermal population requires a gap.
+Here the dressed spectrum already has one. Choosing `pinning="auto"`
+would keep a field based on the **bare** zero throughout the iteration
+and change the thermal gap being measured.
 
 The thermal gap makes the [self-consistent free energy](python.md#self-consistent-quartic-free-energy)
 finite. The converged modes contribute only the thermal term in the

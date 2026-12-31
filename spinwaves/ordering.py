@@ -16,6 +16,7 @@ class order_spectrum:
     torque: np.ndarray | None
     _model: object
     nambu: np.ndarray | None = None
+    _rotating: bool = False
 
     @property
     def minimum(self):
@@ -68,6 +69,8 @@ class order_spectrum:
         if q.shape != (3,):
             raise ValueError("Choose one momentum with index=(...)")
         m = self._model
+        if self._rotating or hasattr(m, "_rotation"):
+            raise ValueError("Little-group sectors are unsupported for a rotating frame")
         d = m.cell.dim
         k = np.zeros(3)
         k[:d] = m.cell.vectors @ q / (2*np.pi)
@@ -91,6 +94,11 @@ class order_spectrum:
 
 def _spectrum(model, level, grid, spin, threads, vectors, dipolar, ewald_lambda, ewald_cutoff,
               approach, q, frame):
+    source = model
+    if hasattr(model, "_rotation"):
+        if level != "classical":
+            raise ValueError("Use the parent model for a Luttinger–Tisza search")
+        model = model._fixed(dict(dipolar=dipolar))
     dim = model.cell.dim
     hkl = model.hkl_basis if model.hkl_basis is not None else 2*np.pi*np.eye(3)
     if q is None:
@@ -122,7 +130,7 @@ def _spectrum(model, level, grid, spin, threads, vectors, dipolar, ewald_lambda,
     bands = e.shape[-1]
     return order_spectrum(level, q, q @ np.linalg.inv(hkl), e.reshape(shape+(bands,)),
                           v.reshape(shape+(bands,bands)) if vectors else None,
-                          None if lt else axes, None if lt else torque, model)
+                          None if lt else axes, None if lt else torque, source)
 
 
 def luttinger_tisza(model, q=None, *, grid=None, frame="hkl", threads=1, vectors=True, dipolar=False,
@@ -139,6 +147,8 @@ def luttinger_tisza_minimum(model, *, grid=16, starts=8, threads=1):
     A finite starting grid cannot guarantee a global minimum.
     """
     from scipy.optimize import minimize, root
+    if hasattr(model, "_rotation"):
+        raise ValueError("Use the parent model for a Luttinger–Tisza search")
     if type(starts) is not int or starts < 1:
         raise ValueError("Use a positive number of starts")
     m = model.copy()

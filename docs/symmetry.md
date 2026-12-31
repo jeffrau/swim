@@ -803,15 +803,16 @@ generates the other nearest neighbours.
 
 ```python
 fcc = sw.space_group(225, a=1., angstrom_per_unit=9.663)
-fcc.add_orbit("a", g={"gxx": 2.})
+fcc.add_orbit("a", g={"gxx": 1.79})
 j, k = .74, .15  # meV
 fcc.add_exchange(0, 0, [1, 0, 0], form="cartesian",
                  coefficients={"xx": j+k, "yy": j})
 chemical = fcc.model()
 ```
 
-The cubic 4a site has one independent g component. Setting `gxx` to 2
-gives 2 on all three diagonal entries, as in the [website example](solver.md#compare-notebook-07).
+The cubic 4a site has one independent g component. Setting `gxx` to
+the [ESR value](https://journals.aps.org/prb/abstract/10.1103/PhysRevB.104.184404)
+gives 1.79 on all three diagonal entries, as in the [website example](solver.md#compare-notebook-07).
 [Notebook 07](../notebooks/07_k2ircl6.ipynb) uses unit moment frames
 and supplies the same exchange as `tensor=np.diag([j+k, j, j])`.
 The [website export](python.md#python-scripts-from-the-website) writes this
@@ -851,13 +852,13 @@ print(len(ir.symmetries()), len(ir.domains()))  # 48 3
 gap = ir.quasiparticles([0, 0, 1]).energies.min()
 print(round(float(gap), 6))  # 0.655303 meV
 weight = ir.static_structure_factor([0, 0, 1], include_bragg=False).intensity()
-print(f"{weight:.6f}")  # 6.911683 μB² per magnetic cell
+print(f"{weight:.6f}")  # 5.536431 μB² per magnetic cell
 ```
 
 The [website preset](solver.md#compare-notebook-07) uses the same
 Anderson iteration, 0.1 meV initial shift and zero pinning. It also
 applies the [Ir⁴⁺ form factor](#iridium-form-factor), giving
-**6.265958 $\mu_{\mathrm B}^2$** at (001). Clear **Magnetic form factor** on the
+**5.019189 $\mu_{\mathrm B}^2$** at (001). Clear **Magnetic form factor** on the
 website to compare the unweighted intensities here and in the plane below.
 **Use linear settings** on the website switches to a
 separate harmonic reference with $10^{-9}$ meV pinning.
@@ -875,7 +876,7 @@ The 13 × 13 samples fall on the 12³ magnetic grid.
 ```python
 hk = sw.plane("hk0", origin=(0, 0, 1), u_range=(-1, 1, 13), v_range=(-1, 1, 13))
 plane = ir.static_structure_factor(hk, include_bragg=False).intensity()
-print(f"{plane[6, 6]:.6f}")  # 6.911683 μB² per magnetic cell
+print(f"{plane[6, 6]:.6f}")  # 5.536431 μB² per magnetic cell
 ```
 
 Here `plane[i, j]` runs over H first and K second. The website's
@@ -907,7 +908,7 @@ The Z domain gives the same connected equal-time intensity at (001)
 and (003). The two momenta have different lengths, so the
 [magnetic form factor](solver.md#magnetic-form-factor) gives them
 different weights. Use the Ir⁴⁺ amplitude from
-[notebook 07](../notebooks/07_k2ircl6.ipynb) and keep the preset $g=2$.
+[notebook 07](../notebooks/07_k2ircl6.ipynb) and keep the preset $g=1.79$.
 
 ```python
 iridium = sw.form_factor(
@@ -916,8 +917,8 @@ iridium = sw.form_factor(
 )
 corr = ir.static_structure_factor([[0, 0, 1], [0, 0, 3]], include_bragg=False)
 radius = np.linalg.norm(corr.q, axis=-1) / type_iii.cell.angstrom_per_unit
-print(corr.intensity().round(6))                         # [6.911683 6.911683]
-print((corr.intensity() * iridium(radius)**2).round(6))  # [6.265958 2.830777]
+print(corr.intensity().round(6))                         # [5.536431 5.536431]
+print((corr.intensity() * iridium(radius)**2).round(6))  # [5.019189 2.267524]
 ```
 
 Both lines give $\mu_{\mathrm B}^2$ per magnetic cell. For an inelastic scan, pass

@@ -121,6 +121,9 @@ void spin_waves::enable_dipolar(double lambda, int cutoff)
 {
 
   ew_dipolar = true;
+#ifdef SWIM_STUDIO
+  last_a = -1;
+#endif
   ew_lambda = lambda;
   ew_cutoff = cutoff;
 
@@ -315,7 +318,15 @@ complex spin_waves::J(int mu, int nu, int is1, int is2, vec3 k, vec3 approach)
   }
   if (ew_dipolar)
   {
+#ifdef SWIM_STUDIO
+    if (is1!=last_a || is2!=last_b || k!=last_k || approach!=last_limit) {
+      last_d = ew.eval(is1,is2,k,approach);
+      last_a=is1; last_b=is2; last_k=k; last_limit=approach;
+    }
+    const mat3c &d = last_d;
+#else
     const mat3c d = ew.eval(is1, is2, k, approach);
+#endif
     ret += es[mu][is1].conjugate().dot(d * es[nu][is2]);
   }
   return ret;
@@ -670,6 +681,9 @@ void spin_waves::tabulate_Js() {
 #pragma omp parallel for
   for (int ik = 0; ik < nk; ik++)
   {
+#ifdef SWIM_STUDIO
+    if (ewald_progress && ik % std::max(1,nk/100)==0) ewald_progress(ik,nk);
+#endif
     const vec3 k = tK[ik];
 
     tJ_ZZ[ik] = mat::Zero(ns, ns);
@@ -700,6 +714,9 @@ void spin_waves::tabulate_Js() {
     }
   }
 
+#ifdef SWIM_STUDIO
+  if (ewald_progress) ewald_progress(nk,nk);
+#endif
   tJ_ZZ_true_0 = mat::Zero(ns, ns);
   tJ_PZ_true_0 = mat::Zero(ns, ns);
   tJ_PM_true_0 = mat::Zero(ns, ns);
@@ -1059,7 +1076,7 @@ bubbles::Parts bubbles::Batch::integrated(int k, const swim::energy_selection &c
 bubbles::Parts bubbles::Batch::assemble(int k, const vector<double> &ws,
                                         double delta, bool spectral,
                                         const vector<double> *widths,
-                                        const swim::energy_selection *cut) {
+                                        const swim::energy_selection *cut, bool moments) {
   const int n = sw.ns, nw = cut ? cut->bands() : int(ws.size());
   solver_profile::Timer profile;
   // In a number-conserving vacuum with no cubic interaction the upper
@@ -1090,7 +1107,7 @@ bubbles::Parts bubbles::Batch::assemble(int k, const vector<double> &ws,
   // the basis-position phases are applied downstream by the file reader.
   vector<vec3c> p(n), m(n), z(n);
   for (int a = 0; a < n; ++a) {
-    const auto &frame = sw.model.cell.frames[a];
+    const mat3 frame = moments ? sw.model.cell.frames[a] : mat3::Identity();
     p[a] = frame * sw.ep[a];
     m[a] = frame * sw.em[a];
     z[a] = frame * sw.ez[a];
@@ -1165,7 +1182,7 @@ bubbles::Parts bubbles::Batch::assemble(int k, const vector<double> &ws,
   return {std::move(tt), std::move(ll), std::move(tl)};
 }
 
-vector<mat> spin_waves::spin_spin0(vec3 q, vec3 approach, vector<complex> ws)
+vector<mat> spin_waves::spin_spin0(vec3 q, vec3 approach, vector<complex> ws, bool moments)
 {
 
   const mat Mk = M(q, approach);
@@ -1189,8 +1206,8 @@ vector<mat> spin_waves::spin_spin0(vec3 q, vec3 approach, vector<complex> ws)
         for (int alphap = 0; alphap < ns; alphap++)
         {
 
-          const mat3 gf = model.cell.frames[alpha];
-          const mat3 gfp = model.cell.frames[alphap];
+          const mat3 gf = moments ? model.cell.frames[alpha] : mat3::Identity();
+          const mat3 gfp = moments ? model.cell.frames[alphap] : mat3::Identity();
 
           complex fac_mp = 0.0, fac_mm = 0.0, fac_pp = 0.0, fac_pm = 0.0;
           for (int nu = 0; nu < 3; nu++)
@@ -1222,8 +1239,39 @@ vector<mat> spin_waves::spin_spin0(vec3 q, vec3 approach, vector<complex> ws)
   return output;
 }
 
+// The Hermitian H and eta H have the same kernel. A near-zero
+// frequency is only a screen. Confirm with H before rejecting a mode.
+double spin_waves::stiffness_tolerance(const mat &h) const {
+  return 64 * ns * std::numeric_limits<double>::epsilon() *
+         std::max(stiffness_scale, h.cwiseAbs().rowwise().sum().maxCoeff());
+}
+
+bool spin_waves::soft_pair(const mat &h, double energy) const {
+  if (energy <= soft_energy) return true;
+  if (!ew_dipolar && stiffness_scale > 0.) return false;
+  return energy <= std::sqrt(64 * ns * std::numeric_limits<double>::epsilon()) *
+                   h.cwiseAbs().rowwise().sum().maxCoeff();
+}
+
+spin_waves::kernel spin_waves::check_kernel(const mat &h, double tolerance) const {
+  Eigen::SelfAdjointEigenSolver<mat> eig(h);
+  if (eig.info() != Eigen::Success)
+    throw std::runtime_error("Cannot resolve harmonic stiffness.");
+  const int count = (eig.eigenvalues().array().abs() <= tolerance).count();
+  const bool negative = eig.eigenvalues()[0] < -tolerance;
+  if (!count || negative) return {count, 0, negative};
+  const auto z = eig.eigenvectors().leftCols(count);
+  const mat gram = z.adjoint() * eta * z;
+  eig.compute(gram, Eigen::EigenvaluesOnly);
+  if (eig.info() != Eigen::Success)
+    throw std::runtime_error("Cannot resolve zero-mode metric.");
+  const double tol = std::sqrt(64 * ns * std::numeric_limits<double>::epsilon());
+  return {count, int((eig.eigenvalues().array().abs() <= tol).count()), false};
+}
+
 pair<vector<double>, vector<mat>> spin_waves::linear_spectrum(
-    vec3 q, vec3 approach, const vector<double> &ws, double delta, double temperature)
+    vec3 q, vec3 approach, const vector<double> &ws, double delta, double temperature,
+    bool retarded, bool moments)
 {
   if (!(temperature >= 0. && std::isfinite(temperature) && delta > 0. && std::isfinite(delta)))
     throw std::invalid_argument("Check temperature and linewidth.");
@@ -1231,31 +1279,47 @@ pair<vector<double>, vector<mat>> spin_waves::linear_spectrum(
   if (!h.allFinite() || !h.isApprox(h.adjoint(), 1e-10))
     throw std::domain_error("The harmonic Hamiltonian must be finite and Hermitian.");
   vector<double> energies(ns);
-  if (h.llt().info() != Eigen::Success) {
+  bool singular = h.llt().info() != Eigen::Success;
+  if (!singular) {
+    eigensolver.compute(eta, h, Eigen::ABx_lx | (ws.empty() ? Eigen::EigenvaluesOnly
+                                                           : Eigen::ComputeEigenvectors));
+    if (eigensolver.info() != Eigen::Success)
+      throw std::runtime_error("Could not determine the spin-wave modes.");
+    const auto &e = eigensolver.eigenvalues();
+    if (soft_pair(h, std::min(-e[ns-1], e[ns]))) {
+      const auto z = check_kernel(h, stiffness_tolerance(h));
+      singular = z.negative || z.singular || (temperature > 0. && z.nullity);
+    }
+  }
+  if (singular) {
+    // Keep the finite-width T=0 resolvent at an exact zero. No normalized
+    // oscillator or thermal population is constructed there.
+    h_eigensolver.compute(h);
+    const double roundoff = stiffness_tolerance(h);
+    if (h_eigensolver.info() != Eigen::Success || h_eigensolver.eigenvalues()[0] < -roundoff)
+      throw std::domain_error("Unstable harmonic Hamiltonian. Check order and pinning.");
     if (temperature > 0.)
-      throw std::domain_error("Thermal spectra require a positive definite Hamiltonian.");
-    if (observation_window && !ws.empty())
+      throw std::domain_error("Unregulated zero mode. Thermal spectra require a positive definite Hamiltonian. Check pinning.");
+    if (!retarded && observation_window && !ws.empty())
       throw std::domain_error("Window spectra need positive mode energies. Check order and pinning.");
     // At a Goldstone point the mode normalization can be singular. Obtain
     // the energies from sqrt(h) eta sqrt(h), then use the broadened resolvent.
-    h_eigensolver.compute(h);
-    const double roundoff = 64 * ns * std::numeric_limits<double>::epsilon()
-                            * h.cwiseAbs().maxCoeff();
-    if (h_eigensolver.info() != Eigen::Success || h_eigensolver.eigenvalues().minCoeff() < -roundoff)
-      throw std::domain_error("Unstable harmonic Hamiltonian. Check order and pinning.");
     const mat root = h_eigensolver.eigenvectors() *
-                     h_eigensolver.eigenvalues().cwiseMax(0.).cwiseSqrt().asDiagonal();
+                     h_eigensolver.eigenvalues().unaryExpr([&](double x) {
+                       return x > roundoff ? std::sqrt(x) : 0.;
+                     }).asDiagonal();
     h_eigensolver.compute(root.adjoint() * eta * root, Eigen::EigenvaluesOnly);
     if (h_eigensolver.info() != Eigen::Success)
       throw std::runtime_error("Could not determine the spin-wave modes.");
     for (int i = 0; i < ns; ++i)
       energies[i] = std::max(0., h_eigensolver.eigenvalues()[ns+i]);
+    if (retarded) {
+      vector<complex> z;
+      for (double w : ws) z.emplace_back(delta, -w);
+      return {std::move(energies), spin_spin0(q, approach, std::move(z), moments)};
+    }
     return {std::move(energies), structure_factor0(q, approach, ws, delta, 0.)};
   }
-  eigensolver.compute(eta, h, Eigen::ABx_lx | (ws.empty() ? Eigen::EigenvaluesOnly
-                                                         : Eigen::ComputeEigenvectors));
-  if (eigensolver.info() != Eigen::Success)
-    throw std::runtime_error("Could not determine the spin-wave modes.");
   // Both signs come from the same Nambu problem, including nonreciprocal bands.
   vector<mat> output(ws.size(), mat::Zero(3*ns, 3*ns));
   for (int i = 0; i < 2*ns; ++i) {
@@ -1263,7 +1327,21 @@ pair<vector<double>, vector<mat>> spin_waves::linear_spectrum(
     if (!(std::isfinite(e) && (i < ns ? e < 0. : e > 0.)))
       throw std::domain_error("Invalid harmonic mode. Check order and pinning.");
     if (i >= ns) energies[i-ns] = e;
-    if (ws.empty() || (observation_window && temperature == 0. && e < 0.)) continue;
+    if (ws.empty() || (!retarded && observation_window && temperature == 0. && e < 0.)) continue;
+    const auto leg = eigensolver.eigenvectors().col(i);
+    vec moment(3*ns);
+    for (int a = 0; a < ns; ++a) {
+      const mat3 frame = moments ? model.cell.frames[a] : mat3::Identity();
+      moment.segment<3>(3*a) = frame * (em[a]*leg[a] + ep[a]*leg[a+ns]);
+    }
+    if (retarded) {
+      // The eigenvectors are H-normalized. The signed e supplies both
+      // their bosonic normalization and the sign of the commutator.
+      const mat pole = (S * e) * (moment * moment.adjoint());
+      for (size_t j = 0; j < ws.size(); ++j)
+        output[j] += pole / complex(e - ws[j], -delta);
+      continue;
+    }
     // At T=0 the original structure_factor0 takes the signed spectral
     // difference before cutting off negative frequencies. At T>0 the Bose
     // factors instead act on the two poles before broadening.
@@ -1271,10 +1349,6 @@ pair<vector<double>, vector<mat>> spin_waves::linear_spectrum(
     if (classical) weight = temperature;
     else if (temperature > 0.)
       weight = std::abs(e) * (bubbles::population(std::abs(e), temperature, false) + (e > 0.));
-    const auto leg = eigensolver.eigenvectors().col(i);
-    vec moment(3*ns);
-    for (int a = 0; a < ns; ++a)
-      moment.segment<3>(3*a) = model.cell.frames[a] * (em[a]*leg[a] + ep[a]*leg[a+ns]);
     const mat pole = (I * S * weight * delta / pi) * (moment * moment.adjoint());
     for (size_t j = 0; j < ws.size(); ++j) {
       if (!observation_window && temperature == 0. && ws[j] < 0.) continue;

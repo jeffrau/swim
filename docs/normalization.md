@@ -13,10 +13,12 @@ moments in units of $\mu_B$. Identity frames give spin correlations.
 The solver uses these frames directly, with no extra factor of $g=2$
 or $S(S+1)$.
 
-The website's [spin-only presets](solver.md#set-a-magnetic-field),
-including K₂IrCl₆ and Lu₂V₂O₇, set $g=2$ explicitly. At fixed spin
-Hamiltonian this multiplies the moment intensity by four relative to
-unit frames. It leaves the spin intensity unchanged. This factor is
+At fixed spin Hamiltonian, an isotropic moment frame multiplies
+spin intensity by $g^2$. The [website presets](solver.md#set-a-magnetic-field)
+give $1.79^2=3.2041$ for K₂IrCl₆ and $2^2=4$ for Lu₂V₂O₇ and the
+spin-only examples. Older K₂IrCl₆ projects can retain $g=2$.
+With dipoles enabled, changing g also changes the Hamiltonian.
+The $g^2$ factor is
 independent of the number of spins in the cell. For an applied field
 compare at the same $h=g\mu_B B$, with $\mu_B=0.05788382$ meV/T.
 Er₂Ti₂O₇ and Yb₂Ti₂O₇ have anisotropic moment tensors, so a single
@@ -30,6 +32,8 @@ scale factor does not describe their intensities.
 | `static_structure_factor(q).connected` | μB² | Equal-time fluctuations, including connected weight at zero energy transfer. |
 | `static_structure_factor(q).bragg` | μB² | Disconnected product of the means at a magnetic reciprocal vector. |
 | `static_structure_factor(q).total` | μB² | Connected plus Bragg. This is the default for equal-time `intensity()`. |
+| `susceptibility(q).total` and `.loss` | μB²/meV | Complex retarded response and its dissipative tensor at each requested energy. |
+| `esr(polarization=b).absorption` | μB² | Energy times the projected loss for a unit drive. Field amplitude and power factors are omitted. |
 | `static_susceptibility(q).total` | μB²/meV | Isothermal response to the conjugate field, with no Bragg term. |
 | `first_moment(q).total` | meV μB² | Full signed energy integral before broadening. Zero transfer has zero weight. |
 
@@ -134,6 +138,42 @@ calculation $k_BT\,\chi=C_c$. Quantum fluctuations generally give different
 weights in the two observables. A spectral density at zero energy transfer
 is a third quantity.
 
+The [dynamic susceptibility](dynamic_susceptibility.md) uses the same
+moment maps and cell sum. Its energy samples give the response to an
+oscillating field. A zero-energy sample excludes the equilibrium variance
+of a conserved component. For the [ESR projection](python.md#electron-spin-resonance)
+the drive vector is normalized, so rescaling it leaves the result unchanged.
+
+## Rotating frames
+
+A [rotating frame](python.md#rotating-frames) reports **per reference
+cell**. Write $S_{Ra}=U_R s_{Ra}$ and expand the rotation about the spin
+axis as $U_R=\sum_{m=0,\pm1}e^{im k\cdot R}P_m$. Substitution in the
+Fourier convention above gives
+
+$$
+M_{-Q}=\frac{1}{\sqrt N}\sum_{m,R,a}
+ e^{-i(Q-mk)\cdot R} e^{-iQ\cdot r_a} g_a P_m s_{Ra}.
+$$
+
+Only the translation phase changes momentum. The basis phase, magnetic
+form factor and neutron projector still use the physical $Q$. The site
+map acts **after** the spin rotation. For site-resolved tensors, omit the
+basis phase and keep the rotation on both site indices.
+
+When two shifts coincide modulo the reciprocal lattice, add their
+operator amplitudes before forming the tensor. At a half turn the two
+circular terms combine into the transverse projector. At zero pitch all
+three give the identity. Sum distinct momentum contributions with no
+division by their number. In the equal-time result, the ordered moment
+produces separate Bragg weight where a shifted momentum is reciprocal.
+
+To compare with an explicit supercell, match the number of spins and
+the physical $Q$. In the [quarter-turn chain](../spinwaves/README.md#calculate-a-spiral-in-one-cell),
+twelve one-site cells and three four-site cells cover the same ring.
+Divide the four-site tensor by four, including any Bragg weight, to
+obtain the result per original cell. See the [derivation](rotating_frame.md).
+
 ## Neutron projection and channels
 
 For the Cartesian moment tensor $A$, the unpolarized neutron projection is
@@ -224,10 +264,10 @@ trace check applies only to the local spin blocks.
   to spectra. The [C++ `point` and `sample` methods](solver.md#frequency-samples-and-energy-bands)
   give individual frequency samples. `bands` includes the raw energy
   spacing in its integrals.
-- The raw **dynamical** site matrices use the solver convention $iS$
+- The raw **scattering** site matrices use the solver convention $iS$
   before basis phases. Multiply by $-i$ to obtain the physical site
   tensor. Python `tensor()` and `intensity()` already perform this
-  conversion. Equal-time, susceptibility and first-moment matrices are
-  physical tensors from the outset. For all three, `sites=True` keeps
-  site blocks without basis phases and `moments=False` omits the site
-  moment maps.
+  conversion. Equal-time and first-moment matrices and both static and
+  dynamic susceptibilities are physical tensors from the outset. For
+  all four, `sites=True` keeps site blocks without basis phases and
+  `moments=False` omits the site moment maps.

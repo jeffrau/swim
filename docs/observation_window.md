@@ -120,8 +120,11 @@ of positive and negative poles. A singular harmonic problem or an
 unstable dressed static matrix can prevent it even when the legacy
 spectrum is finite. For an unstable dressed response the solver reports
 the reduced grid index and, when available, the minimum static stiffness.
-It keeps every momentum. A field or pinning must be supplied explicitly.
-Either changes the Hamiltonian being tested.
+It keeps every momentum. To check the bare harmonic grid, use
+[`calc.zero_modes()`](python.md#zero-modes-and-pinning). A numerical
+pinning field, including one selected with `pinning="auto"`, changes
+the Hamiltonian being tested. The estimate cannot guarantee stability
+of the dressed response.
 
 One example is the unpinned, zero-field Thompson parameter set in
 `examples/yb_cut.py` at Γ. The harmonic modes are positive, yet the

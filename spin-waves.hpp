@@ -24,6 +24,13 @@ constexpr double krond(int i,int j) {
 struct spin_waves {
 
   double S;
+
+  // Bound before Fourier cancellation, set once when the solver is built.
+  double stiffness_scale = 0., soft_energy = 0.;
+  double stiffness_tolerance(const mat &h) const;
+  struct kernel { int nullity = 0, singular = 0; bool negative = false; };
+  kernel check_kernel(const mat &h, double tolerance) const;
+  bool soft_pair(const mat &h, double energy) const;
   
   spin_model<mat3,vec3> model;
   vector<vec3> order;
@@ -63,6 +70,14 @@ struct spin_waves {
   spin_waves(double S, spin_model<mat3,vec3> model,vector<vec3> order);
   spin_waves(double S, spin_model<mat3,vec3> model,vector<mat3> frames);
 
+#ifdef SWIM_STUDIO
+  // Studio workers are serial. All four local projections at one
+  // site pair and wavevector share the same Cartesian Ewald tensor.
+  int last_a=-1, last_b=-1;
+  vec3 last_k, last_limit;
+  mat3c last_d;
+  void (*ewald_progress)(int, int) = nullptr;
+#endif
   complex J(int mu, int nu, int is1, int is2, vec3 k);
   complex J(int mu, int nu, int is1, int is2, vec3 k,vec3 approach);
 
@@ -181,13 +196,14 @@ struct spin_waves {
 	vector<mat>> structure_factor_parts(int iq1,int iq2,int iq3,
 					    vector<double> ws,double delta, double temperature = 0.);
   
-  vector<mat> spin_spin0(vec3 q,vec3 approach,vector<complex> ws);
+  vector<mat> spin_spin0(vec3 q,vec3 approach,vector<complex> ws, bool moments = true);
   
   vector<mat> structure_factor0(vec3 q,vec3 approach,vector<double> ws,double delta,
                                  double temperature = 0.);
   // Energies and transverse response from one harmonic solve at q.
   pair<vector<double>,vector<mat>> linear_spectrum(
-      vec3 q, vec3 approach, const vector<double>& ws, double delta, double temperature);
+      vec3 q, vec3 approach, const vector<double>& ws, double delta, double temperature,
+      bool retarded = false, bool moments = true);
   
   ////////////////////////////////////////////////////////////////////////////////
   

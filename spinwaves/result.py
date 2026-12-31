@@ -128,6 +128,9 @@ class result:
             model.spin = data["default_spin"]
         for i, j, shift, exchange in data["exchanges"]:
             model.add_exchange(i, j, shift, exchange, reverse=False)
+        if "rotation" in self.source:
+            spec = self.source["rotation"]
+            model = model.rotating_frame(q=spec["requested_q"], axis=spec["axis"], frame=spec["frame"])
         return model
 
     def summary(self):
@@ -135,7 +138,8 @@ class result:
         return dict(kind=self.kind, shape=self.shape, energy=(float(self.edges.min()), float(self.edges.max())),
                     bins=len(self.bands) if self.bands is not None else len(self.edges)-1,
                     keep=self.source["keep"], elapsed_s=self.elapsed,
-                    size_mib=size / 2**20, **(self.reuse or {}))
+                    size_mib=size / 2**20, **(self.reuse or {}),
+                    **({"rotation":self.source["rotation"]} if "rotation" in self.source else {}))
 
     def save(self, path):
         if Path(path).exists():
@@ -306,6 +310,9 @@ class result:
         return self._view(self.array("stderr"))
 
     def dos(self):
+        if "sector_dos" in self.available:
+            raise ValueError("Use array('sector_dos') for the distinct rotating momenta, "
+                             "in the order of array('rotation_shifts')")
         return self._view(self.array("dos"), self.array("dos_edges"))
 
     def reference_energies(self):

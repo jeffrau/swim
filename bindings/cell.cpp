@@ -333,6 +333,10 @@ PYBIND11_MODULE(_spinwaves_model, m) {
                           std::move(result.eigenvectors),std::move(result.axes),std::move(result.torque));
   });
   model
+    .def("rotating_frame", [](const py::object &self, py::object q, py::object axis, string frame) {
+      return py::module_::import("spinwaves._rotation").attr("rotate")(self,q,axis,frame);
+    }, py::kw_only(),"q"_a,"axis"_a,"frame"_a="hkl",
+       "Specify a common spin rotation per translation. model.order gives the cell at the origin.")
     .def("luttinger_tisza", [](const py::object &self,py::object q,py::kwargs options) {
       return py::module_::import("spinwaves.ordering").attr("luttinger_tisza")(self,q,**options);
     }, "q"_a=py::none(), "Diagonalize the zero-field exchange kernel at q or on a periodic grid.")

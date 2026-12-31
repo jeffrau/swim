@@ -28,12 +28,14 @@ struct state {
         string diagrams = "auto", bool linear = false, string self_consistent = "",
         double mu = 0., double mixing = .5, double mf_tol = 1.e-8, int mf_iter = 1000,
         string quartic_sum = "auto", string statistics = "quantum",
-        string broadening = "legacy", bool refine_green = false, string quartic_solver = "auto") {
+        string broadening = "legacy", bool refine_green = false, string quartic_solver = "auto",
+        bool auto_pinning = false) {
     py::gil_scoped_release release;
     validate_exchanges(model.h);
     swim::settings options{l, spin, threads, pinning, dipolar, ew_lambda, ew_cutoff,
                              temperature, diagrams, linear, self_consistent, mu, mixing, mf_tol,
                              mf_iter, quartic_sum, statistics, broadening, refine_green, quartic_solver};
+    options.auto_pinning = auto_pinning;
     solver = std::make_unique<swim::solver>(model.h, model.order, options);
   }
 
@@ -42,6 +44,15 @@ struct state {
     py::gil_scoped_release release;
     std::lock_guard<std::mutex> lock(mutex);
     return run(*solver);
+  }
+
+  auto zero_modes(vec3 approach, bool require_gap) {
+    auto r = locked([&](auto &s) { return s.zero_modes(approach, require_gap); });
+    py::list points;
+    for (const auto &p : r.points)
+      points.append(py::make_tuple(p.index, p.nullity, p.singular, p.tolerance));
+    return py::make_tuple(points, r.minimum_index, r.minimum, r.first_positive,
+                          r.unstable, r.suggested, r.trial_gap, r.trial_density, r.reason);
   }
 
   auto thermodynamics(vec3 approach) {
@@ -131,8 +142,8 @@ struct state {
                           std::move(m.anomalous_correction));
   }
 
-  auto modes(vec3 q, vec3 approach) {
-    auto m = locked([&](auto &s) { return s.modes(q, approach); });
+  auto modes(vec3 q, vec3 approach, const mat &vertex) {
+    auto m = locked([&](auto &s) { return s.projected_modes(q, approach, vertex); });
     return py::make_tuple(m.energies, m.gain_energies, m.x, m.y, m.amplitudes,
                           m.weights, m.gain_weights, m.equal_time);
   }
@@ -193,6 +204,22 @@ struct state {
       return s.static_susceptibility(q, sites, moments);
     });
     return py::make_tuple(std::move(r.tt), std::move(r.ll), std::move(r.tl));
+  }
+
+  auto susceptibility(grid q, vec3 approach, const vector<double> &energy, double delta,
+                      bool sites, bool moments) {
+    auto r = locked([&](auto &s) {
+      s.prepare(approach);
+      return s.susceptibility(q, energy, delta, sites, moments);
+    });
+    auto tensor = [](const vector<mat> &values) {
+      const auto width = values.front().rows();
+      py::array_t<complex> out({py::ssize_t(values.size()), width, width});
+      for (size_t i = 0; i < values.size(); ++i)
+        Eigen::Map<row_matrix>(out.mutable_data(i), width, width) = values[i];
+      return out;
+    };
+    return py::make_tuple(tensor(r.tt), tensor(r.ll), tensor(r.tl));
   }
 
   auto stability(grid q, vec3 approach, const string &name) {
@@ -314,14 +341,16 @@ PYBIND11_MODULE(SW_MODULE, m) {
     .def_property_readonly("frequencies", &energy_selection::frequencies);
   py::class_<state>(m,"state",py::module_local())
     .def(py::init<model_input,double,grid,int,double,bool,double,int,double,string,bool,
-                  string,double,double,double,int,string,string,string,bool,string>(),
+                  string,double,double,double,int,string,string,string,bool,string,bool>(),
          py::arg("model"), py::arg("spin"), py::arg("grid"), py::arg("threads"),
          py::arg("pinning"), py::arg("dipolar"), py::arg("ew_lambda"), py::arg("ew_cutoff"),
          py::arg("temperature") = 0., py::arg("diagrams") = "auto", py::arg("linear") = false,
          py::arg("self_consistent") = "", py::arg("mu") = 0., py::arg("mixing") = .5,
          py::arg("mf_tol") = 1.e-8, py::arg("mf_iter") = 1000, py::arg("quartic_sum") = "auto",
          py::arg("statistics") = "quantum", py::arg("broadening") = "legacy", py::arg("refine_green") = false,
-         py::arg("quartic_solver") = "auto")
+         py::arg("quartic_solver") = "auto", py::arg("auto_pinning") = false)
+    .def_property_readonly("pinning", [](const state &s) { return s.solver->pinning(); })
+    .def("zero_modes", &state::zero_modes)
     .def_property_readonly("diagram_path", [](state &s) {
       return s.locked([](auto &solver) { return solver.diagram_path(); });
     })
@@ -344,13 +373,14 @@ PYBIND11_MODULE(SW_MODULE, m) {
         return solver.preserves_quartic(action,sites,offsets,spin,tolerance);
       });
     })
-    .def("modes", &state::modes)
+    .def("modes", &state::modes, py::arg("q"), py::arg("approach"), py::arg("vertex")=mat{})
     .def("harmonic_raman", &state::harmonic_raman)
     .def("perturbative_raman", &state::perturbative_raman)
     .def("harmonic_structure_factor", &state::harmonic_structure_factor)
     .def("static_structure_factor", &state::static_structure_factor)
     .def("first_moment", &state::first_moment)
     .def("static_susceptibility", &state::static_susceptibility)
+    .def("susceptibility", &state::susceptibility)
     .def("stability", &state::stability)
     .def("quasiparticles", &state::quasiparticles)
     .def("self_energy", &state::self_energy)
