@@ -38,9 +38,11 @@ const BondEditor=(()=>{
       for (const input of inputs) input.removeAttribute('aria-invalid');
     }
     // Never read rounded labels back into unedited components.
-    function format_entries() {
+    function format_entries(resizing=false) {
       inputs.forEach((input,i)=>{
-        if (edited.has(input)) return;
+        // A panel resize can occur between Select All and the first keystroke.
+        // Reformatting the focused entry then collapses its selection.
+        if (edited.has(input)||resizing&&input===document.activeElement) return;
         const exact=stored[i]*Units.e;
         input.title=String(exact);
         for (let digits=9;digits>0;--digits) {
@@ -118,7 +120,7 @@ const BondEditor=(()=>{
     };
     $('bond-cancel').onclick=()=>finish();
     $('bond-project').onclick=()=>submit(true);
-    session.observer=new ResizeObserver(format_entries);
+    session.observer=new ResizeObserver(()=>format_entries(true));
     fill(display.entries.map(([v])=>v),initial);session.observer.observe(grid);
     form.scrollIntoView({block:'nearest'});
     // Let touch users choose a cell before the soft keyboard takes up space.

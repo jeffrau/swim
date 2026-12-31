@@ -30,6 +30,9 @@ function lattice_patch(model,repeat,preview,showBonds=true,spiral) {
     cells.push(t);
     sites.forEach((_,i)=>node(i,t));
   }
+  // Boundary endpoints added below are distinct from requested repeat cells
+  // and the spiral inspection row. Keep all spins in the latter two.
+  for (const n of nodes) n.displayed=true;
   const visible=preview?[{links:preview}]:showBonds?groups:[];
   visible.forEach((g,index)=>{
     for(const link of g.links) {
@@ -86,8 +89,8 @@ function latticeView(canvas, onPick, onHover) {
   function hit(p) {
     return label_boxes.find(box=>Math.abs(p[0]-box.x)<=box.half && Math.abs(p[1]-box.y)<=10) || solids.hit(p);
   }
-  const options={cell:true, spins:true, fields:true, bonds:true, labels:true, sublattices:true, origin:true, repeat:0};
-  let directions;
+  const options={cell:true, spins:true, fields:true, bonds:'strongest', labels:true, sublattices:true, origin:true, repeat:0};
+  let directions,bondPlan,bondColours,drawGlyphs;
   let model, selection={}, yaw, elevation, zoom, pan, hover, queued=false;
   let fitScale, center, spacing, ratio, extentKey;
   const pointers=new Map();
@@ -121,6 +124,10 @@ function latticeView(canvas, onPick, onHover) {
     }
     model=m; selection=sel; hover=null;
     directions=Sublattices.classify(m.sites);
+    bondPlan=BondView.layers(m,options,sel);
+    bondColours=Sublattices.bond_colours(directions.groups,options.sublattices&&directions.groups.length>1);
+    BondView.legend(document.getElementById('bond-key'),m,bondPlan,bondColours);
+    drawGlyphs=sel.bondMode?BondView.glyphs(m,bondPlan,bondColours):null;
     origin_canvas.hidden=!options.spins||!options.origin||!directions.groups.length;
     Sublattices.legend(document.getElementById('directions'),directions.groups,options.spins&&options.sublattices,render);
     request();
@@ -134,7 +141,16 @@ function latticeView(canvas, onPick, onHover) {
       corners.push(cartesian(cell,t));
       for (let i=0;i<cell.dimension;i++) if (t[i]) edges.push([corners[mask-(1<<i)],corners[mask]]);
     }
-    const {nodes,rods,cuts}=lattice_patch(model,options.repeat,selection.preview,options.bonds,selection.spiral);
+    const local=bondPlan?.mode==='site'&&bondPlan.centre!=null;
+    const patch=lattice_patch(model,local?0:options.repeat,selection.preview,
+      (selection.bondMode??options.bonds)!=='off',selection.spiral);
+    if (selection.bonds) BondView.isolate(patch,selection.bonds);
+    const {nodes,rods,cuts}=patch;
+    if (bondPlan) for (const rod of rods) {
+      rod.rank=bondPlan.indices.indexOf(rod.index);
+      rod.peer=bondPlan.peers?.has(rod.index);
+      if (rod.rank>=0) rod.a.primary=rod.b.primary=true;
+    }
     spacing=Math.min(...cell.vectors.slice(0,cell.dimension).map(norm));
     for (const g of groups) for (const l of g.links) spacing=Math.min(spacing,distance(model,l));
     for (const s of sites) for (const r of sites) if (s!==r)
@@ -150,7 +166,7 @@ function latticeView(canvas, onPick, onHover) {
         const v=sub(b,a);
         stubs.push([a,add(a,mul(v,Math.min(.85,spacing/norm(v))))]);
       }
-    return {nodes,rods,corners,edges,stubs,halfLength:aligned ? .46 : .565};
+    return {nodes,rods,corners:local?[]:corners,edges:local?[]:edges,stubs,halfLength:aligned ? .46 : .565};
   }
   function line(a,b,width,stroke,dash=[]) {
     ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);
@@ -167,8 +183,8 @@ function latticeView(canvas, onPick, onHover) {
   }
   // Like Vista's triad, keep the axes in front of a collinear spin. Use a
   // common depth above the lattice for both WebGL and software rendering.
-  function draw_vectors(nodes,size,spin_half) {
-    const labels=[],positions=[],front=nodes.reduce((z,n)=>Math.max(z,n.at[2]),0)+size+250;
+  function draw_vectors(nodes,size,spin_half,offset) {
+    const labels=[],positions=[],front=nodes.reduce((z,n)=>Math.max(z,n.at[2]),0)+offset+size+250;
     const axes=Math.min(100,Math.max(40,size*.43));
     for (const n of nodes) {
       if (!n.central) continue;
@@ -223,7 +239,8 @@ function latticeView(canvas, onPick, onHover) {
     ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
     const {sites}=model;
     const {nodes,rods,corners,edges,stubs,halfLength}=buildScene();
-    const extent=nodes.map(n=>n.id).join(';')+'|'+stubs.length;
+    drawGlyphs?.(project);
+    const extent=(bondPlan?.mode||'cell')+'|'+nodes.map(n=>n.id).join(';')+'|'+stubs.length;
     if (extentKey!==extent) {extentKey=extent;fitScale=null;}
     if (!fitScale) {
       const bounds=nodes.map(n=>n.p);
@@ -246,6 +263,15 @@ function latticeView(canvas, onPick, onHover) {
     }
     const scale=fitScale*zoom, size=spacing*scale, r=size*.145;
     const screen=v=>add(mul(project(sub(v,center)),scale),[w/2+pan[0],h/2+pan[1],0]);
+    // Opaque, depth-tested meshes in both renderers. Put faint geometry in
+    // a separate depth range so it cannot mask or intercept a foreground hit.
+    let extentZ=size;
+    for (const n of nodes) {
+      n.at=screen(n.p);
+      extentZ=Math.max(extentZ,Math.abs(n.at[2])+size);
+    }
+    if (bondPlan) for (const c of corners) extentZ=Math.max(extentZ,Math.abs(screen(c)[2])+size);
+    const back=p=>[p[0],p[1],p[2]-2*extentZ];
     solids.begin(w,h);
     for (const [a,b] of stubs) {
       const v=screen(a),delta=sub(screen(b),v),count=Math.max(3,Math.round(norm(delta)/10));
@@ -259,33 +285,48 @@ function latticeView(canvas, onPick, onHover) {
         solids.cylinder(add(a,mul(delta,i/count)),add(a,mul(delta,(i+.57)/count)),.72,'#535353',null);
     }
     for (const n of nodes) {
-      n.at=screen(n.p);
       const s=sites[n.i];
       const chosen=selection.spiral?.id===n.id || selection.first?.id===n.id || n.central && (selection.site===n.i ||
         selection.orbit!=null && selection.orbit===s.orbit);
       const focus=chosen||hover?.n?.id===n.id;
+      if (bondPlan && !n.displayed && !focus) {
+        solids.atom(n.primary?n.at:back(n.at),r*(n.primary ? .65 : .29),'#34383c',false,
+          {n,fade:n.primary ? .44 : .82});
+        continue;
+      }
       const target={n,fade:focus?0:selection.spiral&&n.order?(n.central?0:.14):layer_fade(n.level)};
-      solids.atom(n.at,r,'#202020',focus,target);
+      // Keep reference spins legible through crossings of long bonds.
+      const at=bondPlan&&n.central?add(n.at,[0,0,2*extentZ]):n.at;
+      solids.atom(at,r,'#202020',focus,target);
       if (options.spins) {
         const dir=project(unit(n.order??s.order));
-        // The entire arrow is centred on the site. Each cap and the cone's
-        // circular base participate in the same depth test as the bonds.
-        const half=mul(dir,size*halfLength),join=add(n.at,mul(dir,size*halfLength*.61));
+        const half=mul(dir,size*halfLength),join=add(at,mul(dir,size*halfLength*.61));
         const arrow=Sublattices.moment_colour(directions.by_site[n.i],options.sublattices&&directions.groups.length>1);
         const spin={...target,spin:true};
-        solids.cylinder(sub(n.at,half),join,size*.036,arrow,spin);
-        solids.cylinder(join,add(n.at,half),size*.104,arrow,spin,true);
+        solids.cylinder(sub(at,half),join,size*.036,arrow,spin);
+        solids.cylinder(join,add(at,half),size*.104,arrow,spin,true);
       }
     }
-    if (options.bonds || selection.preview) for (const rod of rods) {
+    for (const rod of rods) {
       const near=hover?.rod && hover.rod.a.id===rod.a.id && key(hover.rod.link)===key(rod.link);
       const active=selection.group===rod.index || selection.preview;
       const inspected=near || selection.inspected===key(rod.link) && (selection.origin?rod.a.id===selection.origin:rod.a.central);
+      if (bondPlan&&(!inspected||rod.rank>=0)) {
+        if (rod.rank<0) {
+          solids.cylinder(back(rod.a.at),back(rod.b.at),Math.max(.55,size*(rod.peer ? .017 : .009)),
+            '#717a82',{rod,fade:rod.peer ? .49 : .84});
+        } else {
+          const fade=inspected?0:Math.max(rod.rank===0?0:.18,layer_fade(Math.min(rod.a.level,rod.b.level)));
+          const width=Math.max(.85,size*(inspected ? .046 : rod.rank===0 ? .032 : .021));
+          solids.cylinder(rod.a.at,rod.b.at,width,bondColours[rod.rank],{rod,fade});
+        }
+        continue;
+      }
       const radius=size*(inspected ? .052 : active ? .041 : .029);
       const fade=inspected?0:layer_fade(Math.min(rod.a.level,rod.b.level));
       solids.cylinder(rod.a.at,rod.b.at,radius,inspected?'#c32424':active?'#a76b6b':'#aaaaaa',{rod,fade});
     }
-    const labels=draw_vectors(nodes,size,options.spins?halfLength:0);
+    const labels=draw_vectors(nodes,size,options.spins?halfLength:0,bondPlan?2*extentZ:0);
     solids.present();
     draw_origin(directions.groups,project,options.sublattices&&directions.groups.length>1);
     label_boxes.length=0;

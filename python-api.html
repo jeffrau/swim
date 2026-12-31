@@ -415,6 +415,14 @@ body:has(#ion-picker:popover-open) #ion-trigger .ico {transform:rotate(180deg)}
 .line-item {display:flex;align-items:center;justify-content:space-between;text-align:left;gap:10px;padding-left:10px}
 .line-item .info {flex:1;color:var(--muted);font-size:14px}
 .line-item .math {font-size:17px}
+.orbit-view {display:flex;align-items:center;gap:4px}
+.orbit-view+.orbit-view {border-top:1px solid var(--line)}
+.orbit-view .line-item {flex:1;min-width:0;gap:7px;flex-wrap:wrap;padding:4px 6px}
+.orbit-view .info {min-width:5em}
+.orbit-view .math {overflow-wrap:anywhere;min-width:0}
+.orbit-distance {font-size:14px}
+.orbit-glyph {position:static;width:34px;height:34px;flex:none;overflow:visible}
+.orbit-view .icon[aria-pressed=true] {background:var(--soft);color:var(--ink)}
 .chevron {color:var(--muted);margin-left:3px}
 .summary {padding:9px 5px 0}
 details {margin-top:12px}
@@ -833,6 +841,12 @@ body:has(#group-picker:popover-open) .group-trigger .ico {transform:rotate(180de
 
 /* Spin-space inset and direction legend */
 #spin-key {position:absolute;top:12px;right:8px;display:flex;flex-direction:column;align-items:center;gap:9px;pointer-events:none}
+#bond-key {position:absolute;bottom:6px;right:6px;display:flex;align-items:center;gap:10px;
+  max-width:calc(100% - 100px);background:#fffffff0;border-radius:4px;padding:3px 6px;font-size:14px;pointer-events:none}
+#bond-key>span {display:flex;align-items:center;gap:5px;min-width:0}
+#bond-key .bond-name {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bond-key i {width:19px;height:4px;border-radius:2px;flex:none}
+#bond-key>span+span i {height:3px}
 #origin {width:clamp(88px,13cqw,136px);height:auto;aspect-ratio:1;position:static;border-radius:50%;background:white;border:1px solid #adadad}
 #directions {font-size:14px;line-height:1.25;padding:4px 7px;background:#ffffffe8;border-radius:3px}
 #directions label {display:flex;align-items:center;gap:6px;padding:2px 0}
@@ -1324,6 +1338,10 @@ main.empty-results {display:grid;grid-template-columns:minmax(0,480px);place-con
 #visibility #layers[popover]:not(:popover-open) {display:none}
 #visibility #layers[popover] label {min-height:38px}
 #layers[popover] label:last-child {grid-column:1/-1}
+#layers[popover] #bond-layer {grid-column:1/-1}
+#layers[popover] #bond-layer select {width:auto}
+#bond-centre-label select {max-width:135px}
+#layers[popover] #bond-centre-label {grid-column:1/-1}
 
 
 @media(max-width:850px) {
@@ -8133,6 +8151,10 @@ group 227, with Cr on 16d.</p>
 <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">j3a</span><span class="o">.</span><span class="n">members</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">j3b</span><span class="o">.</span><span class="n">members</span><span class="p">))</span>  <span class="c1"># 12 12</span>
 <span class="k">assert</span> <span class="nb">len</span><span class="p">(</span><span class="n">zn</span><span class="o">.</span><span class="nf">model</span><span class="p">()</span><span class="o">.</span><span class="n">exchanges</span><span class="p">)</span> <span class="o">==</span> <span class="mi">168</span>  <span class="c1"># both directions, all four shells</span>
 </code></pre>
+<p>Each Cr site has six neighbours of each kind. Only the <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mrow><mn>3</mn><mi>a</mi></mrow></msub></mrow><annotation encoding="application/x-tex">J_{3a}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0962em;">J</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0962em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">3</span><span class="mord mathnormal mtight">a</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> bonds
+pass through another Cr ion at their midpoint.
+In Studio, <a href="#solver-compare-exchange-networks">compare the two networks</a>
+at the same Cr site.</p>
 <p>For the <a href="#solver-a-helix-on-the-pyrochlore-lattice">website helix</a>,
 take the spin at height <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>z</mi><mo>=</mo><mn>1</mn><mi mathvariant="normal">/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">z=1/2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/2</span></span></span></span> along +x. The two spins at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>z</mi><mo>=</mo><mn>1</mn><mi mathvariant="normal">/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">z=1/4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/4</span></span></span></span>
 lag by <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mi>π</mi><mi mathvariant="normal">/</mi><mn>17</mn></mrow><annotation encoding="application/x-tex">4\pi/17</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">4</span><span class="mord mathnormal" style="margin-right:0.0359em;">π</span><span class="mord">/17</span></span></span></span>. Set those phases in the reference cell before
@@ -11064,6 +11086,37 @@ The new item opens in place. Use <strong>Preview</strong> to see it in the model
 then press <strong>Add site</strong> or <strong>Add exchange</strong> at the bottom of the form
 to save it in one undoable step. Close the form with × to leave the
 model unchanged.</p>
+<h3 id="solver-compare-exchange-networks">Compare exchange networks</h3>
+<p>In <strong>Model → Lattice</strong>, <strong>Bonds → Strongest</strong> keeps the full cell
+visible and fades weaker exchanges. Choose <strong>All</strong> to show all bonds
+without ranking them or <strong>Off</strong> to hide them. On a phone, open
+<strong>Layers</strong> for the <strong>Bonds</strong> menu.</p>
+<p>Studio ranks each exchange class by the largest singular value among
+its active bond tensors. For scalar exchange this is <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∣</mi><mi>J</mi><mi mathvariant="normal">∣</mi></mrow><annotation encoding="application/x-tex">|J|</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">∣</span><span class="mord mathnormal" style="margin-right:0.0962em;">J</span><span class="mord">∣</span></span></span></span>. Bonds cut
+by open edges do not count. With exactly two nonzero classes, Studio
+highlights both. With more, it highlights the second only if it reaches
+at least a quarter of the strongest and exceeds the third. Ties stay
+together. If three or more classes tie for first, the legend gives
+their count and they share a neutral colour.</p>
+<p>To compare two classes of equal strength, try
+<strong>Examples → Spin-wave models → ZnCr₂Se₄</strong>.</p>
+<ol>
+<li>Under <strong>Model → Lattice</strong>, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">J_1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0962em;">J</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0962em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> stands out. You can choose
+<strong>Remove spiral</strong> to simplify the view. This edits the model,
+so use <strong>Undo</strong> after the comparison to restore the helix.</li>
+<li>Open <strong>Exchanges</strong>, select <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mrow><mn>3</mn><mi>a</mi></mrow></msub></mrow><annotation encoding="application/x-tex">J_{3a}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0962em;">J</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0962em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">3</span><span class="mord mathnormal mtight">a</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> and press <strong>+</strong> beside <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mrow><mn>3</mn><mi>b</mi></mrow></msub></mrow><annotation encoding="application/x-tex">J_{3b}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0962em;">J</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0962em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">3</span><span class="mord mathnormal mtight">b</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>.
+Both rows show the same distance, 7.4225 Å. <strong>Bonds → Network</strong>
+shows the two classes in different colours.
+The small diagrams in the list rotate with the model.</li>
+<li>Choose <strong>Bonds → One site</strong> and set <strong>Centre</strong> to <strong>A1</strong>.
+Six bonds of each colour meet there. The list counts each pair
+once, giving <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><mn>6</mn><mi mathvariant="normal">/</mi><mn>2</mn><mo>=</mo><mn>12</mn></mrow><annotation encoding="application/x-tex">4 \times 6 / 2 = 12</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">6/2</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">12</span></span></span></span> bonds per class per cell. See the
+<a href="#symmetry-two-third-neighbour-orbits">two third-neighbour orbits</a>.</li>
+</ol>
+<p><strong>Centre</strong> lists sites touched by both classes. If they have no site
+in common, <strong>One site</strong> is unavailable. Press <strong>−</strong> to drop the second
+class from the comparison.
+The bond display choices leave the calculation and saved model unchanged.</p>
 <h3 id="solver-set-the-spin-length">Set the spin length</h3>
 <p>Open <strong>Model → Sites</strong>. Under <strong>Spin · All sites</strong>, enter a positive
 number or a fraction such as <code>5/2</code> beside <strong>S =</strong>. This sets one spin
@@ -12131,7 +12184,9 @@ This gives <span class="katex"><span class="katex-mathml"><math xmlns="http://ww
 steps along each of the first two axes on the <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>34</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">34^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">3</span><span class="mord"><span class="mord">4</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span> grid. Keep
 <strong>Exact</strong> and use multiples of 17 for those two grid lengths. The
 <a href="#symmetry-two-third-neighbour-orbits">four reference spins</a> already
-include the phase between Cr planes inside the cell.</p>
+include the phase between Cr planes inside the cell.
+You can also <a href="#solver-compare-exchange-networks">compare the two third-neighbour networks</a>
+around one Cr site.</p>
 <p><strong>Try a different grid.</strong> For a quick comparison, stay in <strong>Linear</strong>
 with <strong>Order pinning</strong> set to <code>0</code>. Set both <a href="#solver-pitch-and-waypoint-sampling">grid choices</a>
 to <strong>Nearest</strong> and try <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>48</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">48^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">4</span><span class="mord"><span class="mord">8</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span>. The primitive pitch becomes <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>11</mn><mi mathvariant="normal">/</mi><mn>48</mn><mo separator="true">,</mo><mn>11</mn><mi mathvariant="normal">/</mi><mn>48</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(11/48,11/48,0)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">11/48</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">11/48</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mclose">)</span></span></span></span>, giving

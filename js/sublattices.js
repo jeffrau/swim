@@ -86,6 +86,26 @@ const Sublattices=(()=>{
       solids.present();
     };
   }
-  return {classify,axis_colour,legend,common_origin,moment_colour};
+  // Keep the same two orbit colours while the camera moves. Exclude nearby
+  // spin swatches (including custom colours) before falling back to max contrast.
+  function bond_colours(groups,coloured) {
+    const used=groups.map(g=>rgb(moment_colour(g,coloured)));
+    const candidates=['#14836c','#9750b6','#c07c08','#187eac','#a54876','#58662a','#474953'];
+    const result=[];
+    for (let k=0;k<2;k++) {
+      let best=-1,choice;
+      for (const hex of candidates) {
+        if (result.includes(hex)) continue;
+        const v=rgb(hex);
+        let gap=Infinity;
+        for (const other of used) gap=Math.min(gap,M.norm(M.sub(v,other)));
+        if (gap>best) {best=gap;choice=hex;}
+        if (best>.22) break;
+      }
+      result.push(choice);used.push(rgb(choice));
+    }
+    return result;
+  }
+  return {classify,axis_colour,legend,common_origin,moment_colour,bond_colours};
 })();
 if(typeof module!=='undefined') module.exports=Sublattices;

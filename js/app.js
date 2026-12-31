@@ -115,6 +115,9 @@ const historyBack=[],historyNext=[];
 let model=Examples.lattice('honeycomb'), workspace='model', tab='lattice', site=0, group=0;
 let coordinateMode='fractional', draft=null, first=null, saved=false, plan=null, result=null;
 let pickedBond=null;
+// Viewer choices are intentionally absent from project files and Undo.
+const inspection={mode:'network',centre:null,compare:null};
+function inspecting() {return tab==='exchanges'&&!draft&&!!model.groups[group];}
 let shells=[],shellError='';
 const view=latticeView($('lattice'),pick,hover);
 const project_version=Model.project_version;
@@ -146,6 +149,7 @@ function replace(next,reset=false,nextPlan=plan,nextUnits=null) {
   if (!plan.linear) Backends.reset();
   if (reset) {
     pending.clear();tab='lattice';site=group=0;draft=first=pickedBond=null;
+    inspection.mode='network';inspection.compare=inspection.centre=null;
     workspace='model';location.hash='model';
   }
   persist();render(reset);
@@ -233,6 +237,21 @@ function edge_controls(open,d,repeat=false) {
     '<span>Open edges</span>'+boxes+'</div>';
 }
 function exchange_rows() {
+  if (inspecting()) return model.groups.map((g,i)=>{
+    const active=group===i,extra=inspection.compare===g.name;
+    const d=Model.distance(model,g.links[0]);
+    const length=g.links.every(link=>Math.abs(Model.distance(model,link)-d)<=1e-8*d)?
+      with_unit(quantity(fmt(Number(length_value(d).toPrecision(5)))),Units.length):'Mixed lengths';
+    const label=active?'Editing ':extra?'Remove from comparison ':'Compare with ';
+    const toggle=model.groups.length>1?btn('compareBond:'+i,icon(extra?'minus':active?'check':'plus'),
+      'icon','aria-label="'+esc(label+g.name)+'" title="'+esc(label+g.name)+'" aria-pressed="'+
+      (extra||active)+'"'+(active?' disabled':'')):'';
+    return '<div class="orbit-view">'+btn('group:'+i,
+      '<svg aria-hidden="true" class="orbit-glyph" data-orbit="'+i+'" viewBox="-20 -20 40 40"></svg>'+
+      '<span class="math">'+math_name(g.name)+'</span><span class="info">'+bond_summary(model,[g])+'</span>'+
+      '<span class="orbit-distance">'+length+'</span>',
+      'line-item','aria-pressed="'+active+'"')+toggle+'</div>';
+  }).join('');
   return model.groups.length?model.groups.map((g,i)=>btn('group:'+i,
     '<span class="math">'+math_name(g.name)+'</span><span class="info">'+bond_summary(model,[g])+'</span>'+
     (model.symmetry?plural(model.symmetry.terms[i].values.length,'coefficient'):exchangeValue(g.J))+arrow,
@@ -648,8 +667,43 @@ function modelFooter() {
     btn('applyLink','Apply bond','primary');
   return '<span class="inline draft-label">'+icon('edit')+'Draft</span><div class="inline draft-actions">'+btn(cancel,'Cancel')+apply+'</div>';
 }
+function bondControls(select) {
+  const menu=$('bond-mode'),manual=inspecting();
+  const comparison=model.groups.findIndex(g=>g.name===inspection.compare);
+  const plan=manual&&BondView.inspection(model,group,comparison,inspection.centre,inspection.mode);
+  const mode=manual?plan.mode:view.options.bonds;
+  if (manual!==!!menu.dataset.manual) {
+    const choices=manual?[['One site','site'],['Network','network']]:[['Strongest','strongest']];
+    menu.replaceChildren(...choices.map(([label,key])=>new Option(label,key)),new Option('All','all'),new Option('Off','off'));
+    menu.dataset.manual=manual?'yes':'';
+  }
+  if (manual) menu.options[0].disabled=!plan.centres.size;
+  menu.value=mode;
+  menu.title=manual?'Isolate the selected exchanges or show all bonds':
+    'Strongest highlights up to two exchange classes by largest singular value';
+  if (manual) {
+    select.bondMode=mode;
+    if (mode==='network'||mode==='site') {
+      select.bonds=plan;
+      inspection.mode=mode;
+      inspection.centre=plan.centre;
+    }
+  }
+  const local=mode==='site'&&select.bonds?.centre!=null;
+  $('bond-centre-label').hidden=!local;
+  $('repeat').parentElement.hidden=!!local;
+  document.querySelector('[data-layer=cell]').parentElement.hidden=!!local;
+  if (local) {
+    const {centres,centre}=select.bonds;
+    const picker=$('bond-centre');
+    picker.replaceChildren(...Array.from(centres,i=>new Option(model.sites[i].name,i)));
+    picker.value=centre;
+  }
+}
 function showModel(reset=false) {
   $('panel').inert=false;
+  if (inspection.compare===model.groups[group]?.name||!model.groups.some(g=>g.name===inspection.compare))
+    inspection.compare=null;
   const items=[['lattice','cube'],['sites','sites'],['exchanges','bond']];
   patch($('tabs'),items.map(([k,id])=>btn('tab:'+k,icon(id)+titleCase(k),'','aria-pressed="'+(tab===k)+'"')).join(''));
   // Build the preview first so its validation determines the available action.
@@ -659,7 +713,8 @@ function showModel(reset=false) {
   const displayed=show&&draft?.preview||model;
   $('field-toggle').hidden=!displayed.sites.some(s=>norm(s.field)>0);
   $('title').innerHTML=math_title(displayed.name,displayed);
-  const select={};
+  const select={draft:!!draft};
+  bondControls(select);
   select.show_cuts=tab==='lattice'||!!draft?.preview;
   if (tab==='sites' && !draft) select.site=site;
   if (draft?.mode==='site'&&draft.preview) select.site=model.sites.length;
@@ -738,6 +793,8 @@ function canLeaveDraft() {
 }
 function goTab(name) {
   pending.clear();
+  inspection.compare=null;
+  if(tab!=='exchanges') {inspection.mode='network';inspection.centre=null;}
   if (draft?.preview) view.fit();
   tab=name;draft=first=pickedBond=null;SymmetryUI.resetSelection();render();StudioSheet.reveal();$('panel').scrollTop=0;
 }
@@ -886,7 +943,13 @@ function handleAction(action) {
     case 'undo': case 'redo': return undoRedo(act==='undo');
     case 'site':return selectSite(i);
     case 'place':site=i;render();return placeSite(i);
-    case 'group':return selectGroup(i);
+    case 'group':
+      if (['off','all'].includes(inspection.mode)) inspection.mode='network';
+      return selectGroup(i);
+    case 'compareBond':
+      inspection.compare=inspection.compare===model.groups[i].name?null:model.groups[i].name;
+      if (['off','all'].includes(inspection.mode)) inspection.mode='network';
+      render();return;
     case 'coords':coordinateMode=k;return render();
     case 'calculate': ensure(model.sites.length,'Add a site before planning a calculation.');location.hash='calculation';return;
     case 'dim': {
@@ -1304,6 +1367,14 @@ document.addEventListener('click',e=>{
   if (close) close.closest('dialog').close();
 });
 $('fit').onclick=()=>view.fit();
+$('bond-mode').onchange=e=>{
+  if (inspecting()) {
+    inspection.mode=e.target.value;
+    if (['off','all'].includes(inspection.mode)) inspection.compare=null;
+  } else view.options.bonds=e.target.value;
+  render();
+};
+$('bond-centre').onchange=e=>{inspection.centre=Number(e.target.value);render();};
 $('expand').onclick=()=>document.querySelector('main').classList.toggle('expanded');
 $('repeat').onchange=e=>{
   const select=e.target,n=+select.value;
@@ -1427,6 +1498,7 @@ function new_project() {
   manual_form='cartesian';SymmetryUI.reset_controls();
   for (const el of document.querySelectorAll('[data-layer]'))
     view.options[el.dataset.layer]=el.checked=el.defaultChecked;
+  view.options.bonds=$('bond-mode').value='strongest';
   document.querySelector('main').classList.remove('expanded');
   replace(Model.template('blank'),true,defaultPlan('blank'));
   $('panel').scrollTop=0;window.scrollTo(0,0);

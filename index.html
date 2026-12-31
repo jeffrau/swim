@@ -7,8 +7,8 @@
   <meta name="description" content="Build magnetic lattices, define exchange tensors and explore spin-wave spectra in your browser.">
   <link rel="icon" href="mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="fonts/math.css?v=6ca2166898d30c2b">
-  <link rel="stylesheet" href="style.css?v=9921523e0b7be0df">
-  <script defer src="build-info.js?v=fc22842c855bb161"></script>
+  <link rel="stylesheet" href="style.css?v=c033ad3ff84b6d65">
+  <script defer src="build-info.js?v=b79341fc90bc8817"></script>
   <script defer src="spin-waves.js?v=a83dc4c5dcdf12e7"></script>
   <script defer src="swim-static.js?v=a5aae5640e0d1618"></script>
   <script defer src="js/model.js?v=c45601882435f9e0"></script>
@@ -24,8 +24,9 @@
   <script defer src="js/spiral.js?v=7c58e4d771dc89e8"></script>
   <script defer src="js/three.js?v=8645fa245bbc7f0e"></script>
   <script defer src="js/solids.js?v=9c40d257c491f2a6"></script>
-  <script defer src="js/sublattices.js?v=49e07aad5e0ef199"></script>
-  <script defer src="js/viewer.js?v=66cd946b40f94949"></script>
+  <script defer src="js/sublattices.js?v=e263f1adbbb32bab"></script>
+  <script defer src="js/bond-view.js?v=ca4ec8ca9ddece65"></script>
+  <script defer src="js/viewer.js?v=5363c4c9f79b77ec"></script>
   <script defer src="js/placement.js?v=6dd34bc52aa71df3"></script>
   <script defer src="js/plane.js?v=6d611255fbb88125"></script>
   <script defer src="js/momentum-reuse.js?v=0b92c22f8f768bbe"></script>
@@ -41,10 +42,10 @@
   <script defer src="js/inline-add.js?v=7f3a004154c730e1"></script>
   <script defer src="js/backends.js?v=e714000ec717fdee"></script>
   <script defer src="js/spiral-ui.js?v=6fd8ff54debf019a"></script>
-  <script defer src="js/app.js?v=219d85b0139a76d9"></script>
+  <script defer src="js/app.js?v=75faadc204f97b59"></script>
   <script defer src="js/symmetry-ui.js?v=94258ebc4e607248"></script>
   <script defer src="js/group-picker.js?v=31deadfc66b9cab8"></script>
-  <script defer src="js/bond-editor.js?v=ab53b5ed777754e2"></script>
+  <script defer src="js/bond-editor.js?v=d7ced6f532664f54"></script>
   <script defer src="js/context.js?v=6fed438217c1d6f5"></script>
   <script defer src="js/zone-points.js?v=1b50d8f6f69ecf29"></script>
   <script defer src="js/zone.js?v=ae695a2ef12f73f9"></script>
@@ -111,6 +112,7 @@
       <div id="scene">
         <canvas id="lattice" tabindex="0" aria-label="Model. Drag to rotate, Shift-drag to pan, scroll to zoom. Select a site or exchange to edit. Right-click for more options."></canvas>
         <canvas id="annotations" aria-hidden="true"></canvas>
+        <div id="bond-key" hidden></div>
         <div id="spin-key">
           <canvas id="origin" title="Spin directions from a common origin" aria-label="Spin directions from a common origin"></canvas>
           <div id="directions"></div>
@@ -154,7 +156,12 @@
           <label><input type="checkbox" data-layer="cell" checked>Unit cell</label>
           <label><input type="checkbox" data-layer="spins" checked>Spins</label>
           <label id="field-toggle" hidden><input type="checkbox" data-layer="fields" checked>Fields</label>
-          <label><input type="checkbox" data-layer="bonds" checked>Bonds</label>
+          <label id="bond-layer">Bonds <select id="bond-mode" title="Strongest highlights up to two exchange classes by largest singular value">
+            <option value="strongest">Strongest</option>
+            <option value="all">All</option>
+            <option value="off">Off</option>
+          </select></label>
+          <label id="bond-centre-label" hidden>Centre <select id="bond-centre"></select></label>
           <label><input type="checkbox" data-layer="labels" checked>Labels</label>
           <label><input type="checkbox" data-layer="sublattices" checked>Sublattices</label>
           <label><input type="checkbox" data-layer="origin" checked>Common origin</label>
