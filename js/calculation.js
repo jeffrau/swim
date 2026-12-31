@@ -437,6 +437,7 @@ function grid_note(m,p,details='') {
   if (Backends.active(p)) return p.kind==='path'?
     '<p class="hint">The grid sets the spacing of the path. '+Backends.label(Backends.selected)+' solves only the requested momenta and their opposites.</p>':'';
   const {minimum}=grid_bytes(m,p);
+  const probe=p.linear&&!is_static(p)&&!p.temperature&&!p.pinning&&!m.dipolar?.enabled;
   let sampling='';
   try {
     const mib=sampling_bytes(m,p)/2**20;
@@ -445,8 +446,9 @@ function grid_note(m,p,details='') {
   const count=grid_count(m,p);
   return '<details class="grid-note"'+(document.querySelector('.grid-note')?.open?' open':'')+'><summary>'+
     (p.kind==='plane'?'Grid details · ':'')+count.toLocaleString()+
-    ' internal '+(count===1?'momentum':'momenta')+' · '+Number((minimum/2**20).toPrecision(3))+' MiB/worker</summary>'+details+
-    '<p>The grid and output require at least '+decimal(minimum/2**20)+' MiB per worker.</p>'+
+    ' internal '+(count===1?'momentum':'momenta')+' · '+(probe?'Full grid ':'')+Number((minimum/2**20).toPrecision(3))+' MiB/worker</summary>'+details+
+    '<p>The full grid and output require at least '+decimal(minimum/2**20)+' MiB per worker.</p>'+
+    (probe?'<p>If a zero mode at Γ prevents site averages, Studio checks stability across the grid without storing the full tables, then evaluates the spectrum at the requested momenta.</p>':'')+
     '<p>Grid lengths divide the corresponding primitive reciprocal axes into equal steps. Their product is the number of internal momenta.</p>'+
     '<p>Each worker also needs temporary arrays. Their size depends on the bands, observable and temperature. Check the peak heap size in Results.</p>'+
     '<p>Each worker can grow within the 4 GiB wasm32 address space. Available memory may be lower. Fewer workers reduce total memory use.</p>'+sampling+
