@@ -30,9 +30,20 @@ const Examples=(()=>{
   // directly with transverse legs either side. Every primitive
   // coordinate is 0 or ±qz/2 so the legs stay dense on rounded cubic grids.
   const h0l=(h,l,label)=>[label,l/2,(h+l)/2,h/2];
-  const neel={number:61,letters:'c',params:{a:Math.SQRT2},bonds:[[0,1,[-1,0,0],[1,0,0,0]]]};
-  const triangle={number:80,letters:'ab',params:{a:Math.sqrt(3)},
-    bonds:[[0,1,[-1,-1,0],[1,0,0],'J1a'],[1,2,[-1,0,0],[1,0,0],'J1b']]};
+  // Specify the exchange once on the chemical lattice. The orientations
+  // keep the magnetic translations and the neutron projection in the same
+  // lab frame as the original cuts, including the canted square spins.
+  const nearest=[0,0,[-1,0,0],[1,0,0],'J1'];
+  const square_parent={number:61,params:{a:1}};
+  const t=Math.SQRT1_2,r=Math.sqrt(3)/2;
+  // The 1b parent puts the two spins at (0,½) and (½,0) in that order.
+  // Keep these images when interpolating site tensors for a powder average.
+  const neel={...square_parent,letters:'b',bonds:[nearest],
+    orientation:[[t,t,0],[-t,t,0],up],
+    supercells:[{transform:[[1,-1,0],[1,1,0],up]}]};
+  const triangle={number:80,letters:'a',params:{a:1},bonds:[nearest],
+    orientation:[[r,-.5,0],[.5,r,0],up],
+    supercells:[{transform:[[2,1,0],[-1,1,0],up]}]};
   const triangle_path=[gamma,['K',1,0,0],['M',1,-.5,0],gamma];
   // Explicit local convention of the tabulated exchange parameters.
   const titanate={dimension:3,number:227,letters:'d',axes:M.make_axes([-2,1,1],[1,1,1])};
@@ -56,33 +67,32 @@ const Examples=(()=>{
       cue:'Compare the transverse magnon with the longitudinal continuum.',
       notes:String.raw`Nearest-neighbour $J = 1$ meV. The two-site magnetic cell is rotated by $45^\circ$. $X$ and $M$ label the original square zone.`,
       quartic:{mu:0,mixing:1},
-      order:[up,down],spin:.5,plan:{path:square,L:96,hi:3.5,nw:280,delta:.035,pinning:.0001}},
+      order:[up,down],spin:.5,plan:{path_basis:'conventional',path:square,L:96,hi:3.5,nw:280,delta:.035,pinning:.0001}},
     {...neel,id:'square_field',name:'Square in a field',subtitle:'Canted Néel order',
       cue:String.raw`At $90\%$ of saturation, follow the broadened branch from $M$ to $\Gamma$.`,
       notes:'$J = 1$ meV, $h = 7.2$ meV, $h_s = 8JS$. The spins have opposite $x$ components and a common $z$ component $h/h_s$. Swim uses its own non-self-consistent calculation.',
       reference:'Mourigal, Zhitomirsky & Chernyshev',url:'https://arxiv.org/abs/1006.4838',
       zeeman:[0,0,7.2],order:[[cant,0,.9],[-cant,0,.9]],
-      spin:1,plan:{path:square,L:96,hi:9,nw:300,delta:.06,pinning:.0001}},
-    {id:'stripe',name:'Square J₁–J₂',subtitle:'Stripe order',
+      spin:1,plan:{path_basis:'conventional',path:square,L:96,hi:9,nw:300,delta:.06,pinning:.0001}},
+    {...square_parent,letters:'a',id:'stripe',name:'Square J₁–J₂',subtitle:'Stripe order',
       cue:'Compare the ordering point $X$ with the accidental soft mode at $Y$.',
-      notes:'All three nearest-neighbour orbits have $J_1 = 1$ meV. The diagonal orbit has $J_2 = 0.8$ meV. Labels use the original square zone.',
+      notes:'Edit $J_1 = 1$ meV for all nearest neighbours and $J_2 = 0.8$ meV for both diagonals. The stripe order doubles the cell along the first lattice vector.',
       reference:'Rau, McClarty & Moessner',url:'https://arxiv.org/abs/1805.00947',
-      number:37,letters:'ab',params:{a:2,b:1},order:[up,down],
-      bonds:[[0,0,[0,-1,0],[1,0,0],'J1a'],[0,1,[-1,0,0],[1,0,0],'J1b'],
-        [1,1,[0,-1,0],[1,0,0],'J1c'],[0,1,[-1,-1,0],[.8,0,0,0,0],'J2']],
+      bonds:[nearest,[0,0,[-1,-1,0],[.8,0,0],'J2']],
+      supercells:[{transform:[[2,0,0],[0,1,0],up]}],order:[up,down],
       quartic:{mu:1,mixing:.8},
-      spin:1,plan:{path:[gamma,['X',1,0,0],['M',1,.5,0],['Y',0,.5,0],gamma],L:80,hi:7,nw:280,delta:.05,pinning:.0001}},
+      spin:1,plan:{path_basis:'conventional',path:[gamma,['X',1,0,0],['M',1,.5,0],['Y',0,.5,0],gamma],L:80,hi:7,nw:280,delta:.05,pinning:.0001}},
     {...triangle,id:'triangular_af',name:'Triangular Heisenberg',subtitle:'120° order',
       cue:'Follow the noncollinear spin waves and two-magnon continuum.',
-      notes:String.raw`The $\sqrt3 \times \sqrt3$ cell splits the nearest neighbours into two bond orbits. Keep both $J$ values equal for the Heisenberg model. $K$ and $M$ refer to the original triangular zone.`,
+      notes:String.raw`The $\sqrt3 \times \sqrt3$ magnetic cell shares one nearest-neighbour exchange, $J_1 = 1$ meV. $K$ and $M$ refer to the original triangular zone.`,
       reference:'Chernyshev & Zhitomirsky',url:'https://arxiv.org/abs/0901.4803',
-      order:coplanar,spin:2.5,plan:{path:triangle_path,L:60,hi:11,nw:440,delta:.09,pinning:.0003}},
+      order:coplanar,spin:2.5,plan:{path_basis:'conventional',path:triangle_path,L:60,hi:11,nw:440,delta:.09,pinning:.0003}},
     {...triangle,id:'triangular_uud',name:'Triangular plateau',subtitle:'Up–up–down order',
       cue:'At $K$, compare the two low-energy peaks with the soft linear modes.',
       notes:'$J = 1$ meV and $h = 3JS = 1.5$ meV along $z$. The three spins give one third of saturation. Small pinning regularizes the harmonic zeros. This is a spectrum at one field. Finding the plateau boundaries requires a separate stability analysis.',
       reference:'Chubukov & Golosov',url:'https://doi.org/10.1088/0953-8984/3/1/005',
       order:[down,up,up],zeeman:[0,0,1.5],
-      spin:.5,plan:{path:triangle_path,L:72,hi:4.2,nw:420,delta:.02,pinning:1e-5}},
+      spin:.5,plan:{path_basis:'conventional',path:triangle_path,L:72,hi:4.2,nw:420,delta:.02,pinning:1e-5}},
     {id:'honeycomb_dm',name:'Honeycomb ferromagnet',subtitle:'Second-neighbour DM',
       cue:'Follow the gap at $K$ between the two magnon bands.',
       notes:'$J_1 = -1$ meV, $D_2^z = 0.3$ meV and $h = 1$ meV along $z$. The second-neighbour DM circulates in opposite senses on the two triangular sublattices. Set $D_2^z$ to zero to close the gap at $K$.',
@@ -188,6 +198,7 @@ const Examples=(()=>{
     m.units=e.units??1;
     if (e.spin_axes) m.spin_axes=M.clone(e.spin_axes);
     Object.assign(m.symmetry.params,e.params);
+    if (e.orientation) m.symmetry.setting={orientation:M.clone(e.orientation)};
     m.symmetry.orbits=[...e.letters].map(letter=>({letter,xyz:[...zero],...(e.axes?{axes:M.clone(e.axes)}:{}),...(e.g?{g:[...e.g]}:{})}));
     S.rebuild(m);
     if (!e.g) {
