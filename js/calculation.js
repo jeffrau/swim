@@ -376,21 +376,24 @@ function compatible_length(coords,current,budget) {
   for (let L=current-1;L>=1;L--) if (fits(L)) return L;
 }
 function suggested_grid(p) {
-  const coords=p.kind==='path'?p.path.map(row=>row.slice(1)):[];
+  const exactPath=p.kind==='path'&&p.waypoint_q!=='nearest';
+  const coords=exactPath?p.path.map(row=>row.slice(1)):[];
   if (model.spiral&&p.spiral_q!=='nearest') {
     const r=Spiral.law(model,p);
     if (Spiral.sectors(model,p,r).some(row=>row.shift.some(x=>!Number.isInteger(x)))) coords.push(r.turns);
   }
-  if (p.domains) {
+  if (exactPath&&p.domains) {
     try {for (const path of domain_waypoints(model,p)) for (const q of path) coords.push(q);}
     catch {return;}
   }
   // Grid snapping for the spiral is deliberately stricter than waypoint
   // matching. Never propose a grid that the actual worker would reject.
   function compatible(L) {
-    if (!model.spiral||p.spiral_q==='nearest') return true;
     const cfg={...p,L};
-    return Spiral.sectors(model,cfg).every(row=>row.shift.every(Number.isInteger));
+    if (p.kind==='path') {
+      try {path_layout(model,cfg);} catch {return false;}
+    }
+    return !model.spiral||p.spiral_q==='nearest'||Spiral.sectors(model,cfg).every(row=>row.shift.every(Number.isInteger));
   }
   if (!Array.isArray(p.L)) {
     const L=compatible_length(coords.flat(),p.L,max_grid(model,p));
@@ -771,6 +774,7 @@ function calculationAction(act,key) {
     case 'powder_output':return calculationInput('powder_integrated',key==='integral');
     case 'spiralSingle':return set_domains('single');
     case 'spiralPolicy':return calculationInput('spiral_q',key);
+    case 'waypointPolicy':return calculationInput('waypoint_q',key);
     case 'reuse':return calculationInput('symmetry_reuse',key==='on');
     case 'bragg':return calculationInput('include_bragg',key==='on');
     case 'moment_form':return calculationInput('symmetrized',key==='symmetrized');
@@ -1197,8 +1201,9 @@ function showCalculation() {
     if (p.observable==='susceptibility') parameters.push('Response per '+Units.energy);
     if (p.observable==='first_moment') parameters.push(moment_units(p));
     if (result.solves!=null) details.push(result.backend?solver_count(result.solves)+' including opposites':solver_count(result.solves,result.requested_points));
-    if (result.rotation) details.push('Spiral · '+titleCase(result.rotation.policy)+' · '+SpiralUI.details(result.rotation),
+    if (result.rotation) details.push('Spiral · '+titleCase(result.rotation.policy)+' · '+SpiralUI.details(result.rotation,result.model),
       'Normal '+tex(tuple(result.rotation.axis)));
+    if (p.kind==='path') details.push('Path waypoints · '+titleCase(p.waypoint_q??'exact'));
     if (result.bragg_reused) details.push('Bragg sum reused');
     if (result.backend) details.push(Backends.label(result.backend)+' '+esc(result.backend_version)+' · Direct');
     details.push(worker_summary(result));
@@ -1216,7 +1221,7 @@ function showCalculation() {
     const meta=items=>'<div class="run-meta">'+items.map(s=>'<span>'+s+'</span>').join('')+'</div>';
     const summary='<div class="run-summary">'+title+'<div class="run-line-info">'+meta(parameters)+
       '<details id="run-details"'+($('run-details')?.open?' open':'')+'><summary>Run details '+icon('down')+'</summary>'+
-      meta(details)+'</details></div></div>';
+      meta(details)+SpiralUI.adjustments(result.model,p,result)+'</details></div></div>';
     const warnings=QuarticUI.report(result)+RunHistory.notice()+
       (result.reuse_reason?'<p class="hint">Solved directly. '+esc(result.reuse_reason)+'</p>':'')+(stale?'<p class="hint">This run uses different inputs from the current draft.</p>':'')+precisionNote(result.model,p)+
       (compare&&!result.linear_modes?'<p class="hint">This saved run predates linear band overlays. Run it again to include them.</p>':'')+
@@ -1557,8 +1562,9 @@ function tick_rows(ctx,ticks,X,size) {
 function waypoint_labels(centres,bottom,result,suffix,rows) {
   const bar=$('waypoints'+suffix),info=$('waypoint-info'+suffix),ticks=result.ticks;
   const frame=result_frame(result),{axes,label:basis}=frame;
+  const rowsUsed=waypoint_grid(result.model,result.plan).effective;
   const at=i=>{
-    const q=frame.show(result.plan.path[i].slice(1));
+    const q=frame.show(rowsUsed[i].slice(1));
     return axes.map(axis=>frame.basis==='cartesian'?q_value(q[axis]):q[axis]);
   };
   const coords=momentum_headers(frame,'Q');

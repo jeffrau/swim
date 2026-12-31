@@ -10,7 +10,9 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
   m=M.validate(M.clone(m));
   M.ensure(m.sites.length,'Add a site before exporting.');
   const p=S.validatePlan(M.clone(input),m.cell.dimension);
-  if (m.spiral) (node?require('./spiral.js'):Spiral).prepare(m,p);
+  const rotation=m.spiral&&(node?require('./spiral.js'):Spiral).prepare(m,p);
+  if (rotation?.info.follow_basis)
+    m.sites.forEach((site,i)=>{site.order=rotation.periodic.sites[i].order;});
   const dip=M.ewald(m,p);
   const path=p.kind==='path',plane=p.kind==='plane';
   const route=path?S.path_layout(m,p):null;
@@ -37,6 +39,10 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
     ...python_build(build,stat),
     'import numpy as np','import swim as sw','', 'name = '+py(m.name),
     'site_names = '+py(m.sites.map(s=>s.name)), ''];
+  if (rotation?.info.follow_basis) lines.push('# Reference-cell phases use the effective pitch for this grid.');
+  if (route&&p.waypoint_q==='nearest') lines.push(
+    '# Nearest path waypoints for this grid. The calculation below uses the sampled coordinates.',
+    '# Requested primitive coordinates: '+py(p.path.map(row=>row.slice(1))));
   const comment=name=>lines.push('','# '+String(name??'Exchange').replace(/[\x00-\x1f\u2028\u2029]/g,' '));
   const fields=target=>lines.push('# Laboratory field in tesla. Site frames supply the g tensor.',
     'field_tesla = np.array('+rows(m.sites.map(s=>M.field_tesla(s.field)))+')',
@@ -272,7 +278,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
     'sw.form_factor('+py(ion.j0)+', source='+py(ion.source)+')':'sw.ion('+py(S.ion_key(m,p))+')'));
   if (path && (stat||dip)) {
     lines.push('','# Waypoints in the magnetic primitive basis. Use common exact grid intervals.',
-      'waypoints = np.array('+rows(p.path.map(row=>row.slice(1)))+')',
+      'waypoints = np.array('+rows(route.effective.map(row=>row.slice(1)))+')',
       'labels = '+py(p.path.map(w=>w[0])), 'intervals = '+py(route.intervals),
       'pieces = [np.linspace(a, b, n, endpoint=False)'+(split?' if n else a[None, :]':''),
       '          for a, b, n in zip(waypoints, waypoints[1:], intervals)]',
@@ -303,7 +309,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
         'q = q / cell.angstrom_per_unit');
     }
   } else if (path) {
-    const waypoints=p.path.map(([label,...q])=>path_basis?path_basis.map(row=>M.dot(row,q)):q);
+    const waypoints=route.effective.map(([label,...q])=>path_basis?path_basis.map(row=>M.dot(row,q)):q);
     lines.push('waypoints = '+rows(waypoints),'labels = '+py(p.path.map(w=>w[0])));
     if (split) lines.push('','def run_segment(waypoints, labels):');
     const start=lines.length;

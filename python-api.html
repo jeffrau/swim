@@ -1530,7 +1530,11 @@ aside:has(.add-pane) #panel>.block:last-child {padding-bottom:16px}
 .spiral-inspector .row,.spiral-grid .row {flex-wrap:wrap;gap:5px}
 .spiral-inspector .row + .row {margin-top:4px}
 .spiral-steps {margin:8px 0}
-.spiral-grid .row {margin-bottom:8px}
+.spiral-grid .row {margin-bottom:8px;justify-content:space-between}
+.spiral-grid .row:last-child {margin-bottom:0}
+.waypoint-changes {font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.waypoint-changes p {margin:5px 0}
+.waypoint-changes summary {cursor:pointer}
 .spiral-values {font-size:14px;line-height:1.65;overflow-wrap:anywhere}
 .spiral-error {color:var(--error,#af3029);margin:8px 0 2px}
 
@@ -4371,9 +4375,19 @@ named <code>coefficients</code> to change all symmetry-related bonds together.</
 exports five exchange calls for four neighbour shells. The two
 <a href="#symmetry-two-third-neighbour-orbits">third-neighbour orbits</a> have
 equal initial values and can be edited independently. The exported
-pitch <code>[4/17, 4/17, 0]</code> is in the primitive frame. The two path cuts
-give <code>intensity.shape == (200, 70)</code>. Use <code>intensity[:, segment == 1]</code>
-for the cut along [001] and <code>intensity[:, segment == 2]</code> for [100].</p>
+pitch <code>[4/17, 4/17, 0]</code> is in the primitive frame. The default
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>34</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">34^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">3</span><span class="mord"><span class="mord">4</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span> grid gives one continuous path with <code>intensity.shape == (200, 25)</code>.
+Use <code>intensity[:, 8]</code> at the Goldstone point G and <code>intensity[:, 16]</code>
+at the pseudo-Goldstone point P. Those column indices change with
+the grid. On <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>68</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">68^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">6</span><span class="mord"><span class="mord">8</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span>, G and P are at columns 16 and 32 of 49.
+For a fresh preset with both grid choices on <strong>Nearest</strong>, the
+script also sets the Cr reference directions for the effective
+pitch. On <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>48</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">48^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">4</span><span class="mord"><span class="mord">8</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span> the path has 34 points, with G and P at columns
+11 and 22.</p>
+<p>At P the zero-energy sample can have a small residual of either
+sign from cancellation. On these grids its magnitude in Studio and
+the Python export is below <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>10</mn><mrow><mo>−</mo><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">10^{-12}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">12</span></span></span></span></span></span></span></span></span></span></span></span> of the column maximum. Use
+the band energies to locate the soft modes.</p>
 <p>For <a href="#api-single-ion-anisotropy">single-ion anisotropy</a>, a symmetry model
 uses <code>crystal.add_single_ion(i, coefficients=...)</code> once per affected
 orbit. An explicit model uses <code>model.add_single_ion(i, K)</code> at
@@ -4411,6 +4425,12 @@ An older <strong>History</strong> result with no recorded method exports <code>"
 Project files and Python scripts omit the converged quartic solution.
 The script solves the equations in Python even when the website
 <a href="#solver-reuse-a-quartic-solution">reused an earlier solution</a>.</p>
+<p>For a path, the script uses the <a href="#solver-pitch-and-waypoint-sampling">effective waypoints</a>
+from Studio, including any rounding for the chosen grid. This also
+applies to paths without a spiral. The Studio plan key <code>waypoint_q</code>
+controls path sampling. In Python, <code>spiral_q</code> controls only the
+<a href="#api-rotating-frames">rotating frame</a>. To sample a new grid with
+<strong>Nearest</strong>, update the grid in Studio and export again.</p>
 <p>For inelastic spectra, the script also matches these sampling choices.</p>
 <ul>
 <li><strong>Energy sampling.</strong> The browser takes one sample at the lower edge
@@ -10977,7 +10997,9 @@ default. <strong>Total</strong> then gives the connected sum TT + LL + TL.
 Choose <strong>Include</strong> before running to add the ordered moment product
 to <strong>Total</strong> and see <strong>Connected</strong> and <strong>Bragg</strong> separately. Some
 nonlinear runs then start with a <a href="#solver-bragg-sum-progress">Bragg sum</a>.</p>
-<p>Paths use exact grid points. For a plane, <strong>Match grid</strong> puts every
+<p>Paths use exact grid points between the
+<a href="#solver-pitch-and-waypoint-sampling">effective waypoints</a>.
+For a plane, <strong>Match grid</strong> puts every
 sample on the grid when possible. <strong>Grid cells</strong> uses the nearest
 grid point for the tensor, basis phases, projection and optional form
 factor. This gives one intensity per cell in a fully periodic model.
@@ -11207,6 +11229,50 @@ without rerunning the calculation. Path distances use the reciprocal
 <a href="#api-python-scripts-from-the-website">Python export</a> specifies
 its own frame. <a href="#solver-momentum-planes-on-the-website">Planes</a> have separate
 controls.</p>
+<h3 id="solver-pitch-and-waypoint-sampling">Pitch and waypoint sampling</h3>
+<p>In <strong>Calculation</strong>, look below the grid lengths. Choose <strong>Exact</strong>
+(default) or <strong>Nearest</strong> independently for <strong>Spiral pitch</strong> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi></mrow><annotation encoding="application/x-tex">q</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">q</span></span></span></span> and
+<strong>Path waypoints</strong> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi></mrow><annotation encoding="application/x-tex">Q</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">Q</span></span></span></span>. The pitch sets how the spins rotate between
+cells. The waypoints set where you measure.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Quantity</th>
+<th>Exact</th>
+<th>Nearest</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#solver-spirals-on-the-website">Spiral pitch</a> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi></mrow><annotation encoding="application/x-tex">q</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">q</span></span></span></span></td>
+<td>Keep the requested pitch. The grid must support the shifts needed by the measurement.</td>
+<td>Use a pitch that closes on this grid.</td>
+</tr>
+<tr>
+<td><a href="#solver-edit-a-momentum-path">Path waypoints</a> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi></mrow><annotation encoding="application/x-tex">Q</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">Q</span></span></span></span></td>
+<td>Require the requested points to be on the grid.</td>
+<td>Round each waypoint before sampling the segments.</td>
+</tr>
+</tbody>
+</table></div>
+<p>You can use <strong>Nearest</strong> for a path even without a spiral. It leaves
+plane and powder sampling unchanged. For a <a href="#solver-magnetic-domains-on-the-website">domain average</a>,
+each effective waypoint must represent the same physical momentum on
+every active grid.</p>
+<p><strong>Nearest</strong> works along each periodic primitive reciprocal axis. Swim
+keeps the reciprocal lattice translation and rounds the fractional
+part to a grid step. Half steps go to the even index. On a ten-cell
+chain, <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi><mo>=</mo><mn>1.25</mn></mrow><annotation encoding="application/x-tex">Q=1.25</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1.25</span></span></span></span> becomes <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.2</mn></mrow><annotation encoding="application/x-tex">1.2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1.2</span></span></span></span>. The basis phases, neutron projection
+and form factor use the full <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.2</mn></mrow><annotation encoding="application/x-tex">1.2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1.2</span></span></span></span>. In an oblique cell, the nearest
+point in Cartesian distance can differ.</p>
+<p>The editor keeps the requested values. Changing the grid always
+starts from those values. Expand <strong>waypoints adjusted</strong> to compare
+requested and used coordinates in <strong>Calculation</strong> or <strong>Results →
+Run details</strong>. If adjacent waypoints round to the same point, increase
+the grid length or edit the path. Plots, CSV and the
+<a href="#api-python-scripts-from-the-website">Python script</a> use the
+effective path. To keep the requested endpoints, leave waypoints
+on <strong>Exact</strong> and choose a compatible grid.</p>
 <h3 id="solver-edit-a-momentum-path">Edit a momentum path</h3>
 <p>Under <strong>Waypoints</strong>, drag a row by its handle or focus the handle and
 press ↑ or ↓. Use the trash can at the end of a row to remove a
@@ -11457,10 +11523,11 @@ first <strong>Primitive</strong> component. Under <strong>Translated cells</stro
 Choose <strong>Apply spiral</strong>. Select a copy to inspect its phase and
 direction. <strong>Edit reference</strong> opens the spin at the origin.</li>
 <li>In <strong>Calculation</strong>, set <strong>Grid length</strong> to 12 and <strong>Solver settings →
-Order pinning</strong> to 0.2 meV to gap the soft mode. Leave <strong>Spiral pitch</strong>
-at <strong>Exact</strong> and run the inelastic path. Try the other settings below.
-<strong>Results → Run details</strong> reports the pitch in primitive reciprocal
-units, showing both requested and effective values when they differ.</li>
+Order pinning</strong> to 0.2 meV to gap the soft mode. Leave both
+<a href="#solver-pitch-and-waypoint-sampling">grid choices</a> at <strong>Exact</strong> and run the
+inelastic path. Try the other settings below.
+<strong>Results → Run details</strong> reports the pitch in the selected pitch
+coordinates, showing requested and effective values when they differ.</li>
 </ol>
 <div class="table-scroll"><table>
 <thead>
@@ -11494,6 +11561,10 @@ the entire calculation. In the ten-cell example, 2.5 steps round to
 the even integer 2. Changing the grid starts from the original request.
 For a size study at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">1/4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/4</span></span></span></span>, keep <strong>Exact</strong> and use multiples of four.
 Choose <strong>Use compatible grid</strong> when offered to keep the requested pitch.</p>
+<p>For a path from <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn></mrow><annotation encoding="application/x-tex">0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> to <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">1/4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/4</span></span></span></span> on ten cells, setting the pitch alone
+to <strong>Nearest</strong> leaves the endpoint off the grid. Set the waypoints
+to <strong>Nearest</strong> as well to measure from <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn></mrow><annotation encoding="application/x-tex">0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> to <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mn>5</mn></mrow><annotation encoding="application/x-tex">1/5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/5</span></span></span></span>. Returning to
+twelve cells restores both the pitch and endpoint to <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">1/4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/4</span></span></span></span>.</p>
 <p>The model preview and <a href="#solver-relax-the-order-on-the-website">Find minimum</a>
 use the requested pitch. The search relaxes the reference spins at
 fixed pitch. If rounding changes the pitch, check that the order is
@@ -11524,40 +11595,54 @@ average, choose <strong>Use single domain</strong>. To change the pitch or plane
 first. See the <a href="#api-conditions-and-limits">Python conditions and limits</a>
 and <a href="#api-python-scripts-from-the-website">how to export the calculation</a>.</p>
 <h3 id="solver-a-helix-on-the-pyrochlore-lattice">A helix on the pyrochlore lattice</h3>
-<p>Open <strong>Examples → Spin-wave models → ZnCr₂Se₄</strong> and run the supplied
-path. The <strong>Incommensurate helix</strong> example selects one domain with
-<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mn>3</mn><mi mathvariant="normal">/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">S=3/2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">3/2</span></span></span></span> spins in the xy plane and propagation along [001]. Compare
-two cuts through (111) inspired by <a href="https://doi.org/10.1103/PhysRevX.7.041049">Tymoshenko et al., Fig. 8</a>.
-The ticks <strong>G</strong> and <strong>P</strong> mark the Goldstone and pseudo-Goldstone
-positions respectively. Each cut has 35 points. The <a href="#solver-edit-a-momentum-path">path break</a> skips
-the jump from (112) to (011).</p>
+<p>Open <strong>Examples → Spin-wave models → ZnCr₂Se₄</strong>. The <strong>Incommensurate
+helix</strong> example selects one domain with <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mn>3</mn><mi mathvariant="normal">/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">S=3/2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">3/2</span></span></span></span> spins in the xy plane
+and propagation along [001]. Run the default <strong>Linear</strong> calculation
+at zero field and zero temperature with <a href="#solver-order-pinning-on-the-website">order pinning</a>
+off. Turn on <strong>Bands</strong> and follow the continuous path in the cubic
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>H</mi><mo separator="true">,</mo><mn>0</mn><mo separator="true">,</mo><mi>L</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(H,0,L)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">L</span><span class="mclose">)</span></span></span></span> plane. With <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>=</mo><mn>8</mn><mi mathvariant="normal">/</mi><mn>17</mn></mrow><annotation encoding="application/x-tex">q=8/17</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">8/17</span></span></span></span> the path has three legs.</p>
 <div class="table-scroll"><table>
 <thead>
 <tr>
-<th>Cut in conventional coordinates</th>
-<th>Where to look</th>
-<th>Linear spin waves</th>
+<th>From</th>
+<th>To</th>
+<th>Direction</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>(110) → (111) → (112)</td>
-<td><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mo>=</mo><mn>1</mn><mo>±</mo><mn>8</mn><mi mathvariant="normal">/</mi><mn>17</mn></mrow><annotation encoding="application/x-tex">L=1\pm8/17</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">±</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">8/17</span></span></span></span></td>
-<td>Goldstone modes along the helix axis</td>
+<td><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mo>−</mo><mi>q</mi><mo separator="true">,</mo><mn>0</mn><mo separator="true">,</mo><mi>q</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(-q,0,q)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">−</span><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="mclose">)</span></span></span></span></td>
+<td><strong>G</strong> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo separator="true">,</mo><mi>q</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0,0,q)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="mclose">)</span></span></span></span></td>
+<td>Approach the Goldstone mode along <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi></mrow><annotation encoding="application/x-tex">H</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span></span></span></span>.</td>
 </tr>
 <tr>
-<td>(011) → (111) → (211)</td>
-<td><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mn>1</mn><mo>±</mo><mn>8</mn><mi mathvariant="normal">/</mi><mn>17</mn></mrow><annotation encoding="application/x-tex">H=1\pm8/17</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">±</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">8/17</span></span></span></span></td>
-<td>Accidental soft modes transverse to the axis</td>
+<td><strong>G</strong> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo separator="true">,</mo><mi>q</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0,0,q)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="mclose">)</span></span></span></span></td>
+<td><strong>P</strong> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>q</mi><mo separator="true">,</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(q,0,0)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mclose">)</span></span></span></span></td>
+<td>Follow the diagonal to the pseudo-Goldstone mode.</td>
+</tr>
+<tr>
+<td><strong>P</strong> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>q</mi><mo separator="true">,</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(q,0,0)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mclose">)</span></span></span></span></td>
+<td><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>q</mi><mo separator="true">,</mo><mn>0</mn><mo separator="true">,</mo><mo>−</mo><mi>q</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(q,0,-q)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">−</span><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="mclose">)</span></span></span></span></td>
+<td>Leave P along <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mi>L</mi></mrow><annotation encoding="application/x-tex">-L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord mathnormal">L</span></span></span></span>.</td>
 </tr>
 </tbody>
 </table></div>
-<p>Both sets of modes reach zero in linear theory. The measured
-pseudo-Goldstone gap of <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.166</mn><mo stretchy="false">(</mo><mn>7</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">0.166(7)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0.166</span><span class="mopen">(</span><span class="mord">7</span><span class="mclose">)</span></span></span></span> meV on the transverse cut lies
-beyond this approximation. The preset uses <strong>Linear</strong> at zero field
-and zero temperature with <a href="#solver-order-pinning-on-the-website">order pinning</a>
-off. Turn on <strong>Bands</strong> to check the mode energies. Broadening can
-move the intensity maximum above zero even for a gapless mode.</p>
+<p>The outer legs are transverse to the respective wavevectors.
+On the <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>34</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">34^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">3</span><span class="mord"><span class="mord">4</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span> grid each leg has eight intervals. Counting each
+junction once gives 25 points. Both modes reach zero in linear
+theory. Broadening can move the intensity maximum above zero even
+for a gapless mode.</p>
+<p><strong>Compare the peak at P.</strong> Keep the <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>34</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">34^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">3</span><span class="mord"><span class="mord">4</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span> grid and Lorentzian
+half width <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>δ</mi><mo>=</mo><mn>0.042</mn></mrow><annotation encoding="application/x-tex">\delta=0.042</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0379em;">δ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.042</span></span></span></span> meV. Choose <strong>Nonlinear</strong> with
+self-consistency off. Under <strong>Solver settings</strong>, use <strong>Set sensible
+pinning field</strong>. On this grid, <strong>Order pinning</strong> should be about
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.0001842923</mn></mrow><annotation encoding="application/x-tex">0.0001842923</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.0001842923</span></span></span></span> meV. For an exact comparison use
+<code>0.00018429229367437078</code> meV. Run again and select P on the path.
+The calculated intensity peaks at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.58</mn></mrow><annotation encoding="application/x-tex">0.58</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.58</span></span></span></span> meV for these settings.
+Check how it changes with pinning, broadening and grid size before
+interpreting it. <a href="https://doi.org/10.1103/PhysRevX.7.041049">Tymoshenko et al.</a>
+measured a gap of <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.166</mn><mo stretchy="false">(</mo><mn>7</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">0.166(7)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0.166</span><span class="mopen">(</span><span class="mord">7</span><span class="mclose">)</span></span></span></span> meV. The pinned calculation does
+not reproduce that gap.</p>
 <p><strong>Check the pitch.</strong> The measured helix has <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>q</mi><mi>z</mi></msub><mo>≃</mo><mn>0.468</mn></mrow><annotation encoding="application/x-tex">q_z\simeq0.468</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6582em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.044em;">z</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≃</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.468</span></span></span></span>.
 The preset uses the nearby rational value <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mi mathvariant="normal">/</mi><mn>17</mn></mrow><annotation encoding="application/x-tex">8/17</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">8/17</span></span></span></span> in <strong>Conventional</strong> coordinates.
 This gives <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>4</mn><mi mathvariant="normal">/</mi><mn>17</mn><mo separator="true">,</mo><mn>4</mn><mi mathvariant="normal">/</mi><mn>17</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(4/17,4/17,0)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">4/17</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">4/17</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mclose">)</span></span></span></span> in <strong>Primitive</strong> coordinates, or eight grid
@@ -11565,8 +11650,20 @@ steps along each of the first two axes on the <span class="katex"><span class="k
 <strong>Exact</strong> and use multiples of 17 for those two grid lengths. The
 <a href="#symmetry-two-third-neighbour-orbits">four reference spins</a> already
 include the phase between Cr planes inside the cell.</p>
-<p>Switch to <strong>Plane</strong> to see the <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>H</mi><mo separator="true">,</mo><mn>0</mn><mo separator="true">,</mo><mi>L</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(H,0,L)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">L</span><span class="mclose">)</span></span></span></span> slice integrated from 0.18 to
-0.22 meV. The <a href="#solver-magnetic-form-factor">Cr³⁺ form factor</a> is included.
+<p><strong>Try a different grid.</strong> Open a fresh ZnCr₂Se₄ example, set both
+<a href="#solver-pitch-and-waypoint-sampling">grid choices</a> to <strong>Nearest</strong> and try
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>48</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">48^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">4</span><span class="mord"><span class="mord">8</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span>. The primitive pitch becomes <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>11</mn><mi mathvariant="normal">/</mi><mn>48</mn><mo separator="true">,</mo><mn>11</mn><mi mathvariant="normal">/</mi><mn>48</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(11/48,11/48,0)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">11/48</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">11/48</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mclose">)</span></span></span></span>, giving
+<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>q</mi><mi>z</mi></msub><mo>=</mo><mn>11</mn><mi mathvariant="normal">/</mi><mn>24</mn></mrow><annotation encoding="application/x-tex">q_z=11/24</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.044em;">z</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">11/24</span></span></span></span> in conventional coordinates. Each leg now has 11 intervals,
+giving 34 points. While the reference spins match the ideal helix,
+the preset adjusts the phases between Cr planes to follow the
+effective pitch. If you edit those spins away from the ideal helix,
+Studio keeps your directions. General spirals also keep the
+directions you entered.</p>
+<p>On <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>40</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">40^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">4</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span> the effective <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>q</mi><mi>z</mi></msub><mo>=</mo><mn>9</mn><mi mathvariant="normal">/</mi><mn>20</mn></mrow><annotation encoding="application/x-tex">q_z=9/20</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.044em;">z</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">9/20</span></span></span></span> fits the grid, but the helix
+has negative stiffness. Check the order and pitch if a run stops
+for this reason.</p>
+<p>Return to <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>34</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">34^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">3</span><span class="mord"><span class="mord">4</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span> with both settings on <strong>Exact</strong>. Switch to <strong>Plane</strong>
+to see the <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>H</mi><mo separator="true">,</mo><mn>0</mn><mo separator="true">,</mo><mi>L</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(H,0,L)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">L</span><span class="mclose">)</span></span></span></span> slice integrated from 0.18 to 0.22 meV. The <a href="#solver-magnetic-form-factor">Cr³⁺ form factor</a> is included.
 Intensities are per cell of four Cr ions. Divide by two for one formula unit.</p>
 <h3 id="solver-saving-and-reopening-a-spiral">Saving and reopening a spiral</h3>
 <p>Studio uses project format 4 for spiral drafts and <strong>Model and plan</strong>
@@ -11723,8 +11820,8 @@ If an edit changes the orbit, use <strong>Refresh</strong> and check the populat
 <p>For each rotation <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi></mrow><annotation encoding="application/x-tex">R</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span></span>, Swim evaluates the reference domain at <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>R</mi><mi mathvariant="sans-serif">T</mi></msup><mi mathvariant="bold">Q</mi></mrow><annotation encoding="application/x-tex">R^{\mathsf T}\mathbf Q</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0435em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathsf mtight">T</span></span></span></span></span></span></span></span></span><span class="mord mathbf">Q</span></span></span></span>.
 The full momentum sets the basis phases and neutron projection, even
 when the solver reuses a point from another zone. At <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">Q</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mathbf Q=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8805em;vertical-align:-0.1944em;"></span><span class="mord mathbf">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> the
-neutron projection axis is laboratory x. An exact path contains only momenta on every
-active domain's grid. Each waypoint must lie on all those grids.
+neutron projection axis is laboratory x. A path contains only momenta on
+every active domain's grid. This also applies to <a href="#solver-pitch-and-waypoint-sampling">rounded waypoints</a>.
 For planes and powder, Swim rotates each sample before grid lookup.</p>
 <p>The spectrum and its CSV export contain the weighted intensity.
 Band overlays show each active domain. The
@@ -11824,10 +11921,30 @@ boson density already reaches <span class="katex"><span class="katex-mathml"><ma
 <a href="#solver-quartic-iteration-on-the-website">quartic iteration</a>. The solver
 checks the dressed modes separately. <strong>Initial shift</strong> affects only
 the start of iteration. <strong>Order pinning</strong> persists throughout the run.</p>
-<p>At zero temperature, <strong>Linear</strong> inelastic spectra with finite width
-can still be evaluated at a singular zero using the resolvent.
-Site averages and the two-magnon continuum overlay are unavailable
-in that case.</p>
+<p><strong>Why can an instability outside the path stop a run?</strong> If a zero
+mode prevents normalization anywhere on the grid, Studio checks for
+negative stiffness before returning a broadened linear spectrum.
+This extra check applies to finite-range models with integer bond
+shifts, more than one grid point and no quartic iteration. It includes
+the current <strong>Order pinning</strong>. The run reports the first unstable
+point it finds. For an unstable bare order, <strong>Set sensible pinning field</strong>
+reports the minimum on the unpinned grid. The two indices can differ.</p>
+<p>If the grid passes this check, a zero-temperature <strong>Linear</strong> inelastic
+run evaluates the finite-width resolvent at the required momenta.
+You can still show <strong>Bands</strong> on a path. Site averages, <strong>Continuum</strong>
+and <strong>Onsets</strong> require normalized modes. A <strong>Nonlinear</strong> run without
+quartic iteration stops with <code>Unregulated zero mode</code> in this case.</p>
+<p><strong>When does Studio save memory?</strong> For these models with pinning off,
+Studio checks <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Γ</mi></mrow><annotation encoding="application/x-tex">\Gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Γ</span></span></span></span> first. If normalization fails there, it checks
+the remaining grid without storing the full spin-wave tables.
+If normalization fails later or with pinning on, Studio checks
+stability after the usual grid setup.</p>
+<p>On the <a href="#solver-a-helix-on-the-pyrochlore-lattice">ZnCr₂Se₄ path</a>, increasing
+the grid from <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>34</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">34^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">3</span><span class="mord"><span class="mord">4</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span> to <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>68</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">68^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">6</span><span class="mord"><span class="mord">8</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span> raises the point count from 25 to 49.
+Both runs check the entire grid without storing the full tables.
+Studio uses the <strong>Full grid</strong> estimate to check grid sizes and choose
+the automatic worker count. See <strong>Results → Run details</strong> for the
+peak heap per worker.</p>
 <h3 id="solver-quartic-iteration-on-the-website">Quartic iteration on the website</h3>
 <p>In <a href="index.html">Swim</a>, open <strong>Calculation → Measurement</strong>.
 Choose <strong>Inelastic spectrum</strong> or <strong>Equal-time structure factor</strong>, then

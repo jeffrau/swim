@@ -156,6 +156,7 @@ function validatePlan(p,dimension) {
   const {ensure,triple,cross,norm}=Model;
   const bounded=(x,lo,hi=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
   ensure(['exact','nearest'].includes(p.spiral_q??'exact'),'Choose Exact or Nearest for the spiral pitch.');
+  ensure(['exact','nearest'].includes(p.waypoint_q??'exact'),'Choose Exact or Nearest for path waypoints.');
   delete p.spin;
   ensure(['x','y','z','custom'].includes(p.dipolar_direction??'x'),'Choose a dipolar Γ direction.');
   if (p.dipolar_direction==='custom') ensure(triple(p.dipolar_axis)&&norm(p.dipolar_axis)>0&&Number.isFinite(norm(p.dipolar_axis)),
@@ -327,15 +328,11 @@ function domain_waypoints(m,p,group=members(m,p)) {
     return cell.vectors.map(v=>Model.dot(v,q));
   }));
 }
-function path_layout(m,p) {
-  const {norm,sub,ensure}=Model,L=Model.grid_lengths(m,p);
-  ensure(p.path.length>=2,'Choose at least two waypoints.');
-  const breaks=new Set(p.path_breaks);
-  let start=0;
-  for (const stop of [...(p.path_breaks||[]),p.path.length]) {
-    ensure(stop-start>=2,'Each path segment needs at least two waypoints.');
-    start=stop;
-  }
+// Resolve the requested laboratory path once, before applying domain
+// rotations. Never wrap the lifted indices or write them back to the plan.
+function waypoint_grid(m,p) {
+  const L=Model.grid_lengths(m,p),snap=p.waypoint_q==='nearest';
+  const adjusted=[],invalid=new Set();
   const way=p.path.map((row,i)=>{
     const coords=row.slice(1);
     const fields=test=>coords.flatMap((x,k)=>test(x,k)?['path.'+i+'.'+(k+1)]:[]);
@@ -345,10 +342,33 @@ function path_layout(m,p) {
     const large=fields((x,k)=>grid[k]<-0x80000000 || grid[k]>0x7fffffff);
     require_inputs(!large.length,'Solver momentum indices must fit in a signed 32-bit integer.',large);
     const off=grid.flatMap((x,k)=>Math.abs(x-Math.round(x))>=1e-8?[k]:[]);
-    require_inputs(!off.length,'A waypoint is off the solver grid. Each grid length must be divisible by the corresponding coordinate denominator.',
-      [...off.map(k=>'path.'+i+'.'+(k+1)),...(Array.isArray(p.L)?off.map(k=>'L.'+k):['L'])]);
-    return grid.map(Math.round);
+    if (off.length) {
+      adjusted.push(i);
+      for (const k of off) {
+        invalid.add('path.'+i+'.'+(k+1));
+        invalid.add(Array.isArray(p.L)?'L.'+k:'L');
+      }
+    }
+    return snap?coords.map((x,k)=>spiral_tools.waypoint(x,L[k]??1)||0):grid.map(Math.round);
   });
+  if (!snap&&adjusted.length) {
+    const rows=adjusted.map(i=>(i+1)+(p.path[i][0]?' ('+p.path[i][0]+')':'')).join(', ');
+    require_inputs(false,'A waypoint is off the solver grid. Check '+(adjusted.length===1?'row ':'rows ')+rows+
+      '. Each grid length must be divisible by the corresponding coordinate denominator. Or choose Nearest for path waypoints.',[...invalid]);
+  }
+  const effective=snap?way.map((v,i)=>[p.path[i][0],...Model.grid_rlu(v,L)]):p.path;
+  return {way,effective,adjusted};
+}
+function path_layout(m,p) {
+  const {norm,sub,ensure}=Model,L=Model.grid_lengths(m,p);
+  ensure(p.path.length>=2,'Choose at least two waypoints.');
+  const breaks=new Set(p.path_breaks);
+  let start=0;
+  for (const stop of [...(p.path_breaks||[]),p.path.length]) {
+    ensure(stop-start>=2,'Each path segment needs at least two waypoints.');
+    start=stop;
+  }
+  const {way,effective,adjusted}=waypoint_grid(m,p);
   // Match the plotting scripts in Cartesian Q space. Preserve lifted Q
   // across zone boundaries, including equivalent but distinct Γ points.
   const vectors=Model.reciprocal(Model.momentum_cell(m.cell));
@@ -356,7 +376,7 @@ function path_layout(m,p) {
   const length=v=>norm(Model.cartesian({vectors},Model.grid_rlu(v,L)))*factor;
   const lengths=way.slice(1).map((to,i)=>length(sub(to,way[i])));
   const group=members(m,p);
-  const images=p.domains?domain_waypoints(m,p,group).map((path,j)=>path.map((q,i)=>q.map((x,k)=>{
+  const images=p.domains?domain_waypoints(m,{...p,path:effective},group).map((path,j)=>path.map((q,i)=>q.map((x,k)=>{
     const z=x*(L[k]??1),v=Math.round(z);
     require_inputs(v>=-0x80000000&&v<=0x7fffffff&&Math.abs(v-z)<1e-8&&
       (!v||k<m.cell.dimension&&!m.cell.open?.[k]),'Waypoint '+(i+1)+' is off the grid in domain '+(group[j].index+1)+
@@ -365,7 +385,9 @@ function path_layout(m,p) {
   }))):[way];
   const intervals=lengths.map((l,i)=>{
     if (breaks.has(i+1)) return 0;
-    require_inputs(l>1e-10 && Number.isFinite(l),'Successive waypoints must differ.',[1,2,3].map(k=>'path.'+(i+1)+'.'+k));
+    require_inputs(l>1e-10 && Number.isFinite(l),p.waypoint_q==='nearest'?
+      'Waypoints '+(i+1)+' and '+(i+2)+' round to the same point. Increase the grid length or edit the path.':
+      'Successive waypoints must differ.',[1,2,3].map(k=>'path.'+(i+1)+'.'+k));
     // Intersect the exact sampling intervals, keeping the lab waypoints.
     return images.reduce((n,path)=>sub(path[i+1],path[i]).reduce(gcd,n),sub(way[i+1],way[i]).reduce(gcd));
   });
@@ -373,7 +395,7 @@ function path_layout(m,p) {
   const count=intervals.reduce((a,b)=>a+b,1+breaks.size);
   require_inputs(count<=0xffffffff && Number.isSafeInteger(count*(is_static(p)?1:p.nw)*8),
     'This path exceeds JavaScript array indexing. Reduce the path length or grid.',grid_fields(p));
-  return {way,length,intervals,count,images,group};
+  return {way,effective,adjusted,length,intervals,count,images,group};
 }
 function pathSamples(m,p,layout=path_layout(m,p)) {
   const {add,mul,sub}=Model;
@@ -1196,4 +1218,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={EwaldMemory,ion_key,active_factor,magnetic_weight,weight_measurement,static_plan,is_static,line_result,powder_integral,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_axis,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,solver_input,spectrumRun,colour_limits,plane_colour_max};
+if (typeof module!=='undefined') module.exports={EwaldMemory,ion_key,active_factor,magnetic_weight,weight_measurement,static_plan,is_static,line_result,powder_integral,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_axis,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,waypoint_grid,path_layout,pathSamples,distance_edges,axis_ticks,solver_input,spectrumRun,colour_limits,plane_colour_max};

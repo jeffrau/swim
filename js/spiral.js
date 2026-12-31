@@ -26,15 +26,18 @@ const Spiral=(()=>{
     normal(s.axis);
   }
   // Same lifted, nearest-even convention as spinwaves/_rotation.py.
-  function resolve(u,L,nearest) {
+  function resolve(u,L,nearest,waypoint=false) {
     const lift=Math.ceil(u-.5),v=u-lift;
     let x=v*L;
     const half=Math.round(2*x)/2;
-    if (Math.abs(x-half)<=16*eps*Math.max(1,Math.abs(x))) x=half;
+    // For a lifted waypoint, subtracting a large integer can lose a tie
+    // (e.g. 4.1 on L=15). Compare the original input to the full midpoint.
+    if (Math.abs(x-half)<=16*eps*Math.max(1,Math.abs(x)) ||
+        (waypoint&&u===(lift*L+half)/L)) x=half;
     const lower=Math.floor(x);
     const step=(x-lower===.5&&lower%2===0)?lower:Math.round(x);
     const turn=nearest||Number.isInteger(x)?step/L:v;
-    return {turn,steps:nearest?step:x,value:nearest?lift+turn:u};
+    return {turn,steps:nearest?step:x,value:nearest?lift+turn:u,index:lift*L+step};
   }
   function law(m,p) {
     validate(m);
@@ -60,12 +63,29 @@ const Spiral=(()=>{
     const info={requested_q:q.slice(),effective_q:values.map(v=>v.value),axis:n,policy};
     return {n,cross,along,across,turns,steps,active,half,phase,at,grid,info};
   }
+  // An ideal helix has a phase inside the reference cell as well as
+  // between cells. Only an opted-in preset with intact phases follows q.
+  function basis_sites(m,r) {
+    const {requested_q,effective_q}=r.info;
+    if (m.spiral.follow_basis!==true||!m.sites.length||
+        requested_q.every((x,i)=>Math.abs(x-effective_q[i])<1e-14)) return m.sites;
+    const origin=m.sites[0],spin=M.unit(origin.order);
+    const axial=apply(r.along,spin),radial=apply(r.across,spin),tangent=apply(r.cross,spin);
+    function order(site,q) {
+      const a=2*Math.PI*dot(q,M.sub(site.position,origin.position));
+      return axial.map((x,i)=>x+Math.cos(a)*radial[i]+Math.sin(a)*tangent[i]);
+    }
+    if (!m.sites.every(s=>M.norm(M.sub(M.unit(s.order),order(s,requested_q)))<1e-10)) return m.sites;
+    r.info.follow_basis=true;
+    return m.sites.map(s=>({...s,order:order(s,effective_q)}));
+  }
   function periodic(m,p,r=law(m,p)) {
     ensure(!m.dipolar?.enabled,'Turn off dipolar interactions in Exchanges or remove the spiral.');
-    if (!r.active) return {...m,spiral:undefined};
+    const basis=basis_sites(m,r);
+    if (!r.active) return {...m,sites:basis,spiral:undefined};
     const gen=r.half?r.at(identity[r.turns.findIndex(Boolean)]):r.cross;
     const max=a=>Math.max(...a.flat().map(Math.abs));
-    const sites=m.sites.map(s=>{
+    const sites=basis.map(s=>{
       const field=apply(transpose(s.frame),s.field);
       ensure(max(apply(r.cross,field))<=128*eps*max(field),
         'The effective field at '+s.name+' must be parallel to the spiral normal. Check Field and the g tensor in Sites.');
@@ -114,6 +134,7 @@ const Spiral=(()=>{
         ' grid steps). Use a compatible grid or choose Nearest.');
     return {periodic:periodicModel,sectors:rows,info:r.info};
   }
-  return {validate,normal,law,periodic,sectors,prepare,apply};
+  return {validate,normal,law,periodic,sectors,prepare,apply,
+    waypoint:(u,L)=>resolve(u,L,true,true).index};
 })();
 if (typeof module!=='undefined') module.exports=Spiral;

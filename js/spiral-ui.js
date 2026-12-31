@@ -119,25 +119,63 @@ const SpiralUI=(()=>{
       id:inspectable&&inspected?[inspected.i,...inspected.t].join('/'):null,
       order:(i,t)=>Spiral.apply(m.spin_axes??Model.identity,Spiral.apply(r.at(t),m.sites[i].order))};
   }
-  function details(info) {
-    const diff=info.requested_q.some((v,i)=>v!==info.effective_q[i]);
-    return '<span class="spiral-values">'+(diff?'Requested ':'')+label(info.requested_q)+
-      (diff?' · Effective '+label(info.effective_q):'')+' · primitive r.l.u.</span>';
+  function displayed(q,frame) {
+    const v=frame.show(q);
+    return frame.axes.map(i=>frame.basis==='cartesian'?v[i]*Units.q:v[i]);
+  }
+  function details(info,m) {
+    const f=Coordinates.reciprocal(m,m.spiral?.basis,true);
+    const diff=info.requested_q.some((v,i)=>Math.abs(v-info.effective_q[i])>1e-14);
+    return '<span class="spiral-values">'+(diff?'Requested ':'')+label(displayed(info.requested_q,f))+
+      (diff?' → Effective '+label(displayed(info.effective_q,f)):'')+' · '+f.label+' '+momentum_units(f)+'</span>'+
+      (info.follow_basis?'<p class="hint">Reference spins follow the effective pitch.</p>':'');
+  }
+  function adjustments(m,p,result) {
+    if (p.kind!=='path'||p.waypoint_q!=='nearest') return '';
+    let route;
+    try {route=waypoint_grid(m,p);} catch {return '';} // Editor reports invalid rows separately.
+    if (!route.adjusted.length) return '';
+    const frame=result?result_frame(result):Coordinates.reciprocal(m,p.path_basis,true);
+    const headers=momentum_headers(frame,'Q');
+    const count=route.adjusted.length,id=result?'run-waypoint-changes':'waypoint-changes';
+    return '<details class="waypoint-changes" id="'+id+'"'+($(id)?.open?' open':'')+'><summary>'+
+      count+(count===1?' waypoint':' waypoints')+' adjusted</summary><p>Requested → Used · '+
+      frame.label+' '+momentum_units(frame)+'</p>'+route.adjusted.map(i=>{
+        const row=p.path[i];
+        const from=displayed(row.slice(1),frame),to=displayed(route.effective[i].slice(1),frame);
+        const changes=frame.axes.flatMap((axis,k)=>{
+          if (Math.abs(from[k]-to[k])<1e-13) return [];
+          const same=fmt(from[k])===fmt(to[k]),show=same?String:fmt;
+          return ['<span>'+headers[axis]+' '+show(from[k])+' → '+show(to[k])+'</span>'];
+        });
+        return '<p><b>'+(i+1)+' '+esc(row[0])+'</b> '+changes.join(' · ')+'</p>';
+      }).join('')+'</details>';
   }
   function grid(p) {
-    if (!model.spiral) return '';
-    const r=Spiral.law(model,p);
-    let content=details(r.info);
-    try {
-      Spiral.prepare(model,p);
-      content+='<p class="hint">'+(r.info.policy==='nearest'?'Nearest adjusts the whole calculation. Scattering '+tex(bold('Q'))+' stays fixed. ':'')+(r.steps.every(Number.isInteger)?'Periodic':'Twisted')+' boundary · Single domain · Symmetry reuse off</p>';
-    } catch(e) {
-      content+=problem(e);
-      const L=!p.domains&&p.kind!=='path'&&suggested_grid(p);
-      if (L) content+=btn('fit_grid','Use compatible grid '+grid_label(model,L),'small');
+    const path=p.kind==='path'&&Model.periodic_axes(model.cell).length;
+    if (!model.spiral&&!path) return '';
+    const row=(title,key,choice)=>'<div class="row"><b>'+title+'</b>'+
+      switches(key,[['exact','Exact'],['nearest','Nearest']],choice??'exact')+'</div>';
+    let controls='',content='';
+    if (model.spiral) {
+      controls+=row('Spiral pitch '+tex(bold('q')),'spiralPolicy',p.spiral_q);
+      try {
+        const {info}=Spiral.prepare(model,p);
+        if (info.requested_q.some((v,i)=>Math.abs(v-info.effective_q[i])>1e-14))
+          content+=details(info,model);
+        const periodic=Spiral.law(model,p).steps.every(Number.isInteger);
+        content+='<p class="hint">'+(periodic?'Periodic':'Twisted')+' boundary · Single domain · Symmetry reuse off</p>';
+      } catch(e) {
+        content+=problem(e);
+        const L=!p.domains&&!path&&suggested_grid(p);
+        if (L) content+=btn('fit_grid','Use compatible grid '+grid_label(model,L),'small');
+      }
     }
-    return '<div class="spiral-grid"><div class="row"><b>Spiral pitch</b>'+
-      switches('spiralPolicy',[['exact','Exact'],['nearest','Nearest']],r.info.policy)+'</div>'+content+'</div>';
+    if (path) {
+      controls+=row('Path waypoints '+tex(bold('Q')),'waypointPolicy',p.waypoint_q);
+      content+=adjustments(model,p);
+    }
+    return '<div class="spiral-grid">'+controls+content+'</div>';
   }
-  return {panel,overview,selection,action,active,pick,grid,details};
+  return {panel,overview,selection,action,active,pick,grid,details,adjustments};
 })();

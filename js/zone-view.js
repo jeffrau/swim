@@ -17,7 +17,9 @@ const ZoneView=(()=>{
     const eye=dim===3?[Math.cos(yaw)*Math.cos(pitch),-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch)]:
       dim===2?zone.faces[0].normal:Model.unit(Model.cross(right,cell.vectors[1]));
     const up=Model.cross(eye,right);
-    const nodes=plan.path.map(row=>({row,q:reciprocalPoint(model,row.slice(1))}));
+    let shown=plan.path;
+    try {shown=waypoint_grid(model,plan).effective;} catch {} // Keep incomplete paths editable.
+    const nodes=shown.map((row,i)=>({row,request:plan.path[i],q:reciprocalPoint(model,row.slice(1))}));
     const {points,offsets}=Zone.picker(model,neighbours[dim]);
     // Fit the visible cells, not just the named points. The 3D radius
     // stays fixed while rotating. In 2D fit the actual projected bounds.
@@ -80,9 +82,9 @@ const ZoneView=(()=>{
       if (!match) markers.push({...node,selected:true});
       else match.selected=true;
     }
-    hits=markers.map(({q,row,selected,primary,outer},i)=>{
+    hits=markers.map(({q,row,request,selected,primary,outer},i)=>{
       const [x,y]=point(q),hot=hover===i;
-      return {x,y,row,outer,primary,selected,hot,priority:hot?5:selected?4:primary?3:outer?1:2};
+      return {x,y,row,request,outer,primary,selected,hot,priority:hot?5:selected?4:primary?3:outer?1:2};
     });
     const order=hits.slice().sort((a,b)=>b.priority-a.priority);
     for (let i=order.length-1;i>=0;i--) {
@@ -170,8 +172,9 @@ const ZoneView=(()=>{
       if (!active()||e.button!==0) return;
       canvas.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId,[e.offsetX,e.offsetY]);
+      const hit=hits[target(e)];
       drag=pointers.size>1?{pinch:pinch()}:
-        {x:e.clientX,y:e.clientY,yaw,pitch,pan,rotate:!e.shiftKey&&Model.periodic_axes(model.cell).length===3,row:hits[target(e)]?.row};
+        {x:e.clientX,y:e.clientY,yaw,pitch,pan,rotate:!e.shiftKey&&Model.periodic_axes(model.cell).length===3,row:hit?.request??hit?.row};
     });
     canvas.addEventListener('pointermove',e=>{
       if (!active()) return;

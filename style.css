@@ -1283,6 +1283,10 @@ aside:has(.add-pane) #panel>.block:last-child {padding-bottom:16px}
 .spiral-inspector .row,.spiral-grid .row {flex-wrap:wrap;gap:5px}
 .spiral-inspector .row + .row {margin-top:4px}
 .spiral-steps {margin:8px 0}
-.spiral-grid .row {margin-bottom:8px}
+.spiral-grid .row {margin-bottom:8px;justify-content:space-between}
+.spiral-grid .row:last-child {margin-bottom:0}
+.waypoint-changes {font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.waypoint-changes p {margin:5px 0}
+.waypoint-changes summary {cursor:pointer}
 .spiral-values {font-size:14px;line-height:1.65;overflow-wrap:anywhere}
 .spiral-error {color:var(--error,#af3029);margin:8px 0 2px}

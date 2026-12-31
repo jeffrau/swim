@@ -413,7 +413,7 @@ function native(m) {
 function format(x) {
   if (Number.isInteger(x)) return String(x);
   if (Math.round(x) && Math.abs(x-Math.round(x))<1e-12) return String(Math.round(x));
-  for (const d of [2,3,4,6,8,12,15,16,24,30]) {
+  for (const d of [2,3,4,6,8,12,15,16,17,24,30]) {
     const n=Math.round(x*d);
     if ((d===15||d===30) && (n%3===0||n%5===0||d===30&&n%2===0)) continue;
     if (n && Math.abs(x-n/d)<1e-12) return n+'/'+d;

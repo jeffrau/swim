@@ -22,10 +22,10 @@ const Examples=(()=>{
   // helix advances by 2π qz / 4 between successive Cr planes. The
   // reference order already contains this phase within the basis.
   const qz=8/17,phase=-Math.PI*qz/2,lower=[Math.cos(phase),Math.sin(phase),0];
-  // Figure 8 cuts through (111), labelled in cubic coordinates. Mark
-  // the Goldstone (G) and pseudo-Goldstone (P) positions on both sides.
-  const along_z=(l,label)=>[label,1+l/2,1+l/2,1];
-  const along_x=(h,label)=>[label,1,1+h/2,1+h/2];
+  // Conventional (H,0,L) in the primitive fcc basis. Connect G and P
+  // directly with transverse legs either side. Every primitive
+  // coordinate is 0 or ±qz/2 so the legs stay dense on rounded cubic grids.
+  const h0l=(h,l,label)=>[label,l/2,(h+l)/2,h/2];
   const neel={number:61,letters:'c',params:{a:Math.SQRT2},bonds:[[0,1,[-1,0,0],[1,0,0,0]]]};
   const triangle={number:80,letters:'ab',params:{a:Math.sqrt(3)},
     bonds:[[0,1,[-1,-1,0],[1,0,0],'J1a'],[1,2,[-1,0,0],[1,0,0],'J1b']]};
@@ -111,17 +111,16 @@ const Examples=(()=>{
         ['Γ′',1,0,0],['X′',5/3,-1/3,0],['Y′',1.5,0,0],['Γ′',1,0,0]],
         L:72,hi:40,nw:500,delta:.16,pinning:.000334}},
     {id:'zncr2se4',ion:'cr3+',name:'ZnCr₂Se₄',subtitle:'Incommensurate helix',
-      cue:String.raw`Compare Goldstone ($G$) and pseudo-Goldstone ($P$) modes.`,
-      notes:String.raw`One $[001]$ domain of the cubic Cr³⁺ spinel, $a=10.497$ Å, $g=1.996$. The four shells have $J_1=-2.876$, $J_2=0.034$, $J_{3a}=J_{3b}=0.490$ and $J_4=-0.041$ meV. The grid uses $q_z=8/17$ near the measured $0.468$. The Fig. 8 cuts cross $G$ along $[001]$ and $P$ along $[100]$. Both soften to zero in linear theory. The measured $0.166(7)$ meV pseudo-Goldstone gap along $[100]$ arises beyond linear theory. Plane shows $(H,0,L)$ near $0.2$ meV.`,
+      cue:String.raw`Cross the Goldstone ($G$) and pseudo-Goldstone ($P$) modes in the $H0L$ plane.`,
+      notes:String.raw`One $[001]$ domain of the cubic Cr³⁺ spinel, $a=10.497$ Å, $g=1.996$. The four shells have $J_1=-2.876$, $J_2=0.034$, $J_{3a}=J_{3b}=0.490$ and $J_4=-0.041$ meV. The grid uses $q_z=8/17$ near the measured $0.468$. Follow $(H,0,q_z)$ to $G=(0,0,q_z)$, cross diagonally to $P=(q_z,0,0)$, then follow $(q_z,0,L)$. Both soften to zero in Linear. For the interaction correction, select Nonlinear and use Set sensible pinning field. Check how the peaks vary with pinning and grid size. The measured $0.166(7)$ meV pseudo-Goldstone gap along $[100]$ arises beyond linear theory. Plane shows $(H,0,L)$ near $0.2$ meV.`,
       reference:'Tymoshenko et al. · PRX (2017)',url:'https://doi.org/10.1103/PhysRevX.7.041049',
       dimension:3,number:227,letters:'d',units:10.497,g:[1.996,0],spin:1.5,
-      spiral:{q:[qz/2,qz/2,0],axis:up,basis:'conventional'},order:[[1,0,0],lower,[1,0,0],lower],
+      spiral:{q:[qz/2,qz/2,0],axis:up,basis:'conventional',follow_basis:true},order:[[1,0,0],lower,[1,0,0],lower],
       bonds:[[0,1,zero,[-2.876,0,0,0]],[0,1,[0,0,1],[.034,0,0,0,0,0]],
         [0,0,[-1,0,0],[.490,0,0,0],'J3a'],[0,0,[-1,0,1],[.490,0,0,0],'J3b'],
         [0,1,[0,-1,1],[-.041,0,0,0,0,0],'J4']],
-      plan:{linear:true,spiral_q:'exact',path_basis:'conventional',path_breaks:[5],
-        path:[along_z(-1,'(110)'),along_z(-qz,'G'),along_z(0,'(111)'),along_z(qz,'G'),along_z(1,'(112)'),
-          along_x(-1,'(011)'),along_x(-qz,'P'),along_x(0,'(111)'),along_x(qz,'P'),along_x(1,'(211)')],
+      plan:{linear:true,spiral_q:'exact',path_basis:'conventional',
+        path:[h0l(-qz,qz,'(−q 0 q)'),h0l(0,qz,'G'),h0l(qz,0,'P'),h0l(qz,-qz,'(q 0 −q)')],
         // Lorentzian half width from the IN5 elastic FWHM of 0.084 meV.
         L:34,hi:1,nw:200,delta:.042,
         plane:{basis:'conventional',sampling:'cells',origin:[0,0,0],u:[1,0,0],v:[0,0,1],min:-1,max:1,n:35},

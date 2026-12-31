@@ -24,7 +24,7 @@ const Comparison=(()=>{
     // Match actual lifted momenta, not waypoint names or sample indices.
     const route=({model:m,plan:p})=>{
       const dual={vectors:Model.reciprocal(Model.momentum_cell(m.cell))};
-      return p.path.flatMap(row=>Model.mul(Model.cartesian(dual,row.slice(1)),2*Math.PI/m.units));
+      return waypoint_grid(m,p).effective.flatMap(row=>Model.mul(Model.cartesian(dual,row.slice(1)),2*Math.PI/m.units));
     };
     const x=route(a),y=route(b);
     return x.length===y.length&&x.every((v,i)=>close(v,y[i]));
