@@ -1012,7 +1012,7 @@ periodic model and combines the laboratory response. The native solver
 takes the periodic model. For an allowed rotation $U_d$ through the
 translation $d$, its directed bond is $J_{ab}(d)U_d$. The reference
 order is the order at the origin. The pitch and grid choice belong to
-the Python calculation.
+the calling code in Python or [Studio](#spirals-on-the-website).
 
 For harmonic modes, `solver.projected_modes(q, approach, vertex)` returns
 `swim::mode_data` at a continuous Cartesian momentum in radians per model
@@ -1827,6 +1827,7 @@ The titanate components refer to the local trigonal axis.
 | Lu₂V₂O₇ | [9.94](https://arxiv.org/abs/cond-mat/0610680) | Spin-only estimate $g=2$ with [Mena et al. exchange parameters](https://doi.org/10.1103/PhysRevLett.113.047202) |
 | Yb₂Ti₂O₇ | 10.026 | $g_\perp=4.17$, $g_\parallel=2.14$ |
 | Er₂Ti₂O₇ | 10.0727 | $g_\perp=5.97$, $g_\parallel=2.45$ |
+| [ZnCr₂Se₄](#a-helix-on-the-pyrochlore-lattice) | [10.497](https://doi.org/10.1103/PhysRevX.7.041049) | Isotropic $g=1.996$ from [high-temperature ESR](https://arxiv.org/pdf/cond-mat/0607811#page=4) |
 
 Saved projects keep their frames and fields, including older K₂IrCl₆
 projects with $g=2$. Open a fresh example for the values above.
@@ -2046,6 +2047,11 @@ of the magnetic grid. A nonzero magnetic reciprocal vector also maps
 to this point. Linear and self-consistent quartic runs skip this stage,
 as do runs with a cached correction.
 
+For a [spiral](#spirals-on-the-website), several laboratory momenta
+can reach the rotating origin. The solver handles the Bragg term at
+those points within each worker. The separate progress stage and
+page cache described here apply to ordinary periodic orders.
+
 The Bragg intensity contains a product of ordered moments. A correction
 of order $1/S$ in one factor multiplies the leading spin S in the other,
 giving a contribution of order one. Swim includes corrections to both
@@ -2086,7 +2092,7 @@ Reloading the page clears it.
 
 ### Magnetic form factor
 
-The five material examples start with **Magnetic form factor** on.
+The material examples below start with **Magnetic form factor** on.
 Their preview plots use the same setting.
 
 | Example | Magnetic ion |
@@ -2096,6 +2102,7 @@ Their preview plots use the same setting.
 | Lu₂V₂O₇ | V⁴⁺ |
 | Yb₂Ti₂O₇ | Yb³⁺ |
 | Er₂Ti₂O₇ | Er³⁺ |
+| [ZnCr₂Se₄](#a-helix-on-the-pyrochlore-lattice) | Cr³⁺ |
 
 Blank projects, starting lattices and the other examples start with the
 factor off. Opening a saved project keeps its original setting.
@@ -2431,6 +2438,149 @@ Choose **A** or **B** to export one run alone. For the data or a
 [Python script](python.md#python-scripts-from-the-website), choose
 the corresponding entry directly from **Export**.
 
+### Spirals on the website
+
+Open **Model → Lattice → Spiral** to describe a single propagation
+vector with one reference cell. Set the spin directions at the origin
+under **Sites**. Translation rotates all of them about the same axis.
+Include any relative phases between sites in the reference directions.
+Use a [supercell](#magnetic-supercells-on-the-website) if different
+copies need independent directions.
+
+Enter the pitch in the [selected coordinates](#ordering-vectors-and-waypoints).
+Each primitive component counts turns per translation. **Spin plane**
+sets the right-handed rotation axis in solver spin coordinates. **XY**
+uses +z, **YZ** uses +x and **ZX** uses +y. For **Custom**, enter a
+nonzero **Signed normal**. Reversing either the normal or the pitch
+reverses the winding. A component along the normal stays fixed, so
+a tilted spin traces a cone.
+
+**Try a quarter turn on a chain**
+
+1. Open **Examples → Starting lattices → Chain ferromagnet**.
+   In **Sites**, point A along +x. Keep $S=1/2$ and the field at zero.
+2. In **Exchanges**, select **Matrix** in **Global** Cartesian axes.
+   For the starter bond from A to A at shift `[-1, 0, 0]`, set
+   $J_{xy}=1$, $J_{yx}=-1$ and $J_{zz}=-0.8$ meV. Set the other
+   entries to zero. The [Python chain](../spinwaves/README.md#calculate-a-spiral-in-one-cell)
+   uses the reverse bond, so its matrix is the transpose.
+3. Open **Lattice → Spiral**. Choose **XY** and enter `1/4` for the
+   first **Primitive** component. Under **Translated cells**, select
+   0, 1, 2 and 3 in turn. The spin should point along +x, +y, −x and −y.
+   Choose **Apply spiral**. Select a copy to inspect its phase and
+   direction. **Edit reference** opens the spin at the origin.
+4. In **Calculation**, set **Grid length** to 12 and **Solver settings →
+   Order pinning** to 0.2 meV to gap the soft mode. Leave **Spiral pitch**
+   at **Exact** and run the inelastic path. Try the other settings below.
+   **Results → Run details** reports the pitch in primitive reciprocal
+   units, showing both requested and effective values when they differ.
+
+| Grid length | Pitch policy | What happens |
+| --- | --- | --- |
+| 12 | **Exact** | Three complete turns. The spectrum uses shifts of 0 and ±3 grid steps. |
+| 10 | **Exact** | The quarter turn requires shifts of ±2.5 grid steps. The full spectrum cannot be sampled on this grid. |
+| 10 | **Nearest** | Two complete turns. The effective pitch is 0.2, or 72° per cell. |
+
+**Exact** (default) keeps the requested pitch, even if the spins twist
+across the boundary. **Nearest** rounds each primitive component for
+the entire calculation. In the ten-cell example, 2.5 steps round to
+the even integer 2. Changing the grid starts from the original request.
+For a size study at $1/4$, keep **Exact** and use multiples of four.
+Choose **Use compatible grid** when offered to keep the requested pitch.
+
+The model preview and [Find minimum](#relax-the-order-on-the-website)
+use the requested pitch. The search relaxes the reference spins at
+fixed pitch. If rounding changes the pitch, check that the order is
+still stationary. To relax it at the rounded value, enter that pitch
+explicitly in the model first.
+
+A laboratory spectrum can need $\mathbf Q$ and $\mathbf Q\pm\mathbf k$
+for pitch $\mathbf k$. This explains the three harmonic bands for
+one site in the chain. At a half turn the two shifted momenta coincide
+modulo a reciprocal vector. Swim combines their amplitudes before
+calculating intensities. The basis phases, neutron projector and form
+factor use the physical $\mathbf Q$. Weights are per reference cell.
+To compare the chain with a four-site supercell on the same twelve
+spins, use three grid points for the supercell and divide its intensity
+by four for the [same normalization](normalization.md#rotating-frames).
+The chain starter uses $g=2$ and the Python example uses $g=1$.
+With matching settings the starter's moment intensity is four times as large.
+
+**Compatibility checks**
+
+Set the pitch to zero along open directions. For each primitive translation,
+the same rotation must act on every site in solver spin coordinates.
+That rotation must preserve every exchange and single-ion tensor.
+A half turn can preserve anisotropies that a quarter turn would change. Each effective field $g_a^{\mathsf T}B_a$ must
+vanish or point along the rotation axis. Check the site g tensor if a
+laboratory field along the normal fails this test.
+
+Turn off **Dipolar interactions** before applying a spiral. Calculations
+use a single domain and direct solves. If the plan retains a domain
+average, choose **Use single domain**. To change the pitch or plane, use
+**Edit** and **Update spiral**. To change the supercell, remove the spiral
+first. See the [Python conditions and limits](python.md#conditions-and-limits)
+and [how to export the calculation](python.md#python-scripts-from-the-website).
+
+### A helix on the pyrochlore lattice
+
+Open **Examples → Spin-wave models → ZnCr₂Se₄** and run the supplied
+path. The **Incommensurate helix** example selects one domain with
+$S=3/2$ spins in the xy plane and propagation along [001]. Compare
+two cuts through (111) inspired by [Tymoshenko et al., Fig. 8](https://doi.org/10.1103/PhysRevX.7.041049).
+The ticks **G** and **P** mark the Goldstone and pseudo-Goldstone
+positions respectively. Each cut has 35 points. The [path break](#edit-a-momentum-path) skips
+the jump from (112) to (011).
+
+| Cut in conventional coordinates | Where to look | Linear spin waves |
+| --- | --- | --- |
+| (110) → (111) → (112) | $L=1\pm8/17$ | Goldstone modes along the helix axis |
+| (011) → (111) → (211) | $H=1\pm8/17$ | Accidental soft modes transverse to the axis |
+
+Both sets of modes reach zero in linear theory. The measured
+pseudo-Goldstone gap of $0.166(7)$ meV on the transverse cut lies
+beyond this approximation. The preset uses **Linear** at zero field
+and zero temperature with [order pinning](#order-pinning-on-the-website)
+off. Turn on **Bands** to check the mode energies. Broadening can
+move the intensity maximum above zero even for a gapless mode.
+
+**Check the pitch.** The measured helix has $q_z\simeq0.468$.
+The preset uses the nearby rational value $8/17$ in **Conventional** coordinates.
+This gives $(4/17,4/17,0)$ in **Primitive** coordinates, or eight grid
+steps along each of the first two axes on the $34^3$ grid. Keep
+**Exact** and use multiples of 17 for those two grid lengths. The
+[four reference spins](symmetry.md#two-third-neighbour-orbits) already
+include the phase between Cr planes inside the cell.
+
+Switch to **Plane** to see the $(H,0,L)$ slice integrated from 0.18 to
+0.22 meV. The [Cr³⁺ form factor](#magnetic-form-factor) is included.
+Intensities are per cell of four Cr ions. Divide by two for one formula unit.
+
+### Saving and reopening a spiral
+
+Studio uses project format 4 for spiral drafts and **Model and plan**
+JSON files. Ordinary projects still use format 3. Older versions of
+Studio that only read formats 1–3 reject a format 4 file. Open it in
+a build with **Model → Lattice → Spiral**.
+
+[History](#reopen-a-calculation) stores completed runs separately from
+the draft. Use a build with the spiral editor to reopen a spiral run.
+Check the pitch and signed normal in **Run details**. Choose **Results →
+Export → Model and plan** to keep the run’s inputs without replacing
+your draft.
+
+**Early previews.** An older page without spiral support can display
+a stored spectrum from an early preview, yet **Load inputs** can
+overwrite the draft and a rerun can silently use the parent model.
+The same loss of rotation can affect format 3 spiral files and Python
+exports from that page.
+
+In a build with the spiral editor, open the original JSON or load the
+original run’s inputs from History. Check the pitch and normal under
+**Lattice** and the **Spiral pitch** policy under **Calculation**.
+For the [quarter-turn chain](#spirals-on-the-website), **Translated
+cells → 1** should show +y. Save a new copy with **Save → Model and plan**.
+
 ### Magnetic supercells on the website
 
 Open **Lattice → Supercell** to preview the cell and initial spins.
@@ -2471,8 +2621,9 @@ leaves every translated spin parallel.
 
 **Model → Magnetic order → Find minimum** varies only the spins in
 the current cell. **No lower energy found** means the search converged
-without lowering the energy in that cell. For a longer period,
-apply a supercell first. See the [triangular example in Python](../spinwaves/README.md#find-the-triangular-order).
+without lowering the energy in that cell. To search a longer period
+with independently adjustable spins, apply a supercell first. See the
+[triangular example in Python](../spinwaves/README.md#find-the-triangular-order).
 
 See the version 1 browser requests for the
 [geometry](symmetry.md#request-a-magnetic-supercell) and
@@ -2587,7 +2738,8 @@ For Python, see
 Under **Calculation → Solver settings**, **Symmetry reuse** starts
 **On**. With [dipoles](#dipolar-interactions-on-the-website) enabled,
 **Dipolar Γ limit** replaces this switch. Studio solves each distinct
-periodic grid point directly. With dipoles off, reuse works for
+periodic grid point directly. [Spirals](#spirals-on-the-website) also
+use direct solves. For ordinary finite-range models, reuse works for
 [every observable](#choose-an-observable) and component on paths,
 planes and powder scans, including full spectra and integrated
 intensities. The internal momentum sums stay unchanged.
@@ -2704,7 +2856,8 @@ The shift initializes the iteration and drops out of the converged
 equations. K₂IrCl₆ starts with **Quartic** enabled and a 0.1 meV initial shift.
 
 The website checks each explicit exchange bond for three-boson terms
-in both directions. For spins $\mathbf n_i$ and $\mathbf n_j$ it requires $J_{ij}\mathbf n_j$ parallel to $\mathbf n_i$ and
+in both directions. For a [spiral](#spirals-on-the-website), this check
+uses the transformed bonds at the effective pitch. For spins $\mathbf n_i$ and $\mathbf n_j$ it requires $J_{ij}\mathbf n_j$ parallel to $\mathbf n_i$ and
 $J_{ij}^{\mathsf T}\mathbf n_i$ parallel to $\mathbf n_j$, allowing a zero vector. For
 [single-ion anisotropy](#set-single-ion-anisotropy), $K_i\mathbf n_i$ must also
 be parallel to $\mathbf n_i$ or zero. A stationary order can still fail this check
@@ -2954,10 +3107,13 @@ the actual disk usage. Runs saved before the linear comparison was
 added need a new calculation to include those bands.
 
 - **Load inputs** replaces the draft model and plan with those of the
-  displayed run. **Undo** brings back the previous draft.
+  displayed run. **Undo** brings back the previous draft. Before loading
+  a [spiral from an early preview](#saving-and-reopening-a-spiral), check
+  that the current build has the spiral editor.
 - **Export → Model and plan** downloads the displayed run’s inputs as
   JSON. The main **Save** menu uses the current draft. Use **Open** to
-  edit either JSON project in Swim.
+  edit either JSON project in Swim. For spiral files, check the
+  [project format](#saving-and-reopening-a-spiral).
 - To keep the numerical data as CSV, choose **Spectrum data**, **Curve
   data** or **Plane data** under **Export**.
 - To save a figure, choose [**Export → Export plot…**](#export-a-plot).

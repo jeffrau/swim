@@ -168,6 +168,12 @@ three give the identity. Sum distinct momentum contributions with no
 division by their number. In the equal-time result, the ordered moment
 produces separate Bragg weight where a shifted momentum is reciprocal.
 
+For the [ZnCr₂Se₄ helix](solver.md#a-helix-on-the-pyrochlore-lattice),
+the reference cell contains four Cr ions, or two formula units.
+Divide the spectrum by four for intensity per Cr or by two per
+formula unit. The three momentum contributions and the pitch
+denominator 17 introduce no extra factors.
+
 To compare with an explicit supercell, match the number of spins and
 the physical $Q$. In the [quarter-turn chain](../spinwaves/README.md#calculate-a-spiral-in-one-cell),
 twelve one-site cells and three four-site cells cover the same ring.

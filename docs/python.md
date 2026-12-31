@@ -697,6 +697,8 @@ from one cell to the next and preserves the Hamiltonian. A
 [magnetic supercell](#magnetic-supercells) gives each copy independent
 directions. A rotating frame keeps one direction per site in the original
 cell and allows an incommensurate pitch.
+On the website, open [Model → Lattice → Spiral](solver.md#spirals-on-the-website).
+For a four-site example, see the [ZnCr₂Se₄ helix](symmetry.md#two-third-neighbour-orbits).
 
 ### Specify the reference cell
 
@@ -2573,6 +2575,19 @@ in **Spin · All sites** becomes the `spin` argument of `sw.calculation`.
 For example, entering `5/2` exports `spin=2.5`. The rows of `order` give
 the individual unit directions.
 
+For a [spiral](solver.md#spirals-on-the-website), these directions
+belong to the reference cell. The script calls
+[`model.rotating_frame`](#rotating-frames) with the requested pitch in
+`frame="primitive"` and the normal in solver spin axes. It passes
+`spiral_q="exact"` or `"nearest"` to `sw.calculation`. For the chain
+example, inspecting `calc.requested_q` and `calc.effective_q` on ten
+cells with **Nearest** gives `[0.25, 0, 0]` and `[0.2, 0, 0]`.
+Use [Model and plan](solver.md#saving-and-reopening-a-spiral) or the
+Python script to save the spiral. **Solver cell** text cannot represent
+the rotation. If a script for a spiral lacks `model.rotating_frame`,
+reopen the original project in a build with the spiral editor and
+export the script again.
+
 To change the applied field in the exported script, edit `field_tesla`.
 Each row is a laboratory vector in tesla. The script multiplies it by
 `0.05788382` to set [`model.fields` in meV](#magnetic-fields). The **Square
@@ -2624,7 +2639,7 @@ by default. Exported scripts keep Python's direct evaluation, so the
 number of solves can differ. In Python you can opt in to
 [symmetry reuse for energy cuts](#symmetry-reuse).
 
-The five [material examples](solver.md#magnetic-form-factor) enable
+The [material examples](solver.md#magnetic-form-factor) enable
 **Magnetic form factor** by default. Whenever this option is on
 for an inelastic or equal-time run, the exported `intensity` already
 includes $\lvert F(Q)\rvert^2$ once per sample. The script uses `sw.ion` for the
@@ -2686,6 +2701,14 @@ For **Symmetry** models, the script creates a crystal with `sw.space_group`
 or `sw.layer_group`. Each Wyckoff representative has one `crystal.add_orbit`
 call. Each independent bond has one `crystal.add_exchange` call. Edit the
 named `coefficients` to change all symmetry-related bonds together.
+
+The [ZnCr₂Se₄ example](solver.md#a-helix-on-the-pyrochlore-lattice)
+exports five exchange calls for four neighbour shells. The two
+[third-neighbour orbits](symmetry.md#two-third-neighbour-orbits) have
+equal initial values and can be edited independently. The exported
+pitch `[4/17, 4/17, 0]` is in the primitive frame. The two path cuts
+give `intensity.shape == (200, 70)`. Use `intensity[:, segment == 1]`
+for the cut along [001] and `intensity[:, segment == 2]` for [100].
 
 For [single-ion anisotropy](#single-ion-anisotropy), a symmetry model
 uses `crystal.add_single_ion(i, coefficients=...)` once per affected

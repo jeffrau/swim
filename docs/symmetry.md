@@ -364,6 +364,55 @@ With different actions the same scalar term becomes `J * left @ right.T`.
 This explains why a Heisenberg coupling can have off-diagonal entries
 in different local spin frames.
 
+### Two third-neighbour orbits
+
+In ZnCr₂Se₄ the two kinds of third-neighbour Cr pairs have the same
+length, but no crystal symmetry maps one kind onto the other.
+[Tymoshenko et al., Eq. (4)](https://doi.org/10.1103/PhysRevX.7.041049)
+use the same coupling for both. Enter each orbit once, with energies
+in meV. The shifts below use the primitive translations of space
+group 227, with Cr on 16d.
+
+```python
+import numpy as np
+import swim as sw
+
+zn = sw.space_group(227, a=1, angstrom_per_unit=10.497)
+zn.add_orbit("d", g=1.996 * np.eye(3))
+zn.add_exchange(0, 1, [0, 0, 0], coefficients={"J": -2.876})
+zn.add_exchange(0, 1, [0, 0, 1], coefficients={"J": .034})
+j3a = zn.add_exchange(0, 0, [-1, 0, 0], coefficients={"J": .490})
+j3b = zn.add_exchange(0, 0, [-1, 0, 1], coefficients={"J": .490})
+zn.add_exchange(0, 1, [0, -1, 1], coefficients={"J": -.041})
+print(len(j3a.members), len(j3b.members))  # 12 12
+assert len(zn.model().exchanges) == 168  # both directions, all four shells
+```
+
+For the [website helix](solver.md#a-helix-on-the-pyrochlore-lattice),
+take the spin at height $z=1/2$ along +x. The two spins at $z=1/4$
+lag by $4\pi/17$. Set those phases in the reference cell before
+applying the [rotation between cells](python.md#rotating-frames).
+Here `q` uses conventional cubic coordinates.
+
+```python
+qz = 8/17
+height = zn.unit_cell().cartesian_positions[:, 2]
+phase = 2*np.pi*qz*(height - height[0])
+spins = np.column_stack((np.cos(phase), np.sin(phase), np.zeros_like(phase)))
+helix = zn.model(order=spins).rotating_frame(q=[0, 0, qz], axis=[0, 0, 1])
+print(helix.energy(spin=1.5))  # -53.5710288343 meV per four Cr
+```
+
+The chosen pitch fits the finite grid. To vary it, recompute `phase`
+and the reference spins as well as `q`. Minimizing the classical energy
+of the generated bonds along [001] gives $q_z\simeq0.47136$.
+For a check on this value, 16 of the 24 second-neighbour bonds per
+cell span $a/4$ along z and eight span $a/2$. With $\gamma=\pi q_z/2$,
+their energy is $S^2 J_2(16\cos\gamma+8\cos 2\gamma)$.
+This count gives a constant term $J_1+2J_2+4J_4$ in the pitch
+equation, where [Eq. (3) of the paper](https://journals.aps.org/prx/pdf/10.1103/PhysRevX.7.041049#page=7)
+prints $J_1+J_2+4J_4$.
+
 ### Single-ion anisotropy
 
 For spins with $S\ge 1$, a local easy axis can come from a term
