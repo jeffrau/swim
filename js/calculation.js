@@ -155,9 +155,25 @@ async function set_pinning() {
     check_grid(model,{...plan,observable:'equal_time',include_bragg:false});
     ensure(globalThis.swim_static?.prototype.zero_modes,'Reload Studio with the current pinning solver.');
     track_ewald(job);
-    const worker=new swim_static({...solver_input(model,plan),observable:plan.observable,on_ewald:job.on_ewald});
-    job.close=()=>worker.close();
+    const config={...solver_input(model,plan),observable:plan.observable,on_ewald:job.on_ewald};
+    const worker=new swim_static(config),workers=[worker];
+    job.close=()=>{for (const w of workers) w.close();};
     running=job;pin_report=null;render();
+    if (config.dipolar) {
+      // Split just the geometry. One worker checks the full harmonic
+      // grid and repeats the pinning trials with its assembled table.
+      const {available,auto}=worker_settings(model,{...plan,observable:'equal_time',include_bragg:false});
+      const count=Math.min(grid_count(model,plan),available,worker_limit||auto);
+      const ew=EwaldMemory.plan(model,config,count);
+      if (ew&&!ew.hit&&worker.ewald_block) {
+        while (workers.length<count) {
+          try {workers.push(new swim_static(config));}
+          catch (e) {if (e.name==='QuotaExceededError') break;throw e;}
+        }
+      }
+      await EwaldMemory.prepare(workers,ew,job);
+      while (workers.length>1) workers.pop().close();
+    }
     const report=await worker.zero_modes();
     if (!active()) return;
     if (report.suggested>0) {

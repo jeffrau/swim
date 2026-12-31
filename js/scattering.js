@@ -843,6 +843,60 @@ const QuarticMemory=(()=>{
   return {matches,prepare};
 })();
 
+// A row contains six complex Cartesian entries for the common diagonal
+// and for each unordered pair. The C++ solver applies the moment maps,
+// order and directional Gamma limit after importing the uniform grid.
+// Keep one completed table on this page, never in project or history data.
+const EwaldMemory=(()=>{
+  let saved;
+  function plan(m,config,workers) {
+    if (!config.dipolar) return;
+    const {grid,dipolar:{cutoff,lambda}}=config;
+    const total=grid.reduce((x,y)=>x*y,1),n=m.sites.length;
+    const width=12*(1+n*(n-1)/2),bytes=8*total*width;
+    // Reserve space for block assembly and transient worker copies, even
+    // on browsers without shared memory. Otherwise stream rows natively.
+    const budget=Math.min(512*2**20,(globalThis.navigator?.deviceMemory||4)*2**26);
+    if (bytes>128*2**20 || (workers+2)*bytes>budget) return;
+    const key=JSON.stringify([grid,cutoff,lambda,m.units,Model.momentum_cell(m.cell).vectors,
+      m.sites.map(s=>Model.cartesian(m.cell,s.position))]);
+    return {key,total,width,hit:key===saved?.key?saved.table:null};
+  }
+  async function prepare(workers,plan,job) {
+    if (!plan||!workers.every(w=>w.ewald_block&&w.use_ewald)) return;
+    const {key,total,width,hit}=plan;
+    let table=hit;
+    job.ewald_reused=!!hit;
+    if (!hit) {
+      const count=Math.min(workers.length,total);
+      const done=new Array(count).fill(0);
+      if (count>1) {
+        try {table=new Float64Array(total*width);}
+        catch {return;} // native streaming, no shared allocation
+      }
+      job.on_ewald?.(0,total);
+      await Promise.all(workers.slice(0,count).map(async(w,i)=>{
+        const first=Math.floor(i*total/count),end=Math.floor((i+1)*total/count);
+        const {block}=await w.ewald_block(first,end,value=>{
+          done[i]=value;
+          const completed=done.reduce((x,y)=>x+y,0);
+          if (completed<total) job.on_ewald?.(completed,total);
+        });
+        if (!(block instanceof Float64Array)||block.length!==(end-first)*width)
+          throw Error('Incomplete Ewald grid. Reload Studio and retry.');
+        if (count===1) table=block;
+        else table.set(block,first*width);
+      }));
+      if (job.cancelled) throw new DOMException('Calculation stopped.','AbortError');
+      saved={key,table};
+    }
+    job.on_ewald?.(total,total);
+    for (const worker of workers) worker.use_ewald(table);
+    return table;
+  }
+  return {plan,prepare};
+})();
+
 async function spectrumRun(m,p,job,progress) {
   const {ensure}=Model;
   // A cached pre-rename worker can still serve the current page.
@@ -894,10 +948,14 @@ async function spectrumRun(m,p,job,progress) {
       job.on_iteration?.(i,r);
     };
   }
+  const maximum=Math.min(available,job.worker_limit||auto);
+  const ew=EwaldMemory.plan(m,config,maximum);
+  const pool=ew&&!ew.hit&&Solver.prototype.ewald_block?
+    Math.max(limit,Math.min(ew.total,maximum)):limit;
   const workers=[];
   job.close=()=>{for (const worker of workers) worker.close();};
-  function start() {
-    for (let i=0;i<limit;i++) {
+  function start(size) {
+    for (let i=0;i<size;i++) {
       try {workers.push(new Solver(i===0?config:{...config,on_iteration:undefined,on_ewald:undefined}));}
       catch (error) {
         if (!workers.length || error.name!=='QuotaExceededError') throw error;
@@ -907,7 +965,10 @@ async function spectrumRun(m,p,job,progress) {
     job.worker_count=workers.length;
   }
   try {
-    start();
+    start(pool);
+    const table=await EwaldMemory.prepare(workers,ew,job);
+    while (workers.length>limit) workers.pop().close();
+    job.worker_count=workers.length;
     const sharing=quartic&&!!workers[0]?.prepare_quartic;
     if (sharing) job.reusing=QuarticMemory.matches(m,p,config.custom);
     await progress(0,count);
@@ -917,7 +978,8 @@ async function spectrumRun(m,p,job,progress) {
       job.reusing=false;
       job.allowed=[];
       job.residuals=[];
-      start();
+      start(limit);
+      if (table) for (const worker of workers) worker.use_ewald(table);
     }
     if (work.verify) {
       // A rejected snapshot or insufficient space to transfer it can
@@ -1119,4 +1181,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={ion_key,active_factor,magnetic_weight,weight_measurement,static_plan,is_static,line_result,powder_integral,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_axis,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,solver_input,spectrumRun,colour_limits,plane_colour_max};
+if (typeof module!=='undefined') module.exports={EwaldMemory,ion_key,active_factor,magnetic_weight,weight_measurement,static_plan,is_static,line_result,powder_integral,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_axis,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,solver_input,spectrumRun,colour_limits,plane_colour_max};
