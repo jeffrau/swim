@@ -2573,7 +2573,9 @@ and [how to export the calculation](python.md#python-scripts-from-the-website).
 ### A spiral in a copper layer
 
 Open **Examples → Spin-wave models → Cs₂CuCl₄** and run the
-**Single-layer spiral** path. Turn on **Bands** at the marker **Q**.
+**Single-layer spiral** path. The preset uses **Nonlinear** spin waves
+without quartic iteration. Select **Q** and turn on [**LSWT**](#bands-and-the-two-magnon-continuum)
+to compare the harmonic energies with the nonlinear spectrum.
 There is one $S=1/2$ Cu²⁺ ion per primitive cell. The three branches
 come from the rotating-frame momenta $\mathbf Q$ and
 $\mathbf Q\pm\mathbf q$ sampled by a laboratory measurement.
@@ -2600,26 +2602,34 @@ The resulting $q_b=26/47$ puts the ordering vector and the marked
 point on the same grid node. Switching either control to **Exact**
 leaves its original request off this grid.
 
-The example uses zero field, zero temperature and **Linear** spin
-waves with the [Cu²⁺ form factor](#magnetic-form-factor). The energy
-range is $[0,0.55)$ meV with 300 bins and a Lorentzian half width
-of 0.008 meV. The small [pinning field](#order-pinning-on-the-website)
-of $5\times10^{-6}$ meV regulates the soft mode. It gives a lowest
-band energy near 0.00163 meV at **Q**. Switch to **Plane** for the
-0.14–0.18 meV window on a $189\times189$ grid over $-1\le k,l\le1$.
+At zero field and zero temperature the calculation includes the
+two-magnon continuum and the [Cu²⁺ form factor](#magnetic-form-factor).
+The energy range is $[0,0.55)$ meV with 300 bins and a Lorentzian half
+width of 0.008 meV. The [pinning field](#order-pinning-on-the-website)
+of $5\times10^{-6}$ meV sets the lowest **harmonic** energy at **Q**
+near 0.00163 meV. Switch to **Plane** for the 0.14–0.18 meV window
+on a $189\times189$ grid over $-1\le k,l\le1$.
 
+**Why are some intensities negative?** The finite-order spin-wave
+corrections can outweigh the leading intensity in some bins. This
+is a limitation of the approximation. Use the linked cut, CSV or
+[Python array](python.md#python-scripts-from-the-website) to inspect
+the signed values. Clipping them to zero changes integrated intensities.
+For a linear comparison, select **Linear** and keep the same pinning.
+
+The calculation keeps the classical pitch rounded to the grid. It
+omits the quantum shift of the pitch and interlayer coupling.
 [Veillette, James and Essler](https://arxiv.org/pdf/cond-mat/0506667#page=3)
-report a measured pitch near 0.530. The preset omits the quantum
-shift of the pitch, interlayer coupling and the interacting continuum.
+report a measured pitch near 0.530.
 
 ### A helix on the pyrochlore lattice
 
 Open **Examples → Spin-wave models → ZnCr₂Se₄**. The **Incommensurate
 helix** example selects one domain with $S=3/2$ spins in the xy plane
-and propagation along [001]. Run the default **Linear** calculation
-at zero field and zero temperature with [order pinning](#order-pinning-on-the-website)
-off. Turn on **Bands** and follow the continuous path in the cubic
-$(H,0,L)$ plane. With $q=8/17$ the path has three legs.
+and propagation along [001]. Run the default **Nonlinear** calculation
+at zero field and zero temperature, without quartic iteration.
+Follow the continuous path in the cubic $(H,0,L)$ plane. With $q=8/17$
+the path has three legs.
 
 | From | To | Direction |
 | --- | --- | --- |
@@ -2629,21 +2639,24 @@ $(H,0,L)$ plane. With $q=8/17$ the path has three legs.
 
 The outer legs are transverse to the respective wavevectors.
 On the $34^3$ grid each leg has eight intervals. Counting each
-junction once gives 25 points. Both modes reach zero in linear
-theory. Broadening can move the intensity maximum above zero even
-for a gapless mode.
+junction once gives 25 points.
 
-**Compare the peak at P.** Keep the $34^3$ grid and Lorentzian
-half width $\delta=0.042$ meV. Choose **Nonlinear** with
-self-consistency off. Under **Solver settings**, use **Set sensible
-pinning field**. On this grid, **Order pinning** should be about
-$0.0001842923$ meV. For an exact comparison use
-`0.00018429229367437078` meV. Run again and select P on the path.
-The calculated intensity peaks at $0.58$ meV for these settings.
-Check how it changes with pinning, broadening and grid size before
-interpreting it. [Tymoshenko et al.](https://doi.org/10.1103/PhysRevX.7.041049)
-measured a gap of $0.166(7)$ meV. The pinned calculation does
-not reproduce that gap.
+**Compare the peaks.** Select G and then P on the path. With the preset
+Lorentzian half width $\delta=0.042$ meV the intensity peaks at
+$0.030$ meV at G and $0.580$ meV at P.
+The preset sets [**Order pinning**](#order-pinning-on-the-website)
+to `0.00018429229367437078` meV, the value suggested for this $34^3$
+grid. If you change the grid, use **Set sensible pinning field** to
+check the new scale. Test the peaks' sensitivity to pinning, broadening
+and grid size. [Tymoshenko et al.](https://doi.org/10.1103/PhysRevX.7.041049)
+measured a gap of $0.166(7)$ meV. The peak at P does not reproduce that gap.
+
+**Compare with unpinned linear theory.** Under **Calculation →
+Measurement → Spin waves**, choose **Linear**. Under **Solver settings**,
+set **Order pinning** to `0`. Run again and turn on **Bands**.
+Both G and P reach zero energy. Broadening can move the intensity
+maximum above zero even for a gapless mode. The **LSWT** overlay on
+the nonlinear run uses its finite pinning.
 
 **Check the pitch.** The measured helix has $q_z\simeq0.468$.
 The preset uses the nearby rational value $8/17$ in **Conventional** coordinates.
@@ -2653,9 +2666,9 @@ steps along each of the first two axes on the $34^3$ grid. Keep
 [four reference spins](symmetry.md#two-third-neighbour-orbits) already
 include the phase between Cr planes inside the cell.
 
-**Try a different grid.** Open a fresh ZnCr₂Se₄ example, set both
-[grid choices](#pitch-and-waypoint-sampling) to **Nearest** and try
-$48^3$. The primitive pitch becomes $(11/48,11/48,0)$, giving
+**Try a different grid.** For a quick comparison, stay in **Linear**
+with **Order pinning** set to `0`. Set both [grid choices](#pitch-and-waypoint-sampling)
+to **Nearest** and try $48^3$. The primitive pitch becomes $(11/48,11/48,0)$, giving
 $q_z=11/24$ in conventional coordinates. Each leg now has 11 intervals,
 giving 34 points. While the reference spins match the ideal helix,
 the preset adjusts the phases between Cr planes to follow the
@@ -2667,8 +2680,9 @@ On $40^3$ the effective $q_z=9/20$ fits the grid, but the helix
 has negative stiffness. Check the order and pitch if a run stops
 for this reason.
 
-Return to $34^3$ with both settings on **Exact**. Switch to **Plane**
-to see the $(H,0,L)$ slice integrated from 0.18 to 0.22 meV. The [Cr³⁺ form factor](#magnetic-form-factor) is included.
+Reopen the preset to restore the pinned nonlinear run on $34^3$ with
+both grid settings on **Exact**. Switch to **Plane** to see the $(H,0,L)$
+slice integrated from 0.18 to 0.22 meV. The [Cr³⁺ form factor](#magnetic-form-factor) is included.
 Intensities are per cell of four Cr ions. Divide by two for one formula unit.
 
 ### Saving and reopening a spiral
@@ -2954,9 +2968,11 @@ the remaining grid without storing the full spin-wave tables.
 If normalization fails later or with pinning on, Studio checks
 stability after the usual grid setup.
 
-On the [ZnCr₂Se₄ path](#a-helix-on-the-pyrochlore-lattice), increasing
-the grid from $34^3$ to $68^3$ raises the point count from 25 to 49.
-Both runs check the entire grid without storing the full tables.
+To try this on the [ZnCr₂Se₄ path](#a-helix-on-the-pyrochlore-lattice),
+choose **Linear** and set **Order pinning** to `0`. Run on $34^3$ and
+then $68^3$. The path grows from 25 to 49 points. In this comparison
+the intensities at the shared points agree and both runs check the
+entire grid without storing the full tables.
 Studio uses the **Full grid** estimate to check grid sizes and choose
 the automatic worker count. See **Results → Run details** for the
 peak heap per worker.

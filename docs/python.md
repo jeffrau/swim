@@ -2703,6 +2703,10 @@ or `sw.layer_group`. Each Wyckoff representative has one `crystal.add_orbit`
 call. Each independent bond has one `crystal.add_exchange` call. Edit the
 named `coefficients` to change all symmetry-related bonds together.
 
+Fresh **Cs₂CuCl₄** and **ZnCr₂Se₄** projects both export `linear=False`
+without quartic iteration. Each script uses the numeric pinning stored
+in the plan. Saved projects and earlier runs keep their own settings.
+
 The [Cs₂CuCl₄ example](solver.md#a-spiral-in-a-copper-layer) exports
 `sw.layer_group(35, ...)` and [two exchange calls](symmetry.md#zigzag-exchange-in-a-copper-layer).
 In the script, `spiral_q="nearest"` rounds the pitch at calculation
@@ -2711,7 +2715,11 @@ $188^2$ grid, `calc.effective_q` and `waypoints[1]` both give
 $(13/47,13/47,0)$ in primitive coordinates. The path has
 `intensity.shape == (300, 377)`. At the marker Q, `intensity[:, 52]`
 includes the Cu²⁺ form factor and `q[52]` gives the laboratory momentum
-$(0.456922,0,0)$ in $\text{Å}^{-1}$.
+$(0.456922,0,0)$ in $\text{Å}^{-1}$. With `pinning=5e-6`, the nonlinear
+spectrum includes negative samples. For example, `intensity[182, 31]`
+is about $-8.70986$ at `y[182]` $\simeq 0.33367$ meV. The default plot
+uses `vmin=0`. Use `vmin=intensity.min()` to see the negative range
+and keep the signed values when integrating.
 
 The [ZnCr₂Se₄ example](solver.md#a-helix-on-the-pyrochlore-lattice)
 exports five exchange calls for four neighbour shells. The two
@@ -2720,17 +2728,23 @@ equal initial values and can be edited independently. The exported
 pitch `[4/17, 4/17, 0]` is in the primitive frame. The default
 $34^3$ grid gives one continuous path with `intensity.shape == (200, 25)`.
 Use `intensity[:, 8]` at the Goldstone point G and `intensity[:, 16]`
-at the pseudo-Goldstone point P. Those column indices change with
-the grid. On $68^3$, G and P are at columns 16 and 32 of 49.
-For a fresh preset with both grid choices on **Nearest**, the
-script also sets the Cr reference directions for the effective
-pitch. On $48^3$ the path has 34 points, with G and P at columns
-11 and 22.
+at the pseudo-Goldstone point P. With the preset `pinning=0.00018429229367437078`
+and `delta=0.042` in meV, `y[np.argmax(intensity[:, 16])]` gives a peak
+at 0.580 meV. The corresponding maximum at G is 0.030 meV.
+At zero energy, cancellation at G can leave tiny residuals of
+opposite signs in Studio and Python. On this grid each is below
+$10^{-13}$ of the peak height at G.
 
-At P the zero-energy sample can have a small residual of either
-sign from cancellation. On these grids its magnitude in Studio and
-the Python export is below $10^{-12}$ of the column maximum. Use
-the band energies to locate the soft modes.
+For a fast linear comparison, set **both** `linear=True` and `pinning=0`
+in `sw.calculation`. With `grid=[68, 68, 68]`, G and P move to columns
+16 and 32 of 49. To try $48^3$, choose **Nearest** for both grid
+settings in Studio before exporting. The script then uses the effective
+waypoints and adjusts the ideal Cr directions for the rounded pitch.
+G and P are at columns 11 and 22 of 34.
+
+In these unpinned linear runs, the residual at zero energy at P is
+below $10^{-12}$ of the column maximum in Studio and Python.
+Use the band energies to locate the soft modes.
 
 For [single-ion anisotropy](#single-ion-anisotropy), a symmetry model
 uses `crystal.add_single_ion(i, coefficients=...)` once per affected
