@@ -22,7 +22,8 @@ function group_averages(sites,expectations) {
   }
   return groups;
 }
-function site_results({model,expectations,plan}) {
+function site_results({model,expectations,plan,resolvent_only}) {
+  if (resolvent_only) return '<p class="hint">Unregulated zero mode. The broadened linear spectrum is available at zero temperature. Site averages and continuum overlays require pinning.</p>';
   if (!expectations) return '<p class="hint">Reload with the current worker to see site averages.</p>';
   const groups=group_averages(model.sites,expectations);
   const complex=(r,i)=>tex(quantity(r))+(i==='0'?'':'<span class="imag">'+

@@ -14,7 +14,11 @@ function classical_cell(model) {
     bonds.push({a:a*3,b:b*3,J});
   }
   M.ensure(order.length && field.every(Number.isFinite) && bonds.every(b=>b.J.every(Number.isFinite)),'Check the fields, exchange energies and spin length.');
-  return {order,field,bonds};
+  const cell={order,field,bonds};
+  if (model.dipolar?.enabled) cell.dipolar={...M.ewald(model),spin,units:model.units,
+    vectors:model.cell.vectors,positions:model.sites.map(s=>M.cartesian(model.cell,s.position)),
+    frames:model.sites.map(s=>s.frame)};
+  return cell;
 }
 
 // Instantiate the embedded module only in the worker or in a Node test.

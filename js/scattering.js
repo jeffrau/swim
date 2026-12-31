@@ -155,6 +155,9 @@ function validatePlan(p,dimension) {
   const {ensure,triple,cross,norm}=Model;
   const bounded=(x,lo,hi=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
   delete p.spin;
+  ensure(['x','y','z','custom'].includes(p.dipolar_direction??'x'),'Choose a dipolar Γ direction.');
+  if (p.dipolar_direction==='custom') ensure(triple(p.dipolar_axis)&&norm(p.dipolar_axis)>0&&Number.isFinite(norm(p.dipolar_axis)),
+    'Use a nonzero Cartesian dipolar Γ direction.');
   if (p.linear===undefined) p.linear=false;
   if (p.domains!=null) domain_tools().validate(p.domains);
   ensure(typeof p.linear==='boolean','Choose linear or nonlinear spin waves.');
@@ -253,12 +256,22 @@ function grid_fields(p) {
   return Array.isArray(p.L)?p.L.map((_,i)=>'L.'+i):['L'];
 }
 function grid_bytes(m,p) {
+  const data=solver_bytes(m,p);
+  if (m.dipolar?.enabled) {
+    const n=m.sites.length;
+    data.ewald=(2*m.dipolar.cutoff+1)**3*(96*n*n+32*n+32);
+    data.minimum+=data.ewald;
+  }
+  return data;
+}
+function solver_bytes(m,p) {
   if (is_static(p)) {
     const n=m.sites.length,per_k=16*n*n*16+(2*n+3)*8;
     const response=2*(p.observable==='equal_time'&&p.include_bragg?4:3)*(3*n)**2*16;
     return {per_k,response,minimum:per_k*grid_count(m,p)+response};
   }
-  return worker_arrays(m.sites.length,grid_count(m,p),p.nw||0,p.temperature>0,p.linear,p.kind==='plane'||powder_integral(p));
+  return worker_arrays(m.sites.length,grid_count(m,p),p.nw||0,p.temperature>0,
+    p.linear&&!m.dipolar?.enabled,!p.linear&&(p.kind==='plane'||powder_integral(p)));
 }
 // Even the smallest calculation needs a single momentum and two energies.
 function largest_basis() {
@@ -296,7 +309,8 @@ function require_inputs(ok,message,fields) {
 }
 function check_grid(m,p) {
   Model.ensure(m.sites.length,'Add a site to the model first.');
-  const {minimum}=grid_bytes(m,p);
+  const {minimum,ewald}=grid_bytes(m,p);
+  if (ewald>512*2**20) throw Error('Ewald table exceeds 512 MiB. Reduce the cutoff or the number of sites.');
   require_inputs(minimum<heap_bytes,'The grid and output alone need '+Math.ceil(minimum/2**20).toLocaleString()+
     ' MiB, beyond the 4 GiB wasm32 address space. Reduce the grid'+(is_static(p)?'.':' or energy count.'),
     is_static(p)?grid_fields(p):['nw',...grid_fields(p)]);
@@ -574,14 +588,14 @@ async function map_spectrum(p,layout,workers,progress,work={count:layout.solves}
   const band=plane||powder_integral(p);
   const length=x.length*(plane?x.length:band?1:p.nw);
   const channels=Array.from({length:4},()=>new Float64Array(length));
-  let y,expectations;
+  let y,expectations,resolvent_only;
   const take=reuse_tools.requests(work,layout,node=>map_request(layout,p,node));
   function request(worker,i) {
     const {grid,uses,cells,images}=take(i);
     return worker.point(grid,{projection:{uses,images,plane:band,cells,neutron:p.channel==='neutron'}});
   }
   await solve_points(workers,solves,request,point=>{
-    expectations??=point.expectations;
+    expectations??=point.expectations;resolvent_only||=point.resolvent_only;
     if (!band||plane) y??=plane?layout.y:point.ws;
     const nw=band?1:p.nw;
     for (const values of [point.projected,...(point.images||[])]) {
@@ -592,22 +606,13 @@ async function map_spectrum(p,layout,workers,progress,work={count:layout.solves}
     }
   },progress);
   for (let i=0;i<length;i++) channels[0][i]=channels[1][i]+channels[2][i]+channels[3][i];
-  return {x,y,channels,expectations,solves};
+  return {x,y,channels,expectations,solves,resolvent_only};
 }
-// The standalone worker reads h = Fᵀ B / S. Implement the native solver's
-// local longitudinal shift h += pinning * n on a calculation-only copy.
-function spectrum_cell(m,p) {
-  if (!p.pinning) return Model.native(m);
-  const cell=Model.clone(m);
-  for (const s of cell.sites) {
-    let inverse_transpose;
-    try {inverse_transpose=Model.reciprocal({vectors:s.frame});}
-    catch {throw Error('Order pinning requires invertible site frames. Check site '+s.name+'.');}
-    const n=Model.unit(s.order);
-    const shift=inverse_transpose.map(row=>Model.dot(row,n)*p.pinning*m.spin);
-    s.field=Model.add(s.field,shift);
-  }
-  return Model.native(cell);
+// Use the same native model on every path. Pinning acts directly in spin
+// space, including when the measured moment map has no inverse.
+function solver_input(m,p) {
+  return {custom:Model.native(m),...(m.dipolar?.enabled?{dipolar:Model.ewald(m,p)}:{}),spin:m.spin,temperature:p.temperature??0,pinning:p.pinning??0,
+    grid:[...Model.grid_lengths(m,p),1,1].slice(0,3)};
 }
 // Static jobs share the exact path and map sampling rules with spectra.
 // Group lifted path points by periodic grid node too. In particular the
@@ -732,7 +737,7 @@ async function prepare_bragg(workers,index,solves,progress,config,job) {
   const {size,width}=await owner.bragg({});
   if (!size) return progress;
   const {custom,spin,grid,temperature,pinning}=config;
-  const key=JSON.stringify([custom,spin,grid,temperature,pinning]);
+  const key=JSON.stringify([custom,spin,grid,temperature,pinning,config.dipolar]);
   const cached=last_bragg?.key===key?last_bragg.columns:null;
   last_bragg=null;
   if (cached?.length===size*width) {
@@ -804,7 +809,7 @@ const QuarticMemory=(()=>{
   let saved;
   function key(m,p,custom=Model.native(m)) {
     return JSON.stringify([custom,m.spin,Model.grid_lengths(m,p),p.temperature??0,p.pinning??0,
-      quartic_options(p)]);
+      quartic_options(p),Model.ewald(m,p)]);
   }
   function matches(m,p,custom) {
     return !!saved && p.self_consistent==='quartic' && saved.key===key(m,p,custom);
@@ -856,18 +861,22 @@ async function spectrumRun(m,p,job,progress) {
   const {available,auto}=worker_settings(m,p);
   // On small jobs avoid spending most of the run starting workers.
   const origin=bragg_index(p,layout,tasks,work);
-  const pieces=origin>=0&&cubic_bond(m)?Math.max(count,grid_count(m,p)):count;
+  const pieces=origin>=0&&(m.dipolar?.enabled||cubic_bond(m))?Math.max(count,grid_count(m,p)):count;
   const limit=Math.min(pieces,available,job.worker_limit||Math.min(auto,Math.ceil(pieces/4)));
-  const {L,lo,hi,nw,delta,temperature}=p;
-  const grid=stat||m.cell.open?Model.grid_lengths(m,p):L;
+  const {lo,hi,nw,delta}=p;
   ensure(stat||!p.linear||swim.supports_linear,'Reload Studio to load the linear solver.');
   check_quartic(p);
   const quartic=p.self_consistent==='quartic';
-  const config={linear:!!p.linear,custom:quartic||stat?Model.native(m):spectrum_cell(m,p),spin:m.spin,grid,temperature};
+  const config={...solver_input(m,p),linear:!!p.linear};
+  if (config.dipolar) {
+    ensure(Solver.supports_dipoles,'Reload Studio with the current dipolar solver.');
+    config.on_ewald=job.on_ewald;
+  }
+  ensure(stat||!config.pinning||swim.supports_pinning,'Reload Studio with the current pinning solver.');
   if (!stat) Object.assign(config,{lo,hi,nw,delta});
   if (stat) Object.assign(config,{
-    observable:p.observable,grid:[1,1,1].map((v,i)=>grid[i]??v),
-    rotations:(route||layout).group.map(d=>d.R),pinning:p.pinning??0,
+    observable:p.observable,
+    rotations:(route||layout).group.map(d=>d.R),
     component:p.component??'perpendicular',moments:p.moments!==false,
     symmetrized:p.observable==='first_moment'&&!!p.symmetrized,
     include_bragg:p.observable==='equal_time'&&!!p.include_bragg
@@ -875,7 +884,7 @@ async function spectrumRun(m,p,job,progress) {
   if (quartic) {
     ensure(stat||swim.supports_quartic,'Reload Studio with the current quartic solver.');
     ensure(!cubic_bond(m),'Quartic self-consistency requires vanishing three-boson terms.');
-    Object.assign(config,quartic_options(p),{self_consistent:p.self_consistent,pinning:p.pinning??0});
+    Object.assign(config,quartic_options(p),{self_consistent:p.self_consistent});
     job.residuals=[];
     // Keep the original convergence curve even when reusing the solution.
     config.on_iteration=(i,r)=>{
@@ -888,7 +897,7 @@ async function spectrumRun(m,p,job,progress) {
   job.close=()=>{for (const worker of workers) worker.close();};
   function start() {
     for (let i=0;i<limit;i++) {
-      try {workers.push(new Solver(i===0?config:{...config,on_iteration:undefined}));}
+      try {workers.push(new Solver(i===0?config:{...config,on_iteration:undefined,on_ewald:undefined}));}
       catch (error) {
         if (!workers.length || error.name!=='QuotaExceededError') throw error;
         break;
@@ -951,14 +960,14 @@ async function path_spectrum(m,p,path,workers,progress,group,tasks,work) {
   const bands=()=>Array.from({length:m.sites.length*group.length},()=>new Float64Array(n));
   const modes=bands(),linear_modes=p.self_consistent==='quartic'?bands():null;
   const edges=[new Float64Array(n).fill(Infinity),new Float64Array(n).fill(-Infinity)];
-  let onsets,y,expectations;
+  let onsets,y,expectations,resolvent_only;
   const take=reuse_tools.requests(work,null,i=>path_request(tasks[i]));
   function request(worker,i) {
     const {grid,uses,images}=take(i);
     return worker.point(grid,{projection:{uses,images,cells:true,path:true,neutron:p.channel==='neutron'}});
   }
   await solve_points(workers,work.count,request,point=>{
-    y=point.ws;expectations??=point.expectations;
+    y=point.ws;expectations??=point.expectations;resolvent_only||=point.resolvent_only;
     contract(point.projected,point);
     point.images.forEach((row,i)=>contract(row,point.image_bands[i]));
     function contract(row,overlay) {
@@ -973,8 +982,10 @@ async function path_spectrum(m,p,path,workers,progress,group,tasks,work) {
         energies.forEach((e,b)=>modes[j*m.sites.length+b][i]=e);
         // The harmonic eigensolver already returns energies in ascending order.
         if (linear_modes) overlay.linear_energies.forEach((e,b)=>linear_modes[j*m.sites.length+b][i]=e);
-        edges[0][i]=Math.min(edges[0][i],point.edges[0]);
-        edges[1][i]=Math.max(edges[1][i],point.edges[1]);
+        if (point.edges) {
+          edges[0][i]=Math.min(edges[0][i],point.edges[0]);
+          edges[1][i]=Math.max(edges[1][i],point.edges[1]);
+        }
         if (point.onsets?.length>1) {
           const skip=group.length===1?1:0,bands=point.onsets.length-skip;
           onsets??=Array.from({length:group.length*bands},()=>new Float64Array(n));
@@ -985,7 +996,7 @@ async function path_spectrum(m,p,path,workers,progress,group,tasks,work) {
     }
   },progress);
   for (let i=0;i<n*nw;i++) channels[0][i]=channels[1][i]+channels[2][i]+channels[3][i];
-  return {...path,channels,y,modes,linear_modes,edges,onsets,expectations};
+  return {...path,channels,y,modes,linear_modes,edges:resolvent_only?null:edges,onsets,expectations,resolvent_only};
 }
 // Partial bins carry only their overlap with the visible energy window.
 function integrate_window({plan:p,channels,x,y},lo,hi) {
@@ -1041,8 +1052,43 @@ function intensity_scale(low,high,log,signed) {
   const base=forward(low),span=forward(high)-base;
   return {
     position:v=>v<=low?0:v>=high?1:(forward(v)-base)/span,
+    // Curves are clipped by the axes, so retain their off-screen coordinates.
+    coordinate:v=>(forward(v)-base)/span,
     tick:t=>t===0?low:t===1?high:inverse(base+t*span)
   };
+}
+
+// Both the live cut and its printed version use this axis. The scale
+// mode follows the map, but clipping the map never clips a peak in the cut.
+function cut_axis([low,high],log,signed) {
+  signed=log&&(signed||low<0);
+  const positive=log&&!signed;
+  if (positive&&low===0) low=Math.max(Number.MIN_VALUE,Number((high*1e-4).toPrecision(3)));
+  const scale=intensity_scale(low,high,log,signed);
+  // Zero has no finite logarithm. Place it at the bottom edge without
+  // changing the sample, the cursor readout or the energy integral.
+  const position=v=>positive&&v<=0?0:scale.coordinate(v);
+  function log_ticks(factor,count) {
+    // Prefer whole decades in the displayed intensity unit. Reserve space
+    // for the two endpoint labels, including on short exported cuts.
+    const a=low*factor,b=high*factor,marks=[a,b];
+    const add=v=>{
+      if (v<=a||v>=b) return;
+      const y=position(v/factor);
+      if (marks.every(t=>Math.abs(position(t/factor)-y)>=.8/count)) marks.push(v);
+    };
+    add(0);
+    const peak=Math.max(Math.abs(a),Math.abs(b));
+    const start=Math.max(Number.MIN_VALUE,signed?peak*1e-4:a);
+    const last=Math.ceil(Math.log10(start));
+    for (let e=Math.floor(Math.log10(peak));Number.isFinite(e)&&e>=last;--e) {
+      const v=10**e;
+      add(v);if (signed) add(-v);
+    }
+    if (marks.length===2) axis_ticks(a,b,count).forEach(add);
+    return marks.sort((x,y)=>x-y);
+  }
+  return {limits:[low,high],log,signed,positive,position,log_ticks};
 }
 
 // Use a shared vertical scale while stepping along Q. If a few columns
@@ -1072,4 +1118,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={ion_key,active_factor,magnetic_weight,weight_measurement,static_plan,is_static,line_result,powder_integral,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,spectrum_cell,spectrumRun,colour_limits,plane_colour_max};
+if (typeof module!=='undefined') module.exports={ion_key,active_factor,magnetic_weight,weight_measurement,static_plan,is_static,line_result,powder_integral,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_axis,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,path_layout,pathSamples,distance_edges,axis_ticks,solver_input,spectrumRun,colour_limits,plane_colour_max};

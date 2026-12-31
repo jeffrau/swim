@@ -590,11 +590,33 @@ function draftPanel() {
   if (draft.index!=null) return block('Edit bond in '+math_name(model.groups[group].name),body);
   return free_exchange_form(body);
 }
+function auto_splitting(m) {
+  const [a,b,c]=m.cell.vectors;
+  return Math.sqrt(Math.PI/Math.abs(Model.dot(a,Model.cross(b,c))))/m.units;
+}
+function dipole_panel() {
+  const d=model.dipolar,enabled=!!d?.enabled,available=Model.periodic_axes(model.cell).length===3;
+  const a=model.symmetry?.params?.a;
+  const scale=a?'Conventional a = '+decimal(a*model.units*Units.l):
+    '|a₁| = '+decimal(Model.norm(model.cell.vectors[0])*model.units*Units.l);
+  const selector='<div class="switch" role="group" aria-label="Dipolar interactions">'+
+    btn('dipoles:off','Off','','aria-pressed="'+!enabled+'"')+
+    btn('dipoles:on','On','','aria-pressed="'+enabled+'" aria-controls="ewald-tools"'+(available?'':' disabled'))+'</div>';
+  const settings=enabled?field('Ewald cutoff',num('dipolar.cutoff',d.cutoff,'Ewald cutoff',false,String))+
+    '<div class="field"><span>Splitting '+tex('\\lambda')+'</span>'+
+    switches('ewald_split',[['auto','Auto'],['manual','Manual']],d.manual?'manual':'auto')+'</div>'+
+    (d.manual?field('λ ('+Units.inverse+')',num('dipolar.lambda',d.lambda,'Ewald splitting in '+Units.inverse,false,x=>String(decimal(x)))):
+      '<p class="hint">Auto λ = '+decimal(auto_splitting(model)*Units.q)+' '+Units.inverse+'</p>')+
+    '<p class="hint">Uses site '+tex('g')+' tensors and lattice distances. '+scale+' '+Units.length+'. Check the order after changes. Find minimum can select a different state.</p>':'';
+  return '<section class="block dipole-panel"><div class="row"><h2>Dipolar interactions</h2>'+selector+'</div>'+
+    '<div id="ewald-tools"'+(enabled?'':' hidden')+'>'+settings+'</div>'+
+    (available?'':'<p class="hint">Requires a 3D cell with periodic boundaries.</p>')+'</section>';
+}
 function exchangesPanel() {
   if (adding_exchange()) return exchange_section();
   if (model.symmetry) return SymmetryUI.exchanges();
   if (draft) return draftPanel();
-  const list=exchange_section();
+  const list=exchange_section()+dipole_panel();
   const g=model.groups[group];
   if (!g) return list;
   return list+block('Edit '+math_name(g.name)+' <small>('+Units.energy+')</small>',exchangeFields(g,'groups.'+group),tool('deleteGroup','trash','Remove exchange'))+
@@ -797,8 +819,9 @@ function handleAction(action) {
   if (act==='auto_colour'||act==='colour_scale'||act==='channel') pending.delete('c_range');
   if (act==='reset_energy') {pending.delete('y_range');pending.delete('b_y_range');}
   if (act==='auto_colour'||act==='colour_scale'||act==='channel') pending.delete('b_c_range');
-  if (act==='fit_cut'||act==='reset_cut'||act==='channel') pending.delete('b_cut_range');
-  if (act==='fit_cut'||act==='reset_cut'||act==='channel') pending.delete('cut_range');
+  if (act==='fit_cut'||act==='reset_cut'||act==='channel'||act==='colour_scale') {
+    pending.delete('b_cut_range');pending.delete('cut_range');
+  }
   if (workspace!=='model') return calculationAction(act,k);
   if (act==='closeAdd') return close_addition();
   if (act==='commitSite'&&draft?.preview) {
@@ -814,6 +837,19 @@ function handleAction(action) {
   }
   if (act==='constraint' || model.symmetry && SymmetryUI.actions.includes(act)) return SymmetryUI.action(act,k);
   switch (act) {
+    case 'dipoles':
+      if (k==='off') {pending.delete('dipolar.lambda');pending.delete('dipolar.cutoff');}
+      if (!!model.dipolar?.enabled===(k==='on')) return;
+      return edit(m=>{
+        m.dipolar??={cutoff:8,manual:false};
+        m.dipolar.enabled=k==='on';
+      });
+    case 'ewald_split':
+      if (k==='auto') pending.delete('dipolar.lambda');
+      return edit(m=>{
+        m.dipolar.manual=k==='manual';
+        if (m.dipolar.manual) m.dipolar.lambda??=auto_splitting(m);
+      });
     case 'ion_axes':local_anisotropy=k==='local';return render();
     case 'add_ion':
     case 'delete_ion':return edit(m=>{
@@ -1080,7 +1116,7 @@ function read_direction(text,el) {
 const pending=new Map();
 function input_group(path) {
   if (!path) return;
-  if (/^(triad|local_order)\./.test(path)) return path.split('.')[0];
+  if (/^(triad|local_order|dipolar_axis)\./.test(path)) return path.split('.')[0];
   if (path.startsWith('domains.axis.')) return 'domains.axis';
   if (/^path\.\d+\.[123]$/.test(path)) return path.slice(0,-2);
   if (/^plane\.(origin|u|v)\./.test(path)) return 'plane.axes';
@@ -1101,7 +1137,7 @@ function guard_inputs() {
     button.disabled=false;delete button.dataset.editBlocked;
   }
   if (!error) return;
-  for (const act of ['run','calculate','find_minimum','applySupercell','commitSite','commitOrbit','commitGroup','applyLink']) {
+  for (const act of ['run','set_pinning','calculate','find_minimum','applySupercell','commitSite','commitOrbit','commitGroup','applyLink']) {
     const button=document.querySelector('[data-act="'+act+'"]');
     if (button&&!button.disabled) {button.dataset.editBlocked='';button.disabled=true;}
   }
@@ -1336,7 +1372,8 @@ $('examples').onclick=()=>{
       '<span><b>'+math_title(e.name)+'</b><span class="example-meta">'+math_title(e.subtitle)+' · '+tex('S = '+quantity(fmt(e.spin)))+'</span>'+
       '<span class="example-cue">'+example_text(e.cue)+'</span></span></button>').join('');
     $('sources').insertAdjacentHTML('beforeend',
-      '<p>Spin-only models assume '+tex('g = 2')+', including K₂IrCl₆. The titanates use their anisotropic tensors. The previews use the same linear intensity limits as the results.</p>'+
+      '<p>Spin-only models assume '+tex('g = 2')+'. K₂IrCl₆ uses '+tex('g = 1.79')+
+      ' from <a href="https://doi.org/10.1103/PhysRevB.104.184404" target="_blank" rel="noopener noreferrer">ESR</a>. The titanates use their anisotropic tensors. The previews use the same linear intensity limits as the results.</p>'+
       Examples.entries.map(e=>'<p><b>'+math_title(e.name)+'</b> · '+example_text(e.notes)+
         (e.reference?' <a href="'+e.url+'" target="_blank" rel="noopener noreferrer">'+esc(e.reference)+'</a>':'')+'</p>').join(''));
   }
@@ -1400,7 +1437,7 @@ $('save').onclick=()=>{
   menu.innerHTML='<div class="file-source">Current draft</div>'+
     '<button id="project">Model and plan<small>JSON</small></button>'+
     '<button id="python">Python script<small>PY</small></button>'+
-    '<button id="native">Solver cell<small>TXT</small></button>';
+    '<button id="native">Solver cell'+(model.dipolar?.enabled?' (excludes Ewald settings)':'')+'<small>TXT</small></button>';
   menu.showPopover();
   $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:3,model,plan,displayUnits:Units.snapshot()},null,2),'application/json');};
   $('python').onclick=()=>{menu.hidePopover();save_python(model,plan);};
@@ -1449,6 +1486,7 @@ function route() {
   }
   pending.clear();
   const requested=location.hash.slice(1);
+  if (running?.scan&&requested!=='calculation') {running.cancelled=true;running.close();}
   workspace=['model','calculation','results'].includes(requested)?requested:'model';
   document.querySelector('main').classList.remove('expanded');
   draft=first=null;

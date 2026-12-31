@@ -291,6 +291,19 @@ const triple = v => Array.isArray(v) && v.length===3 && v.every(Number.isFinite)
 const tensor = m => Array.isArray(m) && m.length===3 && m.every(triple);
 const named = s => typeof s==='string' && s.trim().length;
 
+// A manual splitting is stored in inverse angstroms. The native solver
+// uses inverse model units and reserves zero for the volume-based choice.
+function ewald(m,p={}) {
+  const d=m.dipolar;
+  if (!d?.enabled) return;
+  ensure(periodic_axes(m.cell).length===3,'Dipoles require a fully periodic 3D cell. Turn them off in Exchanges before opening a boundary.');
+  const mode=p.dipolar_direction??'x';
+  const v=mode==='custom'?p.dipolar_axis:identity['xyz'.indexOf(mode)];
+  ensure(triple(v)&&norm(v)>0&&Number.isFinite(norm(v)),'Use a nonzero Cartesian dipolar Γ direction.');
+  const lambda=d.manual?d.lambda*m.units:0;
+  ensure(Number.isFinite(lambda)&&(!d.manual||lambda>0),'Use a positive Ewald splitting.');
+  return {cutoff:d.cutoff,lambda,approach:unit(v)};
+}
 function validate(m) {
   const {name,units,sites,groups,cell} = m;
   if (m.spin_axes!==undefined) {
@@ -311,6 +324,13 @@ function validate(m) {
   }
   ensure(cell.vectors.every((v,i)=>i<dim ? !v.slice(dim).some(Boolean) : v.every((x,k)=>x===identity[i][k])),
     'Use the x axis for 1D and the xy plane for 2D.');
+  if (m.dipolar!==undefined) {
+    const d=m.dipolar;
+    ensure(d&&typeof d.enabled==='boolean'&&typeof d.manual==='boolean','Invalid dipolar settings.');
+    ensure(Number.isInteger(d.cutoff)&&d.cutoff>0&&d.cutoff<=2147483647,'Use a positive integer Ewald cutoff.');
+    ensure(!d.manual||Number.isFinite(d.lambda)&&d.lambda>0,'Use a positive Ewald splitting.');
+    ewald(m);
+  }
   ensure(reciprocal(cell).every(triple),'Invalid reciprocal cell.');
   ensure(Array.isArray(sites) && Array.isArray(groups),'Invalid model.');
   const names=new Set();
@@ -403,7 +423,7 @@ function format(x) {
 }
 const symmetric=A=>A.map((row,i)=>row.map((v,j)=>v/2+A[j][i]/2));
 return {identity,tesla_to_mev,field_tesla,symmetric,interactions,exchanges,local_fields,set_field,make_axes,site_axes,check_axes,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
-  periodic_axes,cut_bond,momentum_cell,reduced_cell,
+  ewald,periodic_axes,cut_bond,momentum_cell,reduced_cell,
   readNumber,format,site,template,matrix,dm,gamma,components,compose,transpose,key,flip,distance,findShells,validate,ensure,native,triple};
 })();
 if (typeof module!=='undefined') module.exports=Model;

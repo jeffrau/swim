@@ -7,16 +7,16 @@ function energy_cut(suffix,options) {
   let result;
   const map=$('chart'),cursor=$('map-cursor'),canvas=$('cut');
   let selected=0,geometry=null,drag=null,read=null;
-  let manual=[],shared=null,integral=null;
+  let manual={},shared=null,integral=null;
   const radial=()=>result.plan.kind==='powder' && $('powder-cut').value==='integral';
-  $('powder-cut').onchange=()=>{manual=[];shared=null;setup();drawPlot();};
+  $('powder-cut').onchange=()=>{manual={};shared=null;setup();drawPlot();};
   const active=()=>!!result&&!$('cut-panel').hidden;
   const format=v=>String(Number(v.toPrecision(4)));
   function reset(data) {
     result=data;
     if (!data) {shared=integral=geometry=read=drag=null;return;}
     selected=data.ticks?.length>2?data.x.indexOf(data.ticks[1][1]):Math.floor(data.x.length/2);
-    manual=[];shared=integral=null;
+    manual={};shared=integral=null;
     $('powder-cut').value='energy';
     geometry=drag=read=null;
     $('cut-readout').hidden=true;
@@ -29,7 +29,6 @@ function energy_cut(suffix,options) {
     $('powder-cut').hidden=result.plan.kind!=='powder';
     const name=contribution_names[contribution];
     map.setAttribute('aria-label',name+' spectrum. Select a column or use left and right arrows to step.');
-    canvas.setAttribute('aria-label',name+' · '+(radial()?'Window integral versus momentum magnitude':'Intensity versus energy'));
     update();
   }
   function set_geometry(box) {
@@ -118,7 +117,6 @@ function energy_cut(suffix,options) {
     return cut_limits([data],columns,first,end,columns===1?0:column);
   }
   function range(sample) {
-    if (manual[contribution]) return manual[contribution];
     const a=auto_range(sample);
     if (!Comparison.active) return a;
     const other=suffix?Cut:Comparison.other;
@@ -131,18 +129,30 @@ function energy_cut(suffix,options) {
       shared={data:sample.data,first:sample.first,end:sample.end,limits:bounds(sample)};
     return shared.limits;
   }
+  function intensity(sample) {
+    const automatic=range(sample);
+    // Keep real negative corrections visible, including in a nominally
+    // positive channel. cut_limits already suppresses numerical noise.
+    const signed=logarithmic&&(signed_scale()||automatic[0]<0);
+    const key=scale_key(result)+(signed?'_signed':'');
+    return {key,...cut_axis(manual[key]||automatic,logarithmic,signed)};
+  }
   function set_limit(values) {
-    const [lo,hi]=range(sampling());
+    const {key,positive,limits:[lo,hi]}=intensity(sampling());
     const a=values.cut_min??lo,b=values.cut_max??hi;
     ensure(b>a && Number.isFinite(b-a),'Choose increasing cut intensity limits.');
-    manual[contribution]=[a,b];
+    ensure(!positive||a>0,'The logarithmic cut needs a positive minimum.');
+    manual[key]=[a,b];
   }
   function redraw() {
     draw();
     if (!suffix&&Comparison.active) Comparison.other.draw();
   }
-  function fit() {manual[contribution]=bounds(sampling(),selected);redraw();}
-  function auto() {manual[contribution]=null;redraw();}
+  function fit() {
+    const sample=sampling(),{key}=intensity(sample);
+    manual[key]=bounds(sample,selected);redraw();
+  }
+  function auto() {delete manual[intensity(sampling()).key];redraw();}
   function draw() {
     if (!active() || $('cut-panel').hidden) return;
     const w=canvas.clientWidth,h=canvas.clientHeight;
@@ -154,7 +164,7 @@ function energy_cut(suffix,options) {
     const sample=sampling();
     const {lo,hi,first,end,data,axis:y,columns}=sample;
     const value=k=>data[k*columns+(columns===1?0:selected)];
-    const [min,max]=range(sample);
+    const scale=intensity(sample),{key,limits:[min,max]}=scale;
     const shared=suffix&&Comparison.active&&getComputedStyle(document.getElementById('pair')).display==='grid'&&
       Cut.radial()===radial()&&Cut.snapshot().limits.every((v,i)=>v===[min,max][i]);
     const left=w<460?57:78,right=w-22,top=15,bottom=h-43;
@@ -165,16 +175,23 @@ function energy_cut(suffix,options) {
     // Moving the cursor should leave both the limits and any pending edit intact.
     const factor=radial()?1:Units.response(result.plan);
     const axis_factor=radial()?Units.q:Units.e;
-    const range_key=[factor,contribution,min,max,!!manual[contribution]].join();
+    const range_key=[factor,key,radial(),min,max,!!manual[key]].join();
     if (axis.dataset.range!==range_key) {
       axis.dataset.range=range_key;
       const prefix=suffix?'b_':'';
-      patch(axis,num(prefix+'cut_max',max,'Cut maximum',false,axis_text)+num(prefix+'cut_min',min,'Cut minimum',false,axis_text));
-      $('reset-cut').hidden=!manual[contribution];
+      const label=v=>{
+        const x=manual[key]?v:Number(v.toPrecision(3));
+        const plain=axis_text(x),exp=x.toExponential().replace('e+','e');
+        return exp.length<plain.length?exp:plain;
+      };
+      patch(axis,num(prefix+'cut_max',max,'Cut maximum',false,label)+num(prefix+'cut_min',min,'Cut minimum',false,label));
+      $('reset-cut').hidden=!manual[key];
+      canvas.setAttribute('aria-label',contribution_names[contribution]+' · '+(radial()?'Window integral versus momentum magnitude':'Intensity versus energy')+
+        (scale.log?(scale.signed?', symmetric logarithmic intensity':', logarithmic intensity'):''));
     }
     if (right<=left||bottom<=top) return;
     const X=v=>left+(v-lo)*(right-left)/(hi-lo);
-    const Y=v=>bottom-(v-min)*(bottom-top)/(max-min);
+    const Y=v=>bottom-scale.position(v)*(bottom-top);
     if (!radial()) {
       const {lo:a,hi:b}=result.plan;
       if (lo<a) uncomputed(ctx,left,top,X(a)-left,bottom-top);
@@ -185,7 +202,9 @@ function energy_cut(suffix,options) {
       ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.strokeStyle=stroke;ctx.stroke();
     }
     ctx.fillStyle='#383838';ctx.textAlign='right';
-    for (const v of display_ticks(factor,min,max,Math.max(2,Math.floor((bottom-top)/24)))) {
+    const count=Math.max(2,Math.floor((bottom-top)/24));
+    const marks=scale.log?scale.log_ticks(factor,count).map(v=>v/factor):display_ticks(factor,min,max,count);
+    for (const v of marks) {
       grid(left,Y(v),right,Y(v),v===0?'#aaa':'#e6e6e6');
       if (!shared&&Y(v)>top+20&&Y(v)<bottom-20) ctx.fillText(scientific(format(v*factor)),left-7,Y(v),left-22);
     }
@@ -217,7 +236,7 @@ function energy_cut(suffix,options) {
       ctx.lineTo(X(y[k]),Y(v));
       if (y[k]>=lo && y[k]<=hi) {
         if (v>highest) {highest=v;over=k;}
-        if (v<lowest) {lowest=v;under=k;}
+        if (!scale.positive&&v<lowest) {lowest=v;under=k;}
       }
     }
     ctx.strokeStyle='#171717';ctx.lineWidth=2;ctx.setLineDash([]);ctx.stroke();
@@ -253,7 +272,8 @@ function energy_cut(suffix,options) {
   return {setup,reset,select,radial,auto_range,set_geometry,draw,draw_modes,fit,auto,set_limit,
     snapshot() {
       const sample=sampling();
-      return {...sample,limits:range(sample),index:selected,radial:radial()};
+      const {limits,log,signed}=intensity(sample);
+      return {...sample,limits,log,signed,index:selected,radial:radial()};
     },
     create:id=>energy_cut(id,options),get index(){return selected;},
     get overlay(){return options.overlay;},set overlay(show){options.overlay=show;drawPlot();},

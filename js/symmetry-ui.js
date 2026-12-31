@@ -292,7 +292,7 @@ function exchanges() {
         btn('more_shells','More shells','small')+'</div>';
   } else {
     if (!model.sites.length) return orbits();
-    header=exchange_section();
+    header=exchange_section()+dipole_panel();
     if (!term) return header;
   }
   const analysis=current_analysis(),form=form_for(analysis);

@@ -29,7 +29,7 @@ function show_order_tools() {
   const active=minimum_job?.visible,view=domain_views.get(model);
   const spin=$('panel').querySelector('[data-set=spin]');
   if (spin) spin.disabled=!!active;
-  const can_run=model.groups.length || model.sites.some(s=>norm(s.field)||s.anisotropy);
+  const can_run=model.dipolar?.enabled || model.groups.length || model.sites.some(s=>norm(s.field)||s.anisotropy);
   const status=active?'<span id="relaxing">Finding minimum…</span>':
     result?'<span class="minimum-info" title="Local search in the current cell · '+plural(model.sites.length,'spin')+' · S = '+fmt(model.spin)+' · Residual '+scientific(result.residual.toExponential(2))+'">'+
       '<span>'+result.message+'</span><span class="minimum-energy">'+with_unit('E = '+quantity(Number(energy_value(result.energy).toPrecision(7))),Units.energy)+'/cell</span></span>':

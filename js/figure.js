@@ -300,10 +300,11 @@ const PlotFigure=(()=>{
     const {x,y,h}=box;
     const s=view.cut,{first,end,data,columns,axis,lo,hi,index,limits:[min,max]}=s;
     const xf=s.radial?Units.q:Units.e,yf=s.radial?1:Units.response(view.data.plan);
-    const yt=ticks(min*yf,max*yf,along(h-45,19),true);
+    const scale=cut_axis(s.limits,s.log,s.signed),count=along(h-45,19);
+    const yt=s.log?scale.log_ticks(yf,count):ticks(min*yf,max*yf,count,true);
     const [l,r]=extent(box,Math.max(32,22+max_text(yt,8)),17),t=y+15,b=y+h-28;
     if(r-l<30||b-t<20) throw Error('Increase the size for the cut.');
-    const X=span(lo,hi,l,r),Y=span(min,max,b,t);
+    const X=span(lo,hi,l,r),Y=v=>b-(b-t)*scale.position(v);
     const value=k=>data[k*columns+(columns===1?0:index)];
     if (!s.radial) {
       hatch(g,l,t,Math.min(r,X(view.data.plan.lo))-l,b-t);
@@ -324,6 +325,7 @@ const PlotFigure=(()=>{
     else g.text('Energy ('+Units.energy+')',(l+r)/2,b+19,8.5);
     // As in the viewer, indicate where a cut exceeds the current limits.
     for(const sign of [1,-1]) {
+      if (sign<0&&scale.positive) continue;
       let best=sign>0?max:-min,at;
       for(let k=first;k<end;k++) {
         if(axis[k]>=lo&&axis[k]<=hi&&sign*value(k)>best) {at=X(axis[k]);best=sign*value(k);}
@@ -342,7 +344,8 @@ const PlotFigure=(()=>{
     if(pw<120||height<(opts.part==='both'?160:80))
       throw Error('Increase the dimensions to fit the labels in each plot.');
     const [a,b]=views.map(v=>v.cut);
-    const sameCut=side&&a&&b&&a.radial===b.radial&&a.limits.every((v,i)=>v===b.limits[i]);
+    const sameCut=side&&a&&b&&a.radial===b.radial&&a.log===b.log&&a.signed===b.signed&&
+      a.limits.every((v,i)=>v===b.limits[i]);
     views.forEach((view,i)=>{
       const x=i&&side?pw+18:0,y=i&&!side?ph+gap:0;
       const box={x,y:y+(pair?12:0),w:pw,h:height,second:i===1};

@@ -29,6 +29,7 @@ const MomentumReuse=(()=>{
   function plan(m,p,layout,nodes) {
     const requested=nodes?nodes.length:layout.solves;
     if (p.symmetry_reuse===false||requested<2) return direct(requested);
+    if (m.dipolar?.enabled) return direct(requested);
     try {
       const domains=typeof module!=='undefined'?require('./domains.js'):Domains;
       const h=domains.decorated(m);

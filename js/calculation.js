@@ -119,6 +119,69 @@ function measurement_settings(p,domain_error) {
     domain_choices(model,p,domain_error)+
     (!is_static(p)&&p.temperature>0?'<p class="hint">Fixed order at '+decimal(p.temperature/kb_mev_per_k)+' K · '+with_unit('k_{\\mathrm B}T = '+quantity(decimal(energy_value(p.temperature))),Units.energy)+'. Use a negative lower energy for neutron energy gain.</p>':'');
 }
+let pin_report;
+function pin_control(p) {
+  const current=pin_report?.model===model&&pin_report.plan===p?pin_report:null;
+  const error=current?.error,report=current?.report;
+  let note='';
+  if (report?.suggested) {
+    const gap=with_unit(quantity(decimal(energy_value(report.trial_gap))),Units.energy);
+    const {index,singular}=report.point;
+    const where=index.every(x=>x===0)?tex('\\Gamma'):math_coord(index);
+    note=(singular?plural(singular,'singular mode'):'Zero mode')+' at '+where+
+      (report.count>1?' · '+plural(report.count,'affected grid point'):'')+'. Trial gap '+gap+'.';
+    const i=report.trial_density.findIndex(v=>v>=model.spin);
+    if (i>=0) note+=' The affected points alone exhaust the spin at '+esc(model.sites[i].name)+'. Check the grid and order.';
+  } else if (report) {
+    note=(report.count?'These regular zero modes need no pinning for this measurement.':
+      'No zero modes on the bare grid.')+(p.pinning?' Existing pinning unchanged.':'');
+  }
+  return '<div class="pin-control">'+
+    (current?.unstable?'':btn('set_pinning','Set sensible pinning field','small',
+      'title="Check the unpinned harmonic grid and set the suggested energy for this calculation"'))+
+    (error?'<p role="alert" class="error">'+esc(error)+'</p>':
+      note?'<p role="status" class="hint">'+note+'</p>':'')+'</div>';
+}
+function show_pinning() {
+  StudioSheet.reveal();
+  $('solver-settings')?.scrollIntoView({block:'nearest'});
+}
+async function set_pinning() {
+  if (running||pending.size) return guard_inputs();
+  const job={model,plan,scan:true,cancelled:false};
+  const active=()=>!job.cancelled&&workspace==='calculation'&&job.model===model&&job.plan===plan;
+  try {
+    // A diagnostic needs just the harmonic grid, independent of energy sampling.
+    check_grid(model,{...plan,observable:'equal_time',include_bragg:false});
+    ensure(globalThis.swim_static?.prototype.zero_modes,'Reload Studio with the current pinning solver.');
+    track_ewald(job);
+    const worker=new swim_static({...solver_input(model,plan),observable:plan.observable,on_ewald:job.on_ewald});
+    job.close=()=>worker.close();
+    running=job;pin_report=null;render();
+    const report=await worker.zero_modes();
+    if (!active()) return;
+    if (report.suggested>0) {
+      plan=edited_plan({pinning:report.suggested});
+      persist();
+    }
+    pin_report={model,plan,report};
+  } catch (e) {
+    if (active()) pin_report={model,plan,error:e.message,unstable:/negative harmonic stiffness/i.test(e.message)};
+  } finally {
+    job.close?.();
+    running=null;render();
+    if (!job.cancelled&&workspace==='calculation'&&pin_report?.model===model&&pin_report.plan===plan) show_pinning();
+  }
+}
+function dipolar_limit(p) {
+  const mode=p.dipolar_direction??'x';
+  return '<div class="dipolar-limit">'+field('Dipolar Γ limit',choose('dipolar_direction',
+    [['x','x'],['y','y'],['z','z'],['custom','Custom']],mode,'Dipolar Γ limit'))+
+    (mode==='custom'?axisLabels()+vector('dipolar_axis',p.dipolar_axis,'n'):'')+
+    '<p class="hint">Cartesian direction on the entire grid, including paths.'+
+    (p.domains?' It rotates with each domain.':'')+
+    ' Dipoles use direct solves.'+(p.self_consistent?' Quartic iteration omits cubic dipolar terms.':'')+'</p></div>';
+}
 function solver_panel(p) {
   const {available,auto}=worker_settings(model,p);
   const choices=Array.from({length:available},(_,i)=>[String(i+1),i+1]);
@@ -126,9 +189,10 @@ function solver_panel(p) {
   return '<section class="block" id="solver-settings"><div class="row"><h2>Solver settings</h2>'+
     '<span class="muted" id="pin-status">'+pin_status(p.pinning??0)+'</span></div>'+
     '<div class="solver-fields"><label><span>Order pinning '+tex('\\eta')+' ('+Units.energy+')</span>'+
-    num('pinning',p.pinning??0,'Order pinning in '+Units.energy,false,String)+'</label>'+
-    '<label><span>Workers</span>'+choose('workers',choices,String(worker_limit),'Workers')+'</label></div>'+
-    '<div class="field"><span>Symmetry reuse</span>'+switches('reuse',[['off','Off'],['on','On']],p.symmetry_reuse===false?'off':'on')+'</div>'+
+    num('pinning',p.pinning??0,'Order pinning in '+Units.energy,false,x=>String(Number(x.toPrecision(9))))+'</label>'+
+    '<label><span>Workers</span>'+choose('workers',choices,String(worker_limit),'Workers')+'</label></div>'+pin_control(p)+
+    (model.dipolar?.enabled?dipolar_limit(p):
+      '<div class="field"><span>Symmetry reuse</span>'+switches('reuse',[['off','Off'],['on','On']],p.symmetry_reuse===false?'off':'on')+'</div>')+
     QuarticUI.unavailable(p)+
     '<p class="hint" id="pin-note"'+(p.pinning?'':' hidden')+'>Pinning shifts the local field along each ordered spin for this calculation. Check low-energy features using smaller pinning.</p></section>';
 }
@@ -628,6 +692,12 @@ function calculationInput(path,value,values={[path]:value}) {
     plan=validatePlan(static_plan(plan,value),model.cell.dimension);
     persist();return render();
   }
+  if (path==='dipolar_direction') {
+    pending.delete('dipolar_axis');
+    const axis=plan.dipolar_axis??Model.identity['xyz'.indexOf(plan.dipolar_direction??'x')];
+    plan=edited_plan({dipolar_direction:value,dipolar_axis:axis.slice()});
+    persist();return render();
+  }
   if (path==='domain_mode') return set_domains(value);
   if (path==='workers') {
     worker_limit=Number(value);
@@ -720,6 +790,7 @@ function calculationAction(act,key) {
       rows.splice(act==='remove'?rows.indexOf(+key):+key,1);
       return update_path(rows);
     }
+    case 'set_pinning':return set_pinning();
     case 'run':return run();
     case 'stop':running.cancelled=true;running.close?.();return;
     case 'back':location.hash='model';return;
@@ -757,9 +828,36 @@ function remaining_time(ms) {
   if (minutes<60) return minutes+'m '+seconds%60+'s';
   return Math.floor(minutes/60)+'h '+minutes%60+'m';
 }
+function track_ewald(job) {
+  if (!job.model.dipolar?.enabled) return;
+  job.ewald={done:0,total:0};
+  job.on_ewald=(done,total)=>{
+    if (job.cancelled||running!==job) return;
+    job.ewald=done<total?{done,total}:null;
+    show_progress(job);
+  };
+}
 function show_progress(job) {
   const bar=$('progress');
-  if (!bar||QuarticUI.progress(job)) return;
+  if (!bar) return;
+  if (job.ewald) {
+    const {done,total}=job.ewald;
+    $('progress-label').textContent=total?'Ewald sums · '+done.toLocaleString()+' / '+total.toLocaleString():'Precomputing Ewald sums…';
+    if (total) {bar.max=total;bar.value=done;}
+    else bar.removeAttribute('value');
+    $('percent').textContent=total?Math.floor(100*done/total)+'%':'';
+    $('eta').textContent='';
+    return;
+  }
+  if (!job.total||!job.done) {
+    bar.removeAttribute('value');
+    $('percent').textContent=$('eta').textContent='';
+  }
+  if (job.scan) {
+    $('progress-label').textContent='Checking harmonic grid…';
+    return;
+  }
+  if (QuarticUI.progress(job)) return;
   if (!job.total) {
     $('progress-label').textContent='Preparing calculation…';
     return;
@@ -783,6 +881,8 @@ async function run() {
   // Record the effective solver, even for a plan with no explicit choice.
   if (job.plan.self_consistent) Object.assign(job.plan,quartic_options(job.plan));
   job.source_plan=plan;job.source_model=model;
+  pin_report=null;
+  track_ewald(job);
   QuarticUI.attach(job);
   running=job;render();
   let last=performance.now();
@@ -818,8 +918,14 @@ async function run() {
     if (workspace==='calculation') location.hash='results';
     else render();
   } catch(e) {
-    const reported=QuarticUI.failure(job,e);
+    const unstable=/negative stiffness|unstable harmonic/i.test(e.message);
+    const pin_error=!job.cancelled&&workspace==='calculation'&&model===job.source_model&&plan===job.source_plan&&
+      (unstable||/zero mode/i.test(e.message));
+    if (pin_error) pin_report={model,plan,unstable,error:unstable?
+      e.message.replace('Check order, fields and pinning.','Check the magnetic order and applied fields.'):e.message};
+    const reported=!pin_error&&QuarticUI.failure(job,e);
     running=null;render();
+    if (pin_error) return show_pinning();
     if (reported) $('quartic-tools')?.scrollIntoView({block:'nearest'});
     if (!job.cancelled&&!reported) message(/supplied order is not stationary/.test(e.message)?
       e.message+' Go to Model → Magnetic order and select Find minimum.':e);
@@ -1004,8 +1110,8 @@ function showCalculation() {
       (compare?'<label class="inline overlay-choice" title="Show the original harmonic energies on the spectrum and cut">'+
         '<input type="checkbox" id="show-linear-modes" '+(!result.linear_modes&&!second?.linear_modes?'disabled':Cut.linear?'checked':'')+'>'+
         '<span class="linear-key"></span>Linear spin-wave bands</label>':'')+
-      '<label class="inline overlay-choice" title="Shade the region between the lowest and highest two-magnon energies">'+
-      '<input type="checkbox" id="show-continuum" aria-label="Two-magnon continuum" '+(Cut.continuum?'checked':'')+'> Continuum</label>'+
+      (result.edges||second?.edges?'<label class="inline overlay-choice" title="Shade the region between the lowest and highest two-magnon energies">'+
+      '<input type="checkbox" id="show-continuum" aria-label="Two-magnon continuum" '+(Cut.continuum?'checked':'')+'> Continuum</label>':'')+
       (result.onsets||second?.onsets?'<label class="inline overlay-choice" title="Dashed thresholds for individual band pairs" '+(Cut.continuum?'':'hidden')+'>'+
         '<input type="checkbox" id="show-onsets" '+(Cut.onsets?'checked':'')+'> Onsets</label>':'')+'</div>':'';
     const downloadButton='<button id="export-plot" aria-label="Export" popovertarget="exports-menu">'+icon('save')+'<span>Export</span>'+icon('down')+'</button>';
@@ -1023,6 +1129,11 @@ function showCalculation() {
     if (Model.local_fields(result.model)) parameters.push('Local fields');
     else if (result.model.sites[0]?.field.some(Boolean)) parameters.push(field_label(result.model.sites[0].field));
     const details=[tex('S = '+quantity(fmt(result.model.spin))),grid_label(result.model,p.L)];
+    if (result.model.dipolar?.enabled) {
+      const d=result.model.dipolar;
+      details.push('Ewald cutoff '+d.cutoff,'λ '+(d.manual?'':'auto ')+decimal((d.manual?d.lambda:auto_splitting(result.model))*Units.q)+' '+Units.inverse,
+        'Γ limit ['+Model.ewald(result.model,p).approach.map(decimal).join(', ')+']');
+    }
     if (!p.temperature) details.push(temperature);
     if (p.temperature) {
       parameters.push(temperature);

@@ -10,6 +10,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
   m=M.validate(M.clone(m));
   M.ensure(m.sites.length,'Add a site before exporting.');
   const p=S.validatePlan(M.clone(input),m.cell.dimension);
+  const dip=M.ewald(m,p);
   const path=p.kind==='path',plane=p.kind==='plane';
   const route=path?S.path_layout(m,p):null;
   const group=route?route.group:domains.resolve(m,p);
@@ -225,11 +226,19 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
     '    model, grid='+py(grid)+', spin='+m.spin+',',
     ...(stat?[]:['    energy=(lo, hi), bins=bins, delta='+p.delta+', supersample=1,']),
     '    kbt='+p.temperature+', pinning='+(p.pinning??0)+', linear='+bool(p.linear)+',');
+  const ew=dip?'ewald_cutoff='+dip.cutoff+(dip.lambda?', ewald_lambda='+dip.lambda:''):'';
+  if (dip) {
+    lines.push('    dipolar=True,');
+    if (!p.self_consistent) lines.push('    solver=dict('+ew+'),');
+  }
   if (p.self_consistent==='quartic') lines.push('    self_consistent="quartic",',
-    '    solver=dict(initial_shift='+p.mu+', mixing='+p.mixing+',',
+    '    solver=dict('+(dip?ew+', ':'')+'initial_shift='+p.mu+', mixing='+p.mixing+',',
     '                quartic_solver='+py(p.quartic_solver)+',',
     '                quartic_tol='+p.mf_tol+', quartic_max_iter='+p.mf_iter+'),');
   lines.push(')');
+  if (dip) lines.push('# Fixed Cartesian limit in the reference domain, independent of the neutron projector.',
+    'gamma_direction = np.array('+py(dip.approach)+')',
+    'grid_direction = gamma_direction @ np.linalg.inv(calc.step)');
   if (!stat) lines.push('# The browser takes one sample per bin at the lower edge.',
     'calc.nraw = bins','omega = calc.edges[:-1]','');
   if (p.domains) lines.push('# Active domain orientations in the laboratory frame.',
@@ -257,7 +266,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
   const ion=S.active_factor(p,m);
   if (ion) lines.push('','ion = '+(ion.source?
     'sw.form_factor('+py(ion.j0)+', source='+py(ion.source)+')':'sw.ion('+py(S.ion_key(m,p))+')'));
-  if (path && stat) {
+  if (path && (stat||dip)) {
     lines.push('','# Waypoints in the magnetic primitive basis. Use common exact grid intervals.',
       'waypoints = np.array('+rows(p.path.map(row=>row.slice(1)))+')',
       'labels = '+py(p.path.map(w=>w[0])), 'intervals = '+py(route.intervals),
@@ -268,11 +277,27 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
       'indices = np.r_[0, np.cumsum(np.maximum(intervals, 1))]',
       ...(split?['distances[indices[breaks] - 1] = 0.0']:[]),
       'x = np.r_[0, np.cumsum(distances)]',
-      'ticks = x[indices]',
-      'intensity = np.zeros(len(q))',
+      'ticks = x[indices]');
+    if (stat) lines.push('intensity = np.zeros(len(q))',
       'for R, weight in zip(domain_rotations, domain_populations):',
-      '    data = '+response+'(q @ R, frame="cartesian", '+options+')',
+      '    data = '+response+'(q @ R, frame="cartesian", '+(dip?'approach=gamma_direction, ':'')+options+')',
       '    intensity += weight * project(R @ data.'+part+' @ R.T, q)');
+    else {
+      // sw.path uses segment tangents. Preserve Studio's fixed limit at
+      // every point, also for internal lines and rotated domains.
+      if (!p.domains) lines.push('domain_rotations, domain_populations = [np.eye(3)], [1.0]');
+      lines.push('y = omega', 'intensity = np.zeros((bins, len(q)))',
+        'for i, lab in enumerate(q):', '    projector = np.eye(3)');
+      if (p.channel==='neutron') lines.push(
+        '    norm = np.linalg.norm(lab)',
+        '    direction = lab / norm if norm >= 1e-12 else [1., 0., 0.]',
+        '    projector -= np.outer(direction, direction)');
+      lines.push('    for R, weight in zip(domain_rotations, domain_populations):',
+        '        point = sw.point(lab @ R, frame="cartesian", approach=gamma_direction)',
+        '        tensor = calc.run(point).tensor(row=0)',
+        '        intensity[:, i] += weight * np.einsum("ij,wij->w", R.T @ projector @ R, tensor).real',
+        'q = q / cell.angstrom_per_unit');
+    }
   } else if (path) {
     const waypoints=p.path.map(([label,...q])=>path_basis?path_basis.map(row=>M.dot(row,q)):q);
     lines.push('waypoints = '+rows(waypoints),'labels = '+py(p.path.map(w=>w[0])));
@@ -366,7 +391,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
     if (stat) lines.push('',
       'intensity = np.zeros('+(plane?'(len(y), len(x))':'len(x)')+')',
       'for index, requests in sorted(uses.items()):',
-      '    data = '+response+'(index, frame="grid", sites=True, '+options+')',
+      '    data = '+response+'(index, frame="grid", sites=True, '+(dip?'approach=grid_direction, ':'')+options+')',
       '    tensor = data.'+part+'.reshape(len(positions), 3, len(positions), 3)',
       '    for pixel, lab, phase_q, R, weight in requests:',
       '        phase = np.exp(-1j * (positions @ phase_q))',
@@ -375,7 +400,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
     else {
     lines.push(
       '',integrated?'intensity = np.zeros(len(x))':'intensity = np.zeros((len(y), len(x)))',
-      'for index, requests in sorted(uses.items()):','    point = sw.point(index, frame="grid", approach=(1, 0, 0))',
+      'for index, requests in sorted(uses.items()):','    point = sw.point(index, frame="grid", approach='+(dip?'grid_direction':'(1, 0, 0)')+')',
       '    cut = calc.run(point, keep="sites"'+(plane||integrated?', energy_window=(lo, hi)':'')+')',
       '    response = cut.array("sites", row=0).sum(axis=0)',
       '    for pixel, q, phase_q, approach, weight in requests:',
@@ -426,7 +451,7 @@ function python_script(m,input,build=globalThis.swim_build,legacy_cells=false,le
   if (split) lines.push('    for i in np.flatnonzero(np.diff(segment)):',
     '        ax.axvline(x[i], color="0.25", linewidth=0.8)');
   if (path) lines.push('    tick_labels = [literal(label) for label in labels]',
-    '    ax.set_xticks('+(stat||split?'ticks':'cut.axes["ticks"] / cell.angstrom_per_unit')+', tick_labels, parse_math=False)',
+    '    ax.set_xticks('+(stat||split||dip?'ticks':'cut.axes["ticks"] / cell.angstrom_per_unit')+', tick_labels, parse_math=False)',
     '    for artist, label in zip(ax.get_xticklabels(), labels):',
     '        artist.set_parse_math(artist.get_text() != label)',
     '    ax.set_xlim(x[0], x[-1])');
