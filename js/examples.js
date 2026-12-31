@@ -18,6 +18,10 @@ const Examples=(()=>{
   // Cubic path in examples/yb_cut.py, expressed in the fcc primitive basis.
   const scheie=[['(000)',0,0,0],['(2 −2 0)',-1,1,0],['(200)',0,1,1],['(000)',0,0,0]];
   const iridium_a=9.663,iridium_extent=2.96*2*Math.PI/iridium_a;
+  // One bc layer. The physical axes (b,c,a) become (x,y,z).
+  // The classical minimum solves J sin(2πk) + J′ sin(πk) + D cos(πk) = 0.
+  // Each primitive step advances b/2 and one of ±c/2.
+  const cu_b=7.607,cu_c=12.394,cu_turn=.5532805259770576/2;
   // 16d sites at z=1/2, 1/4, 1/2, 1/4 in the wrapped fcc cell. A +z
   // helix advances by 2π qz / 4 between successive Cr planes. The
   // reference order already contains this phase within the basis.
@@ -110,6 +114,18 @@ const Examples=(()=>{
       spin:2.5,plan:{path:[gamma,['X',2/3,-1/3,0],['Y',.5,0,0],gamma,
         ['Γ′',1,0,0],['X′',5/3,-1/3,0],['Y′',1.5,0,0],['Γ′',1,0,0]],
         L:72,hi:40,nw:500,delta:.16,pinning:.000334}},
+    {id:'cs2cucl4',ion:'cu2+',name:'Cs₂CuCl₄',subtitle:'Single-layer spiral',
+      cue:String.raw`Turn on Bands at $Q$ to see how one Cu site gives three branches.`,
+      notes:String.raw`One $bc$ layer with $(x,y,z)=(b,c,a)$. The chains have $J=0.374$ meV. Both zigzags along positive $b$ have $J'=0.128$ meV and $D_z=-0.020$ meV. Crystal labels $(0,k,l)$ correspond to layer coordinates $(k,l)$. The classical pitch $k=0.55328$ rounds to $26/47$ on the $188^2$ grid. The measured pitch is about $0.530$. Linear spin waves omit the scattering continuum. The small pinning $5\times10^{-6}$ meV is numerical.`,
+      reference:'Veillette, James & Essler',url:'https://doi.org/10.1103/PhysRevB.72.134429',
+      number:35,letters:'a',params:{a:1,b:cu_c/cu_b},units:cu_b,g:[2.08,2.30,2.20],spin:.5,
+      order:[[1,0,0]],spiral:{q:[cu_turn,cu_turn,0],axis:up,basis:'conventional'},
+      bonds:[[0,0,[1,1,0],[.374,0,0,0],'J'],[0,0,[1,0,0],[.128,-.020,0,0,0],'J′']],
+      plan:{linear:true,spiral_q:'nearest',waypoint_q:'nearest',path_basis:'conventional',
+        path:[gamma,['Q',cu_turn,cu_turn,0],['(010)',.5,.5,0],['(011)',0,1,0],gamma],
+        L:188,hi:.55,nw:300,delta:.008,pinning:5e-6,
+        plane:{basis:'conventional',sampling:'cells',origin:[0,0,0],u:[1,0,0],v:[0,1,0],min:-1,max:1,n:189},
+        windows:{plane:{lo:.14,hi:.18,nw:20}}}},
     {id:'zncr2se4',ion:'cr3+',name:'ZnCr₂Se₄',subtitle:'Incommensurate helix',
       cue:String.raw`Cross the Goldstone ($G$) and pseudo-Goldstone ($P$) modes in the $H0L$ plane.`,
       notes:String.raw`One $[001]$ domain of the cubic Cr³⁺ spinel, $a=10.497$ Å, $g=1.996$. The four shells have $J_1=-2.876$, $J_2=0.034$, $J_{3a}=J_{3b}=0.490$ and $J_4=-0.041$ meV. The grid uses $q_z=8/17$ near the measured $0.468$. Follow $(H,0,q_z)$ to $G=(0,0,q_z)$, cross diagonally to $P=(q_z,0,0)$, then follow $(q_z,0,L)$. Both soften to zero in Linear. For the interaction correction, select Nonlinear and use Set sensible pinning field. Check how the peaks vary with pinning and grid size. The measured $0.166(7)$ meV pseudo-Goldstone gap along $[100]$ arises beyond linear theory. Plane shows $(H,0,L)$ near $0.2$ meV.`,
