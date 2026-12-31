@@ -2706,9 +2706,20 @@ The [ZnCr₂Se₄ example](solver.md#a-helix-on-the-pyrochlore-lattice)
 exports five exchange calls for four neighbour shells. The two
 [third-neighbour orbits](symmetry.md#two-third-neighbour-orbits) have
 equal initial values and can be edited independently. The exported
-pitch `[4/17, 4/17, 0]` is in the primitive frame. The two path cuts
-give `intensity.shape == (200, 70)`. Use `intensity[:, segment == 1]`
-for the cut along [001] and `intensity[:, segment == 2]` for [100].
+pitch `[4/17, 4/17, 0]` is in the primitive frame. The default
+$34^3$ grid gives one continuous path with `intensity.shape == (200, 25)`.
+Use `intensity[:, 8]` at the Goldstone point G and `intensity[:, 16]`
+at the pseudo-Goldstone point P. Those column indices change with
+the grid. On $68^3$, G and P are at columns 16 and 32 of 49.
+For a fresh preset with both grid choices on **Nearest**, the
+script also sets the Cr reference directions for the effective
+pitch. On $48^3$ the path has 34 points, with G and P at columns
+11 and 22.
+
+At P the zero-energy sample can have a small residual of either
+sign from cancellation. On these grids its magnitude in Studio and
+the Python export is below $10^{-12}$ of the column maximum. Use
+the band energies to locate the soft modes.
 
 For [single-ion anisotropy](#single-ion-anisotropy), a symmetry model
 uses `crystal.add_single_ion(i, coefficients=...)` once per affected
@@ -2751,6 +2762,13 @@ An older **History** result with no recorded method exports `"mixing"`.
 Project files and Python scripts omit the converged quartic solution.
 The script solves the equations in Python even when the website
 [reused an earlier solution](solver.md#reuse-a-quartic-solution).
+
+For a path, the script uses the [effective waypoints](solver.md#pitch-and-waypoint-sampling)
+from Studio, including any rounding for the chosen grid. This also
+applies to paths without a spiral. The Studio plan key `waypoint_q`
+controls path sampling. In Python, `spiral_q` controls only the
+[rotating frame](#rotating-frames). To sample a new grid with
+**Nearest**, update the grid in Studio and export again.
 
 For inelastic spectra, the script also matches these sampling choices.
 

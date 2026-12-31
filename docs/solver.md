@@ -2013,7 +2013,9 @@ Choose **Include** before running to add the ordered moment product
 to **Total** and see **Connected** and **Bragg** separately. Some
 nonlinear runs then start with a [Bragg sum](#bragg-sum-progress).
 
-Paths use exact grid points. For a plane, **Match grid** puts every
+Paths use exact grid points between the
+[effective waypoints](#pitch-and-waypoint-sampling).
+For a plane, **Match grid** puts every
 sample on the grid when possible. **Grid cells** uses the nearest
 grid point for the tensor, basis phases, projection and optional form
 factor. This gives one intensity per cell in a fully periodic model.
@@ -2211,6 +2213,39 @@ without rerunning the calculation. Path distances use the reciprocal
 [Python export](python.md#python-scripts-from-the-website) specifies
 its own frame. [Planes](#momentum-planes-on-the-website) have separate
 controls.
+
+### Pitch and waypoint sampling
+
+In **Calculation**, look below the grid lengths. Choose **Exact**
+(default) or **Nearest** independently for **Spiral pitch** $q$ and
+**Path waypoints** $Q$. The pitch sets how the spins rotate between
+cells. The waypoints set where you measure.
+
+| Quantity | Exact | Nearest |
+| --- | --- | --- |
+| [Spiral pitch](#spirals-on-the-website) $q$ | Keep the requested pitch. The grid must support the shifts needed by the measurement. | Use a pitch that closes on this grid. |
+| [Path waypoints](#edit-a-momentum-path) $Q$ | Require the requested points to be on the grid. | Round each waypoint before sampling the segments. |
+
+You can use **Nearest** for a path even without a spiral. It leaves
+plane and powder sampling unchanged. For a [domain average](#magnetic-domains-on-the-website),
+each effective waypoint must represent the same physical momentum on
+every active grid.
+
+**Nearest** works along each periodic primitive reciprocal axis. Swim
+keeps the reciprocal lattice translation and rounds the fractional
+part to a grid step. Half steps go to the even index. On a ten-cell
+chain, $Q=1.25$ becomes $1.2$. The basis phases, neutron projection
+and form factor use the full $1.2$. In an oblique cell, the nearest
+point in Cartesian distance can differ.
+
+The editor keeps the requested values. Changing the grid always
+starts from those values. Expand **waypoints adjusted** to compare
+requested and used coordinates in **Calculation** or **Results →
+Run details**. If adjacent waypoints round to the same point, increase
+the grid length or edit the path. Plots, CSV and the
+[Python script](python.md#python-scripts-from-the-website) use the
+effective path. To keep the requested endpoints, leave waypoints
+on **Exact** and choose a compatible grid.
 
 ### Edit a momentum path
 
@@ -2470,10 +2505,11 @@ a tilted spin traces a cone.
    Choose **Apply spiral**. Select a copy to inspect its phase and
    direction. **Edit reference** opens the spin at the origin.
 4. In **Calculation**, set **Grid length** to 12 and **Solver settings →
-   Order pinning** to 0.2 meV to gap the soft mode. Leave **Spiral pitch**
-   at **Exact** and run the inelastic path. Try the other settings below.
-   **Results → Run details** reports the pitch in primitive reciprocal
-   units, showing both requested and effective values when they differ.
+   Order pinning** to 0.2 meV to gap the soft mode. Leave both
+   [grid choices](#pitch-and-waypoint-sampling) at **Exact** and run the
+   inelastic path. Try the other settings below.
+   **Results → Run details** reports the pitch in the selected pitch
+   coordinates, showing requested and effective values when they differ.
 
 | Grid length | Pitch policy | What happens |
 | --- | --- | --- |
@@ -2487,6 +2523,11 @@ the entire calculation. In the ten-cell example, 2.5 steps round to
 the even integer 2. Changing the grid starts from the original request.
 For a size study at $1/4$, keep **Exact** and use multiples of four.
 Choose **Use compatible grid** when offered to keep the requested pitch.
+
+For a path from $0$ to $1/4$ on ten cells, setting the pitch alone
+to **Nearest** leaves the endpoint off the grid. Set the waypoints
+to **Nearest** as well to measure from $0$ to $1/5$. Returning to
+twelve cells restores both the pitch and endpoint to $1/4$.
 
 The model preview and [Find minimum](#relax-the-order-on-the-website)
 use the requested pitch. The search relaxes the reference spins at
@@ -2524,25 +2565,36 @@ and [how to export the calculation](python.md#python-scripts-from-the-website).
 
 ### A helix on the pyrochlore lattice
 
-Open **Examples → Spin-wave models → ZnCr₂Se₄** and run the supplied
-path. The **Incommensurate helix** example selects one domain with
-$S=3/2$ spins in the xy plane and propagation along [001]. Compare
-two cuts through (111) inspired by [Tymoshenko et al., Fig. 8](https://doi.org/10.1103/PhysRevX.7.041049).
-The ticks **G** and **P** mark the Goldstone and pseudo-Goldstone
-positions respectively. Each cut has 35 points. The [path break](#edit-a-momentum-path) skips
-the jump from (112) to (011).
+Open **Examples → Spin-wave models → ZnCr₂Se₄**. The **Incommensurate
+helix** example selects one domain with $S=3/2$ spins in the xy plane
+and propagation along [001]. Run the default **Linear** calculation
+at zero field and zero temperature with [order pinning](#order-pinning-on-the-website)
+off. Turn on **Bands** and follow the continuous path in the cubic
+$(H,0,L)$ plane. With $q=8/17$ the path has three legs.
 
-| Cut in conventional coordinates | Where to look | Linear spin waves |
+| From | To | Direction |
 | --- | --- | --- |
-| (110) → (111) → (112) | $L=1\pm8/17$ | Goldstone modes along the helix axis |
-| (011) → (111) → (211) | $H=1\pm8/17$ | Accidental soft modes transverse to the axis |
+| $(-q,0,q)$ | **G** $(0,0,q)$ | Approach the Goldstone mode along $H$. |
+| **G** $(0,0,q)$ | **P** $(q,0,0)$ | Follow the diagonal to the pseudo-Goldstone mode. |
+| **P** $(q,0,0)$ | $(q,0,-q)$ | Leave P along $-L$. |
 
-Both sets of modes reach zero in linear theory. The measured
-pseudo-Goldstone gap of $0.166(7)$ meV on the transverse cut lies
-beyond this approximation. The preset uses **Linear** at zero field
-and zero temperature with [order pinning](#order-pinning-on-the-website)
-off. Turn on **Bands** to check the mode energies. Broadening can
-move the intensity maximum above zero even for a gapless mode.
+The outer legs are transverse to the respective wavevectors.
+On the $34^3$ grid each leg has eight intervals. Counting each
+junction once gives 25 points. Both modes reach zero in linear
+theory. Broadening can move the intensity maximum above zero even
+for a gapless mode.
+
+**Compare the peak at P.** Keep the $34^3$ grid and Lorentzian
+half width $\delta=0.042$ meV. Choose **Nonlinear** with
+self-consistency off. Under **Solver settings**, use **Set sensible
+pinning field**. On this grid, **Order pinning** should be about
+$0.0001842923$ meV. For an exact comparison use
+`0.00018429229367437078` meV. Run again and select P on the path.
+The calculated intensity peaks at $0.58$ meV for these settings.
+Check how it changes with pinning, broadening and grid size before
+interpreting it. [Tymoshenko et al.](https://doi.org/10.1103/PhysRevX.7.041049)
+measured a gap of $0.166(7)$ meV. The pinned calculation does
+not reproduce that gap.
 
 **Check the pitch.** The measured helix has $q_z\simeq0.468$.
 The preset uses the nearby rational value $8/17$ in **Conventional** coordinates.
@@ -2552,8 +2604,22 @@ steps along each of the first two axes on the $34^3$ grid. Keep
 [four reference spins](symmetry.md#two-third-neighbour-orbits) already
 include the phase between Cr planes inside the cell.
 
-Switch to **Plane** to see the $(H,0,L)$ slice integrated from 0.18 to
-0.22 meV. The [Cr³⁺ form factor](#magnetic-form-factor) is included.
+**Try a different grid.** Open a fresh ZnCr₂Se₄ example, set both
+[grid choices](#pitch-and-waypoint-sampling) to **Nearest** and try
+$48^3$. The primitive pitch becomes $(11/48,11/48,0)$, giving
+$q_z=11/24$ in conventional coordinates. Each leg now has 11 intervals,
+giving 34 points. While the reference spins match the ideal helix,
+the preset adjusts the phases between Cr planes to follow the
+effective pitch. If you edit those spins away from the ideal helix,
+Studio keeps your directions. General spirals also keep the
+directions you entered.
+
+On $40^3$ the effective $q_z=9/20$ fits the grid, but the helix
+has negative stiffness. Check the order and pitch if a run stops
+for this reason.
+
+Return to $34^3$ with both settings on **Exact**. Switch to **Plane**
+to see the $(H,0,L)$ slice integrated from 0.18 to 0.22 meV. The [Cr³⁺ form factor](#magnetic-form-factor) is included.
 Intensities are per cell of four Cr ions. Divide by two for one formula unit.
 
 ### Saving and reopening a spiral
@@ -2721,8 +2787,8 @@ If an edit changes the orbit, use **Refresh** and check the populations.
 For each rotation $R$, Swim evaluates the reference domain at $R^{\mathsf T}\mathbf Q$.
 The full momentum sets the basis phases and neutron projection, even
 when the solver reuses a point from another zone. At $\mathbf Q=0$ the
-neutron projection axis is laboratory x. An exact path contains only momenta on every
-active domain's grid. Each waypoint must lie on all those grids.
+neutron projection axis is laboratory x. A path contains only momenta on
+every active domain's grid. This also applies to [rounded waypoints](#pitch-and-waypoint-sampling).
 For planes and powder, Swim rotates each sample before grid lookup.
 
 The spectrum and its CSV export contain the weighted intensity.
@@ -2818,10 +2884,33 @@ The estimate uses the bare modes even for
 checks the dressed modes separately. **Initial shift** affects only
 the start of iteration. **Order pinning** persists throughout the run.
 
-At zero temperature, **Linear** inelastic spectra with finite width
-can still be evaluated at a singular zero using the resolvent.
-Site averages and the two-magnon continuum overlay are unavailable
-in that case.
+**Why can an instability outside the path stop a run?** If a zero
+mode prevents normalization anywhere on the grid, Studio checks for
+negative stiffness before returning a broadened linear spectrum.
+This extra check applies to finite-range models with integer bond
+shifts, more than one grid point and no quartic iteration. It includes
+the current **Order pinning**. The run reports the first unstable
+point it finds. For an unstable bare order, **Set sensible pinning field**
+reports the minimum on the unpinned grid. The two indices can differ.
+
+If the grid passes this check, a zero-temperature **Linear** inelastic
+run evaluates the finite-width resolvent at the required momenta.
+You can still show **Bands** on a path. Site averages, **Continuum**
+and **Onsets** require normalized modes. A **Nonlinear** run without
+quartic iteration stops with `Unregulated zero mode` in this case.
+
+**When does Studio save memory?** For these models with pinning off,
+Studio checks $\Gamma$ first. If normalization fails there, it checks
+the remaining grid without storing the full spin-wave tables.
+If normalization fails later or with pinning on, Studio checks
+stability after the usual grid setup.
+
+On the [ZnCr₂Se₄ path](#a-helix-on-the-pyrochlore-lattice), increasing
+the grid from $34^3$ to $68^3$ raises the point count from 25 to 49.
+Both runs check the entire grid without storing the full tables.
+Studio uses the **Full grid** estimate to check grid sizes and choose
+the automatic worker count. See **Results → Run details** for the
+peak heap per worker.
 
 ### Quartic iteration on the website
 
@@ -3383,7 +3472,8 @@ the cutoff. The separate
 [page cache](#dipolar-interactions-on-the-website) holds the resulting
 momentum grid when it fits.
 To relax the order first, use [**Find minimum**](#relax-the-order-on-the-website)
-in the model editor. Use stable, gapped models.
+in the model editor. Check the stability of the order and
+[when zero modes need pinning](#order-pinning-on-the-website).
 The Hamiltonian check covers the sampled momenta only. Near zero
 frequency at Γ, small Thompson grids (lengths 3 and 4) have shown sensitivity
 to rounding in the transverse channel.
