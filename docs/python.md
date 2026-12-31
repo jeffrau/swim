@@ -698,7 +698,8 @@ from one cell to the next and preserves the Hamiltonian. A
 directions. A rotating frame keeps one direction per site in the original
 cell and allows an incommensurate pitch.
 On the website, open [Model → Lattice → Spiral](solver.md#spirals-on-the-website).
-For a four-site example, see the [ZnCr₂Se₄ helix](symmetry.md#two-third-neighbour-orbits).
+Compare the [single Cu site in Cs₂CuCl₄](symmetry.md#zigzag-exchange-in-a-copper-layer)
+with the [four Cr sites in ZnCr₂Se₄](symmetry.md#two-third-neighbour-orbits).
 
 ### Specify the reference cell
 
@@ -2701,6 +2702,16 @@ For **Symmetry** models, the script creates a crystal with `sw.space_group`
 or `sw.layer_group`. Each Wyckoff representative has one `crystal.add_orbit`
 call. Each independent bond has one `crystal.add_exchange` call. Edit the
 named `coefficients` to change all symmetry-related bonds together.
+
+The [Cs₂CuCl₄ example](solver.md#a-spiral-in-a-copper-layer) exports
+`sw.layer_group(35, ...)` and [two exchange calls](symmetry.md#zigzag-exchange-in-a-copper-layer).
+In the script, `spiral_q="nearest"` rounds the pitch at calculation
+setup. The path already contains the sampled waypoints. On the preset
+$188^2$ grid, `calc.effective_q` and `waypoints[1]` both give
+$(13/47,13/47,0)$ in primitive coordinates. The path has
+`intensity.shape == (300, 377)`. At the marker Q, `intensity[:, 52]`
+includes the Cu²⁺ form factor and `q[52]` gives the laboratory momentum
+$(0.456922,0,0)$ in $\text{Å}^{-1}$.
 
 The [ZnCr₂Se₄ example](solver.md#a-helix-on-the-pyrochlore-lattice)
 exports five exchange calls for four neighbour shells. The two

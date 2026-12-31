@@ -1829,6 +1829,11 @@ The titanate components refer to the local trigonal axis.
 | Er₂Ti₂O₇ | 10.0727 | $g_\perp=5.97$, $g_\parallel=2.45$ |
 | [ZnCr₂Se₄](#a-helix-on-the-pyrochlore-lattice) | [10.497](https://doi.org/10.1103/PhysRevX.7.041049) | Isotropic $g=1.996$ from [high-temperature ESR](https://arxiv.org/pdf/cond-mat/0607811#page=4) |
 
+For the [Cs₂CuCl₄ layer](#a-spiral-in-a-copper-layer), one model
+unit is $b=7.607$ Å. The other conventional length is $c=12.394$ Å.
+The diagonal moment frame is $(2.08,2.30,2.20)$ along $(b,c,a)$,
+using [Povarov et al.](https://arxiv.org/pdf/1101.5275#page=1).
+
 Saved projects keep their frames and fields, including older K₂IrCl₆
 projects with $g=2$. Open a fresh example for the values above.
 
@@ -2100,6 +2105,7 @@ Their preview plots use the same setting.
 | Example | Magnetic ion |
 | --- | --- |
 | Kagome antiferromagnet (iron jarosite layer) | Fe³⁺ |
+| [Cs₂CuCl₄](#a-spiral-in-a-copper-layer) | Cu²⁺ |
 | K₂IrCl₆ | Ir⁴⁺ |
 | Lu₂V₂O₇ | V⁴⁺ |
 | Yb₂Ti₂O₇ | Yb³⁺ |
@@ -2219,7 +2225,8 @@ controls.
 In **Calculation**, look below the grid lengths. Choose **Exact**
 (default) or **Nearest** independently for **Spiral pitch** $q$ and
 **Path waypoints** $Q$. The pitch sets how the spins rotate between
-cells. The waypoints set where you measure.
+cells. The waypoints set where you measure. The [Cs₂CuCl₄ preset](#a-spiral-in-a-copper-layer)
+starts with both choices on **Nearest**.
 
 | Quantity | Exact | Nearest |
 | --- | --- | --- |
@@ -2562,6 +2569,48 @@ average, choose **Use single domain**. To change the pitch or plane, use
 **Edit** and **Update spiral**. To change the supercell, remove the spiral
 first. See the [Python conditions and limits](python.md#conditions-and-limits)
 and [how to export the calculation](python.md#python-scripts-from-the-website).
+
+### A spiral in a copper layer
+
+Open **Examples → Spin-wave models → Cs₂CuCl₄** and run the
+**Single-layer spiral** path. Turn on **Bands** at the marker **Q**.
+There is one $S=1/2$ Cu²⁺ ion per primitive cell. The three branches
+come from the rotating-frame momenta $\mathbf Q$ and
+$\mathbf Q\pm\mathbf q$ sampled by a laboratory measurement.
+
+The model describes one $bc$ layer. The solver axes $(x,y,z)$
+correspond to crystal $(b,c,a)$, so **XY** is the spiral plane.
+The plot labels use crystal indices $(0,k,l)$. Enter $(k,l)$
+in the layer's **Conventional** coordinates.
+
+| Path label | Layer coordinates used | Python column |
+| --- | --- | ---: |
+| $\Gamma$ | $(0,0)$ | 0 |
+| **Q** | $(26/47,0)$ | 52 |
+| (010) | $(1,0)$ | 94 |
+| (011) | $(1,1)$ | 188 |
+| $\Gamma$ | $(0,0)$ | 376 |
+
+**Check the pitch.** The [chain and zigzag exchanges](symmetry.md#zigzag-exchange-in-a-copper-layer)
+give a classical minimum at $q_b\simeq0.553280526$. Each primitive
+step advances by $b/2$ along the chain. On the $188^2$ grid,
+[**Spiral pitch** and **Path waypoints**](#pitch-and-waypoint-sampling)
+both start on **Nearest**. Each rounds $q_b/2$ to $52/188=13/47$.
+The resulting $q_b=26/47$ puts the ordering vector and the marked
+point on the same grid node. Switching either control to **Exact**
+leaves its original request off this grid.
+
+The example uses zero field, zero temperature and **Linear** spin
+waves with the [Cu²⁺ form factor](#magnetic-form-factor). The energy
+range is $[0,0.55)$ meV with 300 bins and a Lorentzian half width
+of 0.008 meV. The small [pinning field](#order-pinning-on-the-website)
+of $5\times10^{-6}$ meV regulates the soft mode. It gives a lowest
+band energy near 0.00163 meV at **Q**. Switch to **Plane** for the
+0.14–0.18 meV window on a $189\times189$ grid over $-1\le k,l\le1$.
+
+[Veillette, James and Essler](https://arxiv.org/pdf/cond-mat/0506667#page=3)
+report a measured pitch near 0.530. The preset omits the quantum
+shift of the pitch, interlayer coupling and the interacting continuum.
 
 ### A helix on the pyrochlore lattice
 

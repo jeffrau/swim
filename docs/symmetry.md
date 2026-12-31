@@ -559,6 +559,48 @@ The xy and yx entries are +0.15 and −0.15 for 2 → 1, and −0.15 and
 0.15 for 1 → 2. Enter only one of the two directions.
 Use `form="cartesian"` to specify the independent entries directly.
 
+### Zigzag exchange in a copper layer
+
+The [Cs₂CuCl₄ preset](solver.md#a-spiral-in-a-copper-layer) uses the
+even-layer sign in [Veillette, James and Essler, Eq. (1)](https://arxiv.org/pdf/cond-mat/0506667#page=2).
+In the effective layer group 35 ($cm2m$), position `2a` gives one Cu
+per primitive cell. The primitive translations are $(b/2,-c/2)$ and
+$(b/2,c/2)$ in the crystal $bc$ plane. Their sum is one step along
+the chain. The layer dimensions and diagonal $g$ values below follow
+[Povarov et al.](https://arxiv.org/pdf/1101.5275#page=1) in axis order
+$(b,c,a)$.
+
+```python
+import numpy as np
+import swim as sw
+
+cu = sw.layer_group(35, a=1, b=12.394/7.607, angstrom_per_unit=7.607)
+cu.add_orbit("a", xyz=[0, 0, 0], g=np.diag([2.08, 2.30, 2.20]))
+cu.add_exchange(0, 0, [1, 1, 0], tensor=.374 * np.eye(3))
+zigzag = np.array([[.128, -.020, 0],
+                   [.020,  .128, 0],
+                   [   0,     0, .128]])
+cu.add_exchange(0, 0, [1, 0, 0], tensor=zigzag)
+
+qb = .5532805259770576
+layer = cu.model(order=[[1, 0, 0]])
+spiral = layer.rotating_frame(q=[qb, 0], axis=[0, 0, 1])
+print(spiral.energy(spin=.5))  # -0.1088323559 meV per Cu
+```
+
+The two zigzags pointing along positive $b$ have $J_{xy}=-0.020$
+and $J_{yx}=+0.020$ meV. Symmetry generates the second zigzag.
+If you inspect one in the reverse direction, transpose the matrix
+before comparing signs. In the [exported script](python.md#python-scripts-from-the-website)
+the same directed zigzag uses `J=0.128` and `Dz=-0.020` in `coefficients`.
+
+To check the sign, the classical energy per Cu divided by $S^2$ is
+$$
+0.374\cos(2\pi q_b)+2\left[0.128\cos(\pi q_b)-0.020\sin(\pi q_b)\right]
+$$
+in meV. Here `q` is conventional. In the primitive basis use
+`q=[qb/2, qb/2]` with `frame="primitive"`.
+
 ### Two different doublets
 
 ```python
