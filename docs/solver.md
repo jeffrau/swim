@@ -2877,11 +2877,52 @@ Paths and planes keep their physical momenta. The solver grid length
 stays the same. Review the domain populations if the orbit changes.
 **Undo** restores the original model and plan.
 
-For a triangular antiferromagnet, open **Examples → Spin-wave models →
-Triangular Heisenberg**. Its three spins form a 120° pattern with
-$S=5/2$ and $J=+1\,\mathrm{meV}$. **Examples → Starting lattices → Triangular
-ferromagnet** has one spin per cell. Changing the exchange alone
-leaves every translated spin parallel.
+See the version 1 browser requests for the
+[geometry](symmetry.md#request-a-magnetic-supercell) and
+[parent operations](symmetry.md#parent-operations-in-a-magnetic-cell).
+The [Python export](python.md#python-scripts-from-the-website) uses
+[`model.supercell`](python.md#magnetic-supercells) to repeat the parent.
+
+### Square and triangular examples
+
+Open **Examples → Spin-wave models → Square J₁–J₂**. Under **Model →
+Lattice**, the square **Parent cell** has one spin. **Edit supercell**
+shows the doubling along the first lattice vector. Close the preview
+with **Cancel**. In **Exchanges**, select $J_1$ and press **+** beside
+$J_2$ to [compare the networks](#compare-exchange-networks).
+Edit $J_1$ (1 meV) once for all four edge bonds or $J_2$ (0.8 meV)
+once for all four diagonals in the stripe cell.
+
+The two Néel models start from Wyckoff position 1b in layer group 61.
+The stripe model uses 1a in the same group. Both triangular models use
+1a in layer group 80. The rows below give the magnetic translations in
+the one-site parent basis. Each bond counts once.
+
+| Spin-wave model | Supercell rows | Order | Bonds per magnetic cell |
+| --- | --- | --- | --- |
+| Square Heisenberg | (1, −1), (1, 1) | Néel | 4 edges |
+| Square in a field | (1, −1), (1, 1) | Canted Néel | 4 edges |
+| Square J₁–J₂ | (2, 0), (0, 1) | Stripes | 4 edges and 4 diagonals |
+| Triangular Heisenberg | (2, 1), (−1, 1) | 120° | 9 nearest-neighbour bonds |
+| Triangular plateau | (2, 1), (−1, 1) | Up–up–down | 9 nearest-neighbour bonds |
+
+[**Waypoints**](#ordering-vectors-and-waypoints) opens in **Conventional**
+coordinates. The two Néel examples have a rotated parent cell, so
+their coordinates for X and M differ from those of the stripe model.
+
+- Both **Néel** paths use $X=(0,-1/2)$ and $M=(1/2,-1/2)$.
+- The **stripe** path uses $X=(1/2,0)$, $M=(1/2,1/2)$ and $Y=(0,1/2)$.
+- Both **triangular** paths use $K=(1/3,1/3)$ and $M=(1/2,0)$.
+
+Switch to **Supercell** to see the same physical momenta in the
+magnetic basis. For example, triangular $K$ reads $(1,0)$.
+
+Both triangular models use a single $J_1=+1\,\mathrm{meV}$. In **Sites**,
+compare the three spin directions in **Triangular Heisenberg** ($S=5/2$)
+with those in **Triangular plateau** ($S=1/2$).
+The **Triangular ferromagnet** under **Starting lattices** has just
+one spin per cell. Changing the exchange alone leaves every translated
+spin parallel.
 
 **Model → Magnetic order → Find minimum** varies only the spins in
 the current cell. **No lower energy found** means the search converged
@@ -2889,11 +2930,10 @@ without lowering the energy in that cell. To search a longer period
 with independently adjustable spins, apply a supercell first. See the
 [triangular example in Python](../spinwaves/README.md#find-the-triangular-order).
 
-See the version 1 browser requests for the
-[geometry](symmetry.md#request-a-magnetic-supercell) and
-[parent operations](symmetry.md#parent-operations-in-a-magnetic-cell).
-The [Python export](python.md#python-scripts-from-the-website) uses
-[`model.supercell`](python.md#magnetic-supercells) to repeat the parent.
+Earlier saved projects keep their original cells and exchange entries.
+Open a fresh example to use the editable parent and supercell. The two
+Néel examples retain both magnetic site positions in their original
+order, $(0,1/2)$ followed by $(1/2,0)$ in fractional coordinates.
 
 ### Edit a supercell
 

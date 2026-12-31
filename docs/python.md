@@ -657,11 +657,16 @@ phase does not trigger the identity.
 
 At period two, a $\pi$ rotation reverses only the perpendicular components.
 In [notebook 02](../notebooks/02_square_field.ipynb) this keeps the
-magnetization along the field. [Notebook 03](../notebooks/03_triangular.ipynb)
-uses a three-site period to build the triangular 120° state.
-The [website's period-two preset](solver.md#magnetic-supercells-on-the-website)
-reverses the whole spin. For multiple wavevectors or a prescribed
-transform, omit `axis` and set the desired order explicitly. See
+magnetization along the field.
+When you generate spins from a single period-two **Ordering vector**
+[on the website](solver.md#magnetic-supercells-on-the-website), Studio
+reverses the whole spin. The [canted square example](solver.md#square-and-triangular-examples)
+sets the two directions explicitly so both keep the same component along
+the field.
+
+[Notebook 03](../notebooks/03_triangular.ipynb) uses a three-site period
+to build the triangular 120° state. For multiple wavevectors or a
+prescribed transform, omit `axis` and set the desired order explicitly. See
 [the chain example](../spinwaves/README.md#build-a-spiral-from-a-mode)
 for choosing the rotation sense and checking stability.
 For a common rotation that preserves the Hamiltonian, you can also
@@ -2679,6 +2684,20 @@ Under **Model → Sites**, the [spin length](solver.md#set-the-spin-length)
 in **Spin · All sites** becomes the `spin` argument of `sw.calculation`.
 For example, entering `5/2` exports `spin=2.5`. The rows of `order` give
 the individual unit directions.
+
+For the [square and triangular examples](solver.md#square-and-triangular-examples),
+the script builds the one-site parent with `sw.layer_group`, declares
+each independent exchange once and calls `parent.supercell`. It then
+sets `model.fields` and `model.order` for the magnetic sites. In
+**Square J₁–J₂**, the two `crystal.add_exchange` calls generate eight
+bonds in the stripe cell, or 16 directed entries in `model.exchanges`.
+
+The default inelastic paths use `sw.path(..., frame="hkl")` in the
+parent's conventional coordinates. Keep the exported `orientation`
+to preserve the laboratory direction of each momentum. The first
+parent vector lies at $+45^\circ$ to the x axis in both Néel examples
+and $-30^\circ$ in both triangular examples. In the stripe model
+it points along +x.
 
 For a [spiral](solver.md#spirals-on-the-website), these directions
 belong to the reference cell. The script calls
