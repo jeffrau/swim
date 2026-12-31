@@ -371,7 +371,7 @@ public:
                          double tolerance);
   site_data site_averages();
   perturbative_data perturbative_averages(bool matrices = false);
-  // Exchange-only optical vertex on the bare grid. For dipoles first call
+  // Exchange-only optical vertex on the bare grid. For 3D dipoles first call
   // prepare_harmonic with a nonzero approach. delta is the Lorentzian HWHM.
   raman_data harmonic_raman(double lo, double hi, int bins, double delta);
   // Strict expansion through S^2, without Dyson resummation or clipping.

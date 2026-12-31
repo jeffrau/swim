@@ -37,8 +37,9 @@ $$
 Use `symmetrized=True` for $F$. This operation reverses the momentum
 **and** transposes the channel indices. Both $M_1$ and $F$ are Hermitian
 at fixed $Q$. Taking the Hermitian part at that same $Q$ would therefore
-leave $M_1$ unchanged. In a dipolar calculation the opposite momentum
-uses the opposite approach at a zone centre.
+leave $M_1$ unchanged. With 3D dipoles the opposite momentum uses the
+opposite approach at a zone centre. Chains and layers have a unique
+dipolar limit there.
 
 For example, at zero temperature let a polarized spin have a circular
 one-magnon line with weight $S/2$ in $xx$ and energy $\epsilon_Q$. Then

@@ -134,7 +134,7 @@ class reduction:
         for domain, sample in self.group[k]:
             row = job.g.target[sample]
             r = job.rotations[domain]
-            q = job.queries[domain][sample] @ c.step
+            q = job.q[sample] @ r if c.info["dim"] < 3 else job.queries[domain][sample] @ c.step
             intensity, tensor = project(raw, c.info["sites"], q, job.directions[sample] @ r,
                                         job.keep == "tensor")
             if job.instrument:
@@ -178,7 +178,10 @@ class reduction:
             block = views[start:start+step]
             domain, sample = np.asarray(block).T
             row = job.g.target[sample]
-            q = np.array([job.queries[d][s] for d, s in block]) @ job.calc.step
+            if job.calc.info["dim"] < 3:
+                q = np.einsum("qa,qab->qb", job.q[sample], job.rotations[domain])
+            else:
+                q = np.array([job.queries[d][s] for d, s in block]) @ job.calc.step
             phase = np.exp(-1j * (q @ sites.T))
             direction = np.einsum("qa,qab->qb", job.unit[sample], job.rotations[domain])
             pol = np.eye(3) - direction[:,:,None] * direction[:,None,:]

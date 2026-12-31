@@ -119,7 +119,11 @@ Gain poles enter with negative energy. Both the disconnected Bragg term
 and any connected zero-transfer variance drop out. For the quantum
 f-sum, `symmetrized=True` returns $[M_1(Q)+M_1(-Q)^T]/2$.
 
-At a magnetic reciprocal vector $G$ the Bragg tensor has the normalization
+The Bragg condition is $e^{iG\cdot R}=1$ for every cell translation
+$R$. For a layer this selects rods normal to the plane. For a chain
+it selects planes perpendicular to the chain. The open components of
+$G$ are continuous and still enter the basis phases. At such a
+scattering vector the Bragg tensor has the normalization
 
 $$
 C_{\mathrm{Bragg}}^{\mu\nu}(G)=N\,m_G^\mu (m_G^\nu)^*,\qquad

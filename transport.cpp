@@ -68,11 +68,17 @@ std::array<mat,3> velocities(spin_waves &sw, int k) {
            sw.tY[k].transpose(), sw.tX[mk].adjoint();
   std::array<mat,3> v;
   for (auto &a : v) a = mat::Zero(2*n,2*n);
+  // Only the component tangent to the layer contributes to a derivative.
+  // For a tilted layer all three laboratory components can be nonzero.
+  const bool tilted = cell.dim == 2 && (cell.a1.z()!=0. || cell.a2.z()!=0.);
+  const int components = tilted ? 3 : cell.dim;
+  const vec3 normal = cell.a1.cross(cell.a2).normalized();
   for (const auto &ex : sw.local_exchanges) {
     const int i = ex.site1, j = ex.site2;
-    const vec3 d = ex.index + cell.sites[j] - cell.sites[i];
+    vec3 d = ex.index + cell.sites[j] - cell.sites[i];
+    if (tilted) d -= normal * normal.dot(d);
     const complex phase = I * sw.S * std::polar(1., sw.tK[k].dot(ex.index));
-    for (int a = 0; a < cell.dim; ++a) {
+    for (int a = 0; a < components; ++a) {
       const complex p = phase * d[a];
       v[a](i, j)     += p * ex.t(iP,iM);
       v[a](i, j+n)   += p * ex.t(iP,iP);
@@ -80,7 +86,7 @@ std::array<mat,3> velocities(spin_waves &sw, int k) {
       v[a](i+n, j+n) += p * ex.t(iM,iP);
     }
   }
-  for (int a = 0; a < cell.dim; ++a)
+  for (int a = 0; a < components; ++a)
     v[a] = modes.adjoint() * v[a] * modes;
   return v;
 }
@@ -97,7 +103,9 @@ double hall_scale(const spin_waves &sw, double tau) {
 // opposite metric sign and must be retained even in a full positive trace.
 matd velocity_field(spin_waves &sw, const selection &bands, bool hall, double tau) {
   if (sw.ew_dipolar)
-    throw std::invalid_argument("The dipolar zone center has no unique velocity. Use the plaquette method with an explicit approach.");
+    throw std::invalid_argument(sw.directional_dipoles()
+        ? "The dipolar zone center has no unique velocity. Use the plaquette method with an explicit approach."
+        : "Dipolar velocities are unavailable. Use the plaquette method.");
   const int n = sw.ns;
   const double scale = hall ? hall_scale(sw, tau) : 1.;
   matd out = matd::Zero(Eigen::Index(sw.nk)*bands.count, 3);
@@ -232,7 +240,7 @@ matd plaquette_field(const spin_waves &sw, const vector<int> &bands, bool center
   const mesh g(sw);
   matd result = matd::Zero(Eigen::Index(sw.nk)*chosen.count, 3);
   // The three fluxes are projections on reciprocal parallelograms.
-  // In 2D only the oriented xy area enters.
+  // In 2D the single flux fixes the component along the layer normal.
   mat3 area = mat3::Identity();
   for (int c = sw.model.cell.dim == 2 ? 2 : 0; c < 3; ++c) {
     const int a = (c+1)%3, b = (c+2)%3;
@@ -254,6 +262,8 @@ matd plaquette_field(const spin_waves &sw, const vector<int> &bands, bool center
         }
     }
   }
+  if (sw.model.cell.dim == 2)
+    return result.col(2) * (area.row(2) / area.row(2).squaredNorm());
   return result * area.inverse().transpose();
 }
 

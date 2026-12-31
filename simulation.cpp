@@ -139,7 +139,7 @@ void simulation::enable_dipolar(double lambda, int cutoff) {
 }
 
 void simulation::enable_dipolar() {
-  const double lambda0 = sqrt(pi/std::abs(model.cell.volume()));
+  const double lambda0 = ewald_splitting(model.cell);
   const int cutoff0 = 8;
   enable_dipolar(lambda0,cutoff0);
 }

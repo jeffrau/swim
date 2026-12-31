@@ -27,7 +27,7 @@ def from_glc(model, *, order=None, angstrom_per_unit=None, hkl_basis=None):
         raise ValueError("Expected a populated cell with one to three periodic vectors")
     vectors = _real("vectors", data["vectors"], (d, 3))
     if np.any(vectors[:, d:]):
-        raise ValueError("Swim requires chains along x and layers in xy. Reorient the model first.")
+        raise ValueError("GLC import requires chains along x and layers in xy. Reorient the model first.")
     cell = models().unit_cell(vectors, sites=_real("sites", data["sites"], (n, 3)),
                               frames=_real("frames", data["frames"], (n, 3, 3)),
                               angstrom_per_unit=angstrom_per_unit, hkl_basis=hkl_basis)

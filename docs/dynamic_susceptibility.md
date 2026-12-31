@@ -119,7 +119,9 @@ $$
 `calc.esr` returns the normalized projection. Its `absorption` is
 $E\,b^\dagger\chi'' b$. Converting to power requires the omitted amplitude
 and unit factors. The polarization is the microwave magnetic field.
-The dipolar approach specifies the limit in momentum space independently.
+In 3D the dipolar `approach` specifies the limit in momentum space
+independently of this polarization. A dipolar chain or layer has a
+unique limit at $\Gamma$ and needs no `approach` for ESR.
 
 For a spin polarized along $+z$ with Hamiltonian $-h S^z$,
 $[S^+,S^-]=2S^z$ and $S^+(t)=e^{-iht}S^+$. The normalized drives

@@ -386,7 +386,7 @@ evaluate each distinct momentum directly.
 
 ## Conventions and reuse
 
-**Geometry.** Specify `a1` for a chain, add `a2` for a layer and `a3` for a 3D cell. Each primitive translation and site position has three Cartesian components. One length unit equals `angstrom_per_unit` Å. Inspect `cell.a1`, `cell.a2` and `cell.a3` directly. Unused axes are `None`. The solver includes perpendicular padding in the reciprocal basis for low-dimensional cells.
+**Geometry.** Specify `a1` for a chain, add `a2` for a layer and `a3` for a 3D cell. Each primitive translation and site position has three Cartesian components. One length unit equals `angstrom_per_unit` Å. Inspect `cell.a1`, `cell.a2` and `cell.a3` directly. Unused axes are `None`. Chains and layers can have any orientation. The extra reciprocal axes complete the coordinate system without introducing periodic images.
 
 **Moments.** Give one 3 × 3 frame per site. Its columns map local spin components into the Cartesian magnetic moment, including the g tensor. Frames default to the identity. The order consists of unit vectors in the local spin basis.
 
@@ -423,7 +423,7 @@ put one scalar on every first neighbour. For a near-degenerate shell,
 `cell.neighbours(tolerance=1.e-8)` uses the inclusive tolerance of GLC.
 For a matrix, loop over bonds and choose each orientation explicitly. `model.add_exchange(bond, exchange)` adds its reverse with the transposed matrix and opposite offset. This gives four directed terms from two nearest-neighbour bonds on the square lattice. A scalar exchange means that scalar times the identity. You can still enter an individual bond with `model.add_exchange(i, j, shift, exchange)`. Set unused shift entries to zero. An on-site term appears once. Use `reverse=False` only when entering the directed terms yourself.
 
-**Reuse.** A calculation takes a snapshot. Editing the original model or array leaves earlier calculations unchanged. The first run prepares the order automatically. Call `fm.prepare()` to do that ahead of time. For nonlinear calculations the first spectrum builds the modes and response tables. Later cuts share these tables until a dipolar approach changes or you call `fm.close()`. A later run can prepare the calculation again.
+**Reuse.** A calculation takes a snapshot. Editing the original model or array leaves earlier calculations unchanged. The first run prepares the order automatically. Call `fm.prepare()` to do that ahead of time. For nonlinear calculations the first spectrum builds the modes and response tables. Later cuts share these tables until the 3D dipolar approach changes or you call `fm.close()`. A later run can prepare the calculation again.
 
 ## Using a GLC model
 
@@ -803,6 +803,40 @@ Compare the energies as well as `history.iterations` and the final
 residual. Different methods can reach different roots at the same tolerance.
 See the [K₂IrCl₆ comparison](../docs/symmetry.md#type-iii-order-on-the-fcc-lattice)
 and [convergence diagnostics](../docs/python.md#quartic-self-consistency).
+
+### Dipoles in an isolated layer
+
+Two translations give a single layer. The [Ewald sum](../docs/solver.md#preparing-the-ewald-grid)
+repeats it in the plane and keeps the height of each site. To add
+a second sheet at a fixed distance, put its sites in the same cell.
+Adding a third translation would make the stack periodic.
+
+In this square layer the dipolar interaction favours in-plane spins.
+A 1 meV field along z holds the spins perpendicular to the layer.
+Use a 1 Å lattice spacing, an identity moment frame and $S=1$ to
+check the energy scale against the [dipole energy](../docs/python.md#dipoles-in-chains-layers-and-bulk).
+
+```python
+import numpy as np
+import swim as sw
+
+sheet = sw.unit_cell([1, 0, 0], [0, 1, 0], sites=[[0, 0, 0]], angstrom_per_unit=1)
+film = sw.spin_model(sheet, fields=[[0, 0, 1]], order=[[0, 0, 1]])
+film_calc = sw.calculation(film, spin=1, grid=8, dipolar=True, linear=True)
+origin = film_calc.harmonic_modes([0, 0, 0])
+print(origin.energies)  # [0.27259232] meV
+
+vertical = sw.path([[0, 0, .1], [0, 0, .4]], count=7)
+scan_z = film_calc.run(vertical)
+np.testing.assert_allclose(scan_z.q[:, 2], 2*np.pi*np.linspace(.1, .4, 7))
+```
+
+At $\Gamma$ the raw modes need no direction in 1D or 2D. To project
+the neutron response at physical $\mathbf Q=0$, use
+`film_calc.run(sw.point([0, 0, 0], approach=[1, 0, 0]))`.
+The vertical scan keeps the same in-plane momentum at all seven points.
+For this one-site layer the energies are constant. In a buckled layer,
+relative phases can change the intensity along the scan.
 
 ### Checking a dipolar calculation
 
@@ -1325,8 +1359,9 @@ print(sites.moment[0])    # magnetic moment in Cartesian coordinates
 
 The square lattice has identity site frames, so the last two vectors
 coincide. If a frame includes a g tensor, `moment` includes it too.
-For dipoles pass a Cartesian direction, for example
-`warm.site_averages(approach=(1, 0, 0))`. See [site averages](../docs/python.md#site-averages).
+With dipoles the same call works for a chain or layer. In 3D, pass a
+Cartesian direction to [`site_averages`](../docs/python.md#site-averages)
+to set the limit at $\Gamma$.
 
 ## Perturbative averages
 
@@ -1520,15 +1555,18 @@ parts = calc.thermal_hall_spectrum(si=True)
 print(parts[..., 2].sum(axis=(0, 1)))           # contributions by band
 ```
 
-The component order is (yz, zx, xy). The first axes are the active grid
-lengths. Select one band or a group with `bands=0` or `bands=[0,1]` to
+The component order is (yz, zx, xy). The kagome example lies in the xy
+plane, so its normal is along z and the code reads component 2. For
+a tilted layer, project the [three components onto the layer normal](../docs/python.md#berry-curvature-and-thermal-hall-conductivity).
+The first axes are the active grid lengths. Select one band or a group with `bands=0` or `bands=[0,1]` to
 sum over the selected bands, removing the band axis. Group bands that
 touch. In 3D use `calc.chern_number([0,1], axes=(0,1), slice=2)` for a
 plane at the third grid index along the remaining primitive direction.
 
 Curvature and Hall calculations use analytic velocities by default.
 Use `method="plaquette"` to check mesh convergence independently for isolated
-bands. Dipoles require this method and an explicit Cartesian `approach`.
+bands. Dipoles require this method in both 2D and 3D. Only the 3D
+dipolar calculation requires an explicit Cartesian `approach`.
 The default units set $k_{\mathrm B}=\hbar=1$. With energies in meV, `si=True`
 returns W/K per layer in 2D or W/(K m) in 3D. Set `angstrom_per_unit` on the cell
 for the 3D conversion. See the [sign, normalization and band conventions](../docs/solver.md#berry-curvature-and-thermal-hall-conductivity).
@@ -1715,11 +1753,12 @@ Python always use direct evaluation.
 
 ## Grid, order and coordinates
 
-A scalar grid repeats along active dimensions. A 2D cell gets (32, 32, 1) from `grid=32`. Use `grid=(32, 24)` in 2D or `grid=(32, 24, 8)` in 3D. The C++ cell constructors use x for 1D and xy for 2D.
+A scalar grid repeats along active dimensions. A 2D cell gets (32, 32, 1) from `grid=32`. Use `grid=(32, 24)` in 2D or `grid=(32, 24, 8)` in 3D. Grid lengths follow the [translation vectors](../docs/python.md#unit-cells-and-bonds) in the order you supply them, even for a tilted cell.
 
 Pass a direction array directly with `order=order`, or set `model.order` and use the default `order="ansatz"`. Choose `order="minimize"` to relax the model's initial directions automatically. With no stored order this uses one random start with seed 0. Inspect the prepared order with `calc.order`.
 
-The optional `solver` dictionary accepts `order_max_iter`, `order_tol`, `ewald_lambda` and `ewald_cutoff`. [Quartic self-consistency](#quartic-self-consistency) adds `initial_shift`, `quartic_solver`, `mixing`, `quartic_tol`, `quartic_max_iter` and `quartic_sum`. Use `dipolar=True` to enable Ewald interactions. The linewidth `delta` enters the solve. The display width `energy_sigma` is an energy standard deviation.
+The optional `solver` dictionary accepts `order_max_iter`, `order_tol`, `ewald_lambda` and `ewald_cutoff`. [Quartic self-consistency](#quartic-self-consistency) adds `initial_shift`, `quartic_solver`, `mixing`, `quartic_tol`, `quartic_max_iter` and `quartic_sum`. Use `dipolar=True` for [chains and layers](#dipoles-in-an-isolated-layer)
+or [bulk cells](#checking-a-dipolar-calculation). The linewidth `delta` enters the solve. The display width `energy_sigma` is an energy standard deviation.
 
 All frames use three components.
 
@@ -1737,7 +1776,7 @@ q = sw.point(
 spectrum = calc.run(q)
 ```
 
-An approach is a direction in the same frame. At $\mathbf Q=0$ it determines the neutron projector. Dipolar zone centers also require a direction. Each path segment keeps both endpoints so a corner can have two different limits. For individual spectra, quasiparticles and self-energies, off-grid queries report the nearest node and offset. [Harmonic modes](#harmonic-modes-between-grid-points) accept continuous Q without interpolation.
+An approach is a direction in the same frame. At $\mathbf Q=0$ it determines the neutron projector. Only 3D dipoles also need a direction at reciprocal images of the zone centre. Each path segment keeps both endpoints so a corner can have two different limits. For individual spectra, quasiparticles and self-energies, off-grid queries report the nearest node and offset. Only the [periodic components](../docs/python.md#momentum-coordinates) have to match the grid. [Harmonic modes](#harmonic-modes-between-grid-points) accept continuous Q without interpolation.
 
 ## Reopen and analyze
 

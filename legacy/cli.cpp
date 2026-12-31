@@ -167,7 +167,9 @@ void standard_run(spin_model<mat3, vec3> &model,
   const double order_tol = parse_arg<double>(args, "order_tol", 1e-14);
 
   const bool ew_dipolar = parse_arg<bool>(args, "dipolar");
-  const double ew_lambda = parse_arg<double>(args, "ew_lambda", sqrt(pi / std::abs(model.cell.volume())));
+  // Preserve the legacy manifest value when dipoles are disabled.
+  const double ew_lambda = parse_arg<double>(args, "ew_lambda", ew_dipolar
+      ? ewald_splitting(model.cell) : sqrt(pi / std::abs(model.cell.volume())));
   const int ew_cutoff = parse_arg<int>(args, "ew_cutoff", 8);
 
   const int nq1 = parse_arg<int>(args, "nq1", 0);
@@ -570,7 +572,9 @@ void standard_linear_run(spin_model<mat3, vec3> &model,
   const double order_tol = parse_arg<double>(args, "order_tol", 1e-15);
 
   const bool ew_dipolar = parse_arg<bool>(args, "dipolar");
-  const double ew_lambda = parse_arg<double>(args, "ew_lambda", sqrt(pi / std::abs(model.cell.volume())));
+  // Preserve the legacy manifest value when dipoles are disabled.
+  const double ew_lambda = parse_arg<double>(args, "ew_lambda", ew_dipolar
+      ? ewald_splitting(model.cell) : sqrt(pi / std::abs(model.cell.volume())));
   const int ew_cutoff = parse_arg<int>(args, "ew_cutoff", 8);
 
   const int nq1 = parse_arg<int>(args, "nq1", 0);

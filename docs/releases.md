@@ -1,3 +1,52 @@
+# Swim 0.8.0
+
+## Isolated dipolar chains and layers
+
+Swim now sums dipole interactions along the translations you supply.
+One translation gives an isolated chain, two give an isolated layer
+and three give periodic bulk. A buckled layer or a finite stack can
+have sites at different heights. Give all those sites in one
+two-dimensional cell.
+
+Explicit Python cells accept translations in any Cartesian orientation.
+You can export an oblique strip or a tilted layer from Studio without
+rotating its fields or moment tensors. The GLC converter still uses
+the x axis for chains and the xy plane for layers.
+
+Use `dipolar=True` in [Python](python.md#dipoles-in-chains-layers-and-bulk)
+or enable **Dipolar interactions** under
+[Exchanges in Studio](solver.md#dipolar-interactions-on-the-website).
+The uniform dipolar tensor of an isolated chain or layer equals the
+limit at the zone centre. Only bulk needs a dipolar approach direction.
+The neutron projection still needs a direction at physical zero momentum.
+
+The [derivation and checks](ewald.md) explain why vacuum padding and
+a grid length of one can give a different answer. The
+[standalone comparison](../examples/check_reduced_ewald.py) reproduces
+the difference with NumPy and SciPy.
+
+## Other additions since 0.7.0
+
+- [Dynamic susceptibility and ESR](python.md#dynamic-susceptibility)
+  give the complex response and polarization-resolved absorption.
+- [Rotating frames](python.md#rotating-frames) support single-pitch
+  magnetic spirals. Studio lets you round the pitch and path waypoints
+  independently on a finite grid. Dipolar interactions remain unavailable
+  for rotating-frame models.
+- [Zero-mode diagnostics](python.md#zero-modes-and-pinning) distinguish
+  unregulated modes from negative stiffness. Pinning defaults to zero.
+  Choose `pinning="auto"` to apply the grid estimate.
+
+## Upgrading to 0.8.0
+
+Rebuild the model and solver modules together. Saved spectra keep
+their stored values. Recomputing a one- or two-dimensional model with
+dipoles now uses isolated boundary conditions. Recheck the order and
+stability before comparing spectra. Start with automatic Ewald splitting
+and cutoff 8, then check convergence. If you intended a periodic array
+of wires or sheets, give all three physical translations explicitly.
+The bulk summation convention is unchanged.
+
 # Swim 0.7.0
 
 Swim now calculates polarized magnetic Raman spectra. This release also

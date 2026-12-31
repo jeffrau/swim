@@ -155,6 +155,7 @@ struct spin_waves {
   vector<mat> G(int ik,vector<double> ws,double delta);
 
   bool ew_dipolar;
+  bool directional_dipoles() const { return ew_dipolar && model.cell.dim==3; }
   int ew_cutoff; double ew_lambda;
   ewald ew;
 

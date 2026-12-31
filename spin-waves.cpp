@@ -132,7 +132,7 @@ void spin_waves::enable_dipolar(double lambda, int cutoff)
 
 void spin_waves::enable_dipolar()
 {
-  ew_lambda = sqrt(pi / std::abs(model.cell.volume()));
+  ew_lambda = ewald_splitting(model.cell);
   ew_cutoff = 8;
   enable_dipolar(ew_lambda, ew_cutoff);
 }
@@ -785,7 +785,7 @@ void spin_waves::tabulate_Js() {
 
 void spin_waves::tabulate_ham0(int ik, vec3 approach)
 {
-  if (ik == 0 && ew_dipolar)
+  if (ik == 0 && directional_dipoles())
   {
     tM[ik] = M(tK[ik], approach);
     tdM[ik] = mat::Zero(2 * ns, 2 * ns);

@@ -479,9 +479,15 @@ class calculation:
             raise ValueError("dipolar must be boolean")
         self.dipolar = dipolar
         self.threads = threads
-        volume = abs(self._model.cell.volume)
-        opts = dict(order_iter=1000000, order_tol=1e-14, ew_cutoff=8,
-                    ew_lambda=math.sqrt(np.pi / volume))
+        cell = self._model.cell
+        self._directional_dipoles = dipolar and cell.dim == 3
+        # The auxiliary axes complete Cartesian coordinates only.
+        splitting = math.sqrt(np.pi / abs(cell.volume))
+        if dipolar and cell.dim == 1:
+            splitting = math.sqrt(np.pi) / float(np.linalg.norm(cell.vectors[0]))
+        elif dipolar and cell.dim == 2:
+            splitting = math.sqrt(np.pi / float(np.linalg.norm(np.cross(*cell.vectors))))
+        opts = dict(order_iter=1000000, order_tol=1e-14, ew_cutoff=8, ew_lambda=splitting)
         if self_consistent:
             opts.update(mu=0., mixing=.5, mf_tol=1.e-8, mf_iter=1000, quartic_sum="auto",
                         quartic_solver="auto")
@@ -666,7 +672,7 @@ class calculation:
                 raise ValueError("Specify frame and approach on the geometry")
             if q["kind"] not in ("point", "path", "plane", "volume"):
                 raise ValueError("Supply a point, path, plane or volume")
-            p, v, axes = _centers(q, self.frame(q["frame"]), self.step)
+            p, v, axes = _centers(q, self.frame(q["frame"]), self.step, self.info["dim"])
             shape = (len(p),) if q["kind"] == "path" else tuple(map(len, axes.values()))
         else:
             p = np.asarray(q, dtype=float)
@@ -708,7 +714,7 @@ class calculation:
         returned optical tensor. The densities are Lorentzian bin averages with
         half-width delta. Moments cover both signs before broadening or clipping.
         The connected zero-energy area is separate from total. Fields, pinning,
-        single-ion and dipolar terms affect the modes only. For dipoles supply
+        single-ion and dipolar terms affect the modes only. For 3D dipoles supply
         a Cartesian approach to the zone center.
         """
         if "self_consistent" in self.settings:
@@ -748,7 +754,9 @@ class calculation:
 
     def _correlation(self, name, q, frame, approach, sites, moments, *options, drive=None):
         p, v, shape = self._continuous(q, frame, approach)
-        iq = _exact(p @ np.linalg.inv(self.step), self.step)
+        dim = self.info["dim"]
+        coords = p @ np.linalg.inv(self.step)
+        iq = _exact(coords, self.step, dim)
         solve = getattr(self._get_state(), name)
         def arguments(site, moment):
             if name == "first_moment":
@@ -758,6 +766,16 @@ class calculation:
             rows = [self._spiral.correlation(solve, k, pos, d, arguments(True, False),
                                              sites, moments, drive)
                     for k, pos, d in zip(iq, p, v)]
+        elif not sites and np.any(coords[:, dim:]):
+            # Native grid indices alone cannot supply the open-direction
+            # phases. Contract the same site tensors at the physical Q.
+            positions = np.asarray(self.info["sites"])
+            rows = []
+            for k, pos, d in zip(iq, p, v):
+                phases = np.exp(-1j * (positions @ pos))
+                vertex = np.kron(phases, np.eye(3))
+                raw = solve(k, d, *arguments(True, moments))
+                rows.append([vertex @ x @ vertex.conj().T if x.size else x for x in raw])
         else:
             rows = [solve(k, d, *arguments(sites, moments)) for k, d in zip(iq, v)]
         arrays = [np.stack(col).reshape(shape + col[0].shape) if col[0].size else None
@@ -851,7 +869,7 @@ class calculation:
         """Uniform magnetic response for a lab field Re[b exp(-i omega t)].
 
         The complex polarization is normalized. Supply a Cartesian approach
-        for dipoles. absorption is energy times projected loss per cell.
+        for 3D dipoles. absorption is energy times projected loss per cell.
         """
         return self._response((0.,0.,0.), frequencies, "cartesian", approach, False, True,
                               _drive(polarization) if self._rotating else None).project(polarization)
@@ -917,7 +935,7 @@ class calculation:
 
         Uses the converged modes at fixed order and omits H3. The gaussian
         subtotal includes the classical term and the dressed quadratic terms.
-        Add counterterm once to get total. Dipoles require a nonzero Cartesian
+        Add counterterm once to get total. 3D dipoles require a nonzero Cartesian
         approach direction, as in convergence(). With derivatives=True, energy
         holds that breakdown. Entropy and heat capacity are in k_B per cell.
         Heat capacity includes the response at fixed order on the same branch.
@@ -970,7 +988,7 @@ class calculation:
         evaluate = getattr(self._get_state(), method)
         rows = []
         for k, direction in zip(g.iq % self.grid, g.directions):
-            if self.dipolar and not k.any() and not direction.any():
+            if self._directional_dipoles and not k.any() and not direction.any():
                 raise ValueError("A dipolar zone center needs an approach direction")
             rows.append(evaluate(k, direction, *args, self.settings["delta"]))
         return tuple(np.asarray(v).reshape(g.shape + np.shape(v[0])) for v in zip(*rows))
@@ -1017,7 +1035,7 @@ class calculation:
         if level not in ("harmonic", "quartic", "dressed"):
             raise ValueError("Choose harmonic, quartic or dressed stiffness")
         p, v, shape = self._continuous(q, frame, approach)
-        iq = _exact(p @ np.linalg.inv(self.step), self.step) % self.grid
+        iq = _exact(p @ np.linalg.inv(self.step), self.step, self.info["dim"]) % self.grid
         state = self._get_state()
         rows = [state.stability(k, direction, level) for k, direction in zip(iq, v)]
         e, modes, h = [np.asarray(x).reshape(shape+np.shape(x[0])) for x in zip(*rows)]
@@ -1058,8 +1076,8 @@ class calculation:
 
     def _berry_direction(self, approach):
         if approach is None:
-            if self.dipolar:
-                raise ValueError("Dipoles require a nonzero Cartesian approach direction")
+            if self._directional_dipoles:
+                raise ValueError("3D dipoles require a nonzero Cartesian approach direction")
             return np.zeros(3)
         v = _array(approach, (3,))
         if not np.linalg.norm(v):
@@ -1136,7 +1154,7 @@ class calculation:
             raise ValueError("Symmetry operations on rotating frames are unsupported")
         ops = rotations(self.info, model=self._model)
         if grid_compatible:
-            return np.asarray([r for r in ops if preserves_grid(r, self.step)])
+            return np.asarray([r for r in ops if preserves_grid(r, self.step, self.info["dim"])])
         return ops
 
     def domains(self):
@@ -1209,7 +1227,7 @@ class plan:
             self.sectors = list(calc._spiral.sectors())
         self.rotations, self.weights = select_domains(calc, domains, domain_populations, rotations, weights)
         self.rotated_grid = selected and any(
-            not preserves_grid(r, calc.step) for r in self.rotations)
+            not preserves_grid(r, calc.step, calc.info["dim"]) for r in self.rotations)
         steps = tuple(calc.step @ r.T for r in self.rotations) if self.rotated_grid else ()
         self.g = g = resolve(calc, geometry, window, method, steps=steps)
         self.average = window is not None or g.kind == "powder"
@@ -1229,15 +1247,23 @@ class plan:
             self.groups = {(0,0,0): g.shells.active}
             self.count = len(g.shells.active)
             return
+        dim = calc.info["dim"]
+        def lift(take, step):
+            q = g.iq[take] @ step
+            if dim < 3:
+                transverse = g.centers[g.target[take]] @ np.linalg.inv(step)[:, dim:]
+                q += transverse @ step[dim:]
+            return q
+
         if g.domain is not None:
             self.q = np.empty_like(g.iq, dtype=float)
             for i, step in enumerate(steps):
                 take = g.domain == i
-                self.q[take] = g.iq[take] @ step
-        elif self.rotated_grid and g.kind != "powder":
+                self.q[take] = lift(take, step)
+        elif not self.average and (self.rotated_grid or dim < 3):
             self.q = g.centers
         else:
-            self.q = g.iq @ calc.step
+            self.q = lift(slice(None), calc.step)
         self.directions = g.directions[g.target]
         self.active = np.ones(len(self.q), dtype=bool)
         if instrument:
@@ -1260,15 +1286,15 @@ class plan:
                 # For sampled powder, rotate the same random shell draw with each domain.
                 iq = g.iq
             else:
-                iq = _exact(self.q @ r @ inv, calc.step)
+                iq = _exact(self.q @ r @ inv, calc.step, calc.info["dim"])
             self.queries.append(iq)
             active = self.active if g.domain is None else self.active & (g.domain == domain)
             samples = np.flatnonzero(active)
             reduced = iq[samples] % calc.grid
-            limits = self.directions[samples] @ r if calc.dipolar else None
+            limits = self.directions[samples] @ r if calc._directional_dipoles else None
             for i, (sample, k) in enumerate(zip(samples, reduced)):
-                direction = tuple(limits[i]) if calc.dipolar else (0,0,0)
-                if calc.dipolar and not any(k) and not any(direction):
+                direction = tuple(limits[i]) if calc._directional_dipoles else (0,0,0)
+                if calc._directional_dipoles and not any(k) and not any(direction):
                     raise ValueError("A dipolar zone center needs an approach direction")
                 group = groups.setdefault(direction, {})
                 group.setdefault(tuple(k), []).append((domain, sample))
@@ -1376,7 +1402,7 @@ class plan:
 
     def source(self):
         c = self.calc
-        return dict(interface="0.7.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
+        return dict(interface="0.8.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
                     at=self.at, band=self.band, rotations=self.rotations, weights=self.weights,
                     **({"symmetry_reuse":True} if self.symmetry_reuse else {}),
                     **({"bands":self.bands} if self.bands is not None else {}),

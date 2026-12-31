@@ -63,7 +63,6 @@ cell_input make_cell(const matd &axes, const py::object &sites, const py::object
   const int dim = axes.rows();
   require(dim >= 1 && dim <= 3 && axes.cols() == 3 && axes.allFinite(),
           "Use one to three Cartesian lattice vectors as rows");
-  require(dim == 3 || axes.rightCols(3-dim).isZero(), "Use x for 1D and xy for 2D");
   require(axes.fullPivLu().rank() == dim, "Dependent lattice vectors");
   require(!length || (*length > 0 && std::isfinite(*length)), "Invalid angstrom scale");
   require(!hkl || (hkl->allFinite() && hkl->fullPivLu().rank() == 3),
@@ -121,7 +120,7 @@ simulation classical(model_input &m, double spin, int64 seed) {
 }
 
 void enable_dipolar(simulation &sim, std::optional<double> lambda, int cutoff) {
-  const double scale = lambda.value_or(std::sqrt(pi / std::abs(sim.base_model.cell.volume())));
+  const double scale = lambda.value_or(ewald_splitting(sim.base_model.cell));
   require(std::isfinite(scale) && scale > 0 && cutoff > 0, "Invalid Ewald parameters");
   sim.enable_dipolar(scale, cutoff);
 }

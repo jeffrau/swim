@@ -58,11 +58,11 @@ on an instance. The returned spectra own their arrays.
   or opt into a field estimate.
 - `statistics` defaults to `"quantum"`. To use [classical spin waves](classical.md),
   set `statistics = "classical"` and supply a positive `temperature` in energy units.
-- For dipoles set `dipolar = true`. The default `ew_lambda = 0` selects
-  $\sqrt{\pi/\lvert V_\mathrm{cell}\rvert}$. The default `ew_cutoff` is 8. Call
-  `solver.prepare(approach)` to specify or change the Cartesian direction
-  of approach to the zone center. Repeated calculations can reuse
-  the [Ewald grid](#preparing-the-ewald-grid).
+- For dipoles set `dipolar = true`. The cell determines which
+  translations repeat in the [Ewald sum](#preparing-the-ewald-grid).
+  The default `ew_lambda = 0` selects the automatic splitting.
+  The default `ew_cutoff` is 8. In 3D, call `solver.prepare(approach)`
+  to specify or change the Cartesian direction at the zone centre.
 - `point(indices, lo, hi, samples, delta)` samples the half-open interval
   [lo, hi) at uniform spacing with positive broadening delta. The three
   integer indices are coefficients of the reciprocal primitive vectors
@@ -79,6 +79,66 @@ on an instance. The returned spectra own their arrays.
 
 ### Preparing the Ewald grid
 
+Construct `unit_cell` with one vector for an isolated chain, two for
+an isolated layer or three for bulk. Swim sums the 3D dipole tensor
+over translations of that cell. Site displacements include transverse
+offsets in a chain and height differences in a layer. To model a stack
+with open top and bottom faces, use two translations and include all
+layers of the stack in the basis. A third translation repeats the
+stack even when `settings.size[2]` is one. See the
+[Ewald sums for chains and layers](ewald.md) for the derivation.
+
+For example, this square layer has one spin per cell, unit moment
+frame, spacing 1 Å and a field of 1 meV along $z$. The field stabilizes
+the perpendicular order. At $\Gamma$ the dipoles reduce the harmonic
+energy from 1 meV to about 0.27259232 meV.
+
+```cpp
+#include <swim/solver.hpp>
+
+double layer_gap() {
+  heisenberg_model model;
+  model.cell = unit_cell(vec3(1,0,0), vec3(0,1,0));
+  model.cell.units = 1.;
+  model.cell.add_site(vec3::Zero());
+  model.fields = {vec3(0,0,1)};
+  swim::settings options;
+  options.size = {8,8,1};
+  options.spin = 1.;
+  options.linear = true;
+  options.dipolar = true;
+  swim::solver solver(model, {vec3(0,0,1)}, options);
+  return solver.modes(vec3::Zero()).energies[0];
+}
+```
+
+**Splitting and cutoff.** The automatic inverse length $\lambda$
+depends on the supplied cell. In Python use `ewald_lambda` and
+`ewald_cutoff` for `ew_lambda` and `ew_cutoff`.
+
+| Periodicity | Cell measure | Automatic $\lambda$ |
+| --- | --- | --- |
+| Chain | Length $L$ | $\sqrt{\pi}/L$ |
+| Layer | Area $A$ | $\sqrt{\pi/A}$ |
+| Bulk | Absolute volume $V$ | $\sqrt{\pi/V}$ |
+
+For a chain or layer, `ew_cutoff` $C$ gives a real-space radius
+$C\sqrt{\pi}/\lambda$ for the full distance $|\mathbf R+\mathbf d|$
+and a reciprocal radius $2C\sqrt{\pi}\lambda$ for
+$|\mathbf q_{\parallel}-\mathbf G|$. Here $\mathbf d$ is the site
+offset, $\mathbf q_{\parallel}$ is the component in the periodic span,
+and $\mathbf G$ runs over the reciprocal lattice in that span.
+In 3D the existing cutoff acts on integer lattice indices. Test
+convergence by increasing $C$ and varying $\lambda$ at fixed geometry.
+
+**Zone centre.** In one or two periodic dimensions the sum of
+$1/r^3$ converges absolutely. The uniform and limiting dipole tensors
+agree at $\Gamma$. The layer tensor can still have a cusp there.
+In 3D the uniform tensor at exactly zero momentum enters the static
+energy and the directional limit enters the fluctuations. The
+[neutron projector](python.md#momentum-coordinates) at physical
+$\mathbf Q=0$ needs a direction in all dimensions.
+
 Both CPU and CUDA builds prepare the dipolar tensors on the host.
 At each momentum Swim evaluates the site pairs together, using one
 common diagonal and one tensor per unordered pair. The `threads`
@@ -91,10 +151,8 @@ length scale, site positions in input order, grid momenta, cutoff and
 splitting must match. The solver applies the moment frames and spin
 directions after lookup, so changes to either can reuse the same geometry.
 
-The uniform tensor at exactly zero momentum enters the static energy.
-The solver applies the directional limit at $\Gamma$ separately for
-fluctuations. Changing direction can reuse the geometry. In the
-[FFT quartic sum](#quartic-contraction) the solver rebuilds the transformed
+In 3D, changing direction can reuse the geometry. The
+[FFT quartic sum](#quartic-contraction) rebuilds the transformed
 exchange for the new limit.
 See the [cubic example](python.md#match-a-dipolar-website-result).
 
@@ -184,8 +242,9 @@ momenta. With no trial the gap is zero and the density vector is empty.
 
 To use the default estimate at construction, set
 `options.auto_pinning = true` and leave `options.pinning` at zero.
-The default for `auto_pinning` is `false`. For dipoles pass the Cartesian direction to
-`probe.pinning_scale(direction)` and set `options.pinning` explicitly.
+The default for `auto_pinning` is `false`. Automatic pinning works
+with dipoles in chains and layers. For 3D dipoles pass the Cartesian
+direction to `probe.pinning_scale(direction)` and set `options.pinning` explicitly.
 See [the Python reference](python.md#zero-modes-and-pinning) for the
 criterion and [the grid comparison](../spinwaves/README.md#check-a-zero-mode)
 for a singular antiferromagnetic mode.
@@ -357,7 +416,7 @@ grid point (i, j, l).
 
 All overloads use `options.threads` on the CPU and require positive
 `spin` and zero `pinning`. The trailing arguments default to `vectors=true`
-and `approach=vec3::Zero()`. With `options.dipolar=true`, supply a nonzero
+and `approach=vec3::Zero()`. With `options.dipolar=true` in 3D, supply a nonzero
 Cartesian approach whenever a requested momentum is a reciprocal image
 of $\Gamma$, including $\Gamma$ itself. The order's energy gradient uses the uniform
 interaction.
@@ -811,7 +870,7 @@ invalid trials caught before a solve. `history.restarts` counts resets
 of the acceleration history, including capacity and rank resets.
 If the starting Hamiltonian is unstable, recovery fails or the iteration
 limit `mf_iter` (default 1000 solves) is exhausted, Swim throws
-`std::runtime_error`. For dipoles call `sc.prepare(approach)` with a
+`std::runtime_error`. For 3D dipoles call `sc.prepare(approach)` with a
 nonzero Cartesian direction before inspecting convergence.
 
 `point`, [`susceptibility` and `esr`](#dynamic-susceptibility-and-esr),
@@ -883,7 +942,7 @@ layer handles the cache, transformed responses and solve counts.
 
 For N grid points and n sites per cell, the FFT contraction costs
 $O(n^2 N\log N)$ per iteration. The solver caches one transformed exchange
-per ordered site pair during the iteration. Changing the Cartesian
+per ordered site pair during the iteration. In 3D, changing the Cartesian
 approach to $\Gamma$ rebuilds the cache with the new directional Ewald value.
 The cutoff and splitting parameter retain their usual meanings.
 
@@ -938,7 +997,7 @@ std::cout << bare.eigenvalues[0] << ' ' << response.eigenvalues[0] << '\n';
 
 `solver.stability(indices, level, approach)` accepts one integer grid
 index per axis, wrapped periodically. The third argument defaults to
-`vec3::Zero()`. For dipolar $\Gamma$ supply a nonzero Cartesian approach.
+`vec3::Zero()`. For 3D dipolar $\Gamma$ supply a nonzero Cartesian approach.
 Check convergence in `ew_cutoff` when comparing the reciprocal images
 of q and −q.
 
@@ -978,7 +1037,7 @@ auto tensor = solver.harmonic_structure_factor(q);
 ```
 
 Both calls take a continuous **Cartesian** Q in radians per model length.
-At a dipolar zone centre pass a second Cartesian vector for the direction
+At a 3D dipolar zone centre pass a second Cartesian vector for the direction
 of approach. Both calls solve the bare harmonic problem at Q for either
 value of `settings.linear`. They need no grid indices or frequency samples.
 
@@ -1063,7 +1122,7 @@ const double absorption = esr.absorption(2);     // 5
 
 Pass exact integer grid indices and a nonempty vector of signed energies.
 The solver samples the retarded response at each $E+i\delta$ with finite
-$\delta>0$. For a dipolar zone centre, including ESR, first call
+$\delta>0$. For a 3D dipolar zone centre, including ESR, first call
 `solver.prepare(approach)` with a nonzero Cartesian direction.
 
 - `chi.q` gives the full Cartesian wavevector. At sample `i`,
@@ -1129,7 +1188,7 @@ signs, including those outside the window. The separate area
 The optical operator weights off-site exchanges by unit bond directions
 at zero momentum transfer. Use positive bare modes, quantum or classical
 statistics and no quartic iteration. `settings.linear` leaves this response
-unchanged. For dipoles call `solver.prepare_harmonic(approach)` first
+unchanged. For 3D dipoles call `solver.prepare_harmonic(approach)` first
 with a nonzero Cartesian direction. The host evaluates the vertices
 and moments. CPU or CUDA integrates the Lorentzian lines of positive
 half width `delta` over each bin and divides by its width. The neutron
@@ -1186,7 +1245,7 @@ linear optical vertex vanishes, the result contains only the leading
 $S^2$ response. Order $S$ is outside this expansion.
 
 Use `settings.linear = false`, no self-consistency and positive bare modes.
-Both statistics are available. For dipoles first call
+Both statistics are available. For 3D dipoles first call
 `solver.prepare_harmonic(approach)` with a nonzero Cartesian direction.
 The host computes the contractions and treats repeated poles analytically.
 The selected CPU or CUDA backend sums the momentum-dependent lines in
@@ -1219,7 +1278,7 @@ uses no frequencies, broadening, form factors or polarization projector.
 
 - `q` is the full Cartesian momentum in radians per model length. The
   default 3 × 3 tensors include site moment frames and basis phases
-  $\exp(-i\mathbf Q\cdot\mathbf r)$ at that Q. For a dipolar zone centre call
+  $\exp(-i\mathbf Q\cdot\mathbf r)$ at that Q. For a 3D dipolar zone centre call
   `solver.prepare(approach)` first with a nonzero Cartesian direction.
 - `sites = true` returns unphased 3n × 3n matrices in site-major order
   for $n$ sites. `moments = false` omits the site frames. For example,
@@ -1280,7 +1339,7 @@ The 3 × 3 tensors include the same moment frames and basis phases as
 [`static_structure_factor`](#static-structure-factor). Set `sites = true`
 to keep unphased site blocks, or `moments = false` to omit the frames.
 For example, `solver.static_susceptibility({8, 0, 0}, true, false)`
-gives the spin blocks at X. For dipolar zone centres, first call
+gives the spin blocks at X. For 3D dipolar zone centres, first call
 `solver.prepare(approach)` with a nonzero Cartesian direction.
 
 Use a stationary order with a positive bare spectrum. The nonlinear
@@ -1331,7 +1390,7 @@ energy window, form factor or neutron projection.
 `q` is the full Cartesian momentum in radians per model length. The
 default 3 × 3 tensors include the site moment frames and basis phases.
 Set `sites = true` for unphased 3n × 3n site blocks, or `moments = false`
-for spin components before the frames. At a dipolar zone centre, first
+for spin components before the frames. At a 3D dipolar zone centre, first
 call `solver.prepare(approach)` with a nonzero Cartesian direction.
 
 The default preserves operator order. `symmetrized = true` averages
@@ -1352,7 +1411,7 @@ auto sites = solver.site_averages();
 auto moment = sites.moment.row(0);
 ```
 
-This call averages over the internal momentum grid. For dipoles call
+This call averages over the internal momentum grid. For 3D dipoles call
 `solver.prepare(approach)` first with a nonzero Cartesian direction.
 `swim::site_data` holds one entry per site in `density` = $\langle a^\dagger a\rangle$,
 `longitudinal` = $S-\langle a^\dagger a\rangle$, `fraction` = `longitudinal` / S,
@@ -1378,7 +1437,7 @@ const auto &normal_at_gamma = averages.normal.at(0);
 
 `solver.perturbative_averages(bool matrices = false)` requires stable
 positive harmonic energies, `linear = false` and an empty `self_consistent`
-setting. For dipoles first call `solver.prepare(approach)` with a nonzero
+setting. For 3D dipoles first call `solver.prepare(approach)` with a nonzero
 Cartesian direction.
 
 The calculation keeps a single self-energy insertion in the harmonic
@@ -1466,7 +1525,7 @@ for this ferromagnet. Quantum calculations include the
 - `f.total()` returns `f.harmonic.total() + f.correction()`.
 
 Use a stationary order with strictly positive bare modes on the full
-grid. For dipoles call `solver.prepare(approach)` first with a nonzero
+grid. For 3D dipoles call `solver.prepare(approach)` first with a nonzero
 Cartesian direction. Both interacting calls reject `linear = true` or
 `self_consistent = "quartic"` with `std::invalid_argument`.
 
@@ -1501,7 +1560,7 @@ are zero.
 
 For just one value call `solver.internal_energy()`, `solver.entropy()`
 or `solver.heat_capacity()`. Each defaults to the bare harmonic result
-and accepts `true` for the perturbative total. For dipoles call
+and accepts `true` for the perturbative total. For 3D dipoles call
 `solver.prepare_harmonic(approach)` first with a nonzero Cartesian
 direction. The derivatives hold fields, couplings and spin directions
 fixed for both quantum and classical statistics. They require a
@@ -1514,7 +1573,7 @@ and [derivation](free_energy.md#temperature-derivatives).
 
 ### Self-consistent quartic free energy
 
-Reuse the [quartic solver](#quartic-self-consistency) `sc`. For dipoles,
+Reuse the [quartic solver](#quartic-self-consistency) `sc`. For 3D dipoles,
 call `sc.prepare(direction)` first with a nonzero Cartesian direction.
 
 ```cpp
@@ -1545,7 +1604,7 @@ and [Python example](python.md#self-consistent-quartic-free-energy).
 ### Self-consistent temperature derivatives
 
 Use the same `sc` as for the [quartic free energy](#self-consistent-quartic-free-energy).
-With dipoles call `sc.prepare(direction)` first. Both statistics require a
+With 3D dipoles call `sc.prepare(direction)` first. Both statistics require a
 converged, positive dressed spectrum. The spin directions and fields stay
 fixed, and the quartic calculation omits cubic interactions.
 
@@ -1604,8 +1663,11 @@ auto by_band = solver.thermal_hall_spectrum();
 auto flux_density = solver.berry_curvature({0}, swim::curvature_method::plaquette);
 ```
 
-The last three components are Cartesian (yz, zx, xy), with only xy active
-in a two-dimensional cell. A matrix row is indexed by grid point (last
+The three components are Cartesian (yz, zx, xy). In two dimensions
+the Berry curvature and thermal Hall vectors lie along the layer normal.
+For a layer in the xy plane only xy can contribute. For a tilted layer
+take the dot product with the desired unit normal to obtain the signed
+response. A matrix row is indexed by grid point (last
 primitive index fastest), then positive band in ascending energy. A
 nonempty list of zero-based bands gives one sum per point. Combine
 touching bands, for example `solver.berry_curvature({0,1})`. The solver
@@ -1613,7 +1675,8 @@ checks for degeneracies on the sampled grid. Check gaps between samples
 and refine the mesh before interpreting an integer.
 
 The default `velocity` method differentiates the exchange Hamiltonian using
-the full bond displacement, including the basis. With connection
+the bond displacement, including the basis. For a layer only the
+in-plane component enters the derivative. With connection
 $\mathbf A=i u^\dagger\eta\nabla u$, $\eta=\operatorname{diag}(1,\ldots,1,-1,\ldots,-1)$, the curvature is
 $\Omega_{xy}=-2\operatorname{Im}\langle\partial_x u\vert\eta\vert\partial_y u\rangle$.
 Both signs of the Bogoliubov spectrum enter
@@ -1646,13 +1709,15 @@ complete positive subspace in the continuum. The spectrum includes the
 grid weights, so summing its rows gives the total. At a crossing the
 velocity method combines equal-energy contributions in the trace.
 
-For Ewald dipoles call `solver.prepare_harmonic(direction)` with a
-nonzero Cartesian direction before using the plaquette methods. The
-velocity at $\Gamma$ has no unique limit. Pass `swim::curvature_method::plaquette`
-to `thermal_hall` or as the second argument to `thermal_hall_spectrum`.
+Use plaquettes for dipolar models in **both 2D and 3D**. The
+layer has a unique value at $\Gamma$ but its velocity can depend on
+the direction of approach. Only in 3D must you first call
+`solver.prepare_harmonic(direction)` with a nonzero Cartesian direction.
+Pass `swim::curvature_method::plaquette` to `thermal_hall` or as
+the second argument to `thermal_hall_spectrum`.
 This quadrature weights each face with the mean of the four corner weights
-and requires individually isolated bands. Check grid and direction
-dependence near a dipolar singularity.
+and requires individually isolated bands. Check grid convergence and, in 3D,
+dependence on the chosen direction near a dipolar singularity.
 
 ## Finite temperature
 
@@ -1845,11 +1910,28 @@ unchanged. Each moment contributes one factor of g, so the
 ### Dipolar interactions on the website
 
 Open **Model → Exchanges → Dipolar interactions** and choose **On**.
-The default is **Off**. Dipoles require a fully periodic 3D cell.
-Turn them off before opening a boundary. Check the lattice dimensions
-and the site moment frames first. For isotropic moments the dipolar
-coupling scales as $g^2/r^3$, so changing g can shift the bands
-even at zero applied field.
+The default is **Off**. Studio sums over the directions that still
+repeat after you set [**Open edges**](#edit-a-supercell). Count the
+periodic translations to determine the boundary conditions.
+
+| Periodic translations | Example | Dipolar limit at $\Gamma$ |
+| --- | --- | --- |
+| One | **Isolated chain**, including a strip cut from a layer | Unique |
+| Two | **Isolated layer**, including a slab cut from a crystal | Unique |
+| Three | Bulk crystal | Choose a direction in **Solver settings** |
+
+For example, to model a slab three cells thick, open **Model → Lattice →
+Supercell**, set the repeats to 1 × 1 × 3 and select **c** under
+**Open edges**. Apply the supercell. Sites in all three cells interact
+at their actual heights. The slab repeats
+along **a** and **b** only. Leaving **c** periodic and setting its grid
+length to 1 would still give a bulk calculation.
+
+Leave at least one direction periodic. Turn dipoles off to make a fully
+open cluster or apply a [spiral](#spirals-on-the-website). Check the
+physical lattice scale and site moment frames before running. For
+isotropic moments the dipolar coupling scales as $g^2/r^3$, so changing
+g can shift the bands even at zero applied field.
 
 The material presets start with dipoles off. Before adding them to
 fitted effective exchanges, especially for Yb₂Ti₂O₇ and Er₂Ti₂O₇,
@@ -1859,26 +1941,30 @@ a contribution twice if the fitted exchange already includes it.
 - **Ewald cutoff** defaults to 8. This positive integer limits the
   real and reciprocal lattice sums. Increase it to check convergence,
   especially when comparing equivalent reciprocal images.
-- **Splitting** $\lambda$ defaults to **Auto**, which uses the cell
-  volume. Choose **Manual** to enter a positive value in the project's
-  inverse length unit. Check that a change of splitting leaves the
-  result stable at your chosen cutoff.
-- Under **Calculation → Solver settings → Dipolar Γ limit**, choose
-  Cartesian **x** (default), **y**, **z** or **Custom**. Studio normalizes
-  a nonzero custom vector. It uses this direction for the zone-centre
-  limit throughout the grid, including internal sums and every segment
-  of a path. In a [domain average](#magnetic-domains-on-the-website)
-  the direction rotates with each domain. At $\mathbf Q=0$ the neutron
-  projector always uses laboratory x.
+- **Splitting** $\lambda$ defaults to **Auto**. It uses the repeat
+  length of a chain, the periodic area of a layer or the volume of a
+  bulk cell. See [splitting and cutoff](#preparing-the-ewald-grid).
+  Choose **Manual** to enter a positive value in the project's inverse
+  length unit. Check that changing the splitting leaves the result
+  stable at your chosen cutoff.
+- **Bulk only.** Under **Calculation → Solver settings → Dipolar Γ
+  limit**, choose Cartesian **x** (default), **y**, **z** or **Custom**.
+  Studio normalizes a nonzero custom vector. It uses this direction for
+  internal sums and every segment of a path. In a [domain average](#magnetic-domains-on-the-website)
+  the direction rotates with each domain.
+
+At physical $\mathbf Q=0$ the neutron projector always uses laboratory x.
+This choice is independent of the dipolar limit in every dimension.
 
 Check the magnetic order after changing the interactions.
 [**Find minimum**](#relax-the-order-on-the-website) can select another
 state. The order check and minimization use the static
-dipolar tensor at exactly zero momentum, without the directional term.
-The [pinning check](#order-pinning-on-the-website) uses the selected
-limit for the harmonic modes. Check the cutoff, splitting and direction
-under **Results → Run details**. To keep them, save the model and plan
-together or export a Python script. **Solver cell** text omits these settings.
+dipolar tensor at exactly zero momentum. For a chain or layer the
+[pinning check](#order-pinning-on-the-website) uses the same tensor
+at Γ. For bulk fluctuations it uses the selected direction. **Results →
+Run details** lists the cutoff and splitting. The Γ limit appears only
+for bulk. Save the model and plan together or export a Python script
+to keep these settings. **Solver cell** text omits them.
 
 **Ewald sums** counts completed grid points before the pinning scan or
 calculation. For example, a $6^3$ grid has 216 points across all workers.
@@ -1886,8 +1972,8 @@ When memory permits, Studio divides the grid into contiguous blocks and
 keeps the last completed table on the open page. A pinning scan, an
 inelastic spectrum and a static measurement can use the same table.
 
-- Keep the grid, cell vectors, physical length scale, site positions
-  in input order, cutoff and splitting fixed. Changing display
+- Keep the boundaries, grid, cell vectors, physical length scale,
+  site positions in input order, cutoff and splitting fixed. Changing display
   units leaves the geometry unchanged.
 - Changing the spin directions, g tensors, exchanges, fields, temperature,
   measurement or **Dipolar Γ limit** can reuse the geometry. Swim still
@@ -1913,7 +1999,19 @@ of 0.00001 meV gives an unphysical negative nonlinear response even
 with dipoles off. A negative total here signals that the perturbative
 result is unreliable.
 
-**Check a zone-centre energy.** Open **Examples → Starting lattices →
+**Check an isolated chain.** Open **Examples → Starting lattices →
+Chain ferromagnet**. Use a 1 Å spacing, $S=1/2$, $g=2$ and zero field.
+
+1. In **Sites**, point A along +x, parallel to the chain.
+2. In **Exchanges → Matrix**, set $J_{zz}=-1$ meV so the three diagonal
+   entries of J1 are equal. Turn **Dipolar interactions** on.
+3. Choose **Linear** at zero temperature with **Order pinning** set to
+   zero. On a path through Γ with grid length 8, the
+   [band energy](#bands-and-the-two-magnon-continuum) at Γ is
+   0.774339 meV. The chain needs no Γ direction. See the
+   [Python check](python.md#match-a-dipolar-website-result).
+
+**Check the bulk limit.** Open **Examples → Starting lattices →
 Simple cubic ferromagnet**. Use $S=1/2$, a 1 Å cube, zero field,
 order along z and nearest-neighbour exchange
 $\mathrm{diag}(-1,-1,-1.1)$ meV. Select **Linear** spin waves at zero
@@ -2095,7 +2193,7 @@ Reloading the page clears it.
 - The model, including moment frames, fields and spin directions, must
   match. So must S, temperature, pinning and the grid length along
   each axis. With [dipoles](#dipolar-interactions-on-the-website),
-  the Ewald settings and the Γ limit must also match.
+  the Ewald settings must match, including the Γ limit in bulk.
 
 ### Magnetic form factor
 
@@ -2764,6 +2862,8 @@ The [Python export](python.md#python-scripts-from-the-website) uses
 
 Open **Supercell** below the cell parameters in **Model → Lattice**.
 Use **Open edges** to cut bonds that cross a selected boundary.
+With [dipoles](#dipolar-interactions-on-the-website), this also removes
+all periodic copies across that boundary.
 New repeats start at 1, so you can change the boundaries alone.
 For an enlarged cell, **Edit supercell** opens its current settings.
 
@@ -2866,8 +2966,9 @@ For Python, see
 
 Under **Calculation → Solver settings**, **Symmetry reuse** starts
 **On**. With [dipoles](#dipolar-interactions-on-the-website) enabled,
-**Dipolar Γ limit** replaces this switch. Studio solves each distinct
-periodic grid point directly. [Spirals](#spirals-on-the-website) also
+Studio solves each distinct periodic grid point directly. Only in
+bulk does **Dipolar Γ limit** replace the switch.
+[Spirals](#spirals-on-the-website) also
 use direct solves. For ordinary finite-range models, reuse works for
 [every observable](#choose-an-observable) and component on paths,
 planes and powder scans, including full spectra and integrated
@@ -3067,7 +3168,8 @@ Each open page keeps the most recent converged solution in memory.
   fields or spin directions. The spin length S, effective grid,
   temperature, pinning, solver method and [iteration settings](#quartic-iteration-on-the-website)
   must also match. For dipolar calculations this includes the Ewald
-  settings and the Γ limit. Each open direction counts as one grid point.
+  settings, including the Γ limit in bulk. Each open direction counts
+  as one grid point.
 
 Before reuse, Swim checks that the quadratic Hamiltonian is positive
 and that the residual satisfies the tolerance. If either check fails,
@@ -3390,11 +3492,17 @@ has its own WebAssembly memory.
 | `spin-waves.js` | Inelastic spectra, including quartic iteration and comparison bands |
 | `swim-static.js` | [Equal-time structure factor, static susceptibility and first moment](#choose-an-observable), plus the [pinning estimate](#order-pinning-on-the-website) |
 
-Both Studio workers accept `dipolar: {cutoff: 8, lambda: 0, approach: [1, 0, 0]}`
-for a fully periodic 3D model. Omit `dipolar` to turn the interaction off.
-Zero selects automatic splitting. A positive `lambda` uses inverse model
-length units. Supply a nonzero Cartesian `approach` and optionally
-`on_ewald(done, total)` for progress over grid points.
+Both Studio workers accept `dipolar: {cutoff: 8, lambda: 0}` for a
+chain or layer with the periodic coordinates first. With open edges,
+Studio sets `axes` in `dipolar` to the zero-based indices of the surviving
+translations in the editor. For example, opening **a** in a 3D cell
+gives `axes: [1, 2]`. The worker maps the requested indices to the
+packed grid for **b** and **c**, preserving the laboratory positions.
+For a fully periodic 3D model add a nonzero Cartesian
+direction, for example `dipolar: {cutoff: 8, lambda: 0, approach: [1, 0, 0]}`.
+Omit `dipolar` to turn the interaction off. Zero selects automatic
+splitting. A positive `lambda` uses inverse model length units.
+Supply `on_ewald(done, total)` for progress over grid points.
 The standalone `swim.js` interface has no dipole option.
 
 For the full editor, run `make -C web/studio -j4`. This also builds the
@@ -3507,8 +3615,8 @@ All entries are whitespace-separated numbers. Matrices are row-major, indices
 are zero-based, positions are Cartesian, and bond offsets are cell indices.
 
 1. Write dimension, length unit, site count and directed exchange count.
-2. Give one Cartesian three-vector per primitive translation. Use x for a
-   chain and xy for a layer.
+2. Give one Cartesian three-vector per periodic translation. Keep
+   these in the same order as the bond offsets and grid lengths.
 3. For each site write the position (3), frame including g (9), laboratory
    field in energy units (3) and unit order vector in spin coordinates (3).
    In meV, use `0.05788382 * B` for a field B in tesla.
@@ -3531,9 +3639,10 @@ available memory and the number of simultaneous workers.
 
 Each Studio calculation worker uses the serial double-precision CPU solver with
 fixed order. With dipoles enabled, Studio rejects estimates above
-512 MiB per worker for the Ewald lattice sums. Reducing the cutoff or
-site count reduces this estimate. Check convergence again after changing
-the cutoff. The separate
+512 MiB per worker for the Ewald lattice sums. In a chain or layer an
+extreme manual splitting can make one of the sums very large. Try
+**Auto** first. Reducing the cutoff or site count reduces the estimate.
+Check convergence again after changing the cutoff or splitting. The separate
 [page cache](#dipolar-interactions-on-the-website) holds the resulting
 momentum grid when it fits.
 To relax the order first, use [**Find minimum**](#relax-the-order-on-the-website)

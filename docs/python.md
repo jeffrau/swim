@@ -8,7 +8,7 @@ same calculation for as many momenta, energy cuts and plots as you need.
 - [First calculation](#first-calculation)
 - [Unit cells and bonds](#unit-cells-and-bonds) · [Crystal symmetry](#crystal-symmetry) · [Magnetic supercells](#magnetic-supercells) · [Rotating frames](#rotating-frames) · [Spin models](#spin-models) · [GLC](#models-from-glc) · [Single-ion anisotropy](#single-ion-anisotropy) · [Minimization](#minimization)
 - [Ordering wavevectors and stability](#ordering-wavevectors-and-stability) · [Static stiffness](#static-stiffness) · [Symmetry sectors](#symmetry-sectors)
-- [Calculation settings](#calculation-settings) · [Zero modes and pinning](#zero-modes-and-pinning) · [Observation window](#observation-window) · [Classical spin waves](#classical-spin-waves) · [Linear spin waves](#linear-spin-waves) · [Quartic self-consistency](#quartic-self-consistency)
+- [Calculation settings](#calculation-settings) · [Dipoles](#dipoles-in-chains-layers-and-bulk) · [Zero modes and pinning](#zero-modes-and-pinning) · [Observation window](#observation-window) · [Classical spin waves](#classical-spin-waves) · [Linear spin waves](#linear-spin-waves) · [Quartic self-consistency](#quartic-self-consistency)
 - [Momentum coordinates](#momentum-coordinates)
 - [Points, paths, planes and volumes](#points-paths-planes-and-volumes)
 - [Plans and measurements](#plans-and-measurements) · [Energy cuts](#energy-cuts) · [Symmetry reuse](#symmetry-reuse) · [What to keep](#what-to-keep)
@@ -85,8 +85,14 @@ cell.delta(bond)
 ```
 
 Supply one to three independent Cartesian translations, individually or as
-rows of `vectors`. Use the x axis for a chain and the xy plane for a layer.
-All positions and translations have three components.
+rows of `vectors`. For explicit cells and spin models, a chain or layer
+can have any orientation in three-dimensional space. Give all positions
+and translations as Cartesian triples. The order of the translations
+sets the order of bond shifts, grid lengths and primitive coordinates.
+
+For example, `sw.unit_cell([0, 1, 0], [0, 0, 1])` is a layer in the yz
+plane. The shift `[1, 0, 0]` advances by one cell along laboratory y.
+The [GLC import](#models-from-glc) has its own orientation convention.
 
 - `sites` has shape `(n, 3)` for **n** magnetic sites. Positions are Cartesian
   in the same units as the translations. `add_site` returns the new site index.
@@ -102,6 +108,8 @@ Read the geometry from `cell.dim`, `cell.a1`, `cell.a2`, `cell.a3`,
 `cell.vectors`, `cell.cartesian_positions`, `cell.frames`, `cell.reciprocal`,
 `cell.volume`, `cell.angstrom_per_unit` and `cell.hkl_basis`. Unused direct axes are
 `None`. The reciprocal basis has three rows even for a chain or layer.
+The number of translations determines which directions repeat in
+the [dipole sum](#dipoles-in-chains-layers-and-bulk).
 
 ### Neighbour shells
 
@@ -937,8 +945,9 @@ Both methods copy the **explicit bilinear Hamiltonian**. See the
   A link from a site to its translated copy is valid.
 - **Limits.** Zero-shift self interactions, on-site terms, mixed spins,
   classical GLC spaces, blocks and general operator products are outside
-  this conversion. Inputs convert to binary64. Swim requires chains along
-  x and layers in xy. Sites keep their full Cartesian heights. Order,
+  this conversion. Inputs convert to binary64. The `from_glc` importer
+  requires chains along x and layers in xy. Sites keep their full
+  Cartesian heights. Order,
   site labels, symmetry declarations, measurement settings, length scale
   and custom reciprocal basis do not travel through GLC. Restore the
   last two with `angstrom_per_unit` and `hkl_basis` where needed.
@@ -1024,7 +1033,8 @@ model.minimize(order=None, *, spin=None, starts=1, seed=0,
 cell. Pass an array to evaluate a different order. Both CPU and CUDA builds
 include `model.minimize`, also available as `sw.minimize(model, ...)`.
 Both energy and minimization include single-ion terms and, with
-`dipolar=True`, Ewald dipoles. The minimizer uses conjugate gradients
+`dipolar=True`, [Ewald dipoles](#dipoles-in-chains-layers-and-bulk).
+The minimizer uses conjugate gradients
 on unit spins and checks the constrained Hessian within the supplied cell.
 
 Try the [square ferromagnet](#first-calculation) with its spin pointing
@@ -1110,10 +1120,11 @@ For the first two methods, choose how to sample momentum.
   and `"cartesian"` uses radians per model length. Short vectors use
   the first d basis rows. Use all three components for a tilted plane.
 
-With `dipolar=True`, any request containing a zone centre, including a
-reciprocal image of $\Gamma$, needs a nonzero **Cartesian** `approach` even
-when `q` is in another frame. The default `ewald_lambda=None` selects
-the solver's volume-dependent splitting. All three methods run on the CPU.
+With `dipolar=True` in **3D**, any request containing a zone centre,
+including a reciprocal image of $\Gamma$, needs a nonzero **Cartesian**
+`approach` even when `q` is in another frame. Chains and layers have
+a [unique limit](#dipoles-in-chains-layers-and-bulk). Omit `ewald_lambda`
+to use the automatic splitting for the cell. All three methods run on the CPU.
 
 ### Find a wavevector
 
@@ -1289,12 +1300,13 @@ print(stiffness.distortions[0, 0].shape)           # (1, 3), first point and mod
 ```
 
 Supply one momentum, an array of shape `(..., 3)` or a point, path,
-plane or volume. **Every momentum must lie on the calculation grid**,
-including for `level="harmonic"`. The minimum is over the requested
-momenta only. For arrays, `approach` uses the same [frame](#momentum-coordinates)
+plane or volume. The [periodic components](#momentum-coordinates) of
+every momentum must lie on the grid, including for `level="harmonic"`.
+The minimum is over the requested momenta only. For arrays, `approach` uses the same [frame](#momentum-coordinates)
 as `q`. For geometries supply `frame` and `approach` on the geometry itself.
-Paths use the segment direction. Dipolar zone centres need a nonzero approach. Check Ewald
-cutoff convergence when comparing reciprocal images of q and −q.
+Paths use the segment direction. Only 3D dipolar zone centres need
+a nonzero approach. Check Ewald cutoff convergence when comparing
+reciprocal images of q and −q.
 
 | Calculation | Default with `level=None` | Available levels |
 | --- | --- | --- |
@@ -1420,9 +1432,9 @@ the Hamiltonian, order, grid, temperature, statistics or broadening.
   recomputes only sensitive frequencies on the CPU, including in CUDA
   builds. Harmonic preparation stays automatic. See the
   [triangular example](../spinwaves/README.md#check-a-soft-mode).
-- **Solver.** `dipolar=True` enables [Ewald sums](#match-a-dipolar-website-result)
-  for a fully periodic 3D cell. The `solver` dictionary
-  accepts `ewald_cutoff` (8), `ewald_lambda` ($\sqrt{\pi/\lvert V_\mathrm{cell}\rvert}$),
+- **Solver.** `dipolar=True` enables [Ewald sums](#dipoles-in-chains-layers-and-bulk)
+  for a chain, layer or bulk cell. The `solver` dictionary
+  accepts `ewald_cutoff` (8), `ewald_lambda` (automatic when omitted),
   `order_max_iter` (1,000,000) and `order_tol` ($10^{-14}$). The last two apply
   to `order="minimize"`. Quartic calculations also accept the iteration
   settings below.
@@ -1449,6 +1461,70 @@ scans the bare grid at construction. `calc.prepare()` prepares the full
 calculation early and returns `calc`. Reuse it for successive calls, one at a time.
 `calc.close()` releases native tables. A later call prepares them again.
 Existing results remain usable.
+
+### Dipoles in chains, layers and bulk
+
+Set `dipolar=True` to add the dipole interaction between magnetic
+moments. Swim takes the periodic directions from the cell. There is
+no separate boundary switch. Use `angstrom_per_unit` to set the
+physical scale. The moment at site $i$ is its frame times its spin.
+
+| Translations in the cell | Dipolar system | Limit at $\Gamma$ |
+| --- | --- | --- |
+| One | Isolated chain, open in both transverse directions | Unique |
+| Two | Isolated layer, open along the normal | Unique |
+| Three | Periodic bulk | Directional for fluctuations |
+
+For a finite stack, give two translations and put **all** sites of the
+stack in the basis at their actual heights. A third translation makes
+the stack repeat, even with `grid=(16, 16, 1)`. The number of momentum
+points does not change the boundary conditions. All three components
+of the separation enter the interaction.
+
+**Check the energy.** These examples have unit spacing in Å, one
+spin of length 1, identity moment frames, no field and no exchange.
+Compare the energy of the axial chain and the perpendicular square
+layer for the specified directions.
+
+```python
+import swim as sw
+
+wire = sw.unit_cell([1, 0, 0], sites=[[0, 0, 0]], angstrom_per_unit=1)
+sheet = sw.unit_cell([1, 0, 0], [0, 1, 0], sites=[[0, 0, 0]], angstrom_per_unit=1)
+axial = sw.spin_model(wire, order=[[1, 0, 0]])
+normal = sw.spin_model(sheet, order=[[0, 0, 1]])
+
+D0 = 0.05368151  # meV Å³
+for magnet in (axial, normal):
+    e = magnet.energy(spin=1, dipolar=True)
+    print(f"{2*e/D0:.9f}")  # -4.808227613, 9.033621683
+```
+
+The factor of two removes the pair-counting factor in the energy.
+These are trial energies. The layer needs a field or anisotropy to
+stabilize the perpendicular order. See the [gapped layer example](../spinwaves/README.md#dipoles-in-an-isolated-layer).
+
+**Which direction is needed?** In a chain or layer the uniform dipole
+tensor equals the limit at the zone centre. You can evaluate the raw
+modes there without `approach`. For a 3D cell supply a nonzero direction
+for the fluctuation limit. In **every** dimension the neutron projector
+at physical $\mathbf Q=0$ still needs a direction. For example, use
+`sw.point([0, 0, 0], approach=[1, 0, 0])` to measure the components
+perpendicular to the first reciprocal axis.
+
+**Convergence.** Pass `ewald_cutoff` and `ewald_lambda` directly to
+`energy`, `minimize`, `luttinger_tisza` or `stability`. For
+`sw.calculation` put them in `solver`, for example
+`solver=dict(ewald_cutoff=10)`. Increase the cutoff and vary the
+splitting at fixed geometry to check convergence. See the
+[automatic splitting rules](solver.md#preparing-the-ewald-grid)
+and the [Ewald derivation](ewald.md). The [rotating-frame solver](#conditions-and-limits)
+does not support dipoles. On the website, the [open edges](solver.md#dipolar-interactions-on-the-website)
+determine which translations remain periodic.
+
+**Earlier calculations.** Older builds used a padded 3D sum for
+chains and layers. Recompute those dipolar results to use isolated
+boundaries. The 3D convention is unchanged.
 
 ## Zero modes and pinning
 
@@ -1550,10 +1626,13 @@ chi_gamma = gapped.static_susceptibility([0, 0, 0])
 ```
 
 This susceptibility is for the pinned chain. Automatic pinning uses
-`require_gap=False`. For dipoles the zone-centre limit depends on
-direction. Supply a nonzero Cartesian `approach` to the scan or
-estimate, then use the numerical field and the same direction for the
-measurement. `pinning="auto"` cannot choose a dipolar direction.
+`require_gap=False`. The option `pinning="auto"` also works for
+dipolar chains and layers.
+
+For 3D dipoles the zone-centre limit depends on direction. Supply
+a nonzero Cartesian `approach` to the scan or estimate, then use the
+numerical field and the same direction for the measurement.
+`pinning="auto"` cannot choose a dipolar direction.
 
 The estimate always uses the bare problem. With
 [quartic self-consistency](#quartic-self-consistency), the solver checks
@@ -1739,7 +1818,7 @@ calc.convergence(*, approach=None)
 `run`, `site_averages`, `quasiparticles`, `self_energy` and the
 [quartic free-energy calls](#self-consistent-quartic-free-energy)
 solve automatically. Use `convergence()` to inspect the iteration.
-For dipoles pass a nonzero Cartesian `approach`.
+For 3D dipoles pass a nonzero Cartesian `approach`.
 
 | `solver` key | Default | Meaning |
 | --- | --- | --- |
@@ -1801,7 +1880,7 @@ accept this key. See the [dipolar example](../spinwaves/README.md#checking-a-dip
 Each iteration diagonalizes the Hamiltonian at every grid point, even
 for one requested Q. With N grid points and n sites per cell the FFT
 [contraction costs $O(n^2 N\log N)$](solver.md#quartic-contraction).
-The choice of sum leaves `ewald_cutoff`, `ewald_lambda` and the directional
+The choice of sum leaves `ewald_cutoff`, `ewald_lambda` and the 3D directional
 limit at $\Gamma$ unchanged.
 
 The same calculation gives access to two dispersions.
@@ -1845,7 +1924,7 @@ For a measurement, supply three components. Multiply a row vector by
 | `"inverse_angstrom"` | Cartesian components in $\text{Å}^{-1}$. Requires `angstrom_per_unit`. |
 
 `calc.length()` returns the number of Å per model unit and raises
-`ValueError` if the scale is missing. For the example above, X is
+`ValueError` if the scale is missing. For the [square model](#first-calculation), X is
 `(0.5, 0, 0)` in `"hkl"`, `(4, 0, 0)` in `"grid"` and $(\pi,0,0)$ in
 `"cartesian"`.
 
@@ -1857,8 +1936,29 @@ radians per model length unit.
 
 Individual spectra, `calc.susceptibility`, `calc.static_structure_factor`,
 `calc.static_susceptibility`, `calc.first_moment`, `calc.stability`,
-quasiparticles and self-energies require grid points.
-An off-grid request reports the nearest index and Cartesian offset.
+quasiparticles and self-energies require grid points along the
+**periodic directions only**. An off-grid request reports the nearest
+index and Cartesian offset in the periodic directions.
+
+For each translation $\mathbf a_i$ with grid length $L_i$, the number
+$L_i\,\mathbf Q\cdot\mathbf a_i/(2\pi)$ must be an integer.
+Components perpendicular to the periodic directions are continuous.
+For a chain along x these are $Q_y$ and $Q_z$. For a layer in the yz
+plane, $Q_x$ is continuous. The open components enter the basis phases
+and neutron projection while the periodic Hamiltonian momentum stays
+fixed. Use `frame="cartesian"` or
+`frame="inverse_angstrom"` to give them in physical units.
+
+For example, the [square model](#first-calculation) has grid length
+8 in x and y. In the default frame `[.25, 0, .137]` is allowed.
+Moving .137 to the first coordinate would put the point off the grid.
+
+```python
+lifted = sw.point([.25, 0, .137])
+observed = calc.run(lifted).q.reshape(3)
+np.testing.assert_allclose(observed, 2*np.pi*np.array([.25, 0, .137]))
+```
+
 [Bare harmonic modes and one-magnon tensors](#harmonic-modes-and-equal-time-correlations)
 and the [model-level ordering methods](#evaluate-between-grid-points)
 accept continuous momenta. Swim uses the physical Q for basis phases
@@ -1878,7 +1978,7 @@ These geometries work with `calc.run`, `calc.plan`, `calc.stability`,
 `calc.susceptibility`, `calc.static_structure_factor`, `calc.static_susceptibility`,
 `calc.first_moment`, `calc.harmonic_modes` and `calc.harmonic_structure_factor`.
 Supply a nonzero `approach` in the
-geometry's frame for neutron projection at $\mathbf Q=0$ and for dipolar limits
+geometry's frame for neutron projection at $\mathbf Q=0$ and for 3D dipolar limits
 at any zone centre.
 Paths take the direction from each segment.
 
@@ -1886,7 +1986,9 @@ Paths take the direction from each segment.
 - **Path.** Supply two or more waypoints and optionally one label per
   waypoint. The default visits every common grid point on each segment,
   including both ends. `count` sets the number of equally spaced centres on a
-  two-point path. The path coordinate is cumulative Cartesian distance.
+  two-point path. A path purely along an open direction visits its
+  two endpoints by default. Set `count` to sample the interior.
+  The path coordinate is cumulative Cartesian distance.
 - **Plane.** Each centre is `origin + x*u + y*v`. Give `u` and `v`
   explicitly, or use a pattern such as `"hk0"` or `"hhk"`. For `"hhk"`,
   the directions are (1, 1, 0) and (0, 0, 1). The two letters in
@@ -2030,7 +2132,7 @@ The 9 × 9 plane has 81 physical points. Periodic copies reduce this to
 example needs 18 direct solves. The output still contains all 81 points.
 
 `job.summary()["symmetry_reuse"]` reports the request. The plan counts
-distinct keys before symmetry, including any separate dipolar approach
+distinct keys before symmetry, including any separate 3D dipolar approach
 directions. After a run with reuse requested, `shared.reuse` and
 `shared.summary()` report three fields.
 
@@ -2112,8 +2214,10 @@ print(sampled.stderr().values.shape)  # (5, 100)
 Here each $h$ averages five $k$ values from $-0.25$ to $0.25$ inclusive at $l=0$.
 Widths measure distance along the normalized direction in the chosen
 coordinates. Multiplying a direction by two leaves the box unchanged.
-Window centres can fall between nodes. For a path with off-grid endpoints,
-give an explicit `count`.
+Window centres can fall between nodes. A grid window varies only
+periodic components and holds open components at the centre.
+To scan an open direction, vary the centres themselves. For a path
+with off-grid endpoints, give an explicit `count`.
 
 `momentum_sampling="exact"` averages every eligible grid point. `sw.sample(n, seed)`
 draws up to n points uniformly without replacement per centre or shell.
@@ -2284,8 +2388,8 @@ Existing scripts can still pass `rotations` and `weights` together. These
 names also remain in saved recipes. In that older interface every supplied
 rotation constrains the grid, even at zero weight.
 
-**Exact momenta.** Each requested point must lie on every selected
-grid. A path with no `count` takes the common grid points along each
+**Exact momenta.** Each point must match the periodic components
+of every selected grid in that domain's coordinates. A path with no `count` takes the common grid points along each
 segment, keeping both visits to an interior waypoint. With an explicit
 `count`, all requested momenta must be available.
 
@@ -2807,9 +2911,9 @@ For inelastic spectra, the script also matches these sampling choices.
   continuous segment. Waypoints use the parent's conventional `hkl`
   coordinates for periodic symmetry supercells and `primitive`
   coordinates otherwise. [Dipolar paths](#match-a-dipolar-website-result)
-  use `sw.point` to keep a fixed limit. Both exports keep one copy of
-  each junction within a segment and use laboratory x for neutron
-  projection at zero momentum.
+  use `sw.point` at each sampled momentum, with a fixed dipolar limit
+  in bulk. Both exports keep one copy of each junction within a segment
+  and use laboratory x for neutron projection at zero momentum.
 - **Planes and powder.** The script calls `calc.run` with `sw.point` and
   `keep="sites"` at each distinct grid node. It applies the browser's
   momentum sampling, phases and projection to the site tensors.
@@ -2829,14 +2933,45 @@ plane again.
 ### Match a dipolar website result
 
 With [**Dipolar interactions**](solver.md#dipolar-interactions-on-the-website)
-on, the script passes `dipolar=True` and sets `ewald_cutoff` in `solver`.
+enabled, the exported script passes `dipolar=True` and sets
+`ewald_cutoff` in `solver`. The periodic translations determine whether
+Swim sums over a chain, a layer or a bulk crystal.
 **Auto** uses the default splitting. For **Manual**, the exporter converts
 the splitting to inverse model length units for `ewald_lambda`. For
 example, $0.46\,\text{Å}^{-1}$ with `angstrom_per_unit=3.5` gives
 `ewald_lambda=1.61`.
 
-Studio uses one Cartesian `gamma_direction` in the reference domain.
-A Python `sw.path` takes its limit from each segment's tangent. To
+**Chain or layer.** The raw modes have a unique limit at $\Gamma$.
+With open edges, the script keeps the surviving translations in their
+original order. For example, open **a** in a crystal. The resulting
+slab has `model.cell.dim == 2`. Its first two translations are **b**
+and **c**, so a retained shift `[0, 1, -1]` becomes `[1, -1, 0]`.
+All sites keep their Cartesian positions, moment frames and fields.
+A third translation with a single grid point would still repeat the
+slab. Use Swim 0.8.0 or later for [isolated dipoles](ewald.md).
+
+Here is the [chain check](solver.md#dipolar-interactions-on-the-website)
+with isotropic ferromagnetic exchange and the spin along the chain.
+
+```python
+import numpy as np
+import swim as sw
+
+chain = sw.unit_cell([1, 0, 0], sites=[[0, 0, 0]], frames=[2*np.eye(3)],
+                     angstrom_per_unit=1.)
+axial = sw.spin_model(chain, order=[[1, 0, 0]])
+axial.add_exchange(0, 0, [1, 0, 0], -1.)
+wire = sw.calculation(axial, spin=.5, grid=8, linear=True, dipolar=True)
+gap = wire.harmonic_modes([0, 0, 0]).energies[0]
+print(f"{gap:.6f}")  # 0.774339 meV
+```
+
+For neutron intensity at physical $\mathbf Q=0$ use
+`wire.run(sw.point([0, 0, 0], approach=[1, 0, 0]))` to match Studio's
+laboratory x projector. This direction has no effect on the chain gap.
+
+**Bulk.** Studio uses one Cartesian `gamma_direction` in the reference
+domain. A Python `sw.path` takes its limit from each segment's tangent. To
 reproduce Studio even at corners, the inelastic script evaluates
 `sw.point` at each exact momentum with `frame="cartesian"` and
 `approach=gamma_direction`. The static script passes this direction to
@@ -3123,7 +3258,7 @@ peaks, the longitudinal continuum, form factors and neutron projection.
 For the interacting tensor or Bragg scattering, use
 [`calc.static_structure_factor`](#static-structure-factor).
 
-At $\mathbf Q=0$, `intensity()` needs an approach direction. For dipoles, supply
+At $\mathbf Q=0$, `intensity()` needs an approach direction. For 3D dipoles, supply
 one at every zone centre, even for the raw modes. At a degeneracy only
 the sum of the weights over the degenerate bands is unique. If a zero
 mode prevents normalization, check the order and
@@ -3159,7 +3294,7 @@ print(drive.loss[[0, 4, 9], [1, 2, 3]])  # [20. 20. 20.]
   an array of shape `(..., 3)` or a [point, path, plane or volume](#points-paths-planes-and-volumes)
   on the exact grid. For arrays, `approach` uses the frame of `q`.
   For a geometry, set the frame and direction on the geometry.
-  A dipolar zone centre requires a nonzero approach.
+  A 3D dipolar zone centre requires a nonzero approach.
 - **Frequency.** Pass a nonempty vector of finite real energies $E=\hbar\omega$
   in exchange units. Negative values, repeats and the input order are
   preserved. A single sample takes a list such as `frequencies=[0.]`.
@@ -3214,7 +3349,7 @@ print(esr.absorption)  # [10.]
 ```
 
 Use a finite nonzero laboratory three-vector for a drive
-$\mathrm{Re}[\mathbf b\,e^{-i\omega t}]$. A dipolar calculation requires
+$\mathrm{Re}[\mathbf b\,e^{-i\omega t}]$. A 3D dipolar calculation requires
 a Cartesian `approach`. To compare several drives, compute
 `calc.susceptibility(frequencies=energies)` once and call `project` on the result.
 For a [spiral](#laboratory-measurements) on an incompatible grid, call
@@ -3307,7 +3442,7 @@ bond directions and the full exchange matrix, including Dzyaloshinskii–Moriya
 couplings. Fields, single-ion terms, pinning and dipoles affect the modes
 only. There is no neutron projection, moment tensor or magnetic form factor.
 
-Use a stable bare harmonic grid with `self_consistent=None`. For dipoles
+Use a stable bare harmonic grid with `self_consistent=None`. For 3D dipoles
 supply a nonzero Cartesian `approach` to the zone centre. Both settings
 of `linear` give the same Raman response, including the quadratic terms
 of the optical operator. Quantum and [classical](classical.md#harmonic-raman-scattering)
@@ -3370,7 +3505,7 @@ magnetic cell.
 
 Use `linear=False` and `self_consistent=None` with a stationary order
 and positive bare modes. Quantum and classical statistics both work.
-For dipoles pass a nonzero Cartesian `approach`. See the
+For 3D dipoles pass a nonzero Cartesian `approach`. See the
 [expansion and checks](raman.md#strict-expansion-through-order-s-squared)
 and [C++ interface](solver.md#perturbative-raman-scattering).
 
@@ -3433,10 +3568,11 @@ np.testing.assert_allclose(diffuse, 0.25)
 ```
 
 Supply a single vector, an array of shape `(..., 3)`, or a point, path,
-plane or volume. Every Q must lie on the [finite grid](#momentum-coordinates).
+plane or volume. The periodic components of Q must lie on the
+[finite grid](#momentum-coordinates).
 For arrays, `approach` uses the same frame as `q`. For a geometry, set both
-on the geometry. Projection at $\mathbf Q=0$ needs a direction. Dipolar calculations
-also need one at every zone centre, even for the raw tensor.
+on the geometry. Projection at $\mathbf Q=0$ needs a direction. With 3D dipoles,
+supply one at every zone centre, even for the raw tensor.
 
 Momentum axes precede each tensor's last two axes.
 
@@ -3445,8 +3581,13 @@ Momentum axes precede each tensor's last two axes.
 | `q`, `approach` | Cartesian Q in radians per model length and unit approach direction, or a zero direction if omitted. |
 | `tt`, `ll`, `tl` | Transverse, longitudinal and mixed fluctuations relative to the ordered spins. `tl` includes both operator orders. |
 | `connected` | `tt + ll + tl`, including connected variance at zero energy transfer. |
-| `bragg` | Disconnected product of the means, zero away from reciprocal vectors of the magnetic cell. Its weight scales with the number of grid points. |
+| `bragg` | Disconnected product of the means. Its weight scales with the number of grid points. |
 | `total` | `connected + bragg`. |
+
+Bragg weight requires reciprocal coordinates of the magnetic cell
+that are integers along every periodic direction. In a layer,
+this allows a [Bragg rod](normalization.md#fourier-convention) along
+the normal. The basis phases can modulate its intensity.
 
 The equal-time tensor, static and dynamic susceptibilities and first
 moment use the same two switches for $n$ sites.
@@ -3540,7 +3681,7 @@ without this factor. See the [field derivative check](../spinwaves/README.md#che
 Pass a single vector, an array of shape `(..., 3)`, or a point, path,
 plane or volume on the [exact grid](#momentum-coordinates). For arrays,
 `approach` uses the same frame as `q`. For geometries set both on the
-geometry. A dipolar zone centre needs a nonzero approach direction.
+geometry. A 3D dipolar zone centre needs a nonzero approach direction.
 
 - `chi.q` gives Cartesian momenta in radians per model length.
   `chi.approach` holds unit directions of approach, or zeros where
@@ -3618,7 +3759,7 @@ can still be complex at nonzero Q. See the
 Pass a vector, an array of shape `(..., 3)`, or a point, path, plane
 or volume on the [exact grid](#momentum-coordinates). For arrays,
 `approach` uses the same frame as `q`. For geometries set both on the
-geometry. Dipolar zone centres require a nonzero approach.
+geometry. 3D dipolar zone centres require a nonzero approach.
 
 - `first.q` and `first.approach` hold Cartesian momenta in radians per
   model length and unit directions (zero when omitted). `first.sites`,
@@ -3652,7 +3793,7 @@ calc.site_averages(*, approach=None, cell=None)
 ```
 
 Swim averages over the full internal grid to calculate the ordered spin
-and magnetic moment at each site. For dipoles, supply a nonzero **Cartesian**
+and magnetic moment at each site. For 3D dipoles, supply a nonzero **Cartesian**
 `approach`.
 With a [rotating frame](#rotating-frames), `cell` selects an integer
 translation from the origin (the default). The spin rotates before
@@ -3688,7 +3829,7 @@ calc.perturbative_averages(*, matrices=False, approach=None)
 Compute the ordered spin magnitude, boson density and local pair average
 through absolute order $1/S$. The calculation uses no energy bins or
 spectral broadening. Use a stable nonlinear calculation with
-`linear=False` and `self_consistent=None`. For dipoles, pass a nonzero
+`linear=False` and `self_consistent=None`. For 3D dipoles, pass a nonzero
 Cartesian `approach`. If the model has a cubic interaction, start with
 a small grid. The double momentum sum uses CPU threads on both backends.
 With `diagrams="auto"`, Swim skips that sum when exact bond symmetries
@@ -3805,7 +3946,7 @@ harmonic value or `calc.free_energy(interacting=True)` to include the leading
 interaction correction. For a converged quartic state, use
 [`calc.quartic_free_energy()`](#self-consistent-quartic-free-energy).
 To inspect the bare or perturbative contributions, call
-`thermodynamics` once and read `total` from the result. For dipoles,
+`thermodynamics` once and read `total` from the result. For 3D dipoles,
 pass a nonzero Cartesian `approach` to specify the limit at $\Gamma$.
 
 For the [square ferromagnet](#first-calculation) the cubic interaction
@@ -3892,7 +4033,7 @@ same breakdown from `fq.energy`.
 | `counterterm` | Correction for interaction energy already counted in `gaussian`. |
 | `total` | `gaussian + counterterm`. |
 
-Both calls solve on demand and reuse the converged state. For dipoles,
+Both calls solve on demand and reuse the converged state. For 3D dipoles,
 pass the same nonzero Cartesian `approach` as for `convergence()`.
 Swim keeps the spin directions fixed and omits cubic interactions.
 At an exact fixed point the counterterm subtracts the expectation of
@@ -3960,7 +4101,7 @@ to the entropy. Inactive terms are zero. With
 
 Quantum and [classical](classical.md#entropy-and-heat-capacity)
 calculations on CPU and CUDA require positive bare modes across the
-grid. For dipoles pass a nonzero Cartesian `approach`. At zero temperature
+grid. For 3D dipoles pass a nonzero Cartesian `approach`. At zero temperature
 the quantum entropy and heat capacity vanish. Classical calculations
 require positive `kbt`.
 
@@ -4031,7 +4172,7 @@ directly. Thus `quartic_entropy()` and `quartic_internal_energy()`
 skip the linear response solve. The heat capacity measures how that
 entropy changes with temperature. `quartic_heat_capacity()` and
 `quartic_thermodynamics(derivatives=True)` solve for the response of the
-dressed modes. For dipoles pass the same nonzero Cartesian `approach`
+dressed modes. For 3D dipoles pass the same nonzero Cartesian `approach`
 as for `convergence()`. Check convergence with `ewald_cutoff`
 separately from the two solver tolerances.
 
@@ -4079,7 +4220,18 @@ calc.thermal_hall_spectrum(bands=None, *, si=False,
 ```
 
 Use a 2D or 3D cell. Cartesian components are ordered **(yz, zx, xy)**.
-Only xy is active in 2D.
+For a layer, the curvature and Hall vectors are normal to the plane.
+Only xy can be nonzero for a layer in the xy plane. In the yz plane
+read yz (index 0). For a tilted layer, project the three components onto
+a chosen unit normal. For the [first model](#first-calculation), use
+the normal set by the order of the translations.
+
+```python
+warm = sw.calculation(model, grid=16, kbt=.5, threads=2)
+unit_normal = np.cross(model.cell.a1, model.cell.a2)
+unit_normal /= np.linalg.norm(unit_normal)
+hall_per_layer = warm.thermal_hall() @ unit_normal
+```
 
 - `berry_curvature()` gives squared model lengths. Its axes are the
   active grid lengths, band, then component. For the square example
@@ -4103,8 +4255,9 @@ np.testing.assert_allclose(
 ```
 
 The default method uses analytic velocities. Use `method="plaquette"`
-for a mesh-based check. Chern numbers always use plaquettes. Dipolar
-calculations require plaquettes and a nonzero Cartesian `approach`.
+for a mesh-based check. Chern numbers always use plaquettes.
+With dipoles, use plaquettes in both 2D and 3D. Only 3D dipoles
+require a nonzero Cartesian `approach`.
 Plaquette Hall sums require individually isolated bands. Check convergence
 on finer grids. See the [sign and normalization conventions](solver.md#berry-curvature-and-thermal-hall-conductivity).
 

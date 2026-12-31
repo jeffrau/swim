@@ -34,10 +34,9 @@ order_spectrum analyze(const heisenberg_model &model, const vector<vec3> *order,
   std::optional<ewald> dipoles;
   if(opt.dipolar) {
     if(opt.ew_cutoff<1 || !std::isfinite(opt.ew_lambda) || opt.ew_lambda<0)
-      throw std::invalid_argument("Supply a nonzero dipolar approach and valid Ewald parameters");
+      throw std::invalid_argument("Supply valid Ewald parameters");
     if(!approach.isZero()) approach.normalize();
-    const double volume=std::abs(cell.a1.dot(cell.a2.cross(cell.a3)));
-    dipoles.emplace(model,opt.ew_lambda ? opt.ew_lambda : std::sqrt(pi/volume),opt.ew_cutoff);
+    dipoles.emplace(model,opt.ew_lambda ? opt.ew_lambda : ewald_splitting(cell),opt.ew_cutoff);
   }
   order_spectrum out;
   matd tangent;
@@ -128,7 +127,7 @@ order_spectrum analyze(const heisenberg_model &model, const vector<vec3> *order,
       }
       out.q.row(k)=q.transpose();
       vec3 limit=approach;
-      if(dipoles) {
+      if(dipoles && cell.dim==3) {
         // At a reciprocal image of Gamma the G=q term needs the same
         // directional limit. Retain the supplied lift in the finite sum.
         const vec3 g=std::round(q.dot(cell.a1)/(2*pi))*cell.b1

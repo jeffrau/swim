@@ -209,9 +209,13 @@ def _reference_rotations(info, *, order=None, cell=None, tolerance=1e-7):
     return tuple(orientation(i) for i in reps)
 
 
-def preserves_grid(r, step):
+def preserves_grid(r, step, dim):
     mapping = step @ r @ np.linalg.inv(step)
-    return np.allclose(mapping, mapping.round(), rtol=0., atol=1.e-8)
+    # The continuous subspace must remain continuous. Within it any
+    # rotation is allowed, regardless of the two artificial vacuum lengths.
+    periodic = mapping[:dim, :dim]
+    return (np.allclose(mapping[dim:, :dim], 0., atol=1.e-8) and
+            np.allclose(periodic, periodic.round(), rtol=0., atol=1.e-8))
 
 
 def _validated_rotations(calc, matrices):

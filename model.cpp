@@ -26,7 +26,9 @@ unit_cell::unit_cell(vec3 a1,vec3 a2,vec3 a3): a1(a1),a2(a2),a3(a3){
 }
 unit_cell::unit_cell(vec3 a1,vec3 a2): a1(a1), a2(a2) {
   units = 1.0;
-  a3 = vec3(0,0,1e3*std::max(1.0,std::max(a1.norm(),a2.norm())));
+  const double padding=1e3*std::max(1.0,std::max(a1.norm(),a2.norm()));
+  a3 = vec3(0,0,padding);
+  if (a1.z()!=0. || a2.z()!=0.) a3=padding*a1.cross(a2).normalized();
   const double vol = volume();
   b1 = 2.0*pi/vol*a2.cross(a3);
   b2 = 2.0*pi/vol*a3.cross(a1);
@@ -37,6 +39,10 @@ unit_cell::unit_cell(vec3 a1): a1(a1) {
   units = 1.0;
   a2 = vec3(0,1e3*a1.norm(),0);
   a3 = vec3(0,0,1e3*a1.norm());
+  if (a1.y()!=0. || a1.z()!=0.) {
+    a2=1e3*a1.norm()*a1.unitOrthogonal();
+    a3=1e3*a1.norm()*a1.cross(a2).normalized();
+  }
   const double vol = volume();
   b1 = 2.0*pi/vol*a2.cross(a3);
   b2 = 2.0*pi/vol*a3.cross(a1);

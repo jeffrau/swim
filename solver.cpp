@@ -129,7 +129,7 @@ struct solver::state {
     bubbles::apply_bond_identities(sw, diagrams);
     if (options.dipolar) {
       const double lambda = options.ew_lambda == 0
-          ? std::sqrt(pi / std::abs(sw.model.cell.volume())) : options.ew_lambda;
+          ? ewald_splitting(sw.model.cell) : options.ew_lambda;
       sw.enable_dipolar(lambda, options.ew_cutoff);
 #ifdef SWIM_STUDIO
       sw.ewald_row = options.ewald_row;
@@ -308,7 +308,7 @@ double solver::pinning() const { return data->options.pinning; }
 
 zero_mode_report solver::zero_modes(vec3 approach, bool require_gap) const {
   if (!approach.allFinite()) throw std::invalid_argument("Invalid approach direction.");
-  if (data->options.dipolar && approach.isZero())
+  if (data->sw.directional_dipoles() && approach.isZero())
     throw std::invalid_argument("Dipoles need a direction. Use pinning_scale with an approach and set an explicit pinning.");
   if (!approach.isZero()) approach.normalize();
   // A private workspace leaves prepared modes, including a converged quartic
@@ -320,7 +320,7 @@ zero_mode_report solver::zero_modes(vec3 approach, bool require_gap) const {
   state bare(data->sw.model, data->sw.order, options);
   bare.tabulate();
   auto &sw = bare.sw;
-  if (sw.ew_dipolar) sw.tabulate_zone_center(approach);
+  if (sw.directional_dipoles()) sw.tabulate_zone_center(approach);
   sw.tabulate_ham0(approach);
   zero_mode_report out;
   bool needs_gap = require_gap || options.temperature > 0.;
@@ -415,7 +415,7 @@ const char *solver::backend() {
 const vector<vec3> &solver::sites() const { return data->sw.model.cell.sites; }
 
 spin_waves &solver::transport_modes() {
-  if (data->sw.ew_dipolar && data->direction.isZero())
+  if (data->sw.directional_dipoles() && data->direction.isZero())
     throw std::invalid_argument("Call prepare_harmonic with a dipolar approach direction.");
   prepare_harmonic(data->direction);
   return data->sw;
@@ -506,14 +506,14 @@ void solver::prepare_grid(vec3 approach, bool quartic) {
   if (!approach.allFinite())
     throw std::invalid_argument("The approach direction must be finite.");
   auto &sw = data->sw;
-  if (data->grid_ready && sw.no_decay == quartic && (!sw.ew_dipolar || approach == data->direction))
+  if (data->grid_ready && sw.no_decay == quartic && (!sw.directional_dipoles() || approach == data->direction))
     return;
   thread_scope scope(sw.num_threads);
   data->batch.reset();
   data->grid_ready = false;
   sw.no_decay = quartic;
   if (sw.tK.empty()) data->tabulate();
-  if (sw.ew_dipolar)
+  if (sw.directional_dipoles())
     sw.tabulate_zone_center(approach);
   sw.tabulate_ham0(approach);
   if (quartic) {
@@ -532,7 +532,7 @@ void solver::prepare(vec3 approach) {
     // Only grid observables (thermodynamics and transport) need the tables.
     if (!approach.allFinite())
       throw std::invalid_argument("The approach direction must be finite.");
-    if (data->sw.ew_dipolar && approach != data->direction)
+    if (data->sw.directional_dipoles() && approach != data->direction)
       data->grid_ready = false;
     data->direction = approach;
     return;
@@ -605,7 +605,7 @@ int solver::prepare_correlation(grid indices, bool covariance) {
                                                      bubbles::diagram_set::full, false);
   } else prepare(data->direction);
   const int k = data->index(indices);
-  if (sw.ew_dipolar && k == 0 && data->direction.isZero())
+  if (sw.directional_dipoles() && k == 0 && data->direction.isZero())
     throw std::invalid_argument("A dipolar zone center needs an approach direction.");
   return k;
 }
@@ -690,7 +690,7 @@ dynamic_susceptibility_data solver::susceptibility(grid indices, const vector<do
   auto &sw = data->sw;
   thread_scope scope(sw.num_threads);
   const vec3 k = data->momentum(indices, true);
-  if (sw.ew_dipolar && k.isZero() && data->direction.isZero())
+  if (sw.directional_dipoles() && k.isZero() && data->direction.isZero())
     throw std::invalid_argument("A dipolar zone center needs an approach direction.");
   dynamic_susceptibility_data out{data->momentum(indices, false), energy, {}, {}, {}, sites, moments};
   if (data->linear) {
@@ -741,7 +741,7 @@ mode_data solver::projected_modes(vec3 q, vec3 approach, const mat &vertex) {
   thread_scope scope(sw.num_threads);
   const auto &cell = sw.model.cell;
   vec3 k = q;
-  if (sw.ew_dipolar) {
+  if (sw.directional_dipoles()) {
     // Use the same primitive cell as tabulate_ks for the finite Ewald sum.
     k.setZero();
     for (const auto &axis : {std::make_pair(cell.a1,cell.b1), std::make_pair(cell.a2,cell.b2),
@@ -980,7 +980,7 @@ stiffness_data solver::stability(grid indices, stability_level level, vec3 appro
   thread_scope scope(sw.num_threads);
   if(!approach.allFinite()) throw std::invalid_argument("Invalid approach direction");
   for(int i=0;i<3;++i) indices[i]=sh(indices[i],data->size[i]);
-  if(sw.ew_dipolar && indices==grid{} && approach.isZero())
+  if(sw.directional_dipoles() && indices==grid{} && approach.isZero())
     throw std::invalid_argument("A dipolar zone center needs an approach direction");
   if(!approach.isZero()) approach.normalize();
   if(level==stability_level::automatic)
@@ -994,7 +994,7 @@ stiffness_data solver::stability(grid indices, stability_level level, vec3 appro
     // the first iteration of a stabilized quartic calculation.
     const vec3 q=data->momentum(indices,false);
     h=sw.M(q,approach);
-    if(sw.ew_dipolar && indices!=grid{}) {
+    if(sw.directional_dipoles() && indices!=grid{}) {
       grid minus=indices;
       for(int &x:minus) x=-x;
       // Use the same reciprocal lift for -k as the finite Ewald table.

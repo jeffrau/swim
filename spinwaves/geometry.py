@@ -86,9 +86,16 @@ def _nodes(lo, hi):
     return np.indices(shape).reshape(3, -1).T + lo
 
 
-def _exact(coords, step):
+def _exact(coords, step, dim):
+    # Only translations of the physical cell quantize momentum. The padded
+    # rows complete a coordinate system but impose no boundary condition.
+    if not np.isfinite(coords).all():
+        raise ValueError("Invalid or oversized grid coordinates")
+    if dim < 3:
+        coords = coords.copy()
+        coords[..., dim:] = 0.
     iq = np.rint(coords)
-    if not np.isfinite(coords).all() or (np.abs(iq) >= 2**31).any():
+    if (np.abs(iq) >= 2**31).any():
         raise ValueError("Invalid or oversized grid coordinates")
     bad = np.any(np.abs(coords - iq) > 1e-8, axis=-1)
     if bad.any():
@@ -96,6 +103,7 @@ def _exact(coords, step):
         # Rounding alone is not nearest on an oblique reciprocal lattice.
         radius = np.linalg.norm((np.rint(pos) - pos) @ step)
         reach = np.linalg.norm(np.linalg.inv(step), axis=0) * radius
+        reach[dim:] = 0.
         nodes = _nodes(pos - reach, pos + reach)
         errors = np.linalg.norm((nodes - pos) @ step, axis=1)
         i = errors.argmin()
@@ -104,16 +112,17 @@ def _exact(coords, step):
     return iq.astype(np.int64)
 
 
-def _centers(g, frame, step, other_steps=()):
+def _centers(g, frame, step, dim, other_steps=()):
     kind = g["kind"]
     if kind == "path":
         way = _array(g["points"], (len(g["points"]), 3)) @ frame
         if g["count"] is None:
             # A path with implicit sampling visits the common exact points.
-            nodes = np.hstack([_exact(way @ np.linalg.inv(s), s) for s in (step, *other_steps)])
+            nodes = np.hstack([_exact(way @ np.linalg.inv(s), s, dim) for s in (step, *other_steps)])
         segments, directions, ticks = [], [], [0.]
         for i, (a, b) in enumerate(zip(way, way[1:])):
-            n = g["count"] or (1 + math.gcd(*(nodes[i+1] - nodes[i])))
+            # A purely transverse segment still has two distinct endpoints.
+            n = g["count"] or max(2, 1 + math.gcd(*(nodes[i+1] - nodes[i])))
             length = np.linalg.norm(b - a)
             if length < 1e-12:
                 raise ValueError("Zero length path segment")
@@ -147,7 +156,7 @@ def _centers(g, frame, step, other_steps=()):
     return q, np.broadcast_to(direction, q.shape), axes
 
 
-def _boxes(q, window, frame, step):
+def _boxes(q, window, frame, step, dim):
     # A two-axis box is a rectangle with exactly zero thickness in the
     # remaining direction. Widths use the reciprocal metric of each axis.
     axes = np.array(window["axes"])
@@ -161,8 +170,12 @@ def _boxes(q, window, frame, step):
     widths = window["half_width"] * lengths / np.linalg.norm(axes, axis=1)
     inv = np.linalg.inv(step)
     reach = widths @ np.abs(unit @ inv)
+    # A grid window enumerates periodic nodes at the center's transverse Q.
+    # Never let the arbitrary vacuum padding set its resolution or cost.
+    reach[dim:] = 0.
     for center in q:
         c = center @ inv
+        c[dim:] = 0.
         nodes = _nodes(c - reach, c + reach)
         offset = (nodes - c) @ step
         along = offset @ unit.T
@@ -197,6 +210,7 @@ class geometry:
 
 def resolve(calc, g, window, method, *, steps=()):
     kind = g["kind"]
+    dim = calc.info["dim"]
     step = steps[0] if steps else calc.step
     if method != "exact":
         if not isinstance(method, dict):
@@ -214,21 +228,21 @@ def resolve(calc, g, window, method, *, steps=()):
         return geometry(kind, axes, q, directions, target, grid.iq, grid.counts, grid.drawn, grid)
     else:
         frame = calc.frame(g["frame"])
-        q, directions, axes = _centers(g, frame, step, steps[1:])
+        q, directions, axes = _centers(g, frame, step, dim, steps[1:])
         if window is None:
             if method != "exact":
                 raise ValueError("Sample a window or a powder")
-            iq = _exact(q @ np.linalg.inv(step), step)
+            iq = _exact(q @ np.linalg.inv(step), step, dim)
             drawn = np.ones(len(q), dtype=int)
             return geometry(kind, axes, q, directions, np.arange(len(q)), iq, drawn, drawn)
     if not steps:
-        eligible, drawn, iq = _samples(q, window, frame, step, method)
+        eligible, drawn, iq = _samples(q, window, frame, step, dim, method)
         return geometry(kind, axes, q, directions, np.repeat(np.arange(len(q)), drawn),
                         iq, eligible, drawn)
 
     # The lab window stays fixed. Enumerate it on each rotated reciprocal
     # lattice and retain the lift and domain of every selected point.
-    samples = [_samples(q, window, frame, s, method) for s in steps]
+    samples = [_samples(q, window, frame, s, dim, method) for s in steps]
     eligible, drawn, iq = map(list, zip(*samples))
     drawn = np.array(drawn)
     return geometry(kind, axes, q, directions,
@@ -238,11 +252,11 @@ def resolve(calc, g, window, method, *, steps=()):
                     domain_eligible=np.array(eligible), domain_drawn=drawn)
 
 
-def _samples(q, window, frame, step, method):
+def _samples(q, window, frame, step, dim, method):
     selections, eligible = [], []
     if method != "exact":
         rng = np.random.default_rng(method["seed"])
-    for nodes in _boxes(q, window, frame, step):
+    for nodes in _boxes(q, window, frame, step, dim):
         eligible.append(len(nodes))
         if method != "exact" and len(nodes) > method["n"]:
             nodes = nodes[rng.choice(len(nodes), size=method["n"], replace=False)]
