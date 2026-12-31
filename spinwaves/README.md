@@ -539,6 +539,49 @@ print(again.effective_q)  # [0.25 0.   0.  ]
 print(again.run(line).array("rotation_shifts")[:, 0])  # [ 0  3 -3]
 ```
 
+### Does the quantum correction change the pitch?
+
+Use the exact quarter turn in `twist` above. In this chain the harmonic
+energy is symmetric about $1/4$, so the leading shift vanishes.
+
+```python
+pitch = twist.quantum_pitch()
+np.testing.assert_allclose(pitch.shift_1, 0., atol=1.e-12)
+np.testing.assert_allclose(pitch.q, [.25, 0, 0], atol=1.e-12)
+print(pitch.stiffness)  # [[9.8696044]]
+```
+
+Why start at $1/4$? At $1/5$ the two neighbours still exert equal
+and opposite torques on each spin. Increasing the pitch towards
+$1/4$ lowers the classical energy even though the net torque is zero.
+The pitch itself must also be stationary.
+
+`spiral.minimize()` relaxes spins at a **fixed** pitch.
+To [minimize the classical energy](../docs/python.md#minimize-a-classical-pitch)
+over the pitch and reference spins together, start from a guess.
+
+```python
+guess = chain.rotating_frame(q=[.2], axis=[0, 0, 1])
+minimum = guess.minimize_pitch(spin=.5)
+print(guess.rotation.q[0])              # still 0.2
+print(round(minimum.rotation.q[0], 6))  # 0.25
+```
+
+`minimum` is a new model. Pass it to `sw.calculation` with the default
+`spiral_q="exact"`. You can skip the search when you already know
+the classical minimum. `quantum_pitch()` requires an exact pitch,
+quantum statistics at zero temperature and no quartic iteration.
+
+For a nonzero shift, try the [Cs₂CuCl₄ example](../docs/python.md#quantum-pitch-shift).
+On the $12\times12$ grid the classical value $q_b=0.553281$ becomes
+about $0.530381$ at first order and $0.518969$ at second order.
+`calc.quantum_pitch(order=2)` returns both increments and their sum
+with the classical pitch in `q`. The calculation keeps its original
+pitch. Check the dependence on grid size and
+[pinning](../docs/python.md#zero-modes-and-pinning). A [second-order
+warning](../docs/python.md#pitch-shift-warnings) can flag loss of
+precision at weak pinning or a large correction.
+
 ## Single-ion anisotropy
 
 For a spin-3/2 ion with an easy axis along z, add a negative zz entry.

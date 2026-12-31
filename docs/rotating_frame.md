@@ -91,6 +91,11 @@ Use `s.parent` for an independent copy of the original Hamiltonian.
 A bare exchange export, including direct conversion to GLC, would lose
 the boundary and observable convention and is rejected.
 
+For a joint classical search use `s.minimize_pitch()`. The
+[quantum pitch expansion](quantum_pitch.md) adds the first or first
+two spin-wave corrections at that minimum. Both require continuous
+rotational symmetry about the supplied axis.
+
 ## Size and boundary conditions
 
 Define $u_i=k\cdot A_i/(2\pi)$ in turns per primitive translation.

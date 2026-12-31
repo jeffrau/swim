@@ -101,6 +101,16 @@ class spiral_model(models().spin_model):
         """Relax the reference cell at the requested pitch."""
         return self._fixed(options).minimize(order, **options)
 
+    def minimize_pitch(self, *, spin=None, tol=1.e-10, max_iter=1000):
+        """Return a new spiral at a local classical pitch and order minimum.
+
+        Start from the supplied pitch and reference order. Keep the axis
+        fixed. This tests the uniform reference cell and pitch curvature.
+        Check the other momenta separately with calculation.zero_modes().
+        """
+        from ._pitch import minimize_pitch
+        return minimize_pitch(self, spin, tol, max_iter)
+
     def order_at(self, cell):
         """Unit directions in a translated cell at the requested pitch."""
         if not len(self.order):

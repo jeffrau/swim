@@ -7,7 +7,7 @@ same calculation for as many momenta, energy cuts and plots as you need.
 
 - [First calculation](#first-calculation)
 - [Unit cells and bonds](#unit-cells-and-bonds) · [Crystal symmetry](#crystal-symmetry) · [Magnetic supercells](#magnetic-supercells) · [Rotating frames](#rotating-frames) · [Spin models](#spin-models) · [GLC](#models-from-glc) · [Single-ion anisotropy](#single-ion-anisotropy) · [Minimization](#minimization)
-- [Ordering wavevectors and stability](#ordering-wavevectors-and-stability) · [Static stiffness](#static-stiffness) · [Symmetry sectors](#symmetry-sectors)
+- [Ordering wavevectors and stability](#ordering-wavevectors-and-stability) · [Classical pitch](#minimize-a-classical-pitch) · [Quantum pitch shift](#quantum-pitch-shift) · [Static stiffness](#static-stiffness) · [Symmetry sectors](#symmetry-sectors)
 - [Calculation settings](#calculation-settings) · [Dipoles](#dipoles-in-chains-layers-and-bulk) · [Zero modes and pinning](#zero-modes-and-pinning) · [Observation window](#observation-window) · [Classical spin waves](#classical-spin-waves) · [Linear spin waves](#linear-spin-waves) · [Quartic self-consistency](#quartic-self-consistency)
 - [Momentum coordinates](#momentum-coordinates)
 - [Points, paths, planes and volumes](#points-paths-planes-and-volumes)
@@ -781,6 +781,165 @@ these spins. If preparation warns about a nonstationary order, check
 the directions or use `order="minimize"` to relax them at the
 **effective** pitch.
 
+### Minimize a classical pitch
+
+```text
+spiral.minimize_pitch(*, spin=None, tol=1.e-10, max_iter=1000)
+```
+
+Use `spiral.minimize()` to relax the reference spins at a known pitch.
+Use `spiral.minimize_pitch()` to vary the pitch and spins together.
+The joint search starts from `spiral.rotation.q` and `spiral.order`.
+Supply reference directions with at least one spin off the rotation
+axis. The axis stays fixed and the Hamiltonian must allow continuous
+spin rotations about it.
+
+The search uses damped Newton steps in NumPy. `tol` sets the limit
+on the largest component of the spin or pitch gradient relative to a
+per-site energy scale. The pitch derivative here is per **radian**.
+For higher precision, try `tol=1.e-13`. `max_iter` limits the steps.
+
+After fixing the common spiral phase, Swim requires positive curvature
+in the remaining reference directions and in the relaxed pitch.
+This is a local test. Try several starting pitches for competing minima
+and use [`calc.zero_modes()`](#zero-modes-and-pinning) to check other
+momenta on the chosen grid.
+
+`minimum = spiral.minimize_pitch()` returns a **new model**. Read
+`minimum.rotation.q` in the input frame and `minimum.order` for the
+reference directions. If you omit `spin`, the search uses `spiral.spin`
+when set and $1/2$ otherwise. The result carries that length in
+`minimum.spin`. Pass `minimum` directly to `sw.calculation`.
+
+### Quantum pitch shift
+
+```text
+calc.quantum_pitch(*, order=1)
+```
+
+Estimate the propagation vector of a single spiral at zero temperature.
+Start at the classical minimum and use `spiral_q="exact"`, the default.
+Swim evaluates the energy derivatives **at the classical pitch**, on
+the original grid. It needs no spin-wave spectra at neighbouring pitches.
+The model, `calc.effective_q` and subsequent spectra stay unchanged.
+The [derivation](quantum_pitch.md) follows the
+[reference spins](quantum_pitch.md#relaxing-the-reference-spins),
+[harmonic modes](quantum_pitch.md#harmonic-derivatives) and
+[equal-time correlations](quantum_pitch.md#interaction-derivative)
+through both orders. A [worked example](quantum_pitch.md#reconstruct-both-shifts-from-the-example)
+reconstructs each shift from the returned derivatives.
+
+- `order=1` gives the leading $1/S$ shift from the harmonic ground-state
+  energy, including normal ordering. This also works with `linear=True`.
+- `order=2` adds the $1/S^2$ shift. It includes the interaction gradient,
+  the harmonic curvature and the third derivative of the classical
+  energy. Use `linear=False` and `diagrams="auto"` or `"full"`. The
+  interaction gradient uses equal-time correlations and can require a
+  double grid sum.
+
+Both shifts already include the spin factors for this calculation.
+Each pitch or shift is a three-component vector in the input frame.
+
+| Result | Meaning |
+| --- | --- |
+| `frame` | The pitch coordinates supplied to `rotating_frame`. |
+| `classical_q` | The starting pitch. |
+| `shift_1`, `shift_2` | Additive corrections. `shift_2` is `None` at first order. |
+| `q` | `classical_q + shift_1`, plus `shift_2` at second order. |
+| `pinning` | Numeric pinning used for the spin waves, including the resolved value of `"auto"`. |
+| `stiffness` | Hessian of the classical energy after relaxing the reference directions. |
+| `harmonic_gradient` | Gradient of the harmonic energy correction. |
+| `harmonic_curvature` | Hessian of the harmonic correction, `None` at first order. |
+| `interaction_gradient` | Gradient of the interaction correction, `None` at first order. |
+
+The derivatives use energy per reference cell and **turns per primitive
+translation**. For $d$ periodic directions, each gradient has $d$ entries
+and each Hessian is $d \times d$. Swim fixes the rotation axis and one
+common azimuth. Canting and relative phases can relax as the pitch varies.
+
+**Check the starting state.** Use quantum statistics, `kbt=0` and no
+quartic iteration.
+
+- The classical energy must be stationary under both rotations of the
+  reference spins and changes of pitch. [Minimizing the spins](#minimization)
+  at fixed pitch only addresses the first condition. You can
+  [optimize both](#minimize-a-classical-pitch) or supply a stationary
+  spiral directly. See the [quarter-turn chain](../spinwaves/README.md#does-the-quantum-correction-change-the-pitch).
+- The Hamiltonian must allow continuous spin rotations about the chosen
+  axis. A discrete half-turn symmetry alone is insufficient. At least
+  one spin must have a component perpendicular to the axis.
+- The remaining reference directions and the relaxed pitch must have
+  positive stiffness. Swim rejects negative unpinned modes on the grid.
+  For zero modes, use positive [pinning](#zero-modes-and-pinning) or
+  `pinning="auto"`. If `calc.pinning` is still zero, request a
+  [field for a gap](#choose-a-field) with
+  `calc.pinning_scale(require_gap=True)` and pass it to a new calculation.
+
+**Cs₂CuCl₄.** In this [single layer](symmetry.md#zigzag-exchange-in-a-copper-layer)
+the two primitive translations each advance by half a period along the
+chain direction $b$. The first component of the conventional layer
+vector is $q_b$. Each primitive component is $q_b/2$.
+
+```python
+import numpy as np
+import swim as sw
+
+half_c = 12.394 / (2 * 7.607)
+layer = sw.spin_model([[.5, -half_c, 0], [.5, half_c, 0]], angstrom_per_unit=7.607)
+layer.add_site([0, 0, 0], order=[1, 0, 0], frame=np.diag([2.08, 2.30, 2.20]))
+layer.add_exchange(0, 0, [1, 1, 0], .374)
+for shift in ([1, 0, 0], [0, 1, 0]):
+    layer.add_exchange(0, 0, shift, [[.128, -.020, 0], [.020, .128, 0], [0, 0, .128]])
+
+qb = .5532805259770576
+cu_spiral = layer.rotating_frame(q=[qb, 0], axis=[0, 0, 1])
+cu_calc = sw.calculation(cu_spiral, spin=.5, grid=12, pinning=5e-6, threads=1)
+
+first = cu_calc.quantum_pitch()
+second = cu_calc.quantum_pitch(order=2)
+print(first.shift_1[0], second.shift_2[0])  # about -0.022899, -0.011413
+print(first.q[0], second.q[0])              # about 0.530381, 0.518969
+print(cu_calc.effective_q[0])               # still 0.5532805259770576
+
+# Recover the leading shift in primitive coordinates.
+du = np.linalg.solve(first.stiffness, -first.harmonic_gradient)
+print(du.round(6))  # [-0.01145 -0.01145] in primitive turns
+```
+
+These are finite-grid estimates. Here the second shift is about half
+as large as the first. Check the dependence on grid size and pinning
+even if neither [warning](#pitch-shift-warnings) appears. Before using
+an estimated pitch for a spectrum, prepare a new rotating frame and
+check its order, stability and [laboratory sampling requirements](#laboratory-measurements).
+
+To find the same classical minimum starting from a guess, reuse
+`layer` above. This time both the input and the result use primitive
+coordinates. Add the two components to recover $q_b$.
+
+```python
+seed = layer.rotating_frame(q=[.275, .275], frame="primitive", axis=[0, 0, 1])
+minimum = seed.minimize_pitch(spin=.5)
+print(sum(minimum.rotation.q[:2]))  # about 0.553280526
+check = sw.calculation(minimum, grid=12, pinning=5e-6, threads=1)
+print(sum(check.quantum_pitch().q[:2]))  # about 0.530381
+```
+
+#### Pitch shift warnings
+
+`order=2` can return an estimate with a `RuntimeWarning`.
+
+- **Very weak pinning.** With zero modes on the unpinned grid,
+  cancellation can cost precision in the second shift. Repeat with
+  larger pinning fields and finer grids. If the field is too small to
+  resolve the zero modes, either order raises `ValueError`.
+- **Second shift at least as large as the first.** Swim compares
+  $\delta u_i^\mathsf{T} K\,\delta u_i$ for the two increments in
+  primitive turns, with $K$ the relaxed classical `stiffness`. This
+  gives more weight to changes along stiff directions. The warning
+  ignores second shifts at the numerical noise floor. If the shifts
+  remain comparable as you vary the grid and pinning, the expansion
+  may be unreliable.
+
 ### Laboratory measurements
 
 `calc.order_at(cell)` returns the prepared unit directions at an integer
@@ -1041,6 +1200,8 @@ Both energy and minimization include single-ion terms and, with
 `dipolar=True`, [Ewald dipoles](#dipoles-in-chains-layers-and-bulk).
 The minimizer uses conjugate gradients
 on unit spins and checks the constrained Hessian within the supplied cell.
+On a rotating frame it keeps the pitch fixed. To adjust the pitch and
+order together, use [`spiral.minimize_pitch()`](#minimize-a-classical-pitch).
 
 Try the [square ferromagnet](#first-calculation) with its spin pointing
 against the field. The torque vanishes, but tilting the spin lowers the
@@ -2844,6 +3005,11 @@ is about $-8.70986$ at `y[182]` $\simeq 0.33367$ meV. The default plot
 uses `vmin=0`. Use `vmin=intensity.min()` to see the negative range
 and keep the signed values when integrating.
 
+To [estimate the quantum pitch shift](#quantum-pitch-shift), make a
+separate calculation with the original classical pitch and
+`spiral_q="exact"`. The preset uses `"nearest"` to put the spiral and
+the marked path point on the same finite grid.
+
 The [ZnCr₂Se₄ example](solver.md#a-helix-on-the-pyrochlore-lattice)
 exports five exchange calls for four neighbour shells. The two
 [third-neighbour orbits](symmetry.md#two-third-neighbour-orbits) have
@@ -2943,11 +3109,48 @@ For inelastic spectra, the script also matches these sampling choices.
   Export again after changing the lattice or grid to update the cell
   boundaries.
 
-For an older plane in **History**, the grid readout and **Results →
-Export → Python script** preserve the original tie rule and the
-momentum used for projection and form factors. To use the nearest grid
-point consistently for all three, choose **Load inputs** and run the
-plane again.
+### Check an interpolated sample
+
+For **Linear interpolation** on planes and for powder scans, the
+[sampling rule](solver.md#sampling-between-grid-points) is the same for
+inelastic and static data. In the script, `q` is the requested Cartesian
+momentum in the reference domain and `g` gives its grid coordinates.
+For each corner `node`, the script uses
+`phase_q = q + (node - g) @ step` for the site phases. Only the lookup
+index wraps with `node % lengths`. The projection and optional form
+factor use the requested detector momentum. Since the same linear
+projection applies to every corner, the script can project each
+corner's contribution before adding it to the sample.
+
+To check a sample at $h=7/8$ on a four-cell chain, average the two
+neighbouring physical tensors. Here `t` moves the second site by whole
+periods. The two exchange shifts compensate that move. The interpolated
+$\chi_{xx}$ is the same for both choices of cell.
+
+```python
+import swim as sw
+
+def midpoint(t):
+    model = sw.spin_model([[1., 0, 0]])
+    for x in (0., .5 + t):
+        model.add_site([x, 0, 0], order=[0, 0, 1], field=[0, 0, 1])
+    model.add_exchange(0, 1, [-t, 0, 0], -1.)
+    model.add_exchange(0, 1, [-1 - t, 0, 0], -.4)
+    calc = sw.calculation(model, grid=4, spin=.5, linear=True, threads=1)
+    return sum(calc.static_susceptibility([h, 0, 0]).total[0, 0].real
+               for h in (.75, 1.)) / 2
+
+print(round(midpoint(0), 9), round(midpoint(1), 9))  # 0.440068959 0.440068959
+```
+
+**Replaying an older result.** Open the run from **History** and choose
+**Results → Export → Python script** to keep its original sampling. Older
+interpolated planes and powder scans used the requested momentum for
+the site phases at every corner. For older **Grid cells** planes,
+the grid readout and script retain the original tie rule, and the
+script keeps the original momenta for projection and form factors.
+To use the current rules, choose **Load inputs** and run again, or
+export the draft with **Save → Python script**.
 
 ### Match a dipolar website result
 
@@ -2996,8 +3199,8 @@ reproduce Studio even at corners, the inelastic script evaluates
 `approach=gamma_direction`. The static script passes this direction to
 the tensor method. Plane and powder scripts use `frame="grid"` and
 convert the direction with `gamma_direction @ np.linalg.inv(calc.step)`.
-Studio's powder export uses individual grid points for its angular
-samples. The separate [`sw.powder` shell average](#momentum-windows-and-powder)
+Studio's powder export interpolates the surrounding grid points for
+each direction. The separate [`sw.powder` shell average](#momentum-windows-and-powder)
 requires `dipolar=False`.
 
 Check the zone-centre band of the **Simple cubic ferromagnet** starter.
@@ -3118,8 +3321,9 @@ handles the website's sampling for you.
   call visits each interior waypoint twice and uses each segment's
   direction at $\mathbf Q=0$.
 - **Plane and powder.** The script requests unphased blocks with
-  `sites=True` at the required grid points. It then applies basis phases,
-  domain rotations and projection for each sample. Powder averages use
+  `sites=True` at the required grid points. It [sums over sites](solver.md#sampling-between-grid-points)
+  using each point's own phases, rotates the tensor into the laboratory
+  frame and projects it onto the selected component. Powder averages use
   Fibonacci directions. To compare a plane directly with `sw.plane`, use
   **Match grid** on the website when available. Transpose the `(u, v)`
   scalar map from `sw.plane` to match the exported `(v, u)` array.

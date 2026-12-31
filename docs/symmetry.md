@@ -1319,7 +1319,9 @@ Here $\mathbf t_i$ and $\mathbf t_j$ are `offsets[i]` and `offsets[j]`.
 Divide the **target** grid row by the grid lengths componentwise to get
 $\mathbf k'$. Use `rotation` on
 both indices for moments, or `spin[i]` and `spin[j]` for bare spins.
-Apply the basis phases and projection at the full requested Q.
+For an exact point, apply the basis phases and projection at the
+full requested Q. When [interpolating in Studio](solver.md#sampling-between-grid-points),
+apply each corner's basis phases and project at the detector Q.
 The [browser request](#plan-solver-points-in-the-browser) uses the
 same convention.
 

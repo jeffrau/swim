@@ -874,6 +874,22 @@ class calculation:
         return self._response((0.,0.,0.), frequencies, "cartesian", approach, False, True,
                               _drive(polarization) if self._rotating else None).project(polarization)
 
+    def quantum_pitch(self, *, order=1):
+        """Perturbative zero-temperature pitch of a classical single-q minimum.
+
+        Use an exact rotating frame with stationary pitch and reference spins.
+        Supply a positive pinning or 'auto' for zero modes. The calculation
+        stays at the input pitch. The result gives classical_q, shift_1,
+        optional shift_2 and their sum q in the original reciprocal frame.
+        Stiffness and energy derivatives use primitive turns per cell.
+
+        order=1 uses the harmonic vacuum torque. order=2 requires ordinary
+        nonlinear spin waves and adds interaction and curvature terms. Its
+        cubic contribution can require a double grid sum.
+        """
+        from ._pitch import quantum_pitch
+        return quantum_pitch(self, order)
+
     def thermodynamics(self, *, approach=(0., 0., 0.), interacting=False, derivatives=False):
         """Free energy per cell, harmonic by default. The approach is Cartesian.
 
@@ -1402,7 +1418,7 @@ class plan:
 
     def source(self):
         c = self.calc
-        return dict(interface="0.8.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
+        return dict(interface="0.9.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
                     at=self.at, band=self.band, rotations=self.rotations, weights=self.weights,
                     **({"symmetry_reuse":True} if self.symmetry_reuse else {}),
                     **({"bands":self.bands} if self.bands is not None else {}),

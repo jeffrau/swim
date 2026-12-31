@@ -1,3 +1,43 @@
+# Swim 0.9.0
+
+## Classical and quantum spiral pitch
+
+In Python, [`spiral.minimize_pitch()`](python.md#minimize-a-classical-pitch)
+relaxes both the pitch and the reference spins at a fixed rotation axis.
+It returns a new model. The existing `spiral.minimize()` keeps the
+pitch fixed.
+
+Start from a stable classical minimum with continuous spin rotation
+symmetry about the chosen axis. At zero temperature,
+[`calc.quantum_pitch()`](python.md#quantum-pitch-shift) estimates the
+leading correction in $1/S$. Use `calc.quantum_pitch(order=2)` on a
+nonlinear calculation without quartic iteration to include the
+$1/S^2$ correction. Both use derivatives at the classical pitch.
+The calculation keeps its original order and pitch. Check convergence
+in grid size and pinning before interpreting a shift.
+
+The [derivation and Cs₂CuCl₄ example](quantum_pitch.md) reconstruct
+the two shifts. Two standalone programs check the
+[finite-grid sums](../examples/check_quantum_pitch.py) and
+[unpinned continuum limit](../examples/check_pitch_continuum.py).
+For the single-layer model with zero DM coupling, the latter gives a
+second shift of about −0.02349 turns along the chain. The
+[disagreement with the published value](quantum_pitch.md#grid-convergence-and-literature-comparison)
+remains open.
+
+## Studio planes and powder scans
+
+Studio now [combines physical scattering tensors](solver.md#sampling-between-grid-points)
+at neighbouring grid points. Moving a site to an equivalent cell and
+adjusting its bond offsets leaves the result unchanged. The neutron
+projection and form factor still use the requested detector momentum.
+
+Recalculating a powder scan or a linearly interpolated plane can give
+different off-grid values. Exact grid points and saved results retain
+their values. Use **Results → Export** on a saved run to reproduce its
+original sampling. Reload Studio in older tabs to read new interpolated
+History entries. The project file format is unchanged.
+
 # Swim 0.8.0
 
 ## Isolated dipolar chains and layers

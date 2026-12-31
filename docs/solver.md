@@ -2165,7 +2165,8 @@ indices from left to right before periodic wrapping. It chooses the
 larger value at the first difference, consistently selecting one point
 across the shared face without interpolation.
 
-Interpolated planes and powder scans combine neighbouring site tensors.
+Planes with **Linear interpolation** and all powder scans
+[combine physical tensors at neighbouring grid points](#sampling-between-grid-points).
 Powder averages over directions at each radius. With Bragg peaks included,
 the sampling can spread a peak across several pixels. Use an exact grid
 point to check its weight.
@@ -2177,6 +2178,45 @@ moment, the total column names the operators, component and form.
 For example, `first_moment_moment_perpendicular_ordered_meV` uses
 **Moments**, **Transverse to Q** and **Ordered**.
 See [matching a static result in Python](python.md#match-a-static-website-result).
+
+### Sampling between grid points
+
+Each plane pixel or powder direction specifies a detector momentum
+$\mathbf Q$. For **Linear interpolation** on a plane and for powder
+scans, Studio uses the following rule for both inelastic and static
+observables, including **Spectrum** and **Integrated** powder output.
+
+1. Locate the surrounding grid points in each domain. Keep the full
+   momentum $\mathbf Q_c$ of each corner, even across a zone boundary.
+   For a chain or layer, keep the requested components perpendicular to
+   the periodic directions. Only the lookup indices wrap around.
+2. At each corner, multiply the tensor for each site pair $a,b$ by its
+   [basis phase](normalization.md#fourier-convention)
+   $e^{-i\mathbf Q_c\cdot(\mathbf r_a-\mathbf r_b)}$ and sum over sites.
+   This gives the physical tensor at that corner.
+3. Interpolate those tensors linearly along each periodic reciprocal
+   axis. Use the requested $\mathbf Q$ for the neutron projection and
+   the optional [magnetic form factor](#magnetic-form-factor).
+
+For example, on a chain with $L=4$, $h=7/8$ lies halfway between
+$h=3/4$ and $h=1$. Give the two tensors equal weight. The second
+uses solver index 0, but its basis phase uses $h=1$. For sites half a
+period apart this gives a phase of $-1$, whereas $h=0$ gives $+1$.
+See the [two-site Python check](python.md#check-an-interpolated-sample).
+
+Moving a site to an equivalent cell and adjusting its bond offsets
+leaves each corner tensor unchanged. The basis phase cancels the change
+in phase of the corresponding site blocks. A uniform shift of the origin
+also leaves all pair separations unchanged.
+
+The finite grid alone does not determine a unique value between nodes.
+Check convergence by increasing the solver grid lengths. For powder,
+also increase the number of directions. Adding plane pixels alone
+samples the same interpolation more finely.
+
+Paths use exact points. **Grid cells** selects one nearest point per
+domain. The native Python [`sw.powder` shell average](python.md#momentum-windows-and-powder)
+uses grid points within a shell.
 
 ### Bragg sum progress
 
@@ -2268,7 +2308,9 @@ Swim uses the full $\lvert\mathbf Q\rvert$ in $\text{Å}^{-1}$, including the re
 lattice translation. Each sample gets one factor of
 $\lvert F(Q)\rvert^2$ for every projection and channel, including any Bragg weight.
 With **Grid cells**, Swim evaluates this factor at each domain’s nearest
-grid point before averaging. Band energies and ordered moments stay the same.
+grid point before averaging. For [interpolated planes and powder](#sampling-between-grid-points),
+it uses the requested pixel momentum or powder radius. Band energies
+and ordered moments stay the same.
 
 Try the [K₂IrCl₆ equal-time calculation](#compare-notebook-07) in the
 Z domain. The path starts at (001). The distance along the path is
@@ -2679,8 +2721,10 @@ A laboratory spectrum can need $\mathbf Q$ and $\mathbf Q\pm\mathbf k$
 for pitch $\mathbf k$. This explains the three harmonic bands for
 one site in the chain. At a half turn the two shifted momenta coincide
 modulo a reciprocal vector. Swim combines their amplitudes before
-calculating intensities. The basis phases, neutron projector and form
-factor use the physical $\mathbf Q$. Weights are per reference cell.
+calculating intensities. At an exact point, the basis phases, neutron
+projector and form factor use the physical $\mathbf Q$. For
+[interpolation](#sampling-between-grid-points), combine the spiral
+contributions at each grid corner first. Weights are per reference cell.
 To compare the chain with a four-site supercell on the same twelve
 spins, use three grid points for the supercell and divide its intensity
 by four for the [same normalization](normalization.md#rotating-frames).
@@ -3024,12 +3068,14 @@ Populations start equal. For example, weights of 2, 1 and 1 give 50%,
 nonnegative with at least one positive entry. **Equal** resets them.
 If an edit changes the orbit, use **Refresh** and check the populations.
 
-For each rotation $R$, Swim evaluates the reference domain at $R^{\mathsf T}\mathbf Q$.
-The full momentum sets the basis phases and neutron projection, even
+For each rotation $R$, Swim looks up the reference domain at $R^{\mathsf T}\mathbf Q$.
+Each grid point retains its full momentum for the basis phases, even
 when the solver reuses a point from another zone. At $\mathbf Q=0$ the
 neutron projection axis is laboratory x. A path contains only momenta on
 every active domain's grid. This also applies to [rounded waypoints](#pitch-and-waypoint-sampling).
 For planes and powder, Swim rotates each sample before grid lookup.
+[Interpolation](#sampling-between-grid-points) uses that domain's
+corners and the requested laboratory direction for the neutron projection.
 
 The spectrum and its CSV export contain the weighted intensity.
 Band overlays show each active domain. The
@@ -3078,9 +3124,9 @@ Swim still groups periodic copies, giving 72 or 116 direct solves here.
 On a path, Swim reads the [harmonic and dressed band energies](#bands-and-the-two-magnon-continuum)
 at each requested momentum, even when it reuses a symmetry-related response.
 Both settings keep every pixel, every powder direction and both
-endpoints of a [path break](#edit-a-momentum-path). Each sample keeps
-its full Q for the neutron projection and its own basis phases under
-the selected [sampling rule](#choose-an-observable).
+endpoints of a [path break](#edit-a-momentum-path). Reuse preserves
+the [sampling rule](#choose-an-observable), including the separate
+momenta for [corner phases and detector projection](#sampling-between-grid-points).
 
 An operation must preserve the Hamiltonian, prepared spin order,
 magnetic cell and whole finite grid. Opposite momenta share a solve
@@ -3451,8 +3497,16 @@ added need a new calculation to include those bands.
   data** or **Plane data** under **Export**.
 - To save a figure, choose [**Export → Export plot…**](#export-a-plot).
 - To repeat the calculation in Python, choose **Export → Python script**.
-  **Save → Python script** uses the current draft. See
+  This keeps the original sampling for older planes and powder scans.
+  **Save → Python script** uses the current draft and the current
+  sampling rule. See
   [which build the script records](python.md#python-scripts-from-the-website).
+
+For [interpolated planes and powder scans](#sampling-between-grid-points),
+**Load inputs** followed by a new calculation uses each corner's own
+basis phases. Off-grid intensities can differ from an older saved run.
+Older Studio tabs cannot reopen these new **History** entries. Reload
+Studio to view them. The project file format is unchanged.
 
 **Clear all** removes every saved run, including runs hidden by a search.
 To restore them, choose **Undo** before closing **History**. The current

@@ -13,6 +13,10 @@ stationarity, so check the classical torque when supplying a trial state.
 Any pinning field is part of the Hamiltonian. Use the same field and grid
 when comparing candidate orders.
 
+For the shift of a spiral wavevector, see the
+[quantum pitch expansion](quantum_pitch.md). It uses the derivatives
+of the zero-temperature energy on the relaxed classical branch.
+
 ## Expansion
 
 Let $N$ denote the number of magnetic cells and $\tau=k_B T$. Count orders
