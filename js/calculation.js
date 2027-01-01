@@ -731,6 +731,12 @@ function calculationInput(path,value,values={[path]:value}) {
     }
     render();return;
   }
+  if (path==='resummation') {
+    ensure(['dyson','vertex_product','mori','mori_angular'].includes(value),'Choose a resummation.');
+    plan=edited_plan({vertex_product:value==='vertex_product'||undefined,
+      resummation:value==='vertex_product'||value==='dyson'?undefined:value});
+    persist();return render();
+  }
   if (path==='observable') {
     plan=validatePlan(static_plan(plan,value),model.cell.dimension);
     persist();return render();
@@ -787,7 +793,8 @@ function calculationAction(act,key) {
     case 'backend':return Backends.select(key);
     case 'theory':
       if (key==='nonlinear') Backends.reset();
-      if (key==='linear'&&(plan.self_consistent||plan.vertex_product||plan.resume_vertex_product||plan.resume_quartic)) return QuarticUI.disable(true);
+      if (key==='linear'&&(plan.self_consistent||plan.vertex_product||plan.resume_vertex_product||
+          Model.mori(plan)||plan.resume_resummation||plan.resume_quartic)) return QuarticUI.disable(true);
       return calculationInput('linear',key==='linear');
     case 'geometry':
       if (plan.kind!==key) pending.clear();
@@ -858,7 +865,7 @@ function calculationAction(act,key) {
       const data=key==='b'?Comparison.data:result;
       return save_python(data.model,data.plan,data.build??null,data);
     }
-    case 'run_inputs':return download(slug(result.model.name)+(result.backend?'-'+result.backend:'')+'.json',
+    case 'run_inputs':return download(slug(result.model.name)+mori_suffix(result.plan)+(result.backend?'-'+result.backend:'')+'.json',
       JSON.stringify({version:project_version(result.model,result.plan),model:result.model,plan:result.plan,backend:result.backend,displayUnits:Units.snapshot()},null,2),'application/json');
     case 'csv':return saveCSV(key==='b'?Comparison.data:result);
     case 'site_csv':return save_sites();
@@ -978,7 +985,12 @@ async function run() {
     running=null;render();
     if (pin_error) return show_pinning();
     if (reported) $('quartic-tools')?.scrollIntoView({block:'nearest'});
-    if (!job.cancelled&&!reported) message(/supplied order is not stationary/.test(e.message)?
+    if (job.cancelled||reported) return;
+    if (Model.mori(job.plan)&&/not stationary|requires a stationary classical order/i.test(e.message)) {
+      const reason=e.message.startsWith('Mori')?e.message:'Mori requires a stationary classical order.';
+      return message(reason+' In Model → Magnetic order, select Classical and use Find minimum.');
+    }
+    message(/supplied order is not stationary/.test(e.message)?
       e.message+' Select Classical in Model → Magnetic order and use Find minimum, or choose a quartic reference for a Gaussian order.':e);
   }
 }
@@ -1253,7 +1265,7 @@ function save_sites() {
     rows.push(['"'+model.sites[i].name.replaceAll('"','""')+'"',model.spin,density,spin,spin/model.spin,...one,...pair].join(',')+
       (p.temperature?','+p.temperature*Units.e:''));
   }
-  download(slug(model.name)+(p.linear?'-lswt':'')+'-sites.csv',new Blob([rows.join('\n')+'\n'],{type:'text/csv'}));
+  download(slug(model.name)+mori_suffix(p)+(p.linear?'-lswt':'')+'-sites.csv',new Blob([rows.join('\n')+'\n'],{type:'text/csv'}));
 }
 function saveCSV(result) {
   const {x,y,channels,plan:p,points}=result;
@@ -1289,7 +1301,7 @@ function saveCSV(result) {
   }
   flush();
   const ion=active_factor(p,result.model)?ion_key(result.model,p)+'-':'';
-  download(slug(result.model.name)+(result.backend?'-'+result.backend:'')+(p.domains?'-domains':'')+(p.linear?'-lswt-':'-')+
+  download(slug(result.model.name)+mori_suffix(result.plan)+(result.backend?'-'+result.backend:'')+(p.domains?'-domains':'')+(p.linear?'-lswt-':'-')+
     (is_static(p)?p.observable+'-':'')+ion+p.kind+'.csv',new Blob(chunks,{type:'text/csv'}));
 }
 

@@ -1142,9 +1142,8 @@ body:has(#group-picker:popover-open) .group-trigger .ico {transform:rotate(180de
 #panel .sc-option>.field {display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
 #panel .sc-option .switch {display:grid;grid-template-columns:1fr 1.35fr 2.6fr;width:100%}
 #panel .sc-option .switch button {white-space:normal;line-height:1.2}
+#panel .sc-option .switch button:disabled {color:#80858e}
 .legacy-reference {font-size:14px;flex-wrap:wrap;margin-block:3px 6px}
-.vertex-choice {margin-top:9px;gap:7px;flex-wrap:wrap}
-.vertex-choice .muted {font-size:13px}
 #quartic-tools p {margin:6px 0 0;font-size:14px;line-height:1.35}
 .iteration-grid {display:grid;grid-template-columns:1fr 1fr;gap:7px 12px;margin-top:4px}
 .iteration-grid label {min-width:0;color:var(--muted);font-size:14px}
@@ -1321,8 +1320,8 @@ main.plane-results {display:block;overflow:auto}
 }
 @container (max-width:350px) {
   .block:has([data-set=observable]) {--choice:56%}
-  #panel .block:has([data-set=observable])>.field>select[data-set=observable] {width:100%}
-  #panel .field:has(>select[data-set=observable]) {display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+  #panel .block:has([data-set=observable])>.field>select:is([data-set=observable],[data-set=resummation]) {width:100%}
+  #panel .field:has(>select:is([data-set=observable],[data-set=resummation])) {display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
 }
 @media(min-width:851px) and (max-height:760px) {
   #panel .block:has([data-set=observable],.energy-grid),#solver-settings {padding-block:9px}
@@ -3226,7 +3225,7 @@ the model's solver axes. See <a href="#symmetry-little-groups-and-spin-patterns"
                <span class="na">linear</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="na">self_consistent</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">statistics</span><span class="o">=</span><span class="s2">"quantum"</span><span class="p">,</span>
                <span class="na">broadening</span><span class="o">=</span><span class="s2">"legacy"</span><span class="p">,</span> <span class="na">refine_green</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="na">spiral_q</span><span class="o">=</span><span class="s2">"exact"</span><span class="p">,</span>
                <span class="na">vertex_product</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="na">corrections</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">,</span> <span class="na">tadpole</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">,</span>
-               <span class="na">order_approach</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+               <span class="na">order_approach</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="na">resummation</span><span class="o">=</span><span class="s2">"dyson"</span><span class="p">)</span>
 </code></pre>
 <p>A calculation copies its model. Create a new calculation after changing
 the Hamiltonian, order, grid, temperature, statistics or broadening.</p>
@@ -3285,10 +3284,6 @@ to <code>order="minimize"</code>. Quartic calculations also accept the iteration
 settings below.</li>
 <li><strong>Linear spin waves.</strong> Set <code>linear=True</code> for the
 <a href="#api-linear-spin-waves">one-magnon response</a>. The default is nonlinear.</li>
-<li><strong>Spin vertices.</strong> The experimental <a href="#api-product-of-corrected-spin-vertices">vertex product</a>
-changes the weights in nonlinear dynamics. Pass <code>vertex_product=True</code>
-directly to <code>sw.calculation</code>. It defaults to <code>False</code> and requires
-<code>linear=False</code>.</li>
 <li><strong>Self-consistency.</strong> The default <code>None</code> leaves the harmonic reference
 unchanged. Set <code>self_consistent="quartic"</code> to <a href="#api-quartic-self-consistency">iterate the static quartic
 correction</a>. This alone gives the
@@ -3312,49 +3307,6 @@ scans the bare grid at construction. <code>calc.prepare()</code> prepares the fu
 calculation early and returns <code>calc</code>. Reuse it for successive calls, one at a time.
 <code>calc.close()</code> releases native tables. A later call prepares them again.
 Existing results remain usable.</p>
-<h3 id="api-product-of-corrected-spin-vertices">Product of corrected spin vertices</h3>
-<p>Each external spin vertex describes how a spin operator couples to the
-propagating modes. By default Swim keeps terms with a correction at
-either end of the propagator. <code>vertex_product=True</code> also keeps the term
-with corrections at <strong>both</strong> ends. The propagator and self-energy stay
-the same. Use this experimental option to check how sensitive an intensity
-is to this choice.</p>
-<p>For a spin ½ with Zeeman energy 1 meV, choose a temperature giving a Bose
-occupation <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>=</mo><mn>0.1</mn></mrow><annotation encoding="application/x-tex">n=0.1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.1</span></span></span></span>. Compare the <a href="#api-electron-spin-resonance">ESR</a> loss at
-the same resonance with the same half width.</p>
-<pre><code class="language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">swim</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sw</span>
-
-<span class="n">esr_ion</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">spin_model</span><span class="p">([[</span><span class="mf">1.</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]])</span>
-<span class="n">esr_ion</span><span class="o">.</span><span class="nf">add_site</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">order</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="na">field</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
-<span class="k">for</span> <span class="n">product</span> <span class="ow">in</span> <span class="p">(</span><span class="kc">False</span><span class="p">,</span> <span class="kc">True</span><span class="p">):</span>
-    <span class="n">esr_calc</span> <span class="o">=</span> <span class="n">sw</span><span class="o">.</span><span class="nf">calculation</span><span class="p">(</span><span class="n">esr_ion</span><span class="p">,</span> <span class="na">grid</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="na">spin</span><span class="o">=</span><span class="mf">.5</span><span class="p">,</span> <span class="na">kbt</span><span class="o">=</span><span class="mi">1</span><span class="o">/</span><span class="n">np</span><span class="o">.</span><span class="nf">log</span><span class="p">(</span><span class="mi">11</span><span class="p">),</span>
-                              <span class="na">delta</span><span class="o">=</span><span class="mf">.05</span><span class="p">,</span> <span class="na">vertex_product</span><span class="o">=</span><span class="n">product</span><span class="p">)</span>
-    <span class="n">esr_line</span> <span class="o">=</span> <span class="n">esr_calc</span><span class="o">.</span><span class="nf">esr</span><span class="p">(</span><span class="na">polarization</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="n">j</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="na">frequencies</span><span class="o">=</span><span class="p">[</span><span class="mf">1.</span><span class="p">])</span>
-    <span class="nb">print</span><span class="p">(</span><span class="n">product</span><span class="p">,</span> <span class="nb">round</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">esr_line</span><span class="o">.</span><span class="n">loss</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span> <span class="mi">6</span><span class="p">))</span>  <span class="c1"># False 8.0, True 8.1</span>
-</code></pre>
-<p>The default pole weight is <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>−</mo><mi>n</mi><mo>=</mo><mn>0.4</mn></mrow><annotation encoding="application/x-tex">S-n=0.4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.4</span></span></span></span>. The product gives
-<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>n</mi><mi mathvariant="normal">/</mi><mo stretchy="false">(</mo><mn>2</mn><mi>S</mi><mo stretchy="false">)</mo><msup><mo stretchy="false">)</mo><mn>2</mn></msup><mo>=</mo><mn>0.405</mn></mrow><annotation encoding="application/x-tex">S(1-n/(2S))^2=0.405</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal">n</span><span class="mord">/</span><span class="mopen">(</span><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mclose">)</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.405</span></span></span></span>. Dividing each by <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>δ</mi><mo>=</mo><mn>0.05</mn></mrow><annotation encoding="application/x-tex">\delta=0.05</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0379em;">δ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.05</span></span></span></span> gives the two
-peak losses. At zero temperature this isolated spin has <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">n=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>, so the
-two choices agree.</p>
-<ul>
-<li>The option applies to the dynamical structure factor from <code>calc.run</code>,
-including <a href="#api-energy-cuts">energy cuts</a>, and to
-<a href="#api-dynamic-susceptibility">dynamic susceptibility</a> and ESR. It works
-with both <a href="#api-observation-window">broadening conventions</a>, thermal
-spectra and <a href="#api-classical-spin-waves">classical spins</a>.
-The switch changes only vertices already present. To include cubic
-diagrams on a <a href="#api-one-loop-response-on-a-quartic-reference">quartic reference</a>
-request <code>corrections="one_loop"</code> separately.</li>
-<li>Equilibrium quantities, <code>static_structure_factor</code>, <code>static_susceptibility</code>
-and <code>first_moment</code> keep their original expansions. Raman spectra and
-quasiparticle energies are unchanged.</li>
-<li>The product includes only part of the relative <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><msup><mi>S</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">1/S^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span> correction.
-Spectral weight can still be negative, and higher-order sum rules
-can still fail. See the
-<a href="https://github.com/jeffrau/swim/blob/main/docs/dynamic_susceptibility.md#approximation-in-swim">response convention</a>
-and <a href="#solver-product-of-corrected-spin-vertices">C++ setting</a>.</li>
-</ul>
 <h3 id="api-dipoles-in-chains-layers-and-bulk">Dipoles in chains, layers and bulk</h3>
 <p>Set <code>dipolar=True</code> to add the dipole interaction between magnetic
 moments. Swim takes the periodic directions from the cell. There is
@@ -3991,9 +3943,7 @@ relative to the original quadratic Hamiltonian.</p>
 <a href="#api-static-structure-factor">static structure factor</a>, including Bragg,
 <a href="#api-static-susceptibility">static susceptibility</a>,
 <a href="#api-first-energy-moment">first energy moment</a> and
-<a href="#api-perturbative-averages">perturbative averages</a>. The
-<a href="#api-product-of-corrected-spin-vertices">vertex product</a> is an independent
-option for dynamical spin response. The <a href="#api-harmonic-raman-scattering">Raman methods</a>
+<a href="#api-perturbative-averages">perturbative averages</a>. The <a href="#api-harmonic-raman-scattering">Raman methods</a>
 require self-consistency off. A centred one-loop reference also supports
 <a href="#api-free-energy">interacting free energy</a>.</p>
 <h3 id="api-inspect-and-reuse-a-quartic-reference">Inspect and reuse a quartic reference</h3>
@@ -4576,7 +4526,7 @@ and <code>domain_eligible</code> and <code>domain_drawn</code> by domain and mea
 <p>For independently calculated states use <code>sw.average([a, b], weights=[2, 1])</code>.
 It returns a new result. Use matching tensor or channel data with the same
 coordinates, energy bins, sampling, temperature, statistics, broadening,
-<code>refine_green</code>, <code>vertex_product</code>, self-consistency, correction and
+<code>refine_green</code>, resummation, self-consistency, correction and
 tadpole settings, and acceptance in a common Cartesian frame.
 Keep the originals to change the populations later. Both interfaces
 normalize nonnegative weights with positive sum and default to equal
@@ -5042,8 +4992,7 @@ in the script keeps that field fixed. To estimate it again, see
 <p>The script preserves the reference and its corrections. For a new
 <a href="#api-one-loop-response-on-a-quartic-reference">quartic choice</a>, look for
 <code>self_consistent="quartic"</code>, <code>corrections="one_loop"</code> and the selected
-<code>tadpole</code>. Gaussian-only runs omit the last two keywords. A nonlinear
-inelastic export includes <code>vertex_product=True</code> if enabled. After
+<code>tadpole</code>. Gaussian-only runs omit the last two keywords. After
 <a href="#solver-relax-the-order-on-the-website">Gaussian relaxation</a>, the
 script uses the resulting spin directions directly. To repeat that
 search from the original order, see <a href="#api-relax-the-order-at-fixed-pitch"><code>relax_order</code></a>.</p>
@@ -5355,11 +5304,6 @@ model header. Read <code>cut.source["settings"].get("refine_green", False)</code
 or <code>cut.model.get("refine_green", False)</code>. The key is absent by default
 and in older files. It records the request, even if no frequency
 needed refinement.</p>
-<p>For the <a href="#api-product-of-corrected-spin-vertices">experimental vertex product</a>,
-read <code>cut.source["settings"].get("vertex_product", False)</code> or
-<code>cut.model.get("vertex_product", False)</code>. Python records the key only
-when enabled. Older files use the default. <code>sw.average</code> rejects a mix
-of the two settings.</p>
 <p>The <a href="#solver-reopen-a-calculation">website’s calculation history</a>
 is separate. Open exported <strong>Model and plan</strong> JSON files in the website
 editor. <code>sw.load</code> cannot read these projects or the website’s CSV exports.</p>
@@ -5541,8 +5485,6 @@ intensities use <a href="#api-plans-and-measurements"><code>calc.run</code></a>.
 <p>The calculation follows the spectral solver on CPU and CUDA for quantum
 and classical spins. Linear mode keeps only TT. The ordinary nonlinear
 calculation uses the Dyson propagator and the active TT, LL and TL terms.
-The <a href="#api-product-of-corrected-spin-vertices">vertex product</a> affects these
-terms before projection onto the drive.
 The Gaussian <a href="#api-quartic-self-consistency">quartic response</a> gives
 zero TL. With <a href="#api-one-loop-response-on-a-quartic-reference">one-loop corrections</a>
 the mixed terms can contribute on the converged modes.
@@ -7619,10 +7561,6 @@ Both calls normalize the field vector.</p>
 <a href="#api-dynamic-susceptibility"><code>susceptibility</code></a>.
 See the <a href="#api-electron-spin-resonance">ESR reference</a>
 and <a href="https://github.com/jeffrau/swim/blob/main/docs/dynamic_susceptibility.md">derivation</a>.</p>
-<p>To see how the external spin operators affect a peak, try the
-<a href="#api-product-of-corrected-spin-vertices">thermal spin example</a>.
-The experimental <code>vertex_product=True</code> changes the ESR weight while
-the resonance stays at 1 meV. The default is <code>False</code>.</p>
 <h2 id="guide-harmonic-raman-scattering">Harmonic Raman scattering</h2>
 <p>Can crossed light polarizations excite a single magnon? Take a
 square-lattice ferromagnet in a 1 meV field along z. Give the x and y
@@ -10054,9 +9992,6 @@ The legacy <code>spin_waves::tabulate_ks</code> rejects nonzero grid shifts.
 or opt into a field estimate.</li>
 <li><code>statistics</code> defaults to <code>"quantum"</code>. To use <a href="https://github.com/jeffrau/swim/blob/main/docs/classical.md">classical spin waves</a>,
 set <code>statistics = "classical"</code> and supply a positive <code>temperature</code> in energy units.</li>
-<li><code>vertex_product</code> defaults to <code>false</code>. Set it to <code>true</code> to include the
-<a href="#solver-product-of-corrected-spin-vertices">product of corrected spin vertices</a>
-in nonlinear dynamics.</li>
 <li>For dipoles set <code>dipolar = true</code>. The cell determines which
 translations repeat in the <a href="#solver-preparing-the-ewald-grid">Ewald sum</a>.
 The default <code>ew_lambda = 0</code> selects the automatic splitting.
@@ -10756,37 +10691,6 @@ processes, including thermal fluctuations at equal energies. TT
 retains the paired Green function, static normal and anomalous
 corrections and spin-operator renormalization. TL vanishes.
 Set <code>diagrams = "full"</code> to check the unreduced result.</p>
-<h3 id="solver-product-of-corrected-spin-vertices">Product of corrected spin vertices</h3>
-<p>Set <code>options.vertex_product = true</code> on <code>swim::settings</code> before constructing
-the solver. The option is experimental, defaults to <code>false</code> and is
-incompatible with <code>options.linear = true</code>. It retains the product of
-the two external spin corrections in the dynamical structure factor,
-<a href="#solver-dynamic-susceptibility-and-esr">susceptibility and ESR</a>. The default
-keeps the separate first-order corrections.</p>
-<p>For example, compare the loss at the 1 meV resonance of a thermal spin ½
-with the <a href="#api-product-of-corrected-spin-vertices">Python calculation</a>.</p>
-<pre><code class="language-cpp"><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;swim/solver.hpp&gt;</span>
-<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;cmath&gt;</span>
-<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;complex&gt;</span>
-
-<span class="kt">double</span><span class="w"> </span><span class="nf">peak_loss</span><span class="p">(</span><span class="kt">bool</span><span class="w"> </span><span class="n">product</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-<span class="w">  </span><span class="n">heisenberg_model</span><span class="w"> </span><span class="n">model</span><span class="p">;</span>
-<span class="w">  </span><span class="n">model</span><span class="p">.</span><span class="n">cell</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">unit_cell</span><span class="p">(</span><span class="n">vec3</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">));</span>
-<span class="w">  </span><span class="n">model</span><span class="p">.</span><span class="n">cell</span><span class="p">.</span><span class="n">add_site</span><span class="p">(</span><span class="n">vec3</span><span class="o">::</span><span class="n">Zero</span><span class="p">());</span>
-<span class="w">  </span><span class="n">model</span><span class="p">.</span><span class="n">fields</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="n">vec3</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">)};</span>
-<span class="w">  </span><span class="n">swim</span><span class="o">::</span><span class="n">settings</span><span class="w"> </span><span class="n">options</span><span class="p">;</span>
-<span class="w">  </span><span class="n">options</span><span class="p">.</span><span class="n">size</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="mi">4</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">};</span>
-<span class="w">  </span><span class="n">options</span><span class="p">.</span><span class="n">spin</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">.5</span><span class="p">;</span>
-<span class="w">  </span><span class="n">options</span><span class="p">.</span><span class="n">temperature</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">1.</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">std</span><span class="o">::</span><span class="n">log</span><span class="p">(</span><span class="mf">11.</span><span class="p">);</span>
-<span class="w">  </span><span class="n">options</span><span class="p">.</span><span class="n">vertex_product</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">product</span><span class="p">;</span>
-<span class="w">  </span><span class="n">swim</span><span class="o">::</span><span class="n">solver</span><span class="w"> </span><span class="n">solver</span><span class="p">(</span><span class="n">model</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="n">vec3</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">)},</span><span class="w"> </span><span class="n">options</span><span class="p">);</span>
-<span class="w">  </span><span class="k">const</span><span class="w"> </span><span class="n">vec3c</span><span class="w"> </span><span class="n">drive</span><span class="p">(</span><span class="mf">1.</span><span class="p">,</span><span class="w"> </span><span class="n">std</span><span class="o">::</span><span class="n">complex</span><span class="o">&lt;</span><span class="kt">double</span><span class="o">&gt;</span><span class="p">(</span><span class="mf">0.</span><span class="p">,</span><span class="w"> </span><span class="mf">-1.</span><span class="p">),</span><span class="w"> </span><span class="mf">0.</span><span class="p">);</span>
-<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="n">solver</span><span class="p">.</span><span class="n">esr</span><span class="p">(</span><span class="n">drive</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="mf">1.</span><span class="p">},</span><span class="w"> </span><span class="mf">.05</span><span class="p">).</span><span class="n">loss</span><span class="p">(</span><span class="mi">0</span><span class="p">);</span><span class="w">  </span><span class="c1">// false gives 8.0, true gives 8.1</span>
-<span class="p">}</span>
-</code></pre>
-<p>The self-energy, mode energies and static observables are unchanged.
-The extra term goes beyond the controlled first correction. It does
-not enforce positivity or higher-order sum rules.</p>
 <h2 id="solver-spectral-broadening">Spectral broadening</h2>
 <p>Set <code>swim::settings::broadening</code> before constructing a native solver.
 The default is <code>"legacy"</code>. For example, use the square model above and
@@ -10974,9 +10878,7 @@ in C++. Change only <code>options.tadpole</code> to compare the static treatment
 <code>solver.self_energy</code> returns the <strong>total</strong> normal and anomalous
 corrections relative to the original quadratic Hamiltonian. In the
 Dyson inverse Swim subtracts the shift already included in the modes.
-This counts each static insertion once. The optional
-<a href="#solver-product-of-corrected-spin-vertices">vertex product</a> affects the
-dynamical spin response independently of this choice.</p>
+This counts each static insertion once.</p>
 <p><code>solver.reference_shift(indices)</code> returns the accepted Nambu matrix
 shift at one grid point. <code>solver.reference()</code> returns
 <code>swim::reference_data</code>. Its <code>classical</code> and <code>fluctuation</code> sources sum to
@@ -13073,10 +12975,9 @@ Intensities are per cell of four Cr ions. Divide by two for one formula unit.</p
 <h3 id="solver-saving-and-reopening-a-spiral">Saving and reopening a spiral</h3>
 <p>Studio normally uses project format 4 for spiral drafts and <strong>Model
 and plan</strong> JSON files and format 3 for other models. Plans with
-<a href="#solver-quartic-iteration-on-the-website">one-loop corrections or the vertex product</a>
-use format 5, including spirals. Open the file in a build that supports
-its settings. Older versions that read only formats 1–3 reject spiral
-files saved in either newer format.</p>
+<a href="#solver-quartic-iteration-on-the-website">one-loop corrections</a> require
+format 5 or later. Use a current build to open files with newer settings.
+Versions that read only formats 1–3 reject spiral projects.</p>
 <p><a href="#solver-reopen-a-calculation">History</a> stores completed runs separately from
 the draft. Use a build with the spiral editor to reopen a spiral run.
 Check the pitch and signed normal in <strong>Run details</strong>. Choose <strong>Results →
@@ -13491,12 +13392,6 @@ the static calculation converges.</p>
 without cubic interactions. Choose <strong>Use one loop</strong> to add the
 corrections with a perturbative tadpole. Selecting <strong>Quartic</strong> from
 <strong>Off</strong> also requests one loop.</p>
-<p><strong>Vertex product</strong> is an independent experimental option for nonlinear
-inelastic spectra. It starts off. Enabling it includes the product of
-corrections to both external spin vertices. It can change intensities
-while leaving the modes and the iteration unchanged. It does not
-guarantee positive weights or improve sum rules. See the
-<a href="#api-product-of-corrected-spin-vertices">Python comparison</a>.</p>
 <p>Open <strong>Iteration settings</strong> to choose <strong>Anderson</strong> (default),
 <strong>Broyden</strong> or <strong>Linear mixing</strong>. Linear mixing is an update rule
 for a nonlinear calculation.</p>
@@ -13576,7 +13471,7 @@ residuals describe the original solve.</p>
 <li>The same solution works for paths, planes and powder, across inelastic
 and static measurements that support the chosen reference.
 You can change domain averaging, projection, energy window, bins,
-broadening, vertex product or worker count.</li>
+broadening or worker count.</li>
 <li><strong>Use one loop</strong> can reuse a Gaussian solution. Switching to or
 from <strong>Quartic + tadpole</strong> changes the static equations and requires
 a new solve.</li>
@@ -13771,10 +13666,9 @@ divide by four to compare per Yb or by two to compare per formula unit.</p>
 <p><strong>Results → History</strong> automatically keeps completed path, plane and powder
 calculations. Select a run to inspect it without recalculating or changing
 your draft. After a reload, <strong>Results</strong> reopens the last run you viewed.
-Plans with one-loop corrections or the experimental vertex product
-use format 5 for projects and format 6 for History. Use a current
-Studio build to reopen either. This prevents an older page from
-silently dropping the extra terms. A saved Gaussian-only run retains
+Plans with one-loop corrections use project format 5 and History
+format 6 or later. Use a current Studio build to reopen these runs. This prevents an
+older page from silently dropping the extra terms. A saved Gaussian-only run retains
 its original settings.</p>
 <p>For a <a href="#solver-reuse-a-quartic-solution">reused quartic solution</a>, History
 retains the original convergence record. The solution itself lives

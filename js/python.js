@@ -246,6 +246,7 @@ function python_script(m,input,build=globalThis.swim_build,saved) {
     if (!p.self_consistent) lines.push('    solver=dict('+ew+'),');
   }
   if (p.vertex_product) lines.push('    vertex_product=True,');
+  if (M.mori(p)) lines.push('    resummation='+py(p.resummation)+',');
   if (p.corrections) lines.push('    corrections="one_loop", tadpole='+py(p.tadpole)+',');
   if (p.self_consistent==='quartic') lines.push('    self_consistent="quartic",',
     '    solver=dict('+(dip?ew+', ':'')+'initial_shift='+p.mu+', mixing='+p.mixing+',',
@@ -501,7 +502,7 @@ function python_build(build,stat) {
   return lines;
 }
 function save_python(m,p,build=globalThis.swim_build,saved) {
-  try {download(slug(m.name)+'.py',python_script(m,p,build,saved),'text/x-python;charset=utf-8');}
+  try {download(slug(m.name)+mori_suffix(p)+'.py',python_script(m,p,build,saved),'text/x-python;charset=utf-8');}
   catch(e) {message(e);}
 }
 if (typeof module!=='undefined') module.exports=python_script;

@@ -39,6 +39,16 @@ function check_quartic(p) {
     'Choose Off or Quartic for self-consistency.');
   ensure(p.vertex_product===undefined||typeof p.vertex_product==='boolean','Invalid vertex product setting.');
   ensure(!p.vertex_product||!p.linear&&!is_static(p),'Vertex product requires an inelastic nonlinear calculation.');
+  ensure(p.resummation===undefined||p.resummation==='dyson'||Model.mori(p),'Unknown spectral resummation.');
+  if (Model.mori(p)) {
+    ensure(!p.linear&&!is_static(p),'Mori requires an inelastic nonlinear calculation.');
+    ensure(!p.vertex_product&&!p.resume_vertex_product,'Choose either Mori or Vertex product.');
+    ensure(!p.self_consistent||p.corrections==='one_loop','For Mori, use one loop or turn self-consistency off.');
+    ensure((p.statistics??'quantum')==='quantum'&&!p.refine_green,'Mori requires quantum statistics without Green function refinement.');
+  }
+  if (p.resume_resummation!==undefined)
+    ensure(is_static(p)&&!p.linear&&!p.resume_vertex_product&&Model.mori({resummation:p.resume_resummation}),
+      'Invalid suspended resummation.');
   ensure(p.corrections===undefined||p.corrections==='one_loop'&&p.self_consistent==='quartic',
     'One-loop corrections require a quartic reference.');
   ensure(p.corrections==='one_loop'?['perturbative','iterate'].includes(p.tadpole):p.tadpole===undefined,
@@ -733,10 +743,14 @@ function static_plan(p,observable) {
   const next={...p,observable};
   if (is_static(next)) {
     if (p.vertex_product) next.resume_vertex_product=true;
+    if (Model.mori(p)) next.resume_resummation=p.resummation;
     delete next.vertex_product;
-  } else if (p.resume_vertex_product) {
-    if (!p.linear) next.vertex_product=true;
+    delete next.resummation;
+  } else {
+    if (!p.linear&&p.resume_vertex_product) next.vertex_product=true;
+    if (!p.linear&&p.resume_resummation) next.resummation=p.resume_resummation;
     delete next.resume_vertex_product;
+    delete next.resume_resummation;
   }
   if (bare_response(next)&&!p.corrections) {
     if (p.self_consistent) next.resume_quartic=true;
@@ -1009,6 +1023,11 @@ async function spectrumRun(m,p,job,progress) {
   ensure(stat||!p.linear||swim.supports_linear,'Reload Studio to load the linear solver.');
   check_quartic(p);
   const quartic=p.self_consistent==='quartic';
+  if (Model.mori(p)) {
+    ensure(Solver.supports_mori&&(!(p.temperature||quartic)||Solver.supports_mori_thermal),
+      'Reload Studio with the current Mori spectrum solver.');
+    config.resummation=p.resummation;
+  }
   if (p.vertex_product||p.corrections) {
     ensure(Solver.supports_one_loop,'Reload Studio with the current nonlinear solver.');
     if (p.vertex_product) config.vertex_product=true;

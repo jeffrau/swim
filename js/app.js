@@ -56,7 +56,7 @@ const axisLabels=(axes='xyz')=>`<div class="axis-labels"><span></span>${[...axes
 const vector=(path,v,label,lock=3)=>`<div class="vector"><b>${tex(vector_symbol(label))}</b>${v.map((x,i)=>num(path+'.'+i,x,label+' '+'xyz'[i],i>=lock)).join('')}</div>`;
 const tensor=(path,m,label)=>'<div class="tensor-view matrix">'+m.map((row,i)=>row.map((x,k)=>
   num(path+'.'+i+'.'+k,x,label+' row '+(i+1)+' column '+(k+1))).join('')).join('')+'</div>';
-const choose=(path,options,value,label)=>`<select data-set="${path}" aria-label="${esc(label)}">${options.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
+const choose=(path,options,value,label,disabled)=>`<select data-set="${path}" aria-label="${esc(label)}">${options.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}${disabled?.(v)?' disabled':''}>${esc(t)}</option>`).join('')}</select>`;
 const switches=(action,items,selected)=>`<div class="switch">${items.map(([v,t])=>btn(action+':'+v,t,'','aria-pressed="'+(selected===v)+'"')).join('')}</div>`;
 const titleCase=s=>s[0].toUpperCase()+s.slice(1);
 function setValue(obj,path,value) {
@@ -105,6 +105,8 @@ function download(name,data,type='text/plain') {
   a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type}));
   a.download=name; a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
+// Preserve existing filenames for Standard, Vertex product and static data.
+const mori_suffix=p=>Model.mori(p)?'-'+p.resummation.replace('_','-'):'';
 const slug=name=>name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'model';
 // Shared by existing drafts and the last-viewed run across releases.
 // A standalone preview may embed a normal saved project. Browsers can share
@@ -1340,7 +1342,6 @@ $('panel').onclick=e=>{
 };
 $('panel').onchange=e=>{
   const el=e.target;
-  if (el.id==='vertex-product') return calculationInput('vertex_product',el.checked);
   if (el.id==='magnetic-factor') return calculationInput('form_factor',el.checked);
   if (el.hasAttribute('data-boundary')&&draft?.mode==='supercell') {
     draft.open[Number(el.dataset.boundary)]=el.checked;render();view.fit();return;
@@ -1532,7 +1533,7 @@ $('save').onclick=()=>{
     (Backends.unlocked&&!model.spiral?'<button id="sunny-export">Sunny script<small>.jl</small></button>':'')+
     (model.spiral?'':'<button id="native">Solver cell'+(model.dipolar?.enabled?' (excludes Ewald settings)':'')+'<small>TXT</small></button>');
   menu.showPopover();
-  $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:project_version(model,plan),model,plan,displayUnits:Units.snapshot()},null,2),'application/json');};
+  $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+mori_suffix(plan)+'.json',JSON.stringify({version:project_version(model,plan),model,plan,displayUnits:Units.snapshot()},null,2),'application/json');};
   $('python').onclick=()=>{menu.hidePopover();save_python(model,plan);};
   if ($('sunny-export')) $('sunny-export').onclick=()=>{menu.hidePopover();Backends.save(model);};
   if ($('native')) $('native').onclick=()=>{
@@ -1545,7 +1546,7 @@ $('open').onclick=()=>$('file').click();
 function readProject(json,legacy=false) {
   const data=JSON.parse(json);
   ensure([1,2,3].includes(data.version)||data.version===4&&data.model?.spiral||
-    data.version===5&&project_version(data.model,data.plan)===5,'Open a Swim model and plan (.json).');
+    [5,6].includes(data.version)&&project_version(data.model,data.plan)===data.version,'Open a Swim model and plan (.json).');
   if (data.version===1) for (const s of data.model.sites) delete s.color;
   if (data.version===2) data.model.spin=data.plan.spin;
   const model=data.model?.symmetry?Symmetry.rebuild(data.model):Model.validate(data.model);

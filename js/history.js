@@ -64,7 +64,7 @@ const RunHistory=(()=>{
     return {when:Date.now(),build,backend,name:m.name,kind:p.kind,channel:p.channel,linear:p.linear,field,
       observable:p.observable,ion:ion_key(m,p),form_factor:p.form_factor,powder_integrated:p.powder_integrated,component:p.component,moments:p.moments,include_bragg:p.include_bragg,
       symmetrized:p.symmetrized,
-      corrections:p.corrections,tadpole:p.tadpole,vertex_product:p.vertex_product,
+      corrections:p.corrections,tadpole:p.tadpole,vertex_product:p.vertex_product,resummation:p.resummation,
       domains:p.domains?.weights.filter(w=>w>0).length,iterations:residuals?.length,quartic_reused,quartic_solver:p.quartic_solver,mu:p.mu,mixing:p.mixing,
       grid:Model.grid_lengths(m,p).filter((_,i)=>!m.cell.open?.[i]),temperature:p.temperature,
       lo:p.lo,hi:p.hi,delta:p.delta,nw:p.nw,width:x.length,height:y?.length??1,
@@ -75,7 +75,9 @@ const RunHistory=(()=>{
     // as its parent or an interpolated run with the old basis phases.
     // The catalogue and Clear / Undo work with either snapshot shape.
     // Version 6 also prevents replay of corrected spectra as Gaussian-only.
-    const version=Model.project_version(data.model,data.plan)===5?6:
+    // Version 7 prevents older Studio tabs from replaying Mori as Standard.
+    const project=Model.project_version(data.model,data.plan);
+    const version=project===6?7:project===5?6:
       data.interpolation_phase==='node'?5:data.model.spiral?4:0;
     const snapshot=version?{version,plan:data.plan,run:data}:data;
     record.bytes??=saved_bytes(snapshot);
@@ -95,7 +97,7 @@ const RunHistory=(()=>{
         get.onsuccess=()=>{
           if (get.result) {
             const snapshot=get.result;
-            done({id:key,data:[4,5,6].includes(snapshot.version)?snapshot.run:snapshot});
+            done({id:key,data:[4,5,6,7].includes(snapshot.version)?snapshot.run:snapshot});
           }
           else if (latest&&key===id) newest();
         };

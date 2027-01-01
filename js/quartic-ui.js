@@ -4,10 +4,29 @@
 const QuarticUI=(()=>{
   let expanded=false,last_attempt;
   const energy=x=>with_unit(quantity(Number(energy_value(x).toPrecision(3))),Units.energy);
+  const methods={dyson:'Standard',vertex_product:'Vertex product',mori:'Mori',mori_angular:'Mori (angular)'};
   function label(p) {
     const name=p.linear?'LSWT':p.self_consistent||p.iterations?
       (!p.corrections?'Quartic (Gaussian)':p.tadpole==='iterate'?'Quartic + tadpole':'Quartic'):'NLSWT';
-    return p.vertex_product?name+' · Vertex product':name;
+    const method=p.vertex_product?'vertex_product':p.resummation;
+    return method&&method!=='dyson'?name+' · '+methods[method]:name;
+  }
+  function resummation(p) {
+    if (p.linear) return '';
+    const gaussian=(p.self_consistent||p.resume_quartic)&&!p.corrections;
+    if (is_static(p)) {
+      // The static observable uses its own strict response. Never silently
+      // downgrade a suspended Mori calculation after a change of settings.
+      return p.resume_resummation&&gaussian?
+        '<p class="hint">To resume '+methods[p.resume_resummation]+', use one loop or turn self-consistency off.</p>'+
+        btn('sc:forget','Use Standard for inelastic','small'):'';
+    }
+    const key=p.vertex_product?'vertex_product':p.resummation??'dyson';
+    const title='Experimental resummation';
+    const selector=choose('resummation',Object.entries(methods),key,title,
+      v=>gaussian&&(v==='mori'||v==='mori_angular'));
+    return field(title,selector)+(gaussian?
+      '<p class="hint">To enable Mori, use one loop or turn self-consistency off.</p>':'');
   }
   function choice(p) {
     if (!model.sites.length) return '';
@@ -20,14 +39,11 @@ const QuarticUI=(()=>{
     const controls='<div class="switch" role="group" aria-label="Self-consistency">'+
       option('off','Off')+option('quartic','Quartic')+option('iterate','Quartic + tadpole')+'</div>';
     const restore=linear&&p.pinning!==linear.pinning?linear_button(linear):'';
-    const vertex=p.linear||is_static(p)?'':
-      '<label class="inline vertex-choice"><input type="checkbox" id="vertex-product" '+(p.vertex_product?'checked':'')+
-      '>Vertex product <span class="muted">Experimental</span></label>';
     return '<div class="sc-option"><div class="field"><span>Self-consistency</span>'+controls+'</div>'+
       '<section id="quartic-tools" aria-label="Quartic iteration"'+(active?'':' hidden')+'>'+
       (legacy?'<div class="row legacy-reference"><span>Gaussian response only</span>'+
         btn('sc:loop','Use one loop','small')+'</div>':'')+
-      (active?editor(p):'')+'</section>'+restore+'</div>'+vertex;
+      (active?editor(p):'')+'</section>'+restore+'</div>'+resummation(p);
   }
   function linear_button(linear) {
     return btn('sc:linear','Use linear settings','small','title="Linear, pinning '+energy_value(linear.pinning)+' '+Units.energy+'"');
@@ -50,12 +66,15 @@ const QuarticUI=(()=>{
     if (linear) {
       delete next.vertex_product;
       delete next.resume_vertex_product;
+      delete next.resummation;
+      delete next.resume_resummation;
     }
     for (const k of Object.keys(quartic_defaults)) delete next[k];
     plan=next;persist();render();
   }
   function select(value) {
     if (running) return;
+    if (value==='forget') return calculationInput('resume_resummation',undefined);
     const current=plan.self_consistent&&(plan.tadpole==='iterate'?'iterate':'quartic');
     if (value==='toggle'||value===current) {
       if (value==='toggle'&&Object.keys(quartic_defaults).some(k=>pending.get(k)?.error)) return;
@@ -159,7 +178,7 @@ const QuarticUI=(()=>{
   function csv() {
     const rows=['iteration,residual_'+Units.eCSV];
     result.residuals.forEach((r,i)=>rows.push([i+1,r*Units.e].join(',')));
-    download(slug(result.model.name)+'-convergence.csv',rows.join('\n')+'\n','text/csv');
+    download(slug(result.model.name)+mori_suffix(result.plan)+'-convergence.csv',rows.join('\n')+'\n','text/csv');
   }
   return {choice,label,select,disable,attach,progress,failure,report,csv};
 })();
