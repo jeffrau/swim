@@ -47,6 +47,8 @@ struct settings {
   void (*iteration)(int, double) = nullptr;
   // The browser can seed the grid from a previous converged calculation.
   void (*initial_shifts)(vector<mat> &) = nullptr;
+  // Only the accepted angular minimum, never a trial or curvature probe.
+  void (*accepted_order)(const vector<mat> &, const vector<double> &) = nullptr;
 #endif
   bool refine_green = false;     // repeat sensitive cubic sums in host extended precision
   string quartic_solver = "auto";  // auto selects anderson, also mixing or broyden

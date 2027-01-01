@@ -3396,8 +3396,13 @@ solutions.
 The shift initializes the iteration and drops out of the converged
 equations. K₂IrCl₆ starts with **Quartic** enabled and a 0.1 meV initial shift.
 
-The zero-field square Néel and stripe examples offer suggested
-starting values after you select **Quartic**. **Run** holds the
+The **Corrected** search and **Calculation** share the grid, temperature,
+order pinning and quartic iteration settings. The square Néel example
+starts with zero shift and mixing of 1. The stripe example starts with
+a 1 meV shift and mixing of 0.8. Both leave self-consistency **Off**
+until you select it. Turning it off keeps the settings for the next search.
+
+**Run** holds the
 spin directions fixed. To change them first, see
 [Relax the order](#relax-the-order-on-the-website). In **Results**,
 expand the convergence summary or choose **Export → Convergence**

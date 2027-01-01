@@ -847,6 +847,10 @@ order_solution solver::relax_order(vec3 approach, double tol, int max_iter) cons
         throw std::runtime_error("Failed angular curvature check.");
       result.angular_minimum=eig.eigenvalues()[0];
       if (result.angular_minimum>=-limit) {
+#ifdef SWIM_STUDIO
+        if (options.accepted_order)
+          options.accepted_order(current->data->sw.tdM, current->data->history.residuals);
+#endif
         return result;
       }
       step=.2*basis*eig.eigenvectors().col(0);
