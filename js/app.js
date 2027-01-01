@@ -122,7 +122,7 @@ let shells=[],shellError='';
 const view=latticeView($('lattice'),pick,hover);
 const project_version=Model.project_version;
 function persist() {
-  try {localStorage.setItem(storage,JSON.stringify({version:project_version(model),model,plan,displayUnits:Units.snapshot()}));saved=true;}
+  try {localStorage.setItem(storage,JSON.stringify({version:project_version(model,plan),model,plan,displayUnits:Units.snapshot()}));saved=true;}
   catch {saved=false;}
 }
 // Enumerate only when adding exchanges. Five shells is the initial page.
@@ -148,6 +148,7 @@ function replace(next,reset=false,nextPlan=plan,nextUnits=null) {
   model=next;plan=nextPlan;
   if (!plan.linear) Backends.reset();
   if (reset) {
+    gaussian_order=false;
     pending.clear();tab='lattice';site=group=0;draft=first=pickedBond=null;
     inspection.mode='network';inspection.compare=inspection.centre=null;
     workspace='model';location.hash='model';
@@ -929,6 +930,7 @@ function handleAction(action) {
       if (act==='delete_ion') delete target.anisotropy;
       else target.anisotropy=m.symmetry?Symmetry.single_ion(m,s.orbit).basis.map(()=>0):Model.identity.map(row=>row.map(()=>0));
     });
+    case 'objective':return order_objective(k);
     case 'find_minimum':return find_minimum();
     case 'toggle_order':return toggle_order();
     case 'stop_minimum':stop_minimum();return show_order_tools();
@@ -1338,6 +1340,7 @@ $('panel').onclick=e=>{
 };
 $('panel').onchange=e=>{
   const el=e.target;
+  if (el.id==='vertex-product') return calculationInput('vertex_product',el.checked);
   if (el.id==='magnetic-factor') return calculationInput('form_factor',el.checked);
   if (el.hasAttribute('data-boundary')&&draft?.mode==='supercell') {
     draft.open[Number(el.dataset.boundary)]=el.checked;render();view.fit();return;
@@ -1529,7 +1532,7 @@ $('save').onclick=()=>{
     (Backends.unlocked&&!model.spiral?'<button id="sunny-export">Sunny script<small>.jl</small></button>':'')+
     (model.spiral?'':'<button id="native">Solver cell'+(model.dipolar?.enabled?' (excludes Ewald settings)':'')+'<small>TXT</small></button>');
   menu.showPopover();
-  $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:project_version(model),model,plan,displayUnits:Units.snapshot()},null,2),'application/json');};
+  $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+'.json',JSON.stringify({version:project_version(model,plan),model,plan,displayUnits:Units.snapshot()},null,2),'application/json');};
   $('python').onclick=()=>{menu.hidePopover();save_python(model,plan);};
   if ($('sunny-export')) $('sunny-export').onclick=()=>{menu.hidePopover();Backends.save(model);};
   if ($('native')) $('native').onclick=()=>{
@@ -1541,7 +1544,8 @@ $('save').onclick=()=>{
 $('open').onclick=()=>$('file').click();
 function readProject(json,legacy=false) {
   const data=JSON.parse(json);
-  ensure([1,2,3].includes(data.version)||data.version===4&&data.model?.spiral,'Open a Swim model and plan (.json).');
+  ensure([1,2,3].includes(data.version)||data.version===4&&data.model?.spiral||
+    data.version===5&&project_version(data.model,data.plan)===5,'Open a Swim model and plan (.json).');
   if (data.version===1) for (const s of data.model.sites) delete s.color;
   if (data.version===2) data.model.spin=data.plan.spin;
   const model=data.model?.symmetry?Symmetry.rebuild(data.model):Model.validate(data.model);

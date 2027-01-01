@@ -245,6 +245,8 @@ function python_script(m,input,build=globalThis.swim_build,saved) {
     lines.push('    dipolar=True,');
     if (!p.self_consistent) lines.push('    solver=dict('+ew+'),');
   }
+  if (p.vertex_product) lines.push('    vertex_product=True,');
+  if (p.corrections) lines.push('    corrections="one_loop", tadpole='+py(p.tadpole)+',');
   if (p.self_consistent==='quartic') lines.push('    self_consistent="quartic",',
     '    solver=dict('+(dip?ew+', ':'')+'initial_shift='+p.mu+', mixing='+p.mixing+',',
     '                quartic_solver='+py(p.quartic_solver)+',',

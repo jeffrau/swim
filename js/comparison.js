@@ -78,7 +78,7 @@ const Comparison=(()=>{
   function heading(data,label) {
     const {model:m,plan:p}=data;
     const field=Model.local_fields(m)?'Local fields':m.sites[0].field.some(Boolean)?field_label(m.sites[0].field):'';
-    const method=data.backend?Backends.label(data.backend)+' LSWT':p.self_consistent?'Quartic':p.linear?'LSWT':'NLSWT';
+    const method=data.backend?Backends.label(data.backend)+' LSWT':QuarticUI.label(p);
     const meta=[method,measurement_label(p,m),tex('S = '+quantity(fmt(m.spin))),grid_label(m,p.L),
       thermal_label(p.temperature),field,
       ...(is_static(p)?[]:[with_unit('\\delta = '+quantity(energy_value(p.delta)),Units.energy),energy_window(p)]),

@@ -434,9 +434,9 @@ function format(x) {
   return String(Number(x.toPrecision(8)));
 }
 const symmetric=A=>A.map((row,i)=>row.map((v,j)=>v/2+A[j][i]/2));
-// A reader that predates rotating frames must not solve the parent cell
-// silently. Keep ordinary projects readable by existing Studio versions.
-const project_version=m=>m.spiral?4:3;
+// Old readers cannot replay a spiral or corrected response. Keep ordinary
+// models and Gaussian-only plans compatible with previous versions.
+const project_version=(m,p)=>p?.corrections||p?.vertex_product||p?.resume_vertex_product?5:m.spiral?4:3;
 return {project_version,identity,tesla_to_mev,field_tesla,symmetric,interactions,exchanges,local_fields,set_field,make_axes,site_axes,check_axes,lattices,presets,preset,resetCell,clone,unit,add,mul,sub,cross,dot,norm,reciprocal,cartesian,fractional,grid_lengths,grid_rlu,
   ewald,periodic_axes,pack_axes,cut_bond,momentum_cell,reduced_cell,
   readNumber,format,site,template,matrix,dm,gamma,components,compose,transpose,key,flip,distance,findShells,validate,ensure,native,triple};

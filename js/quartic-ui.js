@@ -3,45 +3,31 @@
 // fields in the model alone, including when the iteration fails.
 const QuarticUI=(()=>{
   let expanded=false,last_attempt;
-  const blocked=new WeakMap();
   const energy=x=>with_unit(quantity(Number(energy_value(x).toPrecision(3))),Units.energy);
-  function conflict(m) {
-    if (m.spiral) {
-      try {return cubic_bond(Spiral.periodic(m,plan));}
-      catch {return;} // The spiral panel reports incompatible terms.
-    }
-    if (!blocked.has(m)) blocked.set(m,cubic_bond(m));
-    return blocked.get(m);
-  }
-  function explain(bond) {
-    const {group,link:{a,b}}=bond;
-    if (bond.onsite) return 'Single-ion anisotropy on '+esc(model.sites[a].name)+
-      ' couples longitudinal and transverse components.';
-    return math_name(group.name)+' on '+esc(model.sites[a].name)+'–'+esc(model.sites[b].name)+
-      ' couples longitudinal and transverse components. Quartic iteration would omit these three-boson terms.';
-  }
-  function unavailable(p) {
-    if (bare_response(p)||p.linear||p.self_consistent||!model.sites.length) return '';
-    const bond=conflict(model);
-    return bond?'<details class="cell-info cubic-info"><summary>Self-consistency'+
-      '<span>'+tex('H_3\\ne 0')+'</span>'+icon('down')+'</summary><p>'+explain(bond)+'</p></details>':'';
+  function label(p) {
+    const name=p.linear?'LSWT':p.self_consistent||p.iterations?
+      (!p.corrections?'Quartic (Gaussian)':p.tadpole==='iterate'?'Quartic + tadpole':'Quartic'):'NLSWT';
+    return p.vertex_product?name+' · Vertex product':name;
   }
   function choice(p) {
-    if (bare_response(p)||!model.sites.length) return '';
+    if (!model.sites.length) return '';
     const active=!!p.self_consistent,linear=p.linear&&Examples.linear_suggestion(model);
     if (p.linear&&!linear) return '';
-    const bond=conflict(model);
-    if (bond&&!active) return '';
-    // A paired example can start in linear theory. Its Quartic shortcut
-    // also switches theory and applies the example's shift and pinning.
-    const title=linear?' title="'+suggestion_title(Examples.quartic_suggestion(model))+'"':'';
+    const legacy=active&&!p.corrections;
+    const current=active?(p.tadpole==='iterate'?'iterate':'quartic'):'off';
+    const option=(key,text)=>btn('sc:'+key,text,'','aria-pressed="'+(current===key)+'" aria-controls="quartic-tools"'+
+      (linear&&key!=='off'?' title="'+suggestion_title(Examples.quartic_suggestion(model))+'"':''));
     const controls='<div class="switch" role="group" aria-label="Self-consistency">'+
-      btn('sc:off','Off','','aria-pressed="'+!active+'"')+
-      btn('sc:quartic','Quartic','','aria-pressed="'+active+'" aria-controls="quartic-tools"'+title+(bond?' disabled':''))+'</div>';
+      option('off','Off')+option('quartic','Quartic')+option('iterate','Quartic + tadpole')+'</div>';
     const restore=linear&&p.pinning!==linear.pinning?linear_button(linear):'';
+    const vertex=p.linear||is_static(p)?'':
+      '<label class="inline vertex-choice"><input type="checkbox" id="vertex-product" '+(p.vertex_product?'checked':'')+
+      '>Vertex product <span class="muted">Experimental</span></label>';
     return '<div class="sc-option"><div class="field"><span>Self-consistency</span>'+controls+'</div>'+
       '<section id="quartic-tools" aria-label="Quartic iteration"'+(active?'':' hidden')+'>'+
-      (active?editor(p,bond):'')+'</section>'+restore+'</div>';
+      (legacy?'<div class="row legacy-reference"><span>Gaussian response only</span>'+
+        btn('sc:loop','Use one loop','small')+'</div>':'')+
+      (active?editor(p):'')+'</section>'+restore+'</div>'+vertex;
   }
   function linear_button(linear) {
     return btn('sc:linear','Use linear settings','small','title="Linear, pinning '+energy_value(linear.pinning)+' '+Units.energy+'"');
@@ -58,40 +44,49 @@ const QuarticUI=(()=>{
     for (const k of [...Object.keys(quartic_defaults),...Object.keys(settings)]) pending.delete(k);
     const next={...plan,linear,...settings};
     delete next.self_consistent;
+    delete next.corrections;
+    delete next.tadpole;
+    delete next.resume_quartic;
+    if (linear) {
+      delete next.vertex_product;
+      delete next.resume_vertex_product;
+    }
     for (const k of Object.keys(quartic_defaults)) delete next[k];
     plan=next;persist();render();
   }
   function select(value) {
-    if (running||bare_response(plan)) return;
-    if (value==='toggle'||(value==='quartic'&&plan.self_consistent)) {
+    if (running) return;
+    const current=plan.self_consistent&&(plan.tadpole==='iterate'?'iterate':'quartic');
+    if (value==='toggle'||value===current) {
       if (value==='toggle'&&Object.keys(quartic_defaults).some(k=>pending.get(k)?.error)) return;
-      expanded=value==='quartic'||!expanded;
+      expanded=value!=='toggle'||!expanded;
       render();
       if (expanded) $('quartic-tools')?.scrollIntoView({block:'nearest'});
       return;
     }
     if (value==='off') {
-      if (plan.self_consistent) disable();
+      if (current||plan.resume_quartic) disable();
       return;
     }
     const linear=Examples.linear_suggestion(model);
     if (value==='linear'&&linear) return disable(true,linear);
-    if (conflict(model)) return;
-    if (plan.linear) {
-      if (!linear||value!=='quartic') return;
-      value='suggestion';
+    if (plan.linear&&!linear) return;
+    const hint=Examples.quartic_suggestion(model);
+    const suggest=plan.linear||value==='suggestion';
+    if (suggest&&!hint) return;
+    const settings=value==='reset'?{...quartic_defaults}:quartic_options(plan);
+    if (suggest) Object.assign(settings,hint,{linear:false});
+    if (['quartic','loop','iterate'].includes(value)) {
+      settings.corrections='one_loop';
+      settings.tadpole=value==='iterate'?'iterate':'perturbative';
+      settings.resume_quartic=undefined;
     }
-    const suggestion=Examples.quartic_suggestion(model);
-    if (value==='suggestion'&&!suggestion) return;
-    const settings=value==='reset'?quartic_defaults:value==='suggestion'?
-      {...quartic_options(plan),...suggestion,linear:false}:quartic_options(plan);
     for (const k of Object.keys(settings)) pending.delete(k);
     expanded=true;
     calculationInput('self_consistent',value,{...settings,self_consistent:'quartic'});
     $('quartic-tools')?.scrollIntoView({block:'nearest'});
   }
-  function editor(p,bond) {
-    if (bond) return '<p class="error" role="alert">'+explain(bond)+'</p>';
+  function editor(p) {
     const cfg=quartic_options(p),hint=Examples.quartic_suggestion(model);
     const input=(key,label,aria)=>'<label><span>'+label+'</span>'+num(key,cfg[key],aria,false,String)+'</label>';
     const ready=QuarticMemory.matches(model,p);
@@ -152,15 +147,19 @@ const QuarticUI=(()=>{
     const r=data.residuals;
     if (!r?.length) return '';
     const {mu,mixing,mf_iter,mf_tol,quartic_solver}=quartic_options(data.plan);
-    const heading='Quartic · '+quartic_methods[quartic_solver]+' · '+(data.quartic_reused?'Reused solution':plural(r.length,'iteration'))+' · Residual '+energy(r.at(-1));
+    const ref=data.reference;
+    const diagnostics=ref?'<div>Source norms · Classical '+energy(ref.classical)+
+      ' · Fluctuation '+energy(ref.fluctuation)+' · Remaining '+energy(ref.remaining)+
+      ' · Displacement norm '+scientific(ref.displacement.toExponential(3))+'</div>':'';
+    const heading=label(data.plan)+' · '+quartic_methods[quartic_solver]+' · '+(data.quartic_reused?'Reused solution':plural(r.length,'iteration'))+' · Residual '+energy(r.at(-1));
     return '<details class="sc-report" '+($('sc-detail')?.open?'open':'')+' id="sc-detail">'+
       '<summary>'+heading+'</summary><div>'+(data.quartic_reused?'Original solve · '+plural(r.length,'iteration')+' · ':'')+'Initial '+with_unit('\\mu = '+quantity(energy_value(mu)),Units.energy)+' · Mixing '+mixing+
-      ' · Limit '+mf_iter+' · Tolerance '+energy(mf_tol)+'</div></details>';
+      ' · Limit '+mf_iter+' · Tolerance '+energy(mf_tol)+'</div>'+diagnostics+'</details>';
   }
   function csv() {
     const rows=['iteration,residual_'+Units.eCSV];
     result.residuals.forEach((r,i)=>rows.push([i+1,r*Units.e].join(',')));
     download(slug(result.model.name)+'-convergence.csv',rows.join('\n')+'\n','text/csv');
   }
-  return {choice,unavailable,conflict,select,disable,attach,progress,failure,report,csv};
+  return {choice,label,select,disable,attach,progress,failure,report,csv};
 })();

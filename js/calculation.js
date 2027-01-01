@@ -54,9 +54,10 @@ function static_options(p) {
     '<p class="hint">'+(first?
       (p.symmetrized?tex('F('+bold('Q')+') = \\frac{M_1('+bold('Q')+') + M_1^{\\mathrm T}(-'+bold('Q')+')}{2}',true):
         tex('M_1 = \\int_{-\\infty}^{\\infty} E\\,S('+bold('Q')+',E)\\,\\mathrm{d}E',true))+
-      'Includes energy gain and loss before broadening. Requires a positive bare gap. Quartic iteration is unavailable.':
-      chi?'Isothermal response per '+Units.energy+'. Requires a positive bare gap. Quartic iteration is unavailable.':
+      'Includes energy gain and loss before broadening.':
+      chi?'Isothermal response per '+Units.energy+'. A zero mode at the measured momentum requires pinning.':
       'All energy transfers, including connected weight at zero.'+(p.include_bragg?' The nonlinear Bragg correction can require a second sum over the full grid.':''))+
+      (p.resume_quartic?' Gaussian-only settings are paused. Select Quartic to include one-loop corrections.':'')+
       (p.moments===false?' Spins omit the site maps. With different local axes the projection need not represent a lab measurement.':'')+
       ((p.component??'perpendicular')==='perpendicular'?' Trace perpendicular to '+tex(bold('Q'))+'. At zero use '+tex('+x')+'.':'')+'</p>';
 }
@@ -191,7 +192,7 @@ async function set_pinning() {
   }
 }
 function dipolar_limit(p) {
-  const notes=' Dipoles use direct solves.'+(p.self_consistent?' Quartic iteration omits cubic dipolar terms.':'');
+  const notes=' Dipoles use direct solves.'+(p.self_consistent&&!p.corrections?' Gaussian response omits cubic terms.':'');
   if (Model.periodic_axes(model.cell).length<3)
     return '<p class="hint">'+dipole_geometry(model)+'. No directional Γ limit.'+notes+'</p>';
   const mode=p.dipolar_direction??'x';
@@ -217,7 +218,6 @@ function solver_panel(p) {
     '<label><span>Workers</span>'+choose('workers',choices,String(worker_limit),'Workers')+'</label></div>'+pin_control(p)+
     (model.spiral?'':model.dipolar?.enabled?dipolar_limit(p):
       '<div class="field"><span>Symmetry reuse</span>'+switches('reuse',[['off','Off'],['on','On']],p.symmetry_reuse===false?'off':'on')+'</div>')+
-    QuarticUI.unavailable(p)+
     '<p class="hint" id="pin-note"'+(p.pinning?'':' hidden')+'>Pinning shifts the local field along each ordered spin for this calculation. Check low-energy features using smaller pinning.</p></section>';
 }
 function pin_status(eta) {
@@ -787,7 +787,7 @@ function calculationAction(act,key) {
     case 'backend':return Backends.select(key);
     case 'theory':
       if (key==='nonlinear') Backends.reset();
-      if (key==='linear'&&plan.self_consistent) return QuarticUI.disable(true);
+      if (key==='linear'&&(plan.self_consistent||plan.vertex_product||plan.resume_vertex_product||plan.resume_quartic)) return QuarticUI.disable(true);
       return calculationInput('linear',key==='linear');
     case 'geometry':
       if (plan.kind!==key) pending.clear();
@@ -850,7 +850,7 @@ function calculationAction(act,key) {
     case 'open_b':return Comparison.open_b();
     case 'save_run':return RunHistory.retry();
     case 'load_inputs': {
-      const next=readProject(JSON.stringify({version:project_version(result.model),model:result.model,plan:result.plan}));
+      const next=readProject(JSON.stringify({version:project_version(result.model,result.plan),model:result.model,plan:result.plan}));
       replace(next.model,true,next.plan);return;
     }
     case 'run_sunny':return Backends.save((key==='b'?Comparison.data:result).model);
@@ -859,7 +859,7 @@ function calculationAction(act,key) {
       return save_python(data.model,data.plan,data.build??null,data);
     }
     case 'run_inputs':return download(slug(result.model.name)+(result.backend?'-'+result.backend:'')+'.json',
-      JSON.stringify({version:project_version(result.model),model:result.model,plan:result.plan,backend:result.backend,displayUnits:Units.snapshot()},null,2),'application/json');
+      JSON.stringify({version:project_version(result.model,result.plan),model:result.model,plan:result.plan,backend:result.backend,displayUnits:Units.snapshot()},null,2),'application/json');
     case 'csv':return saveCSV(key==='b'?Comparison.data:result);
     case 'site_csv':return save_sites();
     case 'image':return PlotExport.open();
@@ -979,7 +979,7 @@ async function run() {
     if (pin_error) return show_pinning();
     if (reported) $('quartic-tools')?.scrollIntoView({block:'nearest'});
     if (!job.cancelled&&!reported) message(/supplied order is not stationary/.test(e.message)?
-      e.message+' Go to Model → Magnetic order and select Find minimum.':e);
+      e.message+' Select Classical in Model → Magnetic order and use Find minimum, or choose a quartic reference for a Gaussian order.':e);
   }
 }
 function show_result(snapshot) {
@@ -1066,7 +1066,6 @@ function export_menu(data,second) {
 }
 function showCalculation() {
   const planning=workspace==='calculation';
-  const incompatible=planning&&plan.self_consistent&&QuarticUI.conflict(model);
   const tabs=$('tabs'),panel=$('panel'),foot=$('foot');
   $('plot-tools').classList.toggle('result-tools',!planning && !!result);
   $('plot-tools').classList.toggle('plane-tools',!planning && result?.plan.kind==='plane');
@@ -1134,7 +1133,7 @@ function showCalculation() {
     // original button alive until the browser delivers that click.
     patch(foot,running?progress_bar():
       btn('back','Back to model')+(is_static(plan)?'':btn('energy','Energy'+icon('down'),'energy-jump','title="Show energy settings"'))+
-      btn('run',icon('play')+' Run','primary',problem||incompatible||Backends.issue(model,plan)?'disabled':''));
+      btn('run',icon('play')+' Run','primary',problem||Backends.issue(model,plan)?'disabled':''));
     if (running) show_progress(running);
   } else if (!result) {
     $('plot-tools').replaceChildren();
@@ -1220,7 +1219,7 @@ function showCalculation() {
       parameters.push(kind+' · '+(equal?plural(d.weights.length,'domain')+' · equal weights':populations));
     }
     const title='<div class="run-name"><h2>'+math_title(result.model.name,result.model)+'</h2><span class="muted">'+
-      (p.kind==='powder'?'Powder · ':'')+(result.backend?Backends.label(result.backend)+' LSWT':p.linear?'LSWT':'NLSWT')+' · '+measurement_label(p,result.model)+'</span></div>';
+      (p.kind==='powder'?'Powder · ':'')+(result.backend?Backends.label(result.backend)+' LSWT':QuarticUI.label(p))+' · '+measurement_label(p,result.model)+'</span></div>';
     const meta=items=>'<div class="run-meta">'+items.map(s=>'<span>'+s+'</span>').join('')+'</div>';
     const summary='<div class="run-summary">'+title+'<div class="run-line-info">'+meta(parameters)+
       '<details id="run-details"'+($('run-details')?.open?' open':'')+'><summary>Run details '+icon('down')+'</summary>'+
@@ -1230,7 +1229,7 @@ function showCalculation() {
       (compare&&!result.linear_modes?'<p class="hint">This saved run predates linear band overlays. Run it again to include them.</p>':'')+
       (result.linear_modes?.some(row=>row.some(Number.isNaN))?'<p class="hint">Linear bands are omitted at momenta where the harmonic spectrum is unstable or unavailable.</p>':'')+
       (p.pinning?'<p class="hint">Pinning '+with_unit('\\eta = '+quantity(energy_value(p.pinning)),Units.energy)+' · Check low-energy features against smaller pinning.</p>':'')+
-      (result.negative&&p.observable==='first_moment'?'':result.negative&&stat&&!contribution?'<p class="error">Negative response ('+decimal(result.negative*Units.response(p))+'). Check the bare gap, pinning and size of the corrections.</p>':
+      (result.negative&&p.observable==='first_moment'?'':result.negative&&stat&&!contribution?'<p class="error">Negative response ('+decimal(result.negative*Units.response(p))+'). Check the gap, pinning and size of the corrections.</p>':
       result.negative && !contribution?'<p class="hint">The total intensity reaches '+decimal(result.negative*Units.response(p))+
         '. Negative intensities are unphysical. The cut and CSV retain their signs.</p>':'');
     patch($('run-info'),summary);

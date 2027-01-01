@@ -209,7 +209,9 @@ aside.energy-below .energy-jump {display:flex}
 .order-head>div {margin-left:auto}
 .order-toggle[aria-expanded=true] .ico {transform:rotate(180deg)}
 .compact-order {padding-block:8px}
-.compact-order :is(.order-status,.domain-choices,[data-act=domains]),.order-status:empty {display:none}
+.order-objective {flex-wrap:wrap;font-size:15px}
+.gaussian-settings {margin-top:6px;font-size:14px}
+.compact-order :is(.order-objective,.gaussian-settings,.order-status,.domain-choices,[data-act=domains]),.order-status:empty {display:none}
 .minimum-info {display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}
 .minimum-info>span:first-child {flex:1 1 min-content}
 .minimum-energy {white-space:nowrap;color:var(--ink);margin-left:auto}
@@ -880,7 +882,7 @@ body:has(#group-picker:popover-open) .group-trigger .ico {transform:rotate(180de
 }
 
 /* Self-consistency lives with the theory choice, across all measurements. */
-.field:has([data-act="theory:linear"]) .switch,.sc-option .switch {display:grid;grid-template-columns:1fr 1fr;width:clamp(154px,48%,190px)}
+.field:has([data-act="theory:linear"]) .switch {display:grid;grid-template-columns:1fr 1fr;width:clamp(154px,48%,190px)}
 .field:has([data-act="theory:linear"]) .switch button,.sc-option .switch button {padding-inline:4px}
 #ewald-tools:not([hidden]) {background:var(--shelf);border:1px solid var(--line);border-radius:6px;margin-top:8px;padding:8px 10px}
 #ewald-tools>.field:first-child,.dipole-panel>.row:first-child {margin:0}
@@ -890,8 +892,12 @@ body:has(#group-picker:popover-open) .group-trigger .ico {transform:rotate(180de
 #quartic-tools .order-toggle {display:flex;width:100%;justify-content:space-between;position:static;background:transparent;border:0;padding:0 3px 0 0;font-size:15px}
 #quartic-tools .order-toggle .ico {width:15px;height:15px}
 #quartic-tools>.small,.sc-option>.small {margin-top:9px}
-#solver-settings .cubic-info summary {color:var(--muted)}
-#solver-settings .cubic-info summary>span {margin-left:auto}
+#panel .sc-option>.field {display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+#panel .sc-option .switch {display:grid;grid-template-columns:1fr 1.35fr 2.6fr;width:100%}
+#panel .sc-option .switch button {white-space:normal;line-height:1.2}
+.legacy-reference {font-size:14px;flex-wrap:wrap;margin-block:3px 6px}
+.vertex-choice {margin-top:9px;gap:7px;flex-wrap:wrap}
+.vertex-choice .muted {font-size:13px}
 #quartic-tools p {margin:6px 0 0;font-size:14px;line-height:1.35}
 .iteration-grid {display:grid;grid-template-columns:1fr 1fr;gap:7px 12px;margin-top:4px}
 .iteration-grid label {min-width:0;color:var(--muted);font-size:14px}
@@ -1063,9 +1069,8 @@ main.plane-results {display:block;overflow:auto}
 #panel .field .inline:has([data-set=temperature]) .num {flex:1;min-width:0}
 .sc-option:has(#quartic-tools:not([hidden])) {background:var(--shelf);margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:6px}
 .sc-option:has(#quartic-tools:not([hidden])) .field {margin-top:0}
-#panel .sc-option .switch {width:var(--choice)}
 @container (max-width:390px) {
-  #panel .sc-option .switch {width:55%}
+  #panel .sc-option .switch button {font-size:13px;padding-inline:2px}
 }
 @container (max-width:350px) {
   .block:has([data-set=observable]) {--choice:56%}
@@ -1140,6 +1145,8 @@ main.empty-results {display:grid;grid-template-columns:minmax(0,480px);place-con
     overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;display:block;
     padding-inline:var(--gutter);margin-inline:calc(-1 * var(--gutter))}
   .with-sheet #order-tools,.with-sheet #feedback {max-height:32%;overflow:auto;overscroll-behavior:contain}
+  /* Keep the objective and its outcome together in a half-open editor. */
+  .with-sheet aside[data-height=half]:has(#feedback[hidden]) #order-tools:not(.compact-order) {max-height:min(56%,206px)}
   .with-sheet #foot {position:static;min-height:54px;gap:5px;box-shadow:none}
   .with-sheet #foot button {padding-inline:9px;font-size:15px}
   .with-sheet #foot:has(#export-plot) {justify-content:space-between;flex-wrap:wrap}

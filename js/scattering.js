@@ -15,8 +15,8 @@ function quartic_options(p) {
   if (cfg.quartic_solver==='auto') cfg.quartic_solver=quartic_defaults.quartic_solver;
   return cfg;
 }
-// Mirror the worker's directed real-space test. A vanishing *sum* of
-// torques is sufficient for stationarity but says nothing about H3.
+// Estimate how much independent work the Bragg sum can distribute.
+// Cancellation of the total torque does not imply a vanishing cubic vertex.
 function cubic_bond(m) {
   const {cross,dot,transpose,unit}=Model;
   const order=m.sites.map(s=>unit(s.order));
@@ -37,8 +37,14 @@ function check_quartic(p) {
   const {ensure}=Model;
   ensure(p.self_consistent===undefined||p.self_consistent===''||p.self_consistent==='quartic',
     'Choose Off or Quartic for self-consistency.');
-  ensure(!bare_response(p)||!p.self_consistent,
-    (p.observable==='first_moment'?'First moment':'Static susceptibility')+' excludes quartic self-consistency.');
+  ensure(p.vertex_product===undefined||typeof p.vertex_product==='boolean','Invalid vertex product setting.');
+  ensure(!p.vertex_product||!p.linear&&!is_static(p),'Vertex product requires an inelastic nonlinear calculation.');
+  ensure(p.corrections===undefined||p.corrections==='one_loop'&&p.self_consistent==='quartic',
+    'One-loop corrections require a quartic reference.');
+  ensure(p.corrections==='one_loop'?['perturbative','iterate'].includes(p.tadpole):p.tadpole===undefined,
+    'Choose Quartic or Quartic + tadpole for a one-loop response.');
+  ensure(!bare_response(p)||!p.self_consistent||p.corrections==='one_loop',
+    (p.observable==='first_moment'?'First moment':'Static susceptibility')+' requires one-loop corrections on a quartic reference.');
   ensure(!p.linear||!p.self_consistent,'Quartic self-consistency requires nonlinear spin waves.');
   const {mu,mixing,mf_iter,mf_tol,quartic_solver}=quartic_options(p);
   ensure(typeof quartic_solver==='string'&&Object.hasOwn(quartic_methods,quartic_solver),'Choose a quartic solver.');
@@ -167,7 +173,7 @@ function validatePlan(p,dimension) {
   ensure(p.symmetry_reuse===undefined||typeof p.symmetry_reuse==='boolean','Choose whether to reuse symmetry.');
   ensure(p.observable===undefined||p.observable==='dynamic'||is_static(p),'Choose a measurement observable.');
   ensure(p.component===undefined||static_components.includes(p.component),'Choose a static component.');
-  for (const flag of ['include_bragg','moments','symmetrized','resume_quartic'])
+  for (const flag of ['include_bragg','moments','symmetrized','resume_quartic','resume_vertex_product'])
     ensure(p[flag]===undefined||typeof p[flag]==='boolean','Invalid static response option.');
   ensure(p.form_factor===undefined||typeof p.form_factor==='boolean','Invalid form factor setting.');
   validate_ion(p.ion); // Older plans carried this field.
@@ -663,12 +669,21 @@ function solver_input(m,p,scan=false) {
     spin:m.spin,temperature:p.temperature??0,pinning:p.pinning??0,
     grid:dipolar?.axes?Model.pack_axes(dipolar.axes,lengths,1):[...lengths,1,1].slice(0,3)};
 }
+// Relax the reference spins without preparing lab momentum sectors or
+// inheriting a tadpole, vertex product or a spectrum from Calculation.
+function gaussian_input(m,p) {
+  check_grid(m,{...p,observable:'equal_time',include_bragg:false});
+  const config={...solver_input(m,p,true),...quartic_options(p),
+    linear:false,self_consistent:'quartic',observable:'equal_time'};
+  check_quartic(config);
+  return config;
+}
 // Static jobs share the exact path and map sampling rules with spectra.
 // Group lifted path points by periodic grid node too. In particular the
 // expensive Bragg sum is then requested from just one prepared worker.
 const static_components=['perpendicular','trace','xx','yy','zz','xy','xz','yz','im_xy','im_xz','im_yz'];
-// First moment and susceptibility require the bare harmonic grid even
-// in nonlinear mode. Keep the suspended iteration settings across both.
+// The original Gaussian-only solver has no first moment or susceptibility.
+// These two measurements can use an ordinary or a one-loop response.
 function bare_response(p) {return p?.observable==='first_moment'||p?.observable==='susceptibility';}
 function is_static(p) {return p?.observable==='equal_time'||bare_response(p);}
 function validate_ion(key) {
@@ -716,7 +731,14 @@ function powder_integral(p) {return p?.kind==='powder'&&!is_static(p)&&p.powder_
 function line_result(p) {return powder_integral(p)||is_static(p)&&p.kind!=='plane';}
 function static_plan(p,observable) {
   const next={...p,observable};
-  if (bare_response(next)) {
+  if (is_static(next)) {
+    if (p.vertex_product) next.resume_vertex_product=true;
+    delete next.vertex_product;
+  } else if (p.resume_vertex_product) {
+    if (!p.linear) next.vertex_product=true;
+    delete next.resume_vertex_product;
+  }
+  if (bare_response(next)&&!p.corrections) {
     if (p.self_consistent) next.resume_quartic=true;
     delete next.self_consistent;
   } else if (p.resume_quartic) {
@@ -776,7 +798,7 @@ function map_request(layout,p,node) {
 // The origin is its own symmetry orbit. Find its slot in the actual
 // submission order, including paths that visit other points before Γ.
 function bragg_index(p,layout,nodes,work) {
-  if (p.observable!=='equal_time'||!p.include_bragg||p.linear||p.self_consistent) return -1;
+  if (p.observable!=='equal_time'||!p.include_bragg||p.linear||p.self_consistent&&!p.corrections) return -1;
   const index=nodes?nodes.findIndex(t=>!t.grid.some(Boolean)):layout.head[0]<0?-1:0;
   if (index<0) return -1;
   return work.batches?work.batches.findIndex(batch=>batch.index===index):index;
@@ -790,7 +812,8 @@ async function prepare_bragg(workers,index,solves,progress,config,job) {
   const {size,width}=await owner.bragg({});
   if (!size) return progress;
   const {custom,spin,grid,temperature,pinning}=config;
-  const key=JSON.stringify([custom,spin,grid,temperature,pinning,config.dipolar]);
+  const key=JSON.stringify([custom,spin,grid,temperature,pinning,config.dipolar,
+    config.corrections,config.tadpole,config.self_consistent&&quartic_options(config)]);
   const cached=last_bragg?.key===key?last_bragg.columns:null;
   last_bragg=null;
   if (cached?.length===size*width) {
@@ -862,7 +885,7 @@ const QuarticMemory=(()=>{
   let saved;
   function key(m,p,custom=solver_input(m,p,true).custom) {
     return JSON.stringify([custom,m.spin,Model.grid_lengths(m,p),p.temperature??0,p.pinning??0,
-      quartic_options(p),Model.ewald(m,p)]);
+      quartic_options(p),p.tadpole==='iterate',Model.ewald(m,p)]);
   }
   function matches(m,p,custom) {
     if (m.spiral&&!custom) {
@@ -878,11 +901,15 @@ const QuarticMemory=(()=>{
     // diagonalizes and checks the full residual before serving any points.
     const first=hit||await workers[0].prepare_quartic(undefined,checks);
     const {shifts}=first;
-    if (!hit) job.allowed.push(first.allowed);
+    if (!hit) {
+      job.allowed.push(first.allowed);
+      job.diagnostics=first.diagnostics;
+    }
     if (!shifts) return; // No room for a snapshot. Others prepare normally.
     if (job.cancelled) throw new DOMException('Calculation stopped.','AbortError');
     try {
       const loaded=await Promise.all(workers.slice(hit?0:1).map(w=>w.prepare_quartic(shifts,checks)));
+      if (hit) job.diagnostics=loaded[0].diagnostics;
       for (const w of loaded) job.allowed.push(w.allowed);
     } catch (e) {
       if (job.cancelled) throw e;
@@ -982,6 +1009,11 @@ async function spectrumRun(m,p,job,progress) {
   ensure(stat||!p.linear||swim.supports_linear,'Reload Studio to load the linear solver.');
   check_quartic(p);
   const quartic=p.self_consistent==='quartic';
+  if (p.vertex_product||p.corrections) {
+    ensure(Solver.supports_one_loop,'Reload Studio with the current nonlinear solver.');
+    if (p.vertex_product) config.vertex_product=true;
+    if (p.corrections) Object.assign(config,{corrections:p.corrections,tadpole:p.tadpole});
+  }
   if (config.dipolar) {
     ensure(Solver.supports_dipoles,'Reload Studio with the current dipolar solver.');
     config.on_ewald=job.on_ewald;
@@ -997,7 +1029,6 @@ async function spectrumRun(m,p,job,progress) {
   });
   if (quartic) {
     ensure(stat||swim.supports_quartic,'Reload Studio with the current quartic solver.');
-    ensure(!cubic_bond(m.spiral?spiral_tools.periodic(m,p):m),'Quartic self-consistency requires vanishing three-boson terms.');
     Object.assign(config,quartic_options(p),{self_consistent:p.self_consistent});
     job.residuals=[];
     // Keep the original convergence curve even when reusing the solution.
@@ -1069,6 +1100,7 @@ async function spectrumRun(m,p,job,progress) {
     if (quartic) {
       if (stat&&!job.residuals.length) job.residuals=data.residuals;
       if (job.reusing) data.quartic_reused=true;
+      if (job.diagnostics&&p.corrections) data.reference=job.diagnostics;
       ensure(job.residuals.at(-1)<=config.mf_tol,'Missing quartic convergence data. Reload Studio and retry.');
       data.residuals=Float64Array.from(job.residuals);
     }
@@ -1243,4 +1275,4 @@ function cut_limits(arrays,columns,first,end,column=null) {
   if (!lower && !upper) return [0,1];
   return [lower>upper*1e-10?-lower:0,upper];
 }
-if (typeof module!=='undefined') module.exports={EwaldMemory,ion_key,active_factor,magnetic_weight,weight_measurement,static_plan,is_static,line_result,powder_integral,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_axis,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,waypoint_grid,path_layout,pathSamples,distance_edges,axis_ticks,solver_input,spectrumRun,colour_limits,plane_colour_max};
+if (typeof module!=='undefined') module.exports={EwaldMemory,ion_key,active_factor,magnetic_weight,weight_measurement,static_plan,is_static,line_result,powder_integral,cubic_bond,quartic_options,largest_basis,worker_settings,solve_points,intensity_scale,cut_axis,cut_limits,defaultPlan,change_geometry,boundary_plan,slab_path,validatePlan,grid_bytes,max_grid,check_grid,check_map,plane_sampling,map_layout,map_spectrum,integrate_window,waypoint_grid,path_layout,pathSamples,distance_edges,axis_ticks,solver_input,gaussian_input,spectrumRun,colour_limits,plane_colour_max};

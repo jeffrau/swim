@@ -223,7 +223,7 @@ const Examples=(()=>{
     }
     if (plan.self_consistent==='quartic') Object.assign(plan,iteration_settings(plan),e.quartic);
     if (e.quartic) suggestions.set(m,e);
-    return {version:M.project_version(m),model:m,plan};
+    return {version:M.project_version(m,plan),model:m,plan};
   }
   function linear_suggestion(m) {
     const reference=suggestions.get(m)?.linear_reference;
