@@ -44,7 +44,7 @@ const StudioSheet=(()=>{
       sheet.style.removeProperty('height');
       return;
     }
-    handle.firstChild.textContent=results?(result.backend?'Mode energies and weights':
+    handle.firstChild.textContent=results?(result.backend==='sunny'&&!result.plan.linear?'Harmonic reference':result.backend?'Mode energies and weights':
       result.plan.kind==='plane'?'Site averages and coordinates':
       result.plan.kind==='powder'?'Site averages and sampling':'Site averages'):
       workspace==='calculation'?'Calculation settings':'Model editor';

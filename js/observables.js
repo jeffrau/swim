@@ -23,6 +23,9 @@ function group_averages(sites,expectations) {
   return groups;
 }
 function site_results({model,expectations,plan,resolvent_only,backend}) {
+  if (backend==='sunny'&&!plan.linear) return block('Harmonic modes at '+tex(bold('Q')),
+    '<div id="pole-weights" class="averages"></div>'+
+    '<p class="hint">The map includes the one-loop correction. The bands show the harmonic reference.</p>');
   if (backend==='sunny'||backend==='pyspinw') return block('Modes at '+tex(bold('Q')),'<div id="pole-weights" class="averages"></div>');
   if (resolvent_only) return '<p class="hint">Unregulated zero mode. The broadened linear spectrum is available at zero temperature. Site averages and continuum overlays require pinning.</p>';
   if (!expectations) return '<p class="hint">Reload with the current worker to see site averages.</p>';
@@ -50,13 +53,13 @@ function pole_table({modes,pole_weights},index) {
     const e=modes[i][index],last=rows.at(-1);
     if (last && Math.abs(e-last.e)<=1e-12*Math.max(1,Math.abs(e))) {
       last.end=i+1;
-      last.weight+=pole_weights[i][index];
-    } else rows.push({start:i+1,end:i+1,e,weight:pole_weights[i][index]});
+      if (pole_weights) last.weight+=pole_weights[i][index];
+    } else rows.push({start:i+1,end:i+1,e,weight:pole_weights?.[i][index]});
   }
   const number=x=>tex(quantity(Number(x.toPrecision(6))));
   return '<table aria-label="Modes at the selected momentum"><thead><tr class="site-head">'+
     '<th scope="col">Band</th><th scope="col">Energy ('+Units.energy+')</th>'+
-    '<th scope="col">Weight ('+tex('\\mu_{\\mathrm B}^2')+')</th></tr></thead><tbody>'+
+    (pole_weights?'<th scope="col">Weight ('+tex('\\mu_{\\mathrm B}^2')+')</th>':'')+'</tr></thead><tbody>'+
     rows.map(r=>'<tr class="site-result"><th scope="row">'+r.start+(r.start===r.end?'':'–'+r.end)+
-      '</th><td>'+number(energy_value(r.e))+'</td><td>'+number(r.weight)+'</td></tr>').join('')+'</tbody></table>';
+      '</th><td>'+number(energy_value(r.e))+'</td>'+(pole_weights?'<td>'+number(r.weight)+'</td>':'')+'</tr>').join('')+'</tbody></table>';
 }

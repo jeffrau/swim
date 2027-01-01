@@ -221,7 +221,8 @@ const Examples=(()=>{
       m.ion=e.ion;
       plan.form_factor=true;
     }
-    if (plan.self_consistent==='quartic') Object.assign(plan,iteration_settings(plan),e.quartic);
+    // The order search also needs these settings while self-consistency is off.
+    if (e.quartic||plan.self_consistent==='quartic') Object.assign(plan,iteration_settings(plan),e.quartic);
     if (e.quartic) suggestions.set(m,e);
     return {version:M.project_version(m,plan),model:m,plan};
   }

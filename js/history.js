@@ -76,8 +76,9 @@ const RunHistory=(()=>{
     // The catalogue and Clear / Undo work with either snapshot shape.
     // Version 6 also prevents replay of corrected spectra as Gaussian-only.
     // Version 7 prevents older Studio tabs from replaying Mori as Standard.
+    // Version 8 stops older readers from presenting a Sunny loop as LSWT.
     const project=Model.project_version(data.model,data.plan);
-    const version=project===6?7:project===5?6:
+    const version=data.backend==='sunny'&&!data.plan.linear?8:project===6?7:project===5?6:
       data.interpolation_phase==='node'?5:data.model.spiral?4:0;
     const snapshot=version?{version,plan:data.plan,run:data}:data;
     record.bytes??=saved_bytes(snapshot);
@@ -97,7 +98,7 @@ const RunHistory=(()=>{
         get.onsuccess=()=>{
           if (get.result) {
             const snapshot=get.result;
-            done({id:key,data:[4,5,6,7].includes(snapshot.version)?snapshot.run:snapshot});
+            done({id:key,data:[4,5,6,7,8].includes(snapshot.version)?snapshot.run:snapshot});
           }
           else if (latest&&key===id) newest();
         };
@@ -194,7 +195,7 @@ const RunHistory=(()=>{
     list.innerHTML=entries.map(row=>{
       const {id,name,kind,channel,linear,grid,width,height,nw,lo,hi,temperature,delta,route}=row;
       if (comparing&&(kind!==result.plan.kind||is_static(row)!==is_static(result.plan)||line_result(row)!==line_result(result.plan)||id===current)) return '';
-      const date=when.format(row.when),method=row.backend?Backends.label(row.backend)+' LSWT':QuarticUI.label(row);
+      const date=when.format(row.when),method=row.backend?Backends.method(row.backend,row):QuarticUI.label(row);
       const count_label=kind==='plane'?width+' × '+height+' pixels':kind==='path'?plural(width,'point'):width.toLocaleString()+' radii';
       const temp=decimal(temperature/kb_mev_per_k);
       const field=row.field===null?'Local fields':row.field?.some(Boolean)?field_label(row.field):'';

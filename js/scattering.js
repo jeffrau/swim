@@ -188,6 +188,10 @@ function validatePlan(p,dimension) {
   ensure(p.form_factor===undefined||typeof p.form_factor==='boolean','Invalid form factor setting.');
   validate_ion(p.ion); // Older plans carried this field.
   check_quartic(p);
+  ensure(bounded(p.order_starts??1,1,32),'Use 1 to 32 starting orders.');
+  ensure(bounded(p.order_seed??19,0,0xffffffff),'Use a nonnegative 32-bit seed.');
+  ensure(bounded(p.angular_steps??100,1,0x7fffffff),'Use a positive number of order steps.');
+  ensure(Number.isFinite(p.angular_tol??1e-7)&&(p.angular_tol??1e-7)>0,'Use a positive torque tolerance.');
   if (p.self_consistent) Object.assign(p,quartic_options(p));
   if (p.temperature===undefined) p.temperature=0;
   ensure(Number.isFinite(p.temperature)&&p.temperature>=0,'Temperature must be nonnegative.');
@@ -684,6 +688,7 @@ function solver_input(m,p,scan=false) {
 function gaussian_input(m,p) {
   check_grid(m,{...p,observable:'equal_time',include_bragg:false});
   const config={...solver_input(m,p,true),...quartic_options(p),
+    angular_steps:p.angular_steps??100,angular_tol:p.angular_tol??1e-7,
     linear:false,self_consistent:'quartic',observable:'equal_time'};
   check_quartic(config);
   return config;
@@ -936,7 +941,17 @@ const QuarticMemory=(()=>{
       saved={key:id,shifts,residuals:Float64Array.from(job.residuals)};
     return true;
   }
-  return {matches,prepare};
+  // The minimizer has already solved the centred fixed point. The spin
+  // directions in m are now the accepted ones. The iterated tadpole has
+  // a different fixed point and must never inherit this entry.
+  function remember(m,p,{shifts,residuals}) {
+    const length=grid_count(m,p)*8*m.sites.length**2;
+    if (shifts?.length!==length||!residuals?.length||
+        !(residuals.at(-1)<=quartic_options(p).mf_tol)) return false;
+    saved={key:key(m,{...p,tadpole:'perturbative'}),shifts,residuals};
+    return true;
+  }
+  return {matches,prepare,remember};
 })();
 
 // A row contains six complex Cartesian entries for the common diagonal

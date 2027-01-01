@@ -211,6 +211,22 @@ aside.energy-below .energy-jump {display:flex}
 .compact-order {padding-block:8px}
 .order-objective {flex-wrap:wrap;font-size:15px}
 .gaussian-settings {margin-top:6px;font-size:14px}
+.minimum-apply {font-size:14px;display:flex;align-items:center;gap:6px;margin-top:7px;line-height:1.25}
+.minimum-apply input {flex:none}
+.search-options {gap:5px;flex-wrap:wrap}
+.search-options .order-toggle {display:inline-flex;gap:5px;align-items:center}
+.order-options {border:0;min-width:0;margin:6px 0 0;padding:0 4px 0 0;overflow:auto;overscroll-behavior:contain;max-height:min(52dvh,530px)}
+.order-options .field {margin-block:8px;flex-wrap:wrap}
+.order-options .iteration-grid input.num {display:block;width:100%;min-width:0;background:white;color:var(--ink);margin-top:3px;font-size:16px}
+.order-options p,.order-note {font-size:14px;line-height:1.32;margin:6px 0}
+#panel .field.response-method {flex-wrap:wrap}
+#panel .field.response-method select {flex:1 1 266px;min-width:0;width:100%;max-width:100%}
+.compact-order .order-note {display:none}
+@media (max-width:850px) {
+  .with-sheet aside:has(#order-tools.editing-search:not([hidden])) #panel {display:none}
+  .with-sheet #order-tools.editing-search {flex:1;min-height:0;max-height:none!important}
+  .with-sheet #order-tools.editing-search .order-options {max-height:none;overflow:visible}
+}
 .compact-order :is(.order-objective,.gaussian-settings,.order-status,.domain-choices,[data-act=domains]),.order-status:empty {display:none}
 .minimum-info {display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}
 .minimum-info>span:first-child {flex:1 1 min-content}
@@ -736,7 +752,7 @@ body:has(#group-picker:popover-open) .group-trigger .ico {transform:rotate(180de
 @media(max-width:440px) {
   .minimum:not(.compact-order) .order-head {position:relative}
   .minimum:not(.compact-order) .order-head>div {width:100%}
-  .minimum:not(.compact-order) .order-toggle {position:absolute;right:0;top:-6px}
+  .minimum:not(.compact-order) .order-head .order-toggle {position:absolute;right:0;top:-6px}
   .draft-actions button {padding-inline:10px}
   #camera {width:100%;justify-content:space-between}
   #fit {margin-left:auto}
@@ -1146,6 +1162,7 @@ main.empty-results {display:grid;grid-template-columns:minmax(0,480px);place-con
   .with-sheet #order-tools,.with-sheet #feedback {max-height:32%;overflow:auto;overscroll-behavior:contain}
   /* Keep the objective and its outcome together in a half-open editor. */
   .with-sheet aside[data-height=half]:has(#feedback[hidden]) #order-tools:not(.compact-order) {max-height:min(56%,206px)}
+  .with-sheet aside[data-height=half]:has(#feedback[hidden]) #order-tools:not(.compact-order):has(.minimum-apply) {max-height:min(62%,248px)}
   .with-sheet #foot {position:static;min-height:54px;gap:5px;box-shadow:none}
   .with-sheet #foot button {padding-inline:9px;font-size:15px}
   .with-sheet #foot:has(#export-plot) {justify-content:space-between;flex-wrap:wrap}

@@ -54,7 +54,7 @@ function energy_cut(suffix,options) {
       tex(magnitude+' = '+quantity(format(q_value(x[selected])))+'\\,'+inverse_unit());
     const edges=options.continuum&&result.edges?' · '+with_unit(result.edges.map(edge=>quantity(format(energy_value(edge[selected])))).join('\\,\\text{–}\\,'),Units.energy):'';
     $('cut-position').innerHTML=(name?math_name(name)+' · ':'')+q+edges;
-    if (!suffix && result.pole_weights && $('pole-weights'))
+    if (!suffix && result.modes && $('pole-weights'))
       $('pole-weights').innerHTML=pole_table(result,selected);
     $('cut-position').title='Column '+(selected+1)+' of '+x.length;
     $('cut-prev').disabled=selected===0;$('cut-next').disabled=selected===x.length-1;

@@ -3,7 +3,7 @@
 // in reciprocal lattice units and the direction vectors of a plane are unitless.
 function input_factor(path) {
   if (path==='dipolar.lambda') return Units.q;
-  if (/^(lo|hi|delta|pinning|mu|mf_tol|(?:b_)?y_(min|max))$/.test(path)||
+  if (/^(lo|hi|delta|pinning|mu|mf_tol|angular_tol|(?:b_)?y_(min|max))$/.test(path)||
       /^(groups\.\d+\.J|draft\.J|parts|anisotropy|manual_coord|exchange_coord|symmetry\.terms\.\d+\.values|draft\.values)(\.|$)/.test(path)) return Units.e;
   if (path.startsWith('draft.coords.')&&tab==='sites'&&coordinateMode==='cartesian') return model.units*Units.l;
   if (/^sites\.\d+\.field\./.test(path)) return Units.b;

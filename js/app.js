@@ -148,9 +148,9 @@ function replace(next,reset=false,nextPlan=plan,nextUnits=null) {
   if (nextUnits) Units.set(nextUnits);
   historyNext.length=0;
   model=next;plan=nextPlan;
-  if (!plan.linear) Backends.reset();
+  if (!plan.linear&&(reset||Backends.selected!=='sunny')) Backends.reset();
   if (reset) {
-    gaussian_order=false;
+    gaussian_order=false;order_settings_open=false;use_corrected=true;
     pending.clear();tab='lattice';site=group=0;draft=first=pickedBond=null;
     inspection.mode='network';inspection.compare=inspection.centre=null;
     workspace='model';location.hash='model';
@@ -754,7 +754,7 @@ function showModel(reset=false) {
   $('repeat').value=view.options.repeat;
 }
 function render(reset=false) {
-  if (minimum_job && (model!==minimum_job.model || workspace!=='model' || draft)) stop_minimum();
+  if (minimum_job && (model!==minimum_job.model || plan!==minimum_job.plan || workspace!=='model' || draft)) stop_minimum();
   document.querySelectorAll('.field-error').forEach(el=>el.remove());
   message();$('tip').hidden=true;
   document.querySelectorAll('nav a').forEach(a=>{
@@ -933,6 +933,8 @@ function handleAction(action) {
       else target.anisotropy=m.symmetry?Symmetry.single_ion(m,s.orbit).basis.map(()=>0):Model.identity.map(row=>row.map(()=>0));
     });
     case 'objective':return order_objective(k);
+    case 'order_settings':return toggle_minimum_settings();
+    case 'grid_mode':return calculationAction(act,k);
     case 'find_minimum':return find_minimum();
     case 'toggle_order':return toggle_order();
     case 'stop_minimum':stop_minimum();return show_order_tools();
@@ -1112,7 +1114,7 @@ function handleAction(action) {
 }
 function inputChanged(el,values) {
   const [[path,value]]=Object.entries(values);
-  if (workspace!=='model') return calculationInput(path,value,values);
+  if (workspace!=='model'||el.closest('#order-tools')) return calculationInput(path,value,values);
   if (path==='preset') {
     if (value) return startModel(value,model.spin);
     el.value=Model.preset(model);
@@ -1535,7 +1537,7 @@ $('save').onclick=()=>{
   menu.showPopover();
   $('project').onclick=()=>{menu.hidePopover();download(slug(model.name)+mori_suffix(plan)+'.json',JSON.stringify({version:project_version(model,plan),model,plan,displayUnits:Units.snapshot()},null,2),'application/json');};
   $('python').onclick=()=>{menu.hidePopover();save_python(model,plan);};
-  if ($('sunny-export')) $('sunny-export').onclick=()=>{menu.hidePopover();Backends.save(model);};
+  if ($('sunny-export')) $('sunny-export').onclick=()=>{menu.hidePopover();Backends.save(model,Backends.selected==='sunny'?plan:undefined);};
   if ($('native')) $('native').onclick=()=>{
     menu.hidePopover();
     try {download(slug(model.name)+'.txt',Model.native(model));}

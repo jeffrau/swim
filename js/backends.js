@@ -18,9 +18,10 @@ const Backends=(()=>{
   });
   const flags=new URLSearchParams(location.search);
   for (const key of Object.keys(count)) if (flags.has(key)) unlock(key);
-  const active=p=>p.linear&&selected!=='swim';
+  const active=p=>selected==='sunny'||p.linear&&selected==='pyspinw';
   const label=k=>k==='pyspinw'?'pySpinW':k==='sunny'?'Sunny':'Swim';
-  const version=k=>k==='pyspinw'?'1.1.0-beta.2 · adapted Rust core':'0.9.2';
+  const method=(k,p)=>label(k)+(p.linear?' LSWT':' one-loop');
+  const version=(k,p)=>k==='sunny'&&!p.linear?'corrections d3a779f':k==='pyspinw'?'1.1.0-beta.2 · adapted Rust core':'0.9.2';
   const pendingFiles=new Map();
   function load(file) {
     if (!pendingFiles.has(file)) pendingFiles.set(file,new Promise((done,fail)=>{
@@ -41,38 +42,40 @@ const Backends=(()=>{
     return null;
   }
   function issue(m,p,key=selected) {
-    if (key==='swim'||!p.linear) return '';
+    if (key==='swim') return '';
+    if (!p.linear&&key!=='sunny') return 'Choose Linear for pySpinW.';
     const name=label(key);
     if (p.kind!=='path'||is_static(p)||p.mode!=='inelastic') return name+' supports inelastic momentum paths only.';
     if (m.spiral) return name+' cannot use rotating frames. Choose Swim or remove the spiral.';
     if (m.dipolar?.enabled) return name+' does not support long-range dipoles. Turn them off in Exchanges.';
     if (p.domains) return 'Choose Single domain for '+name+'.';
     if (p.temperature) return name+' requires zero temperature.';
-    if (p.pinning) return name+' requires zero order pinning and positive modes along the path.';
+    if (p.pinning&&key!=='sunny') return name+' requires zero order pinning and positive modes along the path.';
+    if (!p.linear&&(p.self_consistent||p.vertex_product||Model.mori(p)||p.refine_green)) return 'Choose self-consistency Off and Standard resummation for Sunny one-loop.';
     if (p.self_consistent) return name+' requires linear spin waves without self-consistency.';
     if (!m.sites.length||m.sites.length>32) return name+' supports 1–32 sites per magnetic cell.';
     if (!Number.isSafeInteger(2*m.spin)||m.spin>10000) return name+' requires integer or half-integer spin up to 10,000.';
     const api=adapter(key);
     if (api) {
-      try {api.pack(m);(api.checkOrder||api.checkSunnyOrder)(m);}
+      try {api.pack(m);(api.checkOrder||api.checkSunnyOrder)(m);if(!p.linear)api.loopSettings(m,p);}
       catch(e) {return e.message;}
     }
     return '';
   }
   function control(m,p) {
-    if (available.size===1||!p.linear) return '';
+    if (available.size===1||!p.linear&&!available.has('sunny')) return '';
     const reason=issue(m,p), options=[['swim','Swim']];
     if (available.has('sunny')) options.push(['sunny','<span aria-hidden="true" class="sun-glyph">☀︎</span> Sunny']);
-    if (available.has('pyspinw')) options.push(['pyspinw','pySpinW']);
+    if (p.linear&&available.has('pyspinw')) options.push(['pyspinw','pySpinW']);
     return '<div class="field engines"><span>Backend</span>'+switches('backend',options,selected)+'</div>'+
       (reason?'<p class="error" id="backend-error">'+esc(reason)+'</p>':'');
   }
-  async function save(m) {
+  async function save(m,p) {
     if (!available.has('sunny')) return;
     try {
-      const snapshot=Model.clone(m);
+      const snapshot=Model.clone(m),settings=p&&Model.clone(p);
       await load('js/sunny-model.js');
-      download(slug(snapshot.name)+'-sunny.jl',SunnyModel.juliaSource(SunnyModel.pack(snapshot)),'text/plain');
+      download(slug(snapshot.name)+'-sunny.jl',SunnyModel.source(snapshot,settings),'text/plain');
     } catch(e) {message(e);}
   }
   async function run(m,p,job,progress) {
@@ -82,12 +85,12 @@ const Backends=(()=>{
     await load('js/'+key+'-model.js');
     const reason=issue(m,p,key);
     if (reason) throw Error(reason);
-    if (!job.cancelled) await load(key+'-runtime.js');
+    if (!job.cancelled) await load(key+(p.linear?'':'-loop')+'-runtime.js');
     if (job.cancelled) throw Error('Calculation stopped.');
     return adapter(key).spectrum(m,p,job,progress);
   }
   function select(key) {
-    if (!available.has(key)||running||!plan.linear) return;
+    if (!available.has(key)||running||!plan.linear&&key==='pyspinw') return;
     selected=key;
     render();
     if (key!=='swim') load('js/'+key+'-model.js').then(()=>{
@@ -95,7 +98,7 @@ const Backends=(()=>{
     }).catch(message);
   }
   return {get unlocked(){return available.has('sunny');},get selected(){return selected;},
-    active,control,run,save,issue,select,label,version,
+    active,control,run,save,issue,select,label,version,method,
     route(){if (workspace!=='model') count.sunny=count.pyspinw=0;},
     reset(){selected='swim';}};
 })();

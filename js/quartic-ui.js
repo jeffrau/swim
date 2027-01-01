@@ -4,7 +4,7 @@
 const QuarticUI=(()=>{
   let expanded=false,last_attempt;
   const energy=x=>with_unit(quantity(Number(energy_value(x).toPrecision(3))),Units.energy);
-  const methods={dyson:'Standard',vertex_product:'Vertex product',mori:'Mori',mori_angular:'Mori (angular)'};
+  const methods={dyson:'Standard (Mourigal et al.)',vertex_product:'Vertex product (Ohyama & Shiba)',mori:'Mori (standard)',mori_angular:'Mori (angular)'};
   function label(p) {
     const name=p.linear?'LSWT':p.self_consistent||p.iterations?
       (!p.corrections?'Quartic (Gaussian)':p.tadpole==='iterate'?'Quartic + tadpole':'Quartic'):'NLSWT';
@@ -22,16 +22,21 @@ const QuarticUI=(()=>{
         btn('sc:forget','Use Standard for inelastic','small'):'';
     }
     const key=p.vertex_product?'vertex_product':p.resummation??'dyson';
-    const title='Experimental resummation';
+    const title='Resummation';
     const selector=choose('resummation',Object.entries(methods),key,title,
       v=>gaussian&&(v==='mori'||v==='mori_angular'));
-    return field(title,selector)+(gaussian?
+    return '<label class="field response-method"><span>'+title+'</span>'+selector+'</label>'+(gaussian?
       '<p class="hint">To enable Mori, use one loop or turn self-consistency off.</p>':'');
   }
   function choice(p) {
     if (!model.sites.length) return '';
     const active=!!p.self_consistent,linear=p.linear&&Examples.linear_suggestion(model);
-    if (p.linear&&!linear) return '';
+    const accepted=minima.get(model)?.gaussian;
+    const shortcut=accepted&&(Backends.active(p)||!p.corrections||p.tadpole==='iterate')?
+      '<div class="corrected-shortcut">'+btn('sc:corrected','Use Swim · Nonlinear · Quartic','small')+
+      '<p class="hint">Expand about the corrected order.'+
+      (p.tadpole==='iterate'?' Iterating the tadpole requires a separate solve.':'')+'</p></div>':'';
+    if (p.linear&&!linear) return shortcut;
     const legacy=active&&!p.corrections;
     const current=active?(p.tadpole==='iterate'?'iterate':'quartic'):'off';
     const option=(key,text)=>btn('sc:'+key,text,'','aria-pressed="'+(current===key)+'" aria-controls="quartic-tools"'+
@@ -39,7 +44,7 @@ const QuarticUI=(()=>{
     const controls='<div class="switch" role="group" aria-label="Self-consistency">'+
       option('off','Off')+option('quartic','Quartic')+option('iterate','Quartic + tadpole')+'</div>';
     const restore=linear&&p.pinning!==linear.pinning?linear_button(linear):'';
-    return '<div class="sc-option"><div class="field"><span>Self-consistency</span>'+controls+'</div>'+
+    return shortcut+'<div class="sc-option"><div class="field"><span>Self-consistency</span>'+controls+'</div>'+
       '<section id="quartic-tools" aria-label="Quartic iteration"'+(active?'':' hidden')+'>'+
       (legacy?'<div class="row legacy-reference"><span>Gaussian response only</span>'+
         btn('sc:loop','Use one loop','small')+'</div>':'')+
@@ -53,8 +58,7 @@ const QuarticUI=(()=>{
       (hint.pinning===undefined?'':', pinning '+(hint.pinning?energy_value(hint.pinning)+' '+Units.energy:'off'));
   }
   function quartic_button(hint) {
-    const label=hint.pinning===undefined?'Use '+with_unit('\\mu='+quantity(energy_value(hint.mu)),Units.energy)+', mixing '+hint.mixing:'Use quartic settings';
-    return btn('sc:suggestion',label,'small','title="'+suggestion_title(hint)+'"');
+    return btn('sc:suggestion','Use quartic settings','small','title="'+suggestion_title(hint)+'"');
   }
   function disable(linear=false,settings={}) {
     for (const k of [...Object.keys(quartic_defaults),...Object.keys(settings)]) pending.delete(k);
@@ -69,13 +73,17 @@ const QuarticUI=(()=>{
       delete next.resummation;
       delete next.resume_resummation;
     }
-    for (const k of Object.keys(quartic_defaults)) delete next[k];
     plan=next;persist();render();
   }
   function select(value) {
     if (running) return;
+    if (value==='corrected') {
+      const next=corrected_plan(plan);
+      Backends.reset();plan=next;persist();return render();
+    }
     if (value==='forget') return calculationInput('resume_resummation',undefined);
     const current=plan.self_consistent&&(plan.tadpole==='iterate'?'iterate':'quartic');
+    if (value===current&&current==='quartic'&&!plan.corrections) value='loop';
     if (value==='toggle'||value===current) {
       if (value==='toggle'&&Object.keys(quartic_defaults).some(k=>pending.get(k)?.error)) return;
       expanded=value!=='toggle'||!expanded;
@@ -93,9 +101,10 @@ const QuarticUI=(()=>{
     const hint=Examples.quartic_suggestion(model);
     const suggest=plan.linear||value==='suggestion';
     if (suggest&&!hint) return;
-    const settings=value==='reset'?{...quartic_defaults}:quartic_options(plan);
+    const settings=quartic_options(value==='reset'?hint??{}:plan);
     if (suggest) Object.assign(settings,hint,{linear:false});
     if (['quartic','loop','iterate'].includes(value)) {
+      Backends.reset();
       settings.corrections='one_loop';
       settings.tadpole=value==='iterate'?'iterate':'perturbative';
       settings.resume_quartic=undefined;
@@ -105,28 +114,34 @@ const QuarticUI=(()=>{
     calculationInput('self_consistent',value,{...settings,self_consistent:'quartic'});
     $('quartic-tools')?.scrollIntoView({block:'nearest'});
   }
+  function iteration_fields(p,label) {
+    const cfg=quartic_options(p);
+    const input=(key,label,aria)=>'<label><span>'+label+'</span>'+num(key,cfg[key],aria,false,String)+'</label>';
+    return field(label,choose('quartic_solver',Object.entries(quartic_methods),cfg.quartic_solver,'Quartic solver'))+
+      '<div class="iteration-grid">'+input('mf_iter','Max iterations','Maximum iterations')+
+      input('mu','Initial shift '+tex('\\mu')+' ('+Units.energy+')','Initial diagonal shift in '+Units.energy)+
+      input('mixing','Mixing','Mixing fraction')+input('mf_tol','Tolerance ('+Units.energy+')','Residual tolerance in '+Units.energy)+'</div>';
+  }
   function editor(p) {
     const cfg=quartic_options(p),hint=Examples.quartic_suggestion(model);
-    const input=(key,label,aria)=>'<label><span>'+label+'</span>'+num(key,cfg[key],aria,false,String)+'</label>';
     const ready=QuarticMemory.matches(model,p);
-    const changed=Object.keys(quartic_defaults).some(k=>k!=='quartic_solver'&&cfg[k]!==quartic_defaults[k]);
+    const defaults=quartic_options(hint??{});
+    const changed=Object.keys(defaults).some(k=>k!=='quartic_solver'&&cfg[k]!==defaults[k]);
     const summary=expanded?'':'<span class="muted">'+quartic_methods[cfg.quartic_solver]+(changed?' · Custom':'')+'</span>';
     const toggle=btn('sc:toggle','Iteration settings'+summary+icon('down'),'order-toggle',
       'aria-expanded="'+expanded+'"');
     const linear=Examples.linear_suggestion(model);
     const suggest=linear&&Object.entries(hint).every(([k,v])=>p[k]===v)?
       linear_button(linear):
-      hint?quartic_button(hint):'';
+      linear?quartic_button(hint):'';
     const reset=expanded?btn('sc:reset',icon('undo')+' Reset','small','title="Restore iteration defaults"'):'';
     const settings=expanded?
-      field('Solver',choose('quartic_solver',Object.entries(quartic_methods),cfg.quartic_solver,'Quartic solver'))+
-      '<div class="iteration-grid">'+input('mf_iter','Max iterations','Maximum iterations')+
-      input('mu','Initial shift '+tex('\\mu')+' ('+Units.energy+')','Initial diagonal shift in '+Units.energy)+
-      input('mixing','Mixing','Mixing fraction')+input('mf_tol','Tolerance ('+Units.energy+')','Residual tolerance in '+Units.energy)+'</div>'+
-      suggest:'';
+      iteration_fields(p,'Solver')+suggest:'';
     const failed=last_attempt?.model===model&&last_attempt.plan===p;
     return '<div class="row">'+toggle+reset+'</div>'+settings+
-      (ready?'<p class="hint">Run will reuse the converged solution.</p>':'')+
+      (ready?'<p class="hint">Run will verify and reuse the converged fields.</p>':
+        !minima.get(model)?.gaussian&&p.tadpole==='iterate'&&QuarticMemory.matches(model,{...p,tadpole:'perturbative'})?
+          '<p class="hint">Iterating the tadpole changes the fields. Choose Quartic to reuse the corrected minimum.</p>':'')+
       (failed?'<p class="error" role="alert">'+esc(last_attempt.error)+'</p>':'');
   }
   function attach(job) {
@@ -180,5 +195,5 @@ const QuarticUI=(()=>{
     result.residuals.forEach((r,i)=>rows.push([i+1,r*Units.e].join(',')));
     download(slug(result.model.name)+mori_suffix(result.plan)+'-convergence.csv',rows.join('\n')+'\n','text/csv');
   }
-  return {choice,label,select,disable,attach,progress,failure,report,csv};
+  return {choice,label,iteration_fields,select,disable,attach,progress,failure,report,csv};
 })();

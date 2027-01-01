@@ -93,6 +93,7 @@ function checkSunnyOrder(m) {
 // The path already carries exact lifted magnetic-cell indices. Do not fold
 // them into one zone: the basis phase and neutron projector would change.
 async function spectrum(m,p,job,progress) {
+  if (!p.linear) return loopSpectrum(m,p,job,progress);
   const path=pathSamples(m,p),L=Model.grid_lengths(m,p),queries=[],seen=new Map();
   function query(q) {
     const key=q.join(',');
@@ -117,7 +118,7 @@ async function spectrum(m,p,job,progress) {
         reject=fail;
         worker.onmessage=({data})=>data.error?fail(Error(data.error)):resolve(data);
         worker.onerror=e=>fail(Error(e.message||'Sunny requires a browser with WebAssembly GC support.'));
-        worker.postMessage({id:start,project:start?undefined:m,qs:queries.slice(start,start+32),channel:p.channel});
+        worker.postMessage({id:start,project:start?undefined:m,qs:queries.slice(start,start+32),channel:p.channel,pinning:p.pinning});
       });
       reject=null;
       poles.push(...reply.bands);
@@ -150,5 +151,115 @@ async function spectrum(m,p,job,progress) {
   await progress(queries.length,queries.length);
   return data;
 }
-return {pack,juliaSource,checkSunnyOrder,spectrum};
+// A Sunny grid controls both the loop sums and Studio's path sampling.
+// Use one grid point in every padded or open direction.
+function loopSettings(m,p) {
+  const check=Model.ensure;
+  check(p&&!p.linear&&p.mode==='inelastic'&&p.kind==='path'&&(!p.observable||p.observable==='dynamic'),
+    'Sunny one-loop supports nonlinear inelastic paths only.');
+  check(!p.temperature&&!p.domains&&(!p.statistics||p.statistics==='quantum'),
+    'Choose a single quantum domain at zero temperature.');
+  check(!p.self_consistent&&!p.vertex_product&&(!p.resummation||p.resummation==='dyson')&&!p.refine_green,
+    'Sunny one-loop requires self-consistency Off and Standard resummation.');
+  check(['trace','neutron'].includes(p.channel),'Choose neutron or trace.');
+  const grid=[...Model.grid_lengths(m,p),1,1].slice(0,3);
+  regularization(m,p);
+  const step=(p.hi-p.lo)/p.nw;
+  check(Number.isInteger(p.nw)&&p.nw>=2&&p.nw<=4096&&Number.isFinite(step)&&step>0&&
+    Number.isFinite(p.delta)&&p.delta>0,'Use 2–4096 energies and positive broadening.');
+  const N=grid.reduce((a,b)=>a*b,1);
+  check(grid.every(x=>Number.isSafeInteger(x)&&x>0)&&N<=65536,
+    'Reduce the grid for this Sunny one-loop preview (65,536 grid points maximum).');
+  return {grid,step};
+}
+
+// The one-loop script is a complete numerical replay on the pinned Julia
+// branch. Keep the model-only export independent of a valid calculation.
+function loopSource(m,p) {
+  const packed=pack(m);
+  checkSunnyOrder(m);
+  const {grid,step}=loopSettings(m,p),path=pathSamples(m,p);
+  const qs=path.points.map(q=>Model.grid_rlu(q,grid).map((v,i)=>v*packed.pad[i]));
+  const weight=new Float64Array(qs.length).fill(1),ion=active_factor(p,m);
+  if(ion) weight_measurement(m,p,{...path,y:[0],channels:[weight]},ion);
+  const model=juliaSource(packed).replace(/^# Sunny 0\.9\.2.*$/m,
+    '# SunnySuite/Sunny.jl corrections d3a779fbcac47376d2edba5cfbcb36e8e56b9e15').replace('\nlet\n','\nsys = let\n');
+  return model+[
+    'using LinearAlgebra',
+    juliaTheory(packed,p),
+    'qs = '+JSON.stringify(qs),
+    'energies = range(Float64('+Number(p.lo)+'); step='+step+', length='+p.nw+')',
+    'grid = ('+grid.join(', ')+')',
+    'η = '+p.delta,
+    'res = Sunny.corrected_channels(swt, qs, :one_loop; energies, η, grid)',
+    'any(res.breakdown) && error("Unstable corrected static matrix")',
+    '# T = 0 occupation and the selected ion weight at each physical Q',
+    'scale = (sign.(energies) .+ 1) ./ 2 .* transpose('+JSON.stringify(Array.from(weight))+')',
+    'TT, LL, TL = (res.transverse .* scale, res.direct .* scale, res.cross .* scale)',
+    'intensity = TT + LL + TL',''].join('\n');
+}
+
+async function loopSpectrum(m,p,job,progress) {
+  loopSettings(m,p);
+  const path=pathSamples(m,p),L=Model.grid_lengths(m,p);
+  const {lo,hi,nw}=p,n=path.points.length,l=m.sites.length;
+  const y=Float64Array.from({length:nw},(_,i)=>lo+i*((hi-lo)/nw));
+  const modes=m.sites.map(()=>new Float64Array(n));
+  const channels=Array.from({length:4},()=>new Float64Array(n*nw));
+  const src=globalThis.sunny_loop_worker_source;
+  Model.ensure(src,'Reload Studio with the current Sunny one-loop worker.');
+  const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));
+  let worker,reject;
+  job.requested=n;
+  job.close=()=>{worker?.terminate();reject?.(Error('Calculation stopped.'));};
+  try {
+    worker=new Worker(url);
+    for(let i=0;i<n;i++) {
+      await progress(i,n);
+      const column=await new Promise((resolve,fail)=>{
+        reject=fail;
+        worker.onmessage=({data})=>data.error?fail(Error(data.error)):resolve(data.columns[0]);
+        worker.onerror=e=>fail(Error(e.message||'Sunny requires WebAssembly GC support.'));
+        worker.postMessage({id:i,project:i?undefined:m,plan:i?undefined:p,qs:[Model.grid_rlu(path.points[i],L)]});
+      });
+      reject=null;
+      for(let k=0;k<l;k++)modes[k][i]=column[l-1-k];
+      for(let j=0;j<nw;j++) {
+        const t=j*n+i;
+        for(let a=1;a<=3;a++) channels[a][t]=column[l+3*j+a-1];
+        channels[0][t]=channels[1][t]+channels[2][t]+channels[3][t];
+      }
+    }
+  } finally {job.close();URL.revokeObjectURL(url);}
+  const data={...path,y,modes,channels,worker_count:1,solves:n,requested_points:n,
+    backend:'sunny',backend_version:'corrections d3a779f'};
+  const ion=active_factor(p,m);
+  if(ion)weight_measurement(m,p,data,ion);
+  Model.ensure(channels[0].every(Number.isFinite),'Non-finite Sunny one-loop spectrum.');
+  await progress(n,n);
+  return data;
+}
+
+
+// Pinning is specified per spin. Add Sη to the local boson diagonal.
+// This avoids inverting a site's moment map, which may be singular.
+function regularization(m,p) {
+  const shift=m.spin*(p?.pinning??0);
+  Model.ensure(Number.isFinite(shift)&&shift>=0,'Pinning must be a finite nonnegative energy.');
+  return shift;
+}
+function juliaTheory(a,p) {
+  const measure=p.channel==='trace'?'ssf_trace(sys)':
+    'ssf_custom(sys) do q, ssf\n    v = iszero(q) ? [1.,0.,0.] : normalize(q)\n    tr(real(ssf)) - dot(v, real(ssf), v)\nend';
+  return 'measure = '+measure+'\nswt = SpinWaveTheory(sys; measure, regularization='+regularization(a,p)+')';
+}
+function source(m,p) {
+  if(p&&!p.linear) return loopSource(m,p);
+  const a=pack(m),code=juliaSource(a);
+  if(!p?.pinning) return code;
+  return code.replace('Set regularization=0 for a gapped linear calculation.', 'Order pinning is applied in spin space.')
+    .replace('\nlet\n','\nsys = let\n')+
+    'using LinearAlgebra\n'+juliaTheory(a,p)+'\n';
+}
+return {pack,juliaSource,source,regularization,checkSunnyOrder,loopSettings,spectrum};
 })();

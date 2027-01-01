@@ -122,6 +122,9 @@ function measurement_settings(p,domain_error) {
     (!is_static(p)&&p.temperature>0?'<p class="hint">Fixed order at '+decimal(p.temperature/kb_mev_per_k)+' K · '+with_unit('k_{\\mathrm B}T = '+quantity(decimal(energy_value(p.temperature))),Units.energy)+'. Use a negative lower energy for neutron energy gain.</p>':'');
 }
 let pin_report;
+function pin_input(p) {
+  return num('pinning',p.pinning??0,'Order pinning in '+Units.energy,false,x=>String(Number(x.toPrecision(9))));
+}
 function pin_control(p) {
   const current=pin_report?.model===model&&pin_report.plan===p?pin_report:null;
   const error=current?.error,report=current?.report;
@@ -157,7 +160,9 @@ async function set_pinning() {
     check_grid(model,{...plan,observable:'equal_time',include_bragg:false});
     ensure(globalThis.swim_static?.prototype.zero_modes,'Reload Studio with the current pinning solver.');
     track_ewald(job);
-    const config={...solver_input(model,plan,true),observable:plan.observable,on_ewald:job.on_ewald};
+    // Sunny's paraunitary solve requires strictly positive modes even at T=0.
+    const needsGap=Backends.selected==='sunny';
+    const config={...solver_input(model,plan,true),observable:needsGap?'susceptibility':plan.observable,on_ewald:job.on_ewald};
     const worker=new swim_static(config),workers=[worker];
     job.close=()=>{for (const w of workers) w.close();};
     running=job;pin_report=null;render();
@@ -204,9 +209,14 @@ function dipolar_limit(p) {
     notes+'</p></div>';
 }
 function solver_panel(p) {
+  if (Backends.selected==='sunny') return '<section class="block" id="solver-settings">'+
+    '<div class="row"><h2>Solver settings</h2><span class="muted" id="pin-status">'+pin_status(p.pinning??0)+'</span></div>'+
+    '<div class="solver-fields"><label><span>Order pinning '+tex('\\eta')+' ('+Units.energy+')</span>'+
+    pin_input(p)+'</label></div>'+
+    pin_control(p)+'<p class="hint">Sunny '+Backends.version('sunny',p)+(p.linear?' · Linear':' · One-loop')+' · 1 worker</p></section>';
   if (Backends.active(p)) return block('Solver settings',
-    field('Order pinning ('+Units.energy+')',num('pinning',p.pinning??0,'Order pinning in '+Units.energy))+
-    '<p class="hint">'+Backends.label(Backends.selected)+' '+Backends.version(Backends.selected)+' · Direct path · 1 worker'+
+    field('Order pinning ('+Units.energy+')',pin_input(p))+
+    '<p class="hint">'+Backends.label(Backends.selected)+' '+Backends.version(Backends.selected,p)+' · Direct path · 1 worker'+
       (Backends.selected==='pyspinw'?' · <a href="pyspinw-source.zip" download>Source and licence</a>':'')+'</p>');
   const {available,auto}=worker_settings(model,p);
   const choices=Array.from({length:available},(_,i)=>[String(i+1),i+1]);
@@ -214,7 +224,7 @@ function solver_panel(p) {
   return '<section class="block" id="solver-settings"><div class="row"><h2>Solver settings</h2>'+
     '<span class="muted" id="pin-status">'+pin_status(p.pinning??0)+'</span></div>'+
     '<div class="solver-fields"><label><span>Order pinning '+tex('\\eta')+' ('+Units.energy+')</span>'+
-    num('pinning',p.pinning??0,'Order pinning in '+Units.energy,false,x=>String(Number(x.toPrecision(9))))+'</label>'+
+    pin_input(p)+'</label>'+
     '<label><span>Workers</span>'+choose('workers',choices,String(worker_limit),'Workers')+'</label></div>'+pin_control(p)+
     (model.spiral?'':model.dipolar?.enabled?dipolar_limit(p):
       '<div class="field"><span>Symmetry reuse</span>'+switches('reuse',[['off','Off'],['on','On']],p.symmetry_reuse===false?'off':'on')+'</div>')+
@@ -253,7 +263,7 @@ function preview_energy() {
   if ($('energy-step')) $('energy-step').innerHTML=energy_step({lo:read('lo'),hi:read('hi'),nw:read('nw')});
   if (!$('pin-status')) return;
   $('pin-status').innerHTML=pin_status(read('pinning'));
-  $('pin-note').hidden=!(read('pinning')>0);
+  if ($('pin-note')) $('pin-note').hidden=!(read('pinning')>0);
 }
 // Display π only when it preserves the exact editable coordinate.
 function range_number(x) {
@@ -440,6 +450,8 @@ function preview_count(summary,p) {
   return solver_count(summary.projected??summary.solves,summary.solves,!!p.self_consistent);
 }
 function grid_note(m,p,details='') {
+  if (Backends.active(p)&&!p.linear) return '<p class="hint">Sunny shifts the internal grid by half a step.'+
+    (grid_count(m,p)>4096?' Large grids can take minutes. Try a smaller grid first.':'')+'</p>';
   if (Backends.active(p)) return p.kind==='path'?
     '<p class="hint">The grid sets the spacing of the path. '+Backends.label(Backends.selected)+' solves only the requested momenta and their opposites.</p>':'';
   const {minimum}=grid_bytes(m,p);
@@ -792,7 +804,7 @@ function calculationAction(act,key) {
     case 'sc_csv':return QuarticUI.csv();
     case 'backend':return Backends.select(key);
     case 'theory':
-      if (key==='nonlinear') Backends.reset();
+      if (plan.linear!==(key==='linear')) Backends.reset();
       if (key==='linear'&&(plan.self_consistent||plan.vertex_product||plan.resume_vertex_product||
           Model.mori(plan)||plan.resume_resummation||plan.resume_quartic)) return QuarticUI.disable(true);
       return calculationInput('linear',key==='linear');
@@ -860,7 +872,7 @@ function calculationAction(act,key) {
       const next=readProject(JSON.stringify({version:project_version(result.model,result.plan),model:result.model,plan:result.plan}));
       replace(next.model,true,next.plan);return;
     }
-    case 'run_sunny':return Backends.save((key==='b'?Comparison.data:result).model);
+    case 'run_sunny':{const data=key==='b'?Comparison.data:result;return Backends.save(data.model,data.plan);}
     case 'run_python': {
       const data=key==='b'?Comparison.data:result;
       return save_python(data.model,data.plan,data.build??null,data);
@@ -988,10 +1000,10 @@ async function run() {
     if (job.cancelled||reported) return;
     if (Model.mori(job.plan)&&/not stationary|requires a stationary classical order/i.test(e.message)) {
       const reason=e.message.startsWith('Mori')?e.message:'Mori requires a stationary classical order.';
-      return message(reason+' In Model → Magnetic order, select Classical and use Find minimum.');
+      return message(reason+' Use Quartic for a corrected order, or select Classical in Model → Magnetic order and use Find minimum.');
     }
     message(/supplied order is not stationary/.test(e.message)?
-      e.message+' Select Classical in Model → Magnetic order and use Find minimum, or choose a quartic reference for a Gaussian order.':e);
+      e.message+' Select Classical in Model → Magnetic order and use Find minimum, or use Swim → Nonlinear → Quartic for a corrected order.':e);
   }
 }
 function show_result(snapshot) {
@@ -1214,7 +1226,7 @@ function showCalculation() {
     }
     if (p.observable==='susceptibility') parameters.push('Response per '+Units.energy);
     if (p.observable==='first_moment') parameters.push(moment_units(p));
-    if (result.solves!=null) details.push(result.backend?solver_count(result.solves)+' including opposites':solver_count(result.solves,result.requested_points));
+    if (result.solves!=null) details.push(result.backend&&p.linear?solver_count(result.solves)+' including opposites':solver_count(result.solves,result.requested_points));
     if (result.rotation) details.push('Spiral · '+titleCase(result.rotation.policy)+' · '+SpiralUI.details(result.rotation,result.model),
       'Normal '+tex(tuple(result.rotation.axis)));
     if (p.kind==='path') details.push('Path waypoints · '+titleCase(p.waypoint_q??'exact'));
@@ -1231,7 +1243,7 @@ function showCalculation() {
       parameters.push(kind+' · '+(equal?plural(d.weights.length,'domain')+' · equal weights':populations));
     }
     const title='<div class="run-name"><h2>'+math_title(result.model.name,result.model)+'</h2><span class="muted">'+
-      (p.kind==='powder'?'Powder · ':'')+(result.backend?Backends.label(result.backend)+' LSWT':QuarticUI.label(p))+' · '+measurement_label(p,result.model)+'</span></div>';
+      (p.kind==='powder'?'Powder · ':'')+(result.backend?Backends.method(result.backend,p):QuarticUI.label(p))+' · '+measurement_label(p,result.model)+'</span></div>';
     const meta=items=>'<div class="run-meta">'+items.map(s=>'<span>'+s+'</span>').join('')+'</div>';
     const summary='<div class="run-summary">'+title+'<div class="run-line-info">'+meta(parameters)+
       '<details id="run-details"'+($('run-details')?.open?' open':'')+'><summary>Run details '+icon('down')+'</summary>'+
