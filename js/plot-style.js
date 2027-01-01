@@ -19,6 +19,12 @@ const PlotStyle=(()=>{
   }
   // Map one sample to RGB. Interpolation here is only within the palette.
   function colour(rgb,i,stops,value,stride=3) {
+    // A masked Sunny pixel must be distinguishable from zero intensity.
+    if (Number.isNaN(value)) {
+      rgb.fill(185,stride*i,stride*i+3);
+      if (stride===4) rgb[stride*i+3]=255;
+      return;
+    }
     const s=(value||0)*(stops.length-1),k=Math.min(stops.length-2,Math.floor(s)),f=s-k;
     const a=stops[k],b=stops[k+1],offset=stride*i;
     for (let c=0;c<3;c++) rgb[offset+c]=Math.round(a[c]+(b[c]-a[c])*f);
@@ -67,6 +73,7 @@ const PlotStyle=(()=>{
         const r=Math.floor(p.nw*(e-p.lo)/(p.hi-p.lo));
         if (r<0||r>=p.nw) {light++;continue;}
         const s=scale.position(values[r*x.length+k])*(stops.length-1);
+        if (Number.isNaN(s)) {light++;continue;}
         const m=Math.min(stops.length-2,Math.floor(s)),f=s-m;
         if ((1-f)*lum(stops[m])+f*lum(stops[m+1])>=120) light++;
       }

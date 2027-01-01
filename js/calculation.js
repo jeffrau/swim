@@ -112,7 +112,7 @@ function measurement_settings(p,domain_error) {
   const kelvin=Units.temp==='K';
   return field('Observable',choose('observable',Object.entries(observables),p.observable??'dynamic','Observable'))+
     '<div class="field"><span>Spin waves</span>'+switches('theory',[['linear','Linear'],['nonlinear','Nonlinear']],p.linear?'linear':'nonlinear')+'</div>'+
-    Backends.control(model,p)+QuarticUI.choice(p)+
+    Backends.control(model,p)+(Backends.selected==='sunny'?'':QuarticUI.choice(p))+
     static_options(p)+factor_control(p)+
     (p.kind==='powder'&&!is_static(p)?'<div class="field"><span>Output</span>'+
       switches('powder_output',[['spectrum','Spectrum'],['integral','Integrated']],powder_integral(p)?'integral':'spectrum')+'</div>':'')+
@@ -945,7 +945,7 @@ function show_progress(job) {
 async function run() {
   if (running||pending.size) return guard_inputs();
   ensure(model.sites.length,'Add a basis site before running.');
-  const job={model:clone(model),plan:clone(plan),worker_limit,cancelled:false,backend:Backends.active(plan)?Backends.selected:null};
+  const job={model:clone(model),plan:clone(Backends.effective_plan(plan)),worker_limit,cancelled:false,backend:Backends.active(plan)?Backends.selected:null};
   // Record the effective solver, even for a plan with no explicit choice.
   if (job.plan.self_consistent) Object.assign(job.plan,quartic_options(job.plan));
   job.source_plan=plan;job.source_model=model;
@@ -979,8 +979,12 @@ async function run() {
     if (job.cancelled) throw Error('Calculation stopped.');
     const snapshot={model:job.model,plan:job.plan,displayUnits:Units.snapshot(),...data,build:globalThis.swim_build};
     const total=data.channels[0];
-    const peak=total.reduce((a,b)=>Math.max(a,Math.abs(b)),0);
-    const lowest=total.reduce((a,b)=>Math.min(a,b),0);
+    let peak=0,lowest=0;
+    for (const v of total) {
+      if (v>peak) peak=v;
+      if (v<lowest) lowest=v;
+    }
+    peak=Math.max(peak,-lowest);
     if (!off_diagonal(job.plan)&&lowest < -1e-8*peak) snapshot.negative=lowest;
     show_result(snapshot);
     RunHistory.save(snapshot);
@@ -1249,6 +1253,9 @@ function showCalculation() {
       '<details id="run-details"'+($('run-details')?.open?' open':'')+'><summary>Run details '+icon('down')+'</summary>'+
       meta(details)+SpiralUI.adjustments(result.model,p,result)+'</details></div></div>';
     const warnings=QuarticUI.report(result)+RunHistory.notice()+
+      (result.breakdown?.length?'<p class="hint sunny-breakdown">Sunny flags a one-loop breakdown at '+
+        plural(result.breakdown.length,'path point')+'. Gray pixels within '+
+        with_unit(quantity(energy_value(p.delta)),Units.energy)+' of zero are omitted from the cuts and marked NaN in the CSV.</p>':'')+
       (result.reuse_reason?'<p class="hint">Solved directly. '+esc(result.reuse_reason)+'</p>':'')+(stale?'<p class="hint">This run uses different inputs from the current draft.</p>':'')+precisionNote(result.model,p)+
       (compare&&!result.linear_modes?'<p class="hint">This saved run predates linear band overlays. Run it again to include them.</p>':'')+
       (result.linear_modes?.some(row=>row.some(Number.isNaN))?'<p class="hint">Linear bands are omitted at momenta where the harmonic spectrum is unstable or unavailable.</p>':'')+

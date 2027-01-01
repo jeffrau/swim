@@ -232,20 +232,26 @@ function energy_cut(suffix,options) {
     ctx.lineJoin='round';
     const tolerance=1e-10*(max-min);
     let highest=max+tolerance,lowest=min-tolerance,over,under;
-    ctx.beginPath();
+    // Leave gaps in both the line and its fill at masked energies.
+    let start;
+    const finish=last=>{
+      if (start===undefined) return;
+      ctx.strokeStyle='#171717';ctx.lineWidth=2;ctx.setLineDash([]);ctx.stroke();
+      ctx.lineTo(X(y[last]),Y(0));ctx.lineTo(X(y[start]),Y(0));ctx.closePath();
+      ctx.fillStyle='#1919190f';ctx.fill();
+      start=undefined;
+    };
     for (let k=first;k<end;k++) {
       const v=value(k);
+      if (!Number.isFinite(v)) {finish(k-1);continue;}
+      if (start===undefined) {start=k;ctx.beginPath();}
       ctx.lineTo(X(y[k]),Y(v));
       if (y[k]>=lo && y[k]<=hi) {
         if (v>highest) {highest=v;over=k;}
         if (!scale.positive&&v<lowest) {lowest=v;under=k;}
       }
     }
-    ctx.strokeStyle='#171717';ctx.lineWidth=2;ctx.setLineDash([]);ctx.stroke();
-    if (first<end) {
-      ctx.lineTo(X(y[end-1]),Y(0));ctx.lineTo(X(y[first]),Y(0));ctx.closePath();
-    }
-    ctx.fillStyle='#1919190f';ctx.fill();
+    finish(end-1);
     ctx.restore();
     ctx.lineWidth=1;ctx.strokeStyle='#888';ctx.strokeRect(left,top,right-left,bottom-top);
     for (const [index,edge,sign] of [[over,top,1],[under,bottom,-1]]) {
@@ -260,7 +266,7 @@ function energy_cut(suffix,options) {
       if (!radial()&&(px<X(result.plan.lo)||px>X(result.plan.hi))) return '';
       const k=nearest(y,lo+(px-left)*(hi-lo)/(right-left));
       return tex(quantity(format(y[k]*axis_factor))+'\\,'+(radial()?inverse_unit():unit_tex(Units.energy)))+
-        ' · '+contribution_names[contribution]+' '+tex(quantity(format(value(k)*factor)));
+        ' · '+contribution_names[contribution]+' '+(Number.isFinite(value(k))?tex(quantity(format(value(k)*factor))):'masked by Sunny');
     };
   }
   canvas.onpointermove=e=>{

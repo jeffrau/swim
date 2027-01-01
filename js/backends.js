@@ -41,6 +41,15 @@ const Backends=(()=>{
     if (k==='sunny') return typeof SunnyModel!=='undefined'?SunnyModel:null;
     return null;
   }
+  // Swim's response choices stay in the draft for switching back. The
+  // effective Sunny job, its history entry and Julia export use :one_loop.
+  function effective_plan(p,key=selected) {
+    if (key!=='sunny'||!p||p.linear) return p;
+    const next={...p};
+    for (const k of ['self_consistent','corrections','tadpole','vertex_product','resummation',
+      'resume_quartic','resume_vertex_product','resume_resummation']) delete next[k];
+    return next;
+  }
   function issue(m,p,key=selected) {
     if (key==='swim') return '';
     if (!p.linear&&key!=='sunny') return 'Choose Linear for pySpinW.';
@@ -51,7 +60,8 @@ const Backends=(()=>{
     if (p.domains) return 'Choose Single domain for '+name+'.';
     if (p.temperature) return name+' requires zero temperature.';
     if (p.pinning&&key!=='sunny') return name+' requires zero order pinning and positive modes along the path.';
-    if (!p.linear&&(p.self_consistent||p.vertex_product||Model.mori(p)||p.refine_green)) return 'Choose self-consistency Off and Standard resummation for Sunny one-loop.';
+    p=effective_plan(p,key);
+    if (!p.linear&&p.refine_green) return 'Sunny one-loop does not support Green function refinement.';
     if (p.self_consistent) return name+' requires linear spin waves without self-consistency.';
     if (!m.sites.length||m.sites.length>32) return name+' supports 1–32 sites per magnetic cell.';
     if (!Number.isSafeInteger(2*m.spin)||m.spin>10000) return name+' requires integer or half-integer spin up to 10,000.';
@@ -68,12 +78,13 @@ const Backends=(()=>{
     if (available.has('sunny')) options.push(['sunny','<span aria-hidden="true" class="sun-glyph">☀︎</span> Sunny']);
     if (p.linear&&available.has('pyspinw')) options.push(['pyspinw','pySpinW']);
     return '<div class="field engines"><span>Backend</span>'+switches('backend',options,selected)+'</div>'+
+      (selected==='sunny'&&!p.linear?'<div class="field"><span>Response</span><span>Sunny one-loop</span></div>':'')+
       (reason?'<p class="error" id="backend-error">'+esc(reason)+'</p>':'');
   }
   async function save(m,p) {
     if (!available.has('sunny')) return;
     try {
-      const snapshot=Model.clone(m),settings=p&&Model.clone(p);
+      const snapshot=Model.clone(m),settings=p&&Model.clone(effective_plan(p,'sunny'));
       await load('js/sunny-model.js');
       download(slug(snapshot.name)+'-sunny.jl',SunnyModel.source(snapshot,settings),'text/plain');
     } catch(e) {message(e);}
@@ -83,6 +94,7 @@ const Backends=(()=>{
     if(!available.has(key)||key==='swim') throw Error("Choose an available backend.");
     job.worker_count=1;
     await load('js/'+key+'-model.js');
+    p=effective_plan(p,key);
     const reason=issue(m,p,key);
     if (reason) throw Error(reason);
     if (!job.cancelled) await load(key+(p.linear?'':'-loop')+'-runtime.js');
@@ -98,7 +110,7 @@ const Backends=(()=>{
     }).catch(message);
   }
   return {get unlocked(){return available.has('sunny');},get selected(){return selected;},
-    active,control,run,save,issue,select,label,version,method,
+    active,control,run,save,issue,select,label,version,method,effective_plan,
     route(){if (workspace!=='model') count.sunny=count.pyspinw=0;},
     reset(){selected='swim';}};
 })();

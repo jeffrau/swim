@@ -160,7 +160,7 @@ function loopSettings(m,p) {
   check(!p.temperature&&!p.domains&&(!p.statistics||p.statistics==='quantum'),
     'Choose a single quantum domain at zero temperature.');
   check(!p.self_consistent&&!p.vertex_product&&(!p.resummation||p.resummation==='dyson')&&!p.refine_green,
-    'Sunny one-loop requires self-consistency Off and Standard resummation.');
+    'Sunny one-loop cannot be combined with Swim response options.');
   check(['trace','neutron'].includes(p.channel),'Choose neutron or trace.');
   const grid=[...Model.grid_lengths(m,p),1,1].slice(0,3);
   regularization(m,p);
@@ -192,10 +192,13 @@ function loopSource(m,p) {
     'grid = ('+grid.join(', ')+')',
     'η = '+p.delta,
     'res = Sunny.corrected_channels(swt, qs, :one_loop; energies, η, grid)',
-    'any(res.breakdown) && error("Unstable corrected static matrix")',
     '# T = 0 occupation and the selected ion weight at each physical Q',
     'scale = (sign.(energies) .+ 1) ./ 2 .* transpose('+JSON.stringify(Array.from(weight))+')',
     'TT, LL, TL = (res.transverse .* scale, res.direct .* scale, res.cross .* scale)',
+    '# Follow Sunny.corrected_intensities(mark_breakdown=true) for every plotted channel.',
+    'for data in (TT, LL, TL)',
+    '    data[abs.(energies) .<= η, res.breakdown] .= NaN',
+    'end',
     'intensity = TT + LL + TL',''].join('\n');
 }
 
@@ -206,6 +209,7 @@ async function loopSpectrum(m,p,job,progress) {
   const y=Float64Array.from({length:nw},(_,i)=>lo+i*((hi-lo)/nw));
   const modes=m.sites.map(()=>new Float64Array(n));
   const channels=Array.from({length:4},()=>new Float64Array(n*nw));
+  const breakdown=[];
   const src=globalThis.sunny_loop_worker_source;
   Model.ensure(src,'Reload Studio with the current Sunny one-loop worker.');
   const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));
@@ -216,13 +220,14 @@ async function loopSpectrum(m,p,job,progress) {
     worker=new Worker(url);
     for(let i=0;i<n;i++) {
       await progress(i,n);
-      const column=await new Promise((resolve,fail)=>{
+      const {columns:[column],breakdown:flagged}=await new Promise((resolve,fail)=>{
         reject=fail;
-        worker.onmessage=({data})=>data.error?fail(Error(data.error)):resolve(data.columns[0]);
+        worker.onmessage=({data})=>data.error?fail(Error(data.error)):resolve(data);
         worker.onerror=e=>fail(Error(e.message||'Sunny requires WebAssembly GC support.'));
         worker.postMessage({id:i,project:i?undefined:m,plan:i?undefined:p,qs:[Model.grid_rlu(path.points[i],L)]});
       });
       reject=null;
+      if(flagged.length)breakdown.push(i);
       for(let k=0;k<l;k++)modes[k][i]=column[l-1-k];
       for(let j=0;j<nw;j++) {
         const t=j*n+i;
@@ -236,6 +241,13 @@ async function loopSpectrum(m,p,job,progress) {
   const ion=active_factor(p,m);
   if(ion)weight_measurement(m,p,data,ion);
   Model.ensure(channels[0].every(Number.isFinite),'Non-finite Sunny one-loop spectrum.');
+  // Match Sunny.corrected_intensities. Only the flagged energy window
+  // is missing. Preserve all other values, including their signs.
+  if(breakdown.length) {
+    data.breakdown=breakdown;
+    for(let j=0;j<nw;j++) if(Math.abs(y[j])<=p.delta)
+      for(const i of breakdown) for(const channel of channels) channel[j*n+i]=NaN;
+  }
   await progress(n,n);
   return data;
 }

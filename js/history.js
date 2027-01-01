@@ -76,9 +76,10 @@ const RunHistory=(()=>{
     // The catalogue and Clear / Undo work with either snapshot shape.
     // Version 6 also prevents replay of corrected spectra as Gaussian-only.
     // Version 7 prevents older Studio tabs from replaying Mori as Standard.
+    // Version 9 protects masked maps from older colour scales that expect finite data.
     // Version 8 stops older readers from presenting a Sunny loop as LSWT.
     const project=Model.project_version(data.model,data.plan);
-    const version=data.backend==='sunny'&&!data.plan.linear?8:project===6?7:project===5?6:
+    const version=data.breakdown?.length?9:data.backend==='sunny'&&!data.plan.linear?8:project===6?7:project===5?6:
       data.interpolation_phase==='node'?5:data.model.spiral?4:0;
     const snapshot=version?{version,plan:data.plan,run:data}:data;
     record.bytes??=saved_bytes(snapshot);
@@ -98,7 +99,7 @@ const RunHistory=(()=>{
         get.onsuccess=()=>{
           if (get.result) {
             const snapshot=get.result;
-            done({id:key,data:[4,5,6,7,8].includes(snapshot.version)?snapshot.run:snapshot});
+            done({id:key,data:[4,5,6,7,8,9].includes(snapshot.version)?snapshot.run:snapshot});
           }
           else if (latest&&key===id) newest();
         };

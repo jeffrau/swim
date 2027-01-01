@@ -1223,7 +1223,7 @@ function colour_limits(data,columns,signed=false,first=0,end=data.length/columns
   const peaks=new Float64Array(columns);
   for (let j=first;j<end;j++) for (let i=0;i<columns;i++) {
     const v=data[j*columns+i];
-    peaks[i]=Math.max(peaks[i],signed?Math.abs(v):v);
+    if (Number.isFinite(v)) peaks[i]=Math.max(peaks[i],signed?Math.abs(v):v);
   }
   peaks.sort();
   const start=peaks.findIndex(v=>v>0);
