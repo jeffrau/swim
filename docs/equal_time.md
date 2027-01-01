@@ -105,7 +105,7 @@ $$
  =-\frac D\theta\bar n(1+\bar n)(\tfrac12+2\bar n).
 $$
 
-Treating both ends as different spins would lose the $1/2$. The quantum spectra and equal-time tensors share the same source and quadratic insertions. Quartic iteration includes both quadratic terms once and omits the entire cubic interaction, including its linear source. The commutators vanish for classical spins.
+Treating both ends as different spins would lose the $1/2$. The quantum spectra and equal-time tensors share the same source and quadratic insertions. The default Gaussian treatment includes both quadratic terms once and omits the entire cubic interaction, including its linear source. The commutators vanish for classical spins.
 
 ## Bragg tensor and the spin direction
 
@@ -150,7 +150,9 @@ For a nonzero cubic vertex the first Bragg calculation on a prepared grid can re
 
 - Before applying any site $g$ tensor, the average over all momenta of each diagonal site block has trace $S(S+1)$ through the retained order. The Bragg contribution per site is $(S-n_0)^2-2S d$. The transverse and longitudinal traces are $(S-n_0)(1+2n_0)-|p_0|^2+2S d$ and $n_0(1+n_0)+|p_0|^2$. Dropping the connected zero-transfer term violates this check at positive temperature.
 - The stronger ordered check is $C_{ab}^{\mu\nu}(k)-C_{ba}^{\nu\mu}(-k)=i\delta_{ab}\epsilon_{\mu\nu\rho}(b_a+u_a)^\rho$ through order one. A symmetrized answer can pass the trace test and fail this one.
-- Linear mode retains the order-$S$ connected term and expands the mean product through $S$ using harmonic depletion. Quartic self-consistency uses the converged Gaussian contractions, omits the cubic interaction and avoids a second insertion of the quartic shift. In the classical prescription both orderings have weight $\theta/E$, the commutator vanishes, and the local sum is $S^2$.
+- Linear mode retains the order-$S$ connected term and expands the mean product through $S$ using harmonic depletion. Quartic self-consistency alone uses the converged Gaussian contractions and omits cubic terms.
+- With [one-loop corrections](python.md#one-loop-response-on-a-quartic-reference), evaluate the connected and Bragg terms on the converged modes. Subtract the static shift already included in the reference. An iterated tadpole contributes its accepted displacement once.
+- In the classical prescription both orderings have weight $\theta/E$, the commutator vanishes, and the local sum is $S^2$.
 - A fixed-order expansion need not be positive term by term. Close to an instability check the convergence of the expansion. Integrating a finite energy window of a broadened, Dyson-resummed spectrum is a different approximation.
 
 ## Independent numerical checks

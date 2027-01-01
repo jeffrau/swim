@@ -1158,6 +1158,15 @@ bubbles::Parts bubbles::Batch::assemble(int k, const vector<double> &ws,
     p[a] = frame * sw.ep[a];
     m[a] = frame * sw.em[a];
     z[a] = frame * sw.ez[a];
+    if (sw.vertex_product) {
+      // Apply the local Hermitian spin-operator correction on both legs.
+      // F below already contains sqrt(S) times the longitudinal vertex.
+      const double r = 1. - density[a] / (2. * sw.S);
+      const complex t = -pair[a] / (4. * sw.S);
+      const vec3c minus = r * m[a] + conj(t) * p[a];
+      p[a] = r * p[a] + t * m[a];
+      m[a] = minus;
+    }
   }
   const int threads = std::max(1, sw.num_threads);
 #pragma omp parallel for num_threads(threads) if (threads > 1 &&               \
@@ -1171,7 +1180,7 @@ bubbles::Parts bubbles::Batch::assemble(int k, const vector<double> &ws,
     // F stacks the PP and PM mixed vertices. Include the site-diagonal
     // tadpoles before multiplying so the internal site sum is done once,
     // independently of the nine choices of laboratory axes.
-    mat gf, fg;
+    mat gf, fg, feedback;
     if (mixed()) {
       mat fr(2 * n, n), fa(2 * n, n);
       fr.topRows(n) = resp.pp[i];
@@ -1187,8 +1196,18 @@ bubbles::Parts bubbles::Batch::assemble(int k, const vector<double> &ws,
       }
       gf.noalias() = gr[i] * fr;
       fg.noalias() = fa.adjoint() * gr[i];
+      // The left vertex at z is F(z*)^dagger. Form the entire ordered
+      // product before taking the spectral difference, including at T=0.
+      if (sw.vertex_product)
+        feedback.noalias() = fa.adjoint() * gf;
       if (spectral) {
-        gf.noalias() -= advanced[i] * fa;
+        if (sw.vertex_product) {
+          const mat ga = advanced[i] * fa;
+          feedback.noalias() -= fr.adjoint() * ga;
+          gf -= ga;
+        } else {
+          gf.noalias() -= advanced[i] * fa;
+        }
         fg.noalias() -= fr.adjoint() * advanced[i];
       }
     }
@@ -1199,13 +1218,15 @@ bubbles::Parts bubbles::Batch::assemble(int k, const vector<double> &ws,
       // The density residue is D D^dagger at each real pole.
       d -= resp.ll[i].adjoint();
     }
+    if (sw.vertex_product && mixed()) d += feedback / sw.S;
     const double scale = spectral ? -1. / (2. * pi) : 1.;
     for (int a = 0; a < n; ++a)
       for (int b = 0; b < n; ++b) {
         const complex gmp = g(a, b), gmm = g(a, b + n), gpp = g(a + n, b),
                       gpm = g(a + n, b + n);
-        const double s = sw.S - 0.5 * (density[a] + density[b]);
-        const complex da = pair[a], db = pair[b];
+        // In product mode p,m already include the density and pair terms.
+        const double s = sw.vertex_product ? sw.S : sw.S - 0.5 * (density[a] + density[b]);
+        const complex da = sw.vertex_product ? 0. : pair[a], db = sw.vertex_product ? 0. : pair[b];
         const complex tmp = s * gmp - 0.25 * (conj(db) * gmm + da * gpp);
         const complex tmm = s * gmm - 0.25 * (db * gmp + da * gpm);
         const complex tpp = s * gpp - 0.25 * (conj(db) * gpm + conj(da) * gmp);

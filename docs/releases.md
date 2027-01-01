@@ -1,3 +1,50 @@
+# Swim 0.10.0
+
+## One-loop response on a quartic reference
+
+You can now converge a static quartic reference and evaluate the
+remaining interactions once on its modes. In [Python](python.md#one-loop-response-on-a-quartic-reference)
+or [C++](solver.md#one-loop-response-in-c), use
+`self_consistent="quartic"` and `corrections="one_loop"`. Choose
+`tadpole="perturbative"` to include the transverse displacement
+after convergence or `tadpole="iterate"` to update it during each
+iteration. The latter changes the reference itself. See the
+[derivation and stability checks](static_reference.md).
+
+In [Studio](solver.md#quartic-iteration-on-the-website) these choices
+are **Quartic** and **Quartic + tadpole** under **Nonlinear**.
+Both allow cubic interactions and support spectra, equal-time
+correlations, static susceptibility and the first energy moment.
+Ordinary nonlinear calculations still start with **Off**.
+
+**Existing calculations.** Specifying `self_consistent="quartic"`
+alone keeps the Gaussian response. Older Studio projects and the
+K₂IrCl₆ preset retain it too. Choose **Use one loop** to add
+corrections. Reload Studio to read new projects and History entries
+that use the new options.
+
+## Relaxing the order
+
+[`calc.relax_order()`](python.md#relax-the-order-at-fixed-pitch) minimizes
+the centred Gaussian free energy locally at fixed pitch. In Studio
+choose **Model → Magnetic order → Minimize → Gaussian → Minimize F**.
+This changes the reference spin directions. Iterating the tadpole
+alone keeps them fixed.
+
+In Python, `order="quartic_minimize"` runs the search before the
+measurement. Saved results retain the search history and curvature
+diagnostics in `result.relaxation`. For a quartic calculation, plan
+and result summaries show the resolved corrections and tadpole.
+
+## Experimental vertex product
+
+[`vertex_product=True`](python.md#product-of-corrected-spin-vertices)
+retains the product of the corrections at both ends of the dynamical
+spin response. In Studio select **Vertex product** for nonlinear
+inelastic spectra. It defaults to off. It changes intensities
+without changing the propagator. Check stability and sum rules
+independently.
+
 # Swim 0.9.0
 
 ## Classical and quantum spiral pitch

@@ -134,7 +134,7 @@ void free_energy_correction(const Batch &b, swim::interacting_energy_terms &out)
   }
   // Completing the square includes the single-ion commutator.
   const vec v = displacement(b);
-  out.tadpole = -.5*v.dot(sw.tM[0]*v).real();
+  out.tadpole = -.5*v.dot((sw.tM[0]+sw.tdM[0])*v).real();
   if (cubic_terms(b)) out.three_magnon = three_magnon_energy<double>(b);
   if (!std::isfinite(out.total()))
     throw std::domain_error("Nonfinite interacting free energy. Check order and pinning.");

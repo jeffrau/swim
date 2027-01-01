@@ -96,8 +96,8 @@ for the conserved sector at positive temperature.
 
 ## Spin-wave expansion
 
-Use a stationary classical order with a positive bare quadratic
-Hamiltonian $M_k$ throughout the exact periodic grid. As in the
+For the strict expansion use a stationary classical order with a positive
+bare quadratic Hamiltonian $M_k$ throughout the exact periodic grid. As in the
 [equal-time expansion](equal_time.md), use circular coordinates
 $\Psi_k=(a_k,a^\dagger_{-k})^T$. Define
 $R=-G_0(0)=M_k^{-1}$, since $G_0(z)=(z\eta-M_k)^{-1}$.
@@ -134,9 +134,11 @@ The sign of the insertion follows from expanding
 $S(M_k+\Sigma_0)^{-1}$ once. Inverting the full stiffness would mix in
 orders beyond this expansion and still leave out the external
 vertices. The returned `tl` contains both mixed blocks after rotation.
-`linear=True` retains only $S R$. Quartic self-consistency is excluded.
-A consistent differential response for that scheme would also require
-the variation of the self-consistent fields.
+`linear=True` retains only $S R$. On a quartic reference
+select [one-loop corrections](python.md#one-loop-response-on-a-quartic-reference).
+Use the converged modes and subtract the accepted static shift from
+the insertion. This perturbative response holds the self-consistent
+fields fixed. It excludes their variation under the probe.
 
 For instance, the scattering part of a number-conserving density
 bubble has the positive weight

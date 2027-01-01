@@ -99,9 +99,22 @@ static calculation expands the propagator through the first correction.
 Higher powers from the dynamical inverse can therefore differ even in
 channels without a zero-transfer term.
 
+With the retarded sign above, write the two corrections to the external
+spin vertices as $\delta L$ and $\delta R$, and the internal propagator
+as $G$. The default keeps each correction separately. The experimental
+[`vertex_product=True`](python.md#product-of-corrected-spin-vertices)
+also includes $-\delta L(z)G(z)\delta R(z)$ before taking the
+dissipative part or projecting the drive. The left vertex uses the
+adjoint at the conjugate frequency. This prescription can change TT,
+LL and TL weights while retaining the same propagator. It supplies
+only part of the next order.
+
 Quartic self-consistency uses the converged quadratic Hamiltonian and
-the same source corrections as its spectrum. It omits cubic interactions.
-This is a response evaluated on the converged state. It does not solve
+the same source corrections as its spectrum. Its Gaussian default
+omits cubic interactions. [One-loop corrections](python.md#one-loop-response-on-a-quartic-reference)
+restore the cubic diagrams and subtract the static shift already
+included in the reference. In either case Swim evaluates the response
+on the converged state. It does not solve
 for time-dependent changes of the mean fields. In both statistics
 temperature affects the prepared state and internal sums. The external
 probe uses the retarded response directly.

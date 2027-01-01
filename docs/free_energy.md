@@ -4,7 +4,7 @@ For `self_consistent="quartic"`, see the
 [Gaussian free energy](#self-consistent-quartic-free-energy) and
 [its thermal response](#self-consistent-temperature-derivatives) below.
 
-The option `interacting=True` on
+Without self-consistency, `interacting=True` on
 [thermodynamics and free_energy](python.md#free-energy) includes the leading
 interaction correction per magnetic cell. It evaluates the free energy
 of the specified stationary order. Use a positive harmonic spectrum on
@@ -288,6 +288,14 @@ All terms are per magnetic cell. The ordered spin directions are held fixed.
 The Gaussian state has zero one-point function. This approximation omits
 all of $H_3$, including any linear source from normal ordering. It requires
 a stable dressed grid. The bare spectrum can be unstable.
+
+This is the objective used for [order relaxation](python.md#relax-the-order-at-fixed-pitch).
+An iterated tadpole changes the fixed point and excludes these
+centred energy calls. On a centred one-loop reference the separate
+[interacting energy](python.md#free-energy) adds the remaining
+tadpole and connected cubic vacuum terms to the Gaussian result.
+The self-consistent temperature derivatives below apply to the
+Gaussian objective at fixed directions.
 
 The result at the fixed point is the free energy of the dressed quadratic
 Hamiltonian, including the classical and normal-ordering constants, **minus

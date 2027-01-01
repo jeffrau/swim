@@ -1,6 +1,7 @@
 #include "quartic_response.hpp"
 #include <cmath>
 #include <limits>
+#include <random>
 #include <sstream>
 
 namespace bubbles {
@@ -64,6 +65,63 @@ double quartic_response::pair(const vec &shift, const Batch &source) const {
         sum += (a(i,j)*source.yy[mk](j,i) + p(i,j)*conj(source.yx[mk](i,j))).real();
   }
   return double(sum/sw.nk);
+}
+
+// The free-energy curvature in the auxiliary field is P A with
+// P=-dG/dX and A=I+Sigma4 P. Lanczos uses the positive semidefinite
+// P inner product. Starting in the range of Sigma4 respects the Nambu
+// constraints and covers nontrivial curvature (the complement costs 1).
+// A negative direction is conclusive. A short probe cannot certify all modes.
+double quartic_response::curvature_probe() {
+  auto &sw=state.sw;
+  const int n=sw.ns;
+  std::mt19937 engine(3981);
+  auto draw=[&]() { return double(engine())/double(engine.max())-.5; };
+  for (int k=0;k<sw.nk;++k) {
+    normal[k].resize(n,n);
+    anomalous[k].resize(n,n);
+    for (int i=0;i<n;++i) for (int j=0;j<n;++j) {
+      normal[k](i,j)={draw(),draw()};
+      anomalous[k](i,j)={draw(),draw()};
+    }
+    normal[k]=(.5*(normal[k]+normal[k].adjoint())).eval();
+  }
+  for (int k=0;k<sw.nk;++k) {
+    const int m=sw.ineg(k);
+    if (k>m) continue;
+    anomalous[k]=(.5*(anomalous[k]+anomalous[m].transpose())).eval();
+    if (k!=m) anomalous[m]=anomalous[k].transpose();
+  }
+  vec u=contract(insert(normal,anomalous)), previous=zero;
+  constexpr int max_steps=12;
+  matd tridiagonal=matd::Zero(max_steps,max_steps);
+  int size=0;
+  double length=0.;
+  for (int i=0;i<max_steps;++i) {
+    vec v=apply(u);  // variation holds L u until the next application
+    const double weight=-pair(u,variation);
+    if (!std::isfinite(weight)) throw std::domain_error("Nonfinite covariance curvature.");
+    if (!(weight>0.)) break;
+    const double beta=std::sqrt(weight);
+    if (i && beta<1.e-9*std::max(1.,length)) break;
+    const double alpha=-pair(v,variation)/weight;
+    if (!std::isfinite(alpha)) throw std::domain_error("Nonfinite covariance projection.");
+    tridiagonal(i,i)=alpha;
+    if (i) tridiagonal(i-1,i)=tridiagonal(i,i-1)=beta;
+    size=i+1;
+    length=std::max(length,std::abs(alpha));
+    u/=beta;
+    v/=beta;
+    v-=alpha*u;
+    if (i) v-=beta*previous;
+    previous.swap(u);
+    u.swap(v);
+  }
+  if (!size) return 1.;
+  Eigen::SelfAdjointEigenSolver<matd> eig(tridiagonal.topLeftCorner(size,size),
+                                         Eigen::EigenvaluesOnly);
+  if (eig.info()!=Eigen::Success) throw std::runtime_error("Failed covariance curvature probe.");
+  return std::min(1.,eig.eigenvalues().minCoeff());
 }
 
 response_solution quartic_response::solve(const vec &rhs, double tol, int max_iter) {

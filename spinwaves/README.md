@@ -798,8 +798,8 @@ original harmonic model has a zero mode.
 ## Quartic self-consistency
 
 To see how thermal magnons change the dispersion, use the square lattice
-and `scan` from the first example. The solver iterates the static quartic
-correction at fixed order. It omits all cubic terms. This works at zero
+and `scan` from the first example. This calculation iterates the static
+quartic correction at fixed order and omits cubic terms. It works at zero
 and finite temperature.
 
 ```python
@@ -846,6 +846,27 @@ Compare the energies as well as `history.iterations` and the final
 residual. Different methods can reach different roots at the same tolerance.
 See the [K₂IrCl₆ comparison](../docs/symmetry.md#type-iii-order-on-the-fcc-lattice)
 and [convergence diagnostics](../docs/python.md#quartic-self-consistency).
+
+### Add a one-loop response
+
+For a magnet with cubic interactions, first decide whether to change
+the reference spin directions or only the spectrum.
+
+- To leave the directions fixed, add `corrections="one_loop"` alongside
+  `self_consistent="quartic"` in `sw.calculation`. The default
+  `tadpole="auto"` then includes the transverse displacement once
+  after convergence. `tadpole="iterate"` updates it inside the
+  static solve. Both choices evaluate the dynamical diagrams afterwards.
+- To find a nearby minimum of the centred Gaussian free energy first,
+  set `order="quartic_minimize"` and supply starting directions on
+  the model. This keeps the pitch fixed. `order="minimize"` still
+  minimizes the classical energy.
+
+The [canted dimer](../docs/python.md#one-loop-response-on-a-quartic-reference)
+illustrates both choices. Compare the reference energies, the additional
+on-shell shifts and the [static stiffness](../docs/python.md#static-stiffness).
+Convergence of the first step alone does not establish stability of
+the final response.
 
 ### Dipoles in an isolated layer
 
@@ -1113,6 +1134,11 @@ For a spatially varying field, pass the wavevector or a path to
 [`susceptibility`](../docs/python.md#dynamic-susceptibility).
 See the [ESR reference](../docs/python.md#electron-spin-resonance)
 and [derivation](../docs/dynamic_susceptibility.md).
+
+To see how the external spin operators affect a peak, try the
+[thermal spin example](../docs/python.md#product-of-corrected-spin-vertices).
+The experimental `vertex_product=True` changes the ESR weight while
+the resonance stays at 1 meV. The default is `False`.
 
 ## Harmonic Raman scattering
 
@@ -1514,9 +1540,12 @@ print(sc.quartic_free_energy())  # about -0.769539
 Use `sc.quartic_thermodynamics()` to inspect the contributions. Its
 `gaussian` subtotal includes the classical energy and the free energy
 of the dressed modes. The `total` adds the `counterterm` once to avoid
-double counting. The iteration holds the order fixed and omits cubic
-interactions. Only the quartic calls can use a stable converged solution
-when the bare modes are unstable.
+double counting. This energy is for the centred reference at the
+prepared directions. It excludes cubic interactions and is unavailable
+with `tadpole="iterate"`. On a centred reference with `corrections="one_loop"`,
+[`thermodynamics(interacting=True)`](../docs/python.md#free-energy)
+also includes the residual source and connected cubic vacuum energy.
+Use the Gaussian objective alone for `relax_order()`.
 
 For the [K₂IrCl₆ example](../docs/symmetry.md#type-iii-order-on-the-fcc-lattice),
 `ir.quartic_free_energy()` gives −2.390973 meV per four-site magnetic cell

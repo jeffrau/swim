@@ -1,6 +1,6 @@
 """Plan measurements and reduce native solver rows in memory."""
 from contextlib import nullcontext
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import asdict
 from io import BytesIO
 import math
@@ -22,7 +22,15 @@ from .native import backend, models, describe, grid_size, _array
 from .neutrons import factor, unit_q
 from .raman import raman_data, perturbative_raman_data
 from .reduction import reduction
-from .result import result, load, publish, encode
+from .result import result, load, publish, encode, order_solution, _reference_summary, _tadpole
+
+
+class reference_data(NamedTuple):
+    classical: np.ndarray
+    fluctuation: np.ndarray
+    remaining: np.ndarray
+    displacement: np.ndarray
+    residual: float
 
 
 class zero_mode(NamedTuple):
@@ -406,6 +414,14 @@ class calculation:
     Both use the same thermal response at positive temperature.
     Set refine_green=True to re-sum sensitive cubic Green functions in
     extended precision on the host. This can slow down soft modes.
+    self_consistent="quartic" alone gives a Gaussian response. Add
+    corrections="one_loop" to include the remaining interactions, with
+    tadpole="perturbative" after convergence or "iterate" during the solve.
+    order="quartic_minimize" first relaxes model.order at fixed pitch
+    using the centred Gaussian free energy.
+    Experimental vertex_product=True multiplies both corrected external
+    spin vertices in the nonlinear dynamic response. Static sum rules,
+    the propagator and thermodynamics keep their original expansion.
     """
 
     @aliases(temperature="kbt", build="build_dir")
@@ -413,13 +429,16 @@ class calculation:
                  bins=1024, delta=0.001, supersample=2, threads=8, use_gpu=None,
                  build_dir=None, dipolar=False, pinning=0., solver=None, kbt=0.,
                  diagrams="auto", linear=False, self_consistent=None, statistics="quantum",
-                 broadening="legacy", refine_green=False, spiral_q="exact"):
+                 broadening="legacy", refine_green=False, spiral_q="exact", vertex_product=False,
+                 corrections="auto", tadpole="auto", order_approach=None):
         if not isinstance(model, models().spin_model):
             raise TypeError("Expected a spin_model")
         if spin is None:
             spin = model.spin if model.spin is not None else .5
         if diagrams not in ("auto", "full", "number_conserving"):
             raise ValueError("Use auto, full or number_conserving diagrams")
+        if type(vertex_product) is not bool or (vertex_product and linear):
+            raise ValueError("vertex_product must be boolean and requires nonlinear spin waves")
         if type(refine_green) is not bool:
             raise ValueError("refine_green must be boolean")
         if type(linear) is not bool:
@@ -427,6 +446,15 @@ class calculation:
         if self_consistent is not None and (self_consistent != "quartic" or linear
                                             or diagrams == "number_conserving"):
             raise ValueError("Use self_consistent='quartic' with linear=False and auto or full diagrams")
+        if corrections not in ("auto", "none", "one_loop"):
+            raise ValueError("Use corrections='auto', 'none' or 'one_loop'")
+        if tadpole not in ("auto", "off", "perturbative", "iterate"):
+            raise ValueError("Use tadpole='auto', 'off', 'perturbative' or 'iterate'")
+        if not self_consistent and (corrections != "auto" or tadpole != "auto"):
+            raise ValueError("Reference corrections and tadpole require self_consistent='quartic'")
+        if tadpole == "perturbative" and corrections != "one_loop":
+            raise ValueError("A perturbative tadpole requires corrections='one_loop'")
+        self.relaxation = None
         if isinstance(kbt, (bool, np.bool_)) or not math.isfinite(kbt) or kbt < 0:
             raise ValueError("Temperature kbt must be finite and nonnegative")
         if broadening not in ("legacy", "window"):
@@ -452,6 +480,10 @@ class calculation:
         if not isinstance(order, str):
             self._model.order = order
             order = "ansatz"
+        if order == "quartic_minimize" and not self_consistent:
+            raise ValueError("Gaussian order relaxation needs self_consistent='quartic'")
+        if order_approach is not None and order != "quartic_minimize":
+            raise ValueError("order_approach only applies to quartic_minimize")
         if not len(self._model.order) and order != "minimize":
             raise ValueError("Supply an order array with one unit vector per site")
         self._backend, self.use_gpu = backend(build_dir, use_gpu)
@@ -469,7 +501,7 @@ class calculation:
             pinning = 0.
         lo, hi = energy
         if (not np.isfinite([lo, hi, delta, spin, pinning]).all() or lo >= hi or delta <= 0
-                or spin <= 0 or order not in ("ansatz", "minimize")
+                or spin <= 0 or order not in ("ansatz", "minimize", "quartic_minimize")
                 or any(type(v) is not int or not 1 <= v < 2**31 for v in (bins, threads, supersample))
                 or bins < 2 or (hi-lo)/delta*supersample >= 2**31):
             raise ValueError("Invalid order, energy, spin or numerical settings")
@@ -491,6 +523,8 @@ class calculation:
         if self_consistent:
             opts.update(mu=0., mixing=.5, mf_tol=1.e-8, mf_iter=1000, quartic_sum="auto",
                         quartic_solver="auto")
+        if order == "quartic_minimize":
+            opts.update(angular_tol=1.e-7, angular_max_iter=100)
         for name, value in (solver or {}).items():
             key = _solver_keys.get(name, name)
             if key != name and key in solver:
@@ -521,6 +555,8 @@ class calculation:
                            ew_lambda=opts["ew_lambda"], ew_cutoff=opts["ew_cutoff"])
         self.header["del"] = delta
         self.settings["broadening"] = self.header["broadening"] = broadening
+        if vertex_product:
+            self.settings["vertex_product"] = self.header["vertex_product"] = True
         if refine_green:
             self.settings["refine_green"] = self.header["refine_green"] = True
         if statistics != "quantum":
@@ -531,6 +567,12 @@ class calculation:
             self.settings["linear"] = self.header["linear"] = True
         if self_consistent:
             self.settings["self_consistent"] = self.header["self_consistent"] = self_consistent
+            if corrections != "auto" or tadpole != "auto":
+                self.settings.update(corrections=corrections, tadpole=tadpole)
+                self.header.update(corrections=corrections, tadpole=tadpole)
+            if order == "quartic_minimize":
+                if self._directional_dipoles or order_approach is not None:
+                    self.settings["order_approach"] = self._berry_direction(order_approach).tolist()
         if self._spiral is not None:
             self.settings["spiral_q"] = spiral_q
             self.header["rotation"] = self._spiral.metadata()
@@ -585,24 +627,35 @@ class calculation:
                     model.order = model.minimize(
                         spin=s["spin"], tol=opts["order_tol"], max_iter=opts["order_iter"],
                         dipolar=self.dipolar, ew_lambda=opts["ew_lambda"], ew_cutoff=opts["ew_cutoff"])
-                if self._rotating:
+                if self._rotating and s["order"] != "quartic_minimize":
                     self._spiral.check_order(model, s["spin"])
                 iteration = ()
                 if "self_consistent" in s:
                     iteration = (s["self_consistent"], opts["mu"], opts["mixing"],
                                  opts["mf_tol"], opts["mf_iter"], opts["quartic_sum"])
-                options = {key: s[key] for key in ("statistics", "broadening", "refine_green") if key in s}
+                options = {key: s[key] for key in ("statistics", "broadening", "refine_green", "vertex_product", "corrections", "tadpole") if key in s}
                 if "quartic_solver" in opts:
                     options["quartic_solver"] = opts["quartic_solver"]
                 if options.get("broadening") == "legacy":
                     del options["broadening"]  # Older native modules only support this convention.
                 if auto:
                     options["auto_pinning"] = True
-                self._state = self._backend.state(
-                    model, s["spin"], self.grid, self.threads, s["pinning"],
-                    self.dipolar, opts["ew_lambda"], opts["ew_cutoff"],
-                    s.get("temperature", 0.), s["diagrams"], s.get("linear", False), *iteration,
-                    **options)
+                def build(m, pin):
+                    return self._backend.state(
+                        m, s["spin"], self.grid, self.threads, pin,
+                        self.dipolar, opts["ew_lambda"], opts["ew_cutoff"],
+                        s.get("temperature", 0.), s["diagrams"], s.get("linear", False),
+                        *iteration, **options)
+                state = build(model, s["pinning"])
+                if s["order"] == "quartic_minimize":
+                    values = state.relax_order(self._berry_direction(s.get("order_approach")),
+                                               opts["angular_tol"], opts["angular_max_iter"])
+                    self.relaxation = order_solution(*map(np.asarray, values[:4]), *values[4:])
+                    model = model.copy()
+                    model.order = self.relaxation.order
+                    options.pop("auto_pinning", None)
+                    state = build(model, state.pinning)
+                self._state = state
             return self._state
 
     def prepare(self):
@@ -614,6 +667,52 @@ class calculation:
     def diagram_path(self):
         """The active nonlinear reduction, or 'linear' for a one-magnon calculation."""
         return self._get_state().diagram_path
+
+    @property
+    def _gaussian_only(self):
+        return "self_consistent" in self.settings and self.settings.get("corrections") != "one_loop"
+
+    @property
+    def effective_tadpole(self):
+        """Tadpole placement after resolving defaults for this calculation."""
+        return _tadpole(self.settings)
+
+    def reference(self, *, approach=None):
+        """Linear source components, their sum before inversion and the displacement."""
+        return reference_data(*self._get_state().reference(self._berry_direction(approach)))
+
+    def reference_shift(self, q=(0., 0., 0.), *, frame="hkl", approach=None):
+        """Accepted static shift X at one grid point, in Nambu order."""
+        p, v, shape = self._continuous(q, frame, approach)
+        if len(p) != 1:
+            raise ValueError("Supply one reference momentum")
+        k = _exact(p @ np.linalg.inv(self.step), self.step, self.info["dim"]) % self.grid
+        return self._get_state().reference_shift(k[0], v[0])
+
+    def order_gradient(self, *, approach=None):
+        """Tangent derivative per cell of the centred Gaussian free energy."""
+        return self._get_state().order_gradient(self._berry_direction(approach))
+
+    def relax_order(self, *, approach=None, tol=1.e-7, max_iter=100):
+        """Search a local centred Gaussian branch at fixed pitch without changing this state."""
+        if isinstance(tol, (bool, np.bool_)) or type(max_iter) is not int:
+            raise ValueError("Use a positive tolerance and integer iteration limit")
+        values = self._get_state().relax_order(self._berry_direction(approach), tol, max_iter)
+        return order_solution(*map(np.asarray, values[:4]), *values[4:])
+
+    def with_corrections(self, corrections="one_loop", *, tadpole=None, approach=None):
+        """Independent readout reusing the solved reference, without re-iteration."""
+        if tadpole is None:
+            tadpole = "iterate" if self.effective_tadpole == "iterate" else "auto"
+        state = self._get_state().with_corrections(self._berry_direction(approach),
+                                                    corrections, tadpole)
+        other = copy(self)
+        other._lock = Lock()
+        other.settings, other.header = deepcopy(self.settings), deepcopy(self.header)
+        other.settings.update(corrections=corrections, tadpole=tadpole)
+        other.header.update(corrections=corrections, tadpole=tadpole)
+        other._state = state
+        return other
 
     def convergence(self, *, approach=None):
         """Solve the quartic fixed point and return the unmixed residuals in energy units.
@@ -652,13 +751,14 @@ class calculation:
         <a(k,i) a(-k,j)> on the internal grid. Both include the disconnected
         contribution at k=0. The spin length uses the connected density,
         before applying the site g tensor. Requires nonlinear spin waves
-        without self-consistency. Cubic interactions require a double
-        momentum sum, evaluated with CPU threads on either backend.
+        with corrections="one_loop" if using a quartic reference.
+        Cubic interactions require a double momentum sum, evaluated
+        with CPU threads on either backend.
         """
         if type(matrices) is not bool:
             raise ValueError("matrices must be boolean")
-        if self.settings.get("linear") or "self_consistent" in self.settings:
-            raise ValueError("Perturbative averages require a nonlinear calculation without self-consistency")
+        if self.settings.get("linear") or self._gaussian_only:
+            raise ValueError("Perturbative averages require nonlinear spin waves without self-consistency or a quartic reference with corrections='one_loop'")
         values = self._get_state().perturbative_averages(self._berry_direction(approach), matrices)
         local = tuple(map(np.asarray, values[:7]))
         n = local[0].size
@@ -790,7 +890,8 @@ class calculation:
         tensor through absolute order S**0. At a reciprocal vector, requesting
         Bragg weight can require a second grid sum. Connected fluctuations
         at exactly zero energy stay in their channels. Linear mode stops at S.
-        Quartic mode uses the converged Gaussian contractions without H3.
+        The default quartic response omits H3. With corrections="one_loop",
+        both connected and Bragg terms use the remaining corrections once.
         Set sites=True for site-major blocks before basis phases, moments=False
         for spin coordinates before the site moment tensors.
         """
@@ -807,11 +908,12 @@ class calculation:
         Use symmetrized=True for half the sum with the transposed tensor at
         -q (the quantum double commutator divided by two). Linear mode uses
         the bare poles. Nonlinear mode adds the strict relative 1/S correction.
-        Neither uses the broadened spectrum or an energy window. Classical
+        On a quartic reference use corrections="one_loop". Neither method
+        uses the broadened spectrum or an energy window. Classical
         symmetrized moments vanish. Site blocks omit the basis phases.
         """
-        if "self_consistent" in self.settings:
-            raise ValueError("First moment requires a calculation without self-consistency")
+        if self._gaussian_only:
+            raise ValueError("First moment requires a calculation without self-consistency or a quartic reference with corrections='one_loop'")
         if any(type(x) is not bool for x in (sites, moments, symmetrized)):
             raise ValueError("sites, moments and symmetrized must be boolean")
         values = self._correlation("first_moment", q, frame, approach,
@@ -826,9 +928,11 @@ class calculation:
         per energy. Use moments=False for spin coordinates, sites=True for
         site-major blocks before basis phases. Linear mode gives the bare
         transverse response. Nonlinear mode adds the first 1/S correction.
+        A quartic reference requires corrections="one_loop" and the
+        response holds the converged fields fixed.
         """
-        if "self_consistent" in self.settings:
-            raise ValueError("Static susceptibility requires a calculation without self-consistency")
+        if self._gaussian_only:
+            raise ValueError("Static susceptibility requires a calculation without self-consistency or a quartic reference with corrections='one_loop'")
         if type(sites) is not bool or type(moments) is not bool:
             raise ValueError("sites and moments must be boolean")
         values = self._correlation("static_susceptibility", q, frame, approach,
@@ -893,10 +997,13 @@ class calculation:
     def thermodynamics(self, *, approach=(0., 0., 0.), interacting=False, derivatives=False):
         """Free energy per cell, harmonic by default. The approach is Cartesian.
 
-        interacting=True adds the strict quartic, tadpole and three-magnon
-        corrections using the bare modes. Requires stationary, stable order.
-        The three-magnon term can require a double grid sum.
-        Use quartic_thermodynamics() for the converged quartic state.
+        Without self-consistency, interacting=True adds the strict quartic,
+        tadpole and three-magnon corrections on a stable, stationary order.
+        On a centred quartic reference with corrections="one_loop", it uses
+        the dressed modes, Gaussian counterterm and remaining cubic terms.
+        The three-magnon term can require a double grid sum. Use
+        quartic_thermodynamics() for the centred Gaussian energy alone.
+        Interacting derivatives require self-consistency off.
 
         derivatives=True returns free_energy, internal_energy, entropy and
         heat_capacity at fixed spin directions and fields. Entropy and heat
@@ -949,7 +1056,8 @@ class calculation:
                                response_tol=1.e-11, response_max_iter=200):
         """Gaussian free energy per magnetic cell for self_consistent='quartic'.
 
-        Uses the converged modes at fixed order and omits H3. The gaussian
+        Requires a centred reference (tadpole="off" or "perturbative"
+        after resolving "auto"). Omits H3 at fixed order. The gaussian
         subtotal includes the classical term and the dressed quadratic terms.
         Add counterterm once to get total. 3D dipoles require a nonzero Cartesian
         approach direction, as in convergence(). With derivatives=True, energy
@@ -1047,7 +1155,7 @@ class calculation:
         from .ordering import order_spectrum
         if level is None:
             level = ("harmonic" if self.settings.get("linear") else
-                     "quartic" if self.settings.get("self_consistent") else "dressed")
+                     "quartic" if self._gaussian_only else "dressed")
         if level not in ("harmonic", "quartic", "dressed"):
             raise ValueError("Choose harmonic, quartic or dressed stiffness")
         p, v, shape = self._continuous(q, frame, approach)
@@ -1065,14 +1173,14 @@ class calculation:
         """Reference and on-shell energies, half widths and complex shifts, band last.
 
         For quartic self-consistency the reference (reference_energies) is the converged
-        quadratic Hamiltonian, with zero further shifts and widths.
+        quadratic Hamiltonian. Only corrections="one_loop" adds shifts and widths.
         """
         return mode_shifts(*self._diagnostics(q, frame, approach, "quasiparticles"))
 
     def self_energy(self, q, frequencies, *, frame="hkl", approach=None):
         """Retarded site matrices with trailing axes (frequency, site, site).
 
-        In quartic mode these are the static corrections to the original Hamiltonian.
+        Relative to the original Hamiltonian, including the reference shift X.
         """
         w = np.asarray(frequencies, dtype=float)
         if w.ndim != 1 or not len(w) or not np.isfinite(w).all():
@@ -1413,12 +1521,13 @@ class plan:
         return dict(eligible=int(self.g.eligible.sum()), samples=int(self.g.drawn.sum()),
                     solver_points=self.count*(len(self.sectors) if self.sectors else 1),
                     **({"rotation":self.calc._spiral.metadata()} if self.calc._spiral else {}),
+                    **_reference_summary(self.calc.settings),
                     batches=len(self.groups), grid=self.calc.grid, use_gpu=self.calc.use_gpu,
                     keep=self.keep, response_bytes=size, symmetry_reuse=self.symmetry_reuse)
 
     def source(self):
         c = self.calc
-        return dict(interface="0.9.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
+        return dict(interface="0.10.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
                     at=self.at, band=self.band, rotations=self.rotations, weights=self.weights,
                     **({"symmetry_reuse":True} if self.symmetry_reuse else {}),
                     **({"bands":self.bands} if self.bands is not None else {}),
@@ -1464,6 +1573,9 @@ class plan:
                     state = c._get_state()
                     z, ep = state.order, state.ep
                     f["prepared_order"], f["ep"] = z, ep
+                    if c.relaxation is not None:
+                        # Keep diagnostics out of source(), which identifies a resumable job.
+                        f["order_relaxation"] = encode(c.relaxation._asdict())
                     # Preserve the original order record for older readers.
                     record = (np.int32(len(z)).tobytes() + z.tobytes()
                               + np.hstack((ep.real, ep.imag)).tobytes())

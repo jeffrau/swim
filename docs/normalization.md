@@ -266,6 +266,11 @@ diagonal blocks. The coherently summed neutron intensity also contains
 interference, moment maps and polarization factors, so this single-zone
 trace check applies only to the local spin blocks.
 
+The [vertex product](python.md#product-of-corrected-spin-vertices)
+changes the nonlinear spectrum but leaves this equal-time check
+unchanged. Integrating the extra dynamical terms need not reproduce
+the fixed-order sum.
+
 ## Low-level conventions
 
 - For a spectrum, Python converts each raw bin sum to a density by

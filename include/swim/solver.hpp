@@ -33,7 +33,7 @@ struct settings {
   double temperature = 0.;       // k_B T in exchange energy units
   string diagrams = "auto";      // auto, full, or number_conserving
   bool linear = false;           // one-magnon response, without interaction corrections
-  string self_consistent;         // empty or "quartic" (omit the cubic vertex)
+  string self_consistent;         // empty or "quartic" (static reference)
   double mu = 0.;                 // initial diagonal shift in energy units
   double mixing = .5;
   double mf_tol = 1e-8;
@@ -51,6 +51,21 @@ struct settings {
   bool refine_green = false;     // repeat sensitive cubic sums in host extended precision
   string quartic_solver = "auto";  // auto selects anderson, also mixing or broyden
   bool auto_pinning = false;      // resolve once on the unpinned harmonic grid
+  bool vertex_product = false;    // experimental product of corrected spin vertices in dynamics
+  string corrections = "auto";   // auto, none or one_loop
+  string tadpole = "auto";       // auto, off, perturbative or iterate
+};
+
+struct order_solution {
+  matd order, gradient;
+  vector<double> energies, residuals;
+  int rejected = 0;
+  double angular_minimum = 0., covariance_probe = 1.;
+};
+
+struct reference_data {
+  vec classical, fluctuation, remaining, displacement;
+  double residual = 0.;
 };
 
 struct zero_mode {
@@ -364,6 +379,13 @@ public:
   void prepare(vec3 approach = vec3::Zero());
   const char *diagram_path();
   convergence_data convergence();
+  // Centred Gaussian envelope gradient and independent fixed-pitch search.
+  matd order_gradient(vec3 approach = vec3::Zero());
+  order_solution relax_order(vec3 approach = vec3::Zero(), double tol = 1.e-7,
+                             int max_iter = 100) const;
+  reference_data reference();
+  mat reference_shift(grid indices);
+  std::unique_ptr<solver> with_corrections(string corrections, string tadpole = "auto");
   // Check the converged quartic correction on the complete internal grid.
   // The caller verifies the bare symmetry and integer reciprocal action.
   bool preserves_quartic(const Eigen::Matrix3i &action, const vector<int> &sites,
@@ -389,7 +411,7 @@ public:
   static_data static_structure_factor(grid indices, bool include_bragg = true,
                                       bool sites = false, bool moments = true);
   // Zero Matsubara frequency, including degenerate connected fluctuations.
-  // Bare harmonic or strict through relative order 1/S. No quartic iteration.
+  // Harmonic or perturbative response. A quartic reference needs one_loop.
   susceptibility_data static_susceptibility(grid indices, bool sites = false,
                                             bool moments = true);
   // Retarded tensor at the actual signed energies plus i*delta. No thermal
@@ -405,9 +427,11 @@ public:
   first_moment_data first_moment(grid indices, bool sites = false, bool moments = true,
                                  bool symmetrized = false);
   energy_terms thermodynamics();
-  // Strict order S^0 correction on the bare, stationary harmonic grid.
+  // Strict order S^0 on the bare grid. A centred one_loop reference uses
+  // the Gaussian counterterm and the remaining cubic contributions.
   interacting_energy_terms interacting_thermodynamics();
   // Analytic temperature derivatives at fixed order, fields and couplings.
+  // Interacting derivatives require self-consistency off.
   thermodynamic_data thermal_properties(bool interacting = false);
   double internal_energy(bool interacting = false) {
     return thermal_properties(interacting).total().internal_energy;
@@ -418,7 +442,7 @@ public:
   double heat_capacity(bool interacting = false) {
     return thermal_properties(interacting).total().heat_capacity;
   }
-  // Fixed-order Gaussian free energy at the accepted quartic solution. Omits H3.
+  // Fixed-order Gaussian free energy on the centred branch. No iterated tadpole.
   quartic_energy_terms quartic_thermodynamics();
   // Fixed order, per cell. Only heat capacity needs a linear response solve.
   quartic_thermal_data quartic_thermal_properties(double response_tol = 1.e-11,

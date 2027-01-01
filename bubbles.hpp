@@ -39,6 +39,7 @@ struct EqualTime {
                      diagram_set diagrams = diagram_set::full, int derivative = 0);
   bool vacuum() const { return diagrams == diagram_set::vacuum || diagrams == diagram_set::decay; }
   bool block_diagonal() const { return vacuum() || diagrams == diagram_set::density; }
+  vec contraction_source() const;
   vector<complex> expectations() const;
   mat correction(int k, const vector<complex> &one, bool anomalous) const;
 };

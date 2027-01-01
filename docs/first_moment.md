@@ -58,12 +58,15 @@ normalization check.
 
 ## Evaluation through relative order 1/S
 
-Take stationary order and positive bare harmonic energies on the
-unshifted grid. At fixed field divided by $S$ and $\theta/S$, the
+For the strict expansion take stationary order and positive bare
+harmonic energies on the unshifted grid. At fixed field divided by $S$ and $\theta/S$, the
 harmonic moment is of order $S^2$. The nonlinear calculation includes
 all terms of order $S$. It uses the [equal-time vertices](equal_time.md)
 and a different energy kernel. The derivation applies to a single
-self-energy insertion. Quartic iteration is excluded.
+self-energy insertion. On a quartic reference this requires
+[one-loop corrections](python.md#one-loop-response-on-a-quartic-reference).
+Evaluate the contractions on the converged modes and subtract the
+accepted static shift from the insertion.
 
 Write the commutator response as $R(z)=\int dx\,\rho(x)/(z-x)$ where
 $\rho(x)=(1-e^{-x/\theta})S_{AB}(x)$ for nonzero $x$. A pole $P/(z-x)$

@@ -38,8 +38,9 @@ swim::spectrum square() {
 Supply a stationary order in local spin coordinates and both directions
 of each bond between distinct spins. The reverse uses the transposed
 matrix. Add [single-ion anisotropy](#single-ion-anisotropy) once per site.
-`swim::solver` keeps the order fixed. To relax the spin directions in
-Python before calculating spectra, use [`model.minimize`](python.md#minimization).
+Spectral calls keep the supplied order fixed. To vary the directions
+first, use the [Gaussian search](#relax-the-order-in-c) or Python's
+[classical minimizer](python.md#minimization).
 
 `model.fields[i]` is a laboratory vector in energy units. For a
 [website field in tesla](#set-a-magnetic-field) and energies in meV,
@@ -58,6 +59,9 @@ on an instance. The returned spectra own their arrays.
   or opt into a field estimate.
 - `statistics` defaults to `"quantum"`. To use [classical spin waves](classical.md),
   set `statistics = "classical"` and supply a positive `temperature` in energy units.
+- `vertex_product` defaults to `false`. Set it to `true` to include the
+  [product of corrected spin vertices](#product-of-corrected-spin-vertices)
+  in nonlinear dynamics.
 - For dipoles set `dipolar = true`. The cell determines which
   translations repeat in the [Ewald sum](#preparing-the-ewald-grid).
   The default `ew_lambda = 0` selects the automatic splitting.
@@ -283,7 +287,8 @@ absent from exchange between distinct spins.
 | Calculation | Single-ion terms |
 | --- | --- |
 | Ordinary nonlinear quantum | Normal ordering gives a linear source in $H_3$ and normal and anomalous quadratic terms in $H_4$. These enter spectra, shifts, site averages, perturbative averages and the static structure factor at their respective orders. |
-| `self_consistent = "quartic"` | Iterates $H_4$ including its quadratic terms. Omits all of $H_3$, including the source. |
+| `self_consistent = "quartic"` alone | Iterates $H_4$ including its quadratic terms. Omits all of $H_3$, including the source. |
+| Quartic with `corrections = "one_loop"` | Keeps the quadratic contacts in the reference. The [tadpole setting](#one-loop-response-in-c) controls the linear source. |
 | Linear spectra and harmonic thermodynamics | Use the bare quadratic Hamiltonian. The harmonic free energy includes the [transverse contraction](#thermodynamics). |
 | Classical statistics | Uses K in the classical Hamiltonian. The quantum commutator terms vanish. |
 
@@ -322,7 +327,7 @@ self-energy. At sensitive frequencies the host sums the signed
 two-particle poles again with compensated addition and inverts the
 matrix in `long double`. This can cost extra CPU time even with CUDA.
 With `refine_green = false` the solver skips this check entirely.
-Linear and self-consistent quartic calculations omit cubic diagrams
+Linear and Gaussian-only quartic calculations omit cubic diagrams
 and need no Green function refinement.
 
 Neither setting changes the grid, pinning, linewidth or numerical
@@ -749,6 +754,43 @@ retains the paired Green function, static normal and anomalous
 corrections and spin-operator renormalization. TL vanishes.
 Set `diagrams = "full"` to check the unreduced result.
 
+### Product of corrected spin vertices
+
+Set `options.vertex_product = true` on `swim::settings` before constructing
+the solver. The option is experimental, defaults to `false` and is
+incompatible with `options.linear = true`. It retains the product of
+the two external spin corrections in the dynamical structure factor,
+[susceptibility and ESR](#dynamic-susceptibility-and-esr). The default
+keeps the separate first-order corrections.
+
+For example, compare the loss at the 1 meV resonance of a thermal spin ½
+with the [Python calculation](python.md#product-of-corrected-spin-vertices).
+
+```cpp
+#include <swim/solver.hpp>
+#include <cmath>
+#include <complex>
+
+double peak_loss(bool product) {
+  heisenberg_model model;
+  model.cell = unit_cell(vec3(1,0,0));
+  model.cell.add_site(vec3::Zero());
+  model.fields = {vec3(0,0,1)};
+  swim::settings options;
+  options.size = {4, 1, 1};
+  options.spin = .5;
+  options.temperature = 1. / std::log(11.);
+  options.vertex_product = product;
+  swim::solver solver(model, {vec3(0,0,1)}, options);
+  const vec3c drive(1., std::complex<double>(0., -1.), 0.);
+  return solver.esr(drive, {1.}, .05).loss(0);  // false gives 8.0, true gives 8.1
+}
+```
+
+The self-energy, mode energies and static observables are unchanged.
+The extra term goes beyond the controlled first correction. It does
+not enforce positivity or higher-order sum rules.
+
 ## Spectral broadening
 
 Set `swim::settings::broadening` before constructing a native solver.
@@ -819,7 +861,8 @@ The `diagrams` setting selects reductions only for nonlinear calculations.
 
 `swim::settings::self_consistent` defaults to the empty string. Set it
 to `"quartic"` to iterate the full static $H_4$ correction at fixed order.
-The calculation omits $H_3$, including the tadpole, decay and mixed response.
+By default the response omits $H_3$, including the tadpole, decay and
+mixed terms. For the remaining diagrams see the [one-loop option](#one-loop-response-in-c).
 It supports zero and positive temperature. Leave `linear` false and use
 `diagrams` set to `"auto"` or `"full"`. `solver.diagram_path()` returns
 `"quartic"` for either setting. The default uses the same longitudinal
@@ -875,19 +918,114 @@ nonzero Cartesian direction before inspecting convergence.
 
 `point`, [`susceptibility` and `esr`](#dynamic-susceptibility-and-esr),
 `static_structure_factor`, `site_averages`, `quasiparticles` and `self_energy`
-solve automatically. The transverse and longitudinal responses
-use the converged modes. The mixed response vanishes. Both `bare` and `energies` in
+solve automatically. In the default Gaussian calculation the transverse
+and longitudinal responses use the converged modes. The mixed response
+vanishes. Both `bare` and `energies` in
 `mode_shifts` contain the converged dispersion with zero additional shifts
 and intrinsic widths. `self_energy` returns the static corrections to the
 original quadratic Hamiltonian. Continuous `modes`, `harmonic_structure_factor`,
 `thermodynamics()` and transport use the original harmonic Hamiltonian.
-[Static susceptibility](#static-susceptibility), the
-[first energy moment](#first-energy-moment),
-both [Raman calculations](#harmonic-raman-scattering) and the
-[interacting free energy](#interacting-free-energy) require a solver
-with self-consistency off. Use
-[`sc.quartic_free_energy()`](#self-consistent-quartic-free-energy) for
-the converged state. See the [Python example](python.md#quartic-self-consistency).
+For [static susceptibility](#static-susceptibility) and the
+[first energy moment](#first-energy-moment) on this reference enable
+one-loop corrections. The [Raman calculations](#harmonic-raman-scattering)
+require self-consistency off.
+
+### One-loop response in C++
+
+Use `settings.corrections` and `settings.tadpole` with
+`self_consistent = "quartic"`. Both default to `"auto"`.
+In an ordinary calculation leave both at that default.
+
+| Setting | Meaning on a quartic reference |
+| --- | --- |
+| `corrections = "auto"` or `"none"` | Stop after the static solve and use the existing response on those modes. |
+| `corrections = "one_loop"` | Evaluate the residual interactions once on the converged modes. `solver.diagram_path()` returns `"quartic_one_loop"`. |
+| `tadpole = "auto"` | Use `"perturbative"` with `"one_loop"` and `"off"` otherwise. |
+| `tadpole = "off"` | Suppress the shift of the mean spin and its insertions. The one-loop bubble and mixed channels can still contribute. |
+| `tadpole = "perturbative"` | Evaluate the source and the displacement once after convergence. Requires `"one_loop"`. |
+| `tadpole = "iterate"` | Include the static tadpole in every trial and retain the final displacement. The dynamical bubble stays outside the iteration. |
+
+Here is the [Python dimer](python.md#one-loop-response-on-a-quartic-reference)
+in C++. Change only `options.tadpole` to compare the static treatments.
+
+```cpp
+#include <swim/solver.hpp>
+#include <cmath>
+
+swim::mode_shifts dimer_modes() {
+  heisenberg_model pair;
+  pair.cell = unit_cell(vec3(1,0,0));
+  pair.cell.add_site(vec3::Zero());
+  pair.cell.add_site(vec3(.5,0,0));
+  pair.fields = {vec3(0,0,1.1475), vec3(0,0,1.1475)};
+  mat3 j = vec3(1.,.4,.7).asDiagonal();
+  auto link = bond_to_term<mat3>(bond(0,1,vec3::Zero()), j);
+  pair.exchanges = {link, conjugate(link)};
+  const double x = std::sqrt(1. - .45*.45);
+  swim::settings options;
+  options.size = {4,1,1};
+  options.spin = 1.5;
+  options.mf_tol = 1.e-11;
+  options.self_consistent = "quartic";
+  options.corrections = "one_loop";
+  options.tadpole = "perturbative";
+  swim::solver calc(pair, {vec3(x,0,.45), vec3(-x,0,.45)}, options);
+  return calc.quasiparticles({2,0,0}, .05);
+}
+```
+
+`mode_shifts::bare` contains the reference energies.
+`shifts` and `linewidths` describe the subsequent on-shell correction.
+`solver.self_energy` returns the **total** normal and anomalous
+corrections relative to the original quadratic Hamiltonian. In the
+Dyson inverse Swim subtracts the shift already included in the modes.
+This counts each static insertion once. The optional
+[vertex product](#product-of-corrected-spin-vertices) affects the
+dynamical spin response independently of this choice.
+
+`solver.reference_shift(indices)` returns the accepted Nambu matrix
+shift at one grid point. `solver.reference()` returns
+`swim::reference_data`. Its `classical` and `fluctuation` sources sum to
+`remaining` before the static solve. `displacement` is the complex
+boson mean per site and `residual` is the scalar fixed-point residual.
+
+`solver.with_corrections("one_loop", "perturbative")` returns an
+independent `std::unique_ptr<swim::solver>` reusing the converged
+reference. Its second argument defaults to `"auto"`. Pass `"iterate"`
+explicitly to retain an iterated reference. Changing the fixed point
+requires a new solver. For 3D dipoles first call `prepare(direction)`.
+
+### Relax the order in C++
+
+The angular search uses a centred quartic solve at fixed pinning.
+For example, continue with the square-lattice `sc` above.
+
+```cpp
+auto fit = sc.relax_order(vec3::Zero(), 1.e-7, 100);
+double initial = fit.energies.front();
+double final_energy = fit.energies.back();
+```
+
+`solver::relax_order(approach, tol, max_iter)` defaults to these
+arguments. For three-dimensional dipoles pass a nonzero Cartesian
+`approach`. The solver reconverges the centred Gaussian reference
+at each trial orientation and leaves the original solver unchanged.
+Failure throws. The returned `swim::order_solution` stores the
+directions and tangent gradient as one row per site in `order` and
+`gradient`. `energies` starts at the seed, `residuals` gives the inner
+residual at each accepted order and `rejected` counts discarded trials.
+`solver.order_gradient(approach)` evaluates the tangent gradient on
+a centred branch at the current directions. The stopping criterion
+uses the largest row norm. `covariance_probe` reports the lowest Ritz
+estimate from up to 12 steps in the covariance metric. A resolved
+negative direction rejects the branch. Other negative directions may
+escape detection. `angular_minimum` is the lowest eigenvalue of the
+full tangent Hessian, computed by differencing reconverged gradients.
+The search can follow a downhill collective rotation away from a saddle.
+
+Pass the new directions to a separate solver for the desired response. This search fixes the pitch. Iterating the tadpole at those
+directions defines a different fixed point. See the
+[Python workflow](python.md#relax-the-order-at-fixed-pitch).
 
 ### Checking a quartic symmetry
 
@@ -957,12 +1095,13 @@ CUDA Toolkit with cuFFT. CMake links `CUDA::cufft` through `swim::solver`.
 ### Command-line self-consistency
 
 When reproducing a calculation, check which terms entered the iteration.
-The Python and C++ solver setting and the two command-line flags specify
-different approximations whenever the cubic terms contribute.
+The iterated tadpole resembles the static content of `-scinf`.
+The command-line flags have their own preparation and checkpoint rules.
 
 | Selection | Terms included in the iteration | Temperature |
 | --- | --- | --- |
-| Python or C++ `self_consistent="quartic"` | Static $H_4$ only | Zero or positive |
+| Python or C++ `self_consistent="quartic"` with `tadpole="off"` or `"perturbative"` | Static $H_4$ only | Zero or positive |
+| Python or C++ `self_consistent="quartic"` with `tadpole="iterate"` | Static $H_4$ and the cubic tadpole | Zero or positive |
 | `-prep -scinf` | Static $H_4$ and the cubic tadpole | Zero only |
 | `-prep -sc0` | Static $H_4$, the cubic tadpole and the zero-frequency cubic bubble | Zero only |
 
@@ -1002,15 +1141,18 @@ Check convergence in `ew_cutoff` when comparing the reciprocal images
 of q and −q.
 
 `swim::stability_level::automatic` selects `harmonic` for linear runs,
-`quartic` for quartic self-consistency and `dressed` otherwise.
+`quartic` for quartic runs without a one-loop pass and `dressed` otherwise.
 
 - `harmonic` works even at a saddle or a zero mode and is the only choice
   for linear runs. At zero pinning, multiplying its transverse matrix by
   S gives the [classical angular Hessian](#ordering-wavevectors-and-stability).
 - In ordinary nonlinear runs `quartic` adds $H_4$ once and `dressed` includes
   the active cubic bubble and tadpole as well. Both need a valid harmonic
-  reference. With quartic iteration both give the converged $H_2+H_4$
-  stiffness and omit $H_3$.
+  reference.
+- On a quartic reference `quartic` gives the converged stiffness,
+  including any iterated tadpole. With `corrections = "one_loop"`,
+  `dressed` also includes the remaining zero-frequency self-energy.
+  Otherwise these levels agree.
 
 The solver assembles the transverse stiffness at zero Matsubara
 frequency, including the thermal derivative at degeneracy. No spectral
@@ -1298,8 +1440,10 @@ The strict quantum calculation includes the linear and quadratic terms
 from [single-ion normal ordering](#single-ion-anisotropy).
 
 `linear = true` stops at order S. Its connected tensor agrees with
-`harmonic_structure_factor` on the grid. Quartic self-consistency uses
-the converged Gaussian contractions without $H_3$ and gives zero `tl`.
+`harmonic_structure_factor` on the grid. Quartic self-consistency
+alone gives the converged Gaussian contractions and zero `tl`.
+[One-loop corrections](#one-loop-response-in-c) restore the remaining
+terms in the connected and Bragg tensors on the converged modes.
 Both CPU and CUDA builds evaluate the equal-time tensors on the host.
 With $H_3$, computing the Bragg correction can cost $O(N^2)$ for N grid points.
 The first reciprocal vector triggers this work and subsequent calls
@@ -1342,14 +1486,15 @@ For example, `solver.static_susceptibility({8, 0, 0}, true, false)`
 gives the spin blocks at X. For 3D dipolar zone centres, first call
 `solver.prepare(approach)` with a nonzero Cartesian direction.
 
-Use a stationary order with a positive bare spectrum. The nonlinear
+Use a stationary order with a positive reference spectrum. The nonlinear
 calculation expands the transverse propagator to one self-energy
 insertion and includes the corrections to the spin operators, the
 longitudinal correlation and the mixed terms. This keeps the response
 through relative order $1/S$. Inverting the [static stiffness](#static-stiffness)
 alone would miss the operator corrections and the longitudinal and mixed
 channels. `linear = true` gives only the leading transverse tensor.
-`self_consistent = "quartic"` raises `std::invalid_argument`.
+On a quartic reference this call requires `corrections = "one_loop"`.
+It holds the reference fixed during the perturbative evaluation.
 
 For a uniform field, compare the nonlinear result with the negative
 second field derivative of `solver.free_energy()`. Follow the classical
@@ -1396,10 +1541,10 @@ call `solver.prepare(approach)` with a nonzero Cartesian direction.
 The default preserves operator order. `symmetrized = true` averages
 with the transpose at $-\mathbf Q$. In quantum theory this gives half the
 expectation of the double commutator. The classical symmetrized result
-is zero. Use a stationary order with positive bare modes. The default
+is zero. Use a stationary order with positive reference modes. The default
 nonlinear calculation includes the strict relative $1/S$ correction.
-`linear = true` uses the bare poles. Quartic self-consistency raises
-`std::invalid_argument`. Both builds evaluate the contractions on the host.
+`linear = true` uses the bare poles. A quartic reference requires
+`corrections = "one_loop"`. Both builds evaluate the contractions on the host.
 
 See the [Python API](python.md#first-energy-moment) and
 [derivation and checks](first_moment.md).
@@ -1417,7 +1562,8 @@ This call averages over the internal momentum grid. For 3D dipoles call
 `longitudinal` = $S-\langle a^\dagger a\rangle$, `fraction` = `longitudinal` / S,
 `one` = $\langle a\rangle$ and `pair` = $\langle aa\rangle$. The last two are complex. The cubic
 correction `one` contributes to the transverse spin and vanishes in
-linear and quartic modes. Swim forms the particle and hole source
+linear and Gaussian-only modes. The [tadpole setting](#one-loop-response-in-c)
+selects the displacement on a quartic reference. Swim forms the particle and hole source
 products in complex `long double` and sums them over the grid with
 compensated addition. It then solves the static response once at $\Gamma$.
 This lets nearly cancelling terms combine before a large susceptibility
@@ -1436,8 +1582,8 @@ const auto &normal_at_gamma = averages.normal.at(0);
 ```
 
 `solver.perturbative_averages(bool matrices = false)` requires stable
-positive harmonic energies, `linear = false` and an empty `self_consistent`
-setting. For 3D dipoles first call `solver.prepare(approach)` with a nonzero
+positive reference energies and `linear = false`. On a quartic
+reference set `corrections = "one_loop"`. For 3D dipoles first call `solver.prepare(approach)` with a nonzero
 Cartesian direction.
 
 The calculation keeps a single self-energy insertion in the harmonic
@@ -1524,10 +1670,18 @@ for this ferromagnet. Quantum calculations include the
 - `f.correction()` returns `f.quartic + f.cubic()`.
 - `f.total()` returns `f.harmonic.total() + f.correction()`.
 
-Use a stationary order with strictly positive bare modes on the full
-grid. For 3D dipoles call `solver.prepare(approach)` first with a nonzero
-Cartesian direction. Both interacting calls reject `linear = true` or
-`self_consistent = "quartic"` with `std::invalid_argument`.
+For the strict expansion, use a stationary order with strictly positive
+bare modes on the full grid. For 3D dipoles call `solver.prepare(approach)`
+first with a nonzero Cartesian direction.
+
+With `self_consistent = "quartic"`, `corrections = "one_loop"` and a
+centred reference, `solver.interacting_thermodynamics()` instead returns
+the dressed subtotal in `harmonic` and the Gaussian counterterm in
+`quartic`. Their sum is `solver.quartic_free_energy()`. The total adds
+the energy of the remaining linear source, if enabled, and the cubic
+vacuum diagram. Both interacting energy calls reject linear runs, the
+Gaussian-only option and an iterated tadpole. Interacting temperature
+derivatives require self-consistency off.
 
 The three-magnon term uses a direct double momentum sum on CPU or CUDA.
 Swim skips that sum when the cubic coupling vanishes, or at zero
@@ -1586,7 +1740,9 @@ const double energy = fq.total();  // subtotal + correction
 `sc.quartic_free_energy()` gives the same total per magnetic cell.
 Both calls require `options.self_consistent = "quartic"` and reuse
 the accepted solution. Its modes must be positive across the grid,
-even when the bare Hamiltonian is unstable.
+even when the bare Hamiltonian is unstable. The one-loop response
+leaves this centred energy unchanged. With `tadpole = "iterate"`
+the solver rejects the centred free energy and thermal derivatives.
 
 `fq.gaussian` is a `swim::energy_terms` with the classical energy of the
 fixed order and the dressed quadratic contributions. The quantum
@@ -1770,7 +1926,7 @@ options.mf_tol = 1.e-12;
 
 Classical statistics require positive temperature. They work with
 linear spectra, perturbative cubic and quartic terms, and the quartic
-iteration on CPU and CUDA. The iteration omits the cubic vertex.
+iteration on CPU and CUDA. This example omits the cubic vertex.
 `mu` shifts the initial quadratic Hamiltonian only. Use `quasiparticles`
 to read the converged bands. The continuous `modes` call stays harmonic.
 
@@ -1993,7 +2149,7 @@ This choice is independent of the dipolar limit in every dimension.
 
 Check the magnetic order after changing the interactions.
 [**Find minimum**](#relax-the-order-on-the-website) can select another
-state. The order check and minimization use the static
+state. The order check and classical minimization use the static
 dipolar tensor at exactly zero momentum. For a chain or layer the
 [pinning check](#order-pinning-on-the-website) uses the same tensor
 at Γ. For bulk fluctuations it uses the selected direction. **Results →
@@ -2021,7 +2177,7 @@ worker count can lower this limit. If the table does not fit, workers
 compute rows as needed on the same grid. Reloading clears the cache.
 Projects and History omit the table.
 
-For the K₂IrCl₆ type-III example, keep the supplied order and **Quartic**
+For the K₂IrCl₆ type-III example, keep the supplied order and Gaussian response
 to compare the same branch with and without dipoles. At cutoff 8 with
 the x limit on the 12³ grid, the dressed gap at (001) changes from
 0.655303 to 0.655483 meV. With dipoles on, the bare order has negative
@@ -2120,11 +2276,13 @@ For **First moment**, choose **Form** before running.
   [square ferromagnet](python.md#match-a-static-website-result).
 
 [**Static susceptibility**](#static-susceptibility) and
-[**First moment**](#first-energy-moment) require positive bare modes
-and suspend [quartic iteration](#quartic-iteration-on-the-website).
-A gap opened by quartic iteration cannot stabilize either calculation.
-Switching back to the spectrum or equal-time calculation restores the
-previous quartic setting if **Nonlinear** is still selected.
+[**First moment**](#first-energy-moment) support both
+[one-loop choices](#quartic-iteration-on-the-website). Use a positive
+reference spectrum. Only the older **Gaussian response only** setting
+pauses when you select either observable. In that case the calculation
+uses the bare modes until you select a one-loop option. Returning to
+the spectrum or equal-time measurement restores a paused Gaussian
+setting if **Nonlinear** is still selected.
 
 To integrate the connected spectrum only within an
 [energy window around zero](python.md#elastic-scattering-and-static-observables),
@@ -2224,8 +2382,9 @@ For **Equal-time structure factor** with **Bragg peaks → Include**,
 the progress bar can start with **Bragg sum · x / y**. This happens
 when a nonlinear calculation with cubic interactions needs the origin
 of the magnetic grid. A nonzero magnetic reciprocal vector also maps
-to this point. Linear and self-consistent quartic runs skip this stage,
-as do runs with a cached correction.
+to this point. The two [one-loop choices](#quartic-iteration-on-the-website)
+can require this sum too. Linear and Gaussian-only runs skip this
+stage, as do runs with a cached correction.
 
 For a [spiral](#spirals-on-the-website), several laboratory momenta
 can reach the rotating origin. The solver handles the Bragg term at
@@ -2266,8 +2425,9 @@ Reloading the page clears it.
 - You can switch between paths, planes and powder scans or change the
   projection, domain average, worker count or symmetry reuse setting.
 - The model, including moment frames, fields and spin directions, must
-  match. So must S, temperature, pinning and the grid length along
-  each axis. With [dipoles](#dipolar-interactions-on-the-website),
+  match. So must S, temperature, pinning, the grid length along
+  each axis and the choice of reference and corrections, including
+  any quartic iteration settings. With [dipoles](#dipolar-interactions-on-the-website),
   the Ewald settings must match, including the Γ limit in bulk.
 
 ### Magnetic form factor
@@ -2711,11 +2871,12 @@ to **Nearest** leaves the endpoint off the grid. Set the waypoints
 to **Nearest** as well to measure from $0$ to $1/5$. Returning to
 twelve cells restores both the pitch and endpoint to $1/4$.
 
-The model preview and [Find minimum](#relax-the-order-on-the-website)
-use the requested pitch. The search relaxes the reference spins at
-fixed pitch. If rounding changes the pitch, check that the order is
-still stationary. To relax it at the rounded value, enter that pitch
-explicitly in the model first.
+The model preview and [classical minimization](#relax-the-order-on-the-website)
+use the requested pitch. **Minimize F** uses the effective pitch from
+**Calculation**. Both searches vary only the reference spins. If
+rounding changes the pitch, check that the order is still stationary.
+To minimize the classical energy at the rounded value, enter that
+pitch explicitly in the model first.
 
 A laboratory spectrum can need $\mathbf Q$ and $\mathbf Q\pm\mathbf k$
 for pitch $\mathbf k$. This explains the three harmonic bands for
@@ -2866,10 +3027,12 @@ Intensities are per cell of four Cr ions. Divide by two for one formula unit.
 
 ### Saving and reopening a spiral
 
-Studio uses project format 4 for spiral drafts and **Model and plan**
-JSON files. Ordinary projects still use format 3. Older versions of
-Studio that only read formats 1–3 reject a format 4 file. Open it in
-a build with **Model → Lattice → Spiral**.
+Studio normally uses project format 4 for spiral drafts and **Model
+and plan** JSON files and format 3 for other models. Plans with
+[one-loop corrections or the vertex product](#quartic-iteration-on-the-website)
+use format 5, including spirals. Open the file in a build that supports
+its settings. Older versions that read only formats 1–3 reject spiral
+files saved in either newer format.
 
 [History](#reopen-a-calculation) stores completed runs separately from
 the draft. Use a build with the spiral editor to reopen a spiral run.
@@ -3024,9 +3187,13 @@ models without a saved construction have no step to reopen.
 
 ### Relax the order on the website
 
-Use **Model → Magnetic order → Find minimum** after changing an exchange,
-applying a field or opening a boundary. Swim tries five starts in the
-current cell. It begins with the displayed order, perturbs that order for
+After changing an exchange, applying a field or opening a boundary,
+open **Model → Magnetic order → Minimize**. Choose the energy to
+minimize before running a measurement.
+
+**Classical** is the default. Click **Find minimum** to minimize the
+classical energy $E$ per cell. Swim tries five starts in the current
+cell. It begins with the displayed order, perturbs that order for
 the second trial and uses three random starts with seed 19. Each trial
 allows 10,000 steps with a scaled torque tolerance of $10^{-14}$.
 
@@ -3036,6 +3203,28 @@ in a separate worker. It includes the static
 At a stationary point the minimizer checks whether the spins can
 lower the energy together. If an instability remains unresolved, the
 editor warns you and keeps your order. A minimum in this cell can still be unstable at another wavevector.
+
+**Gaussian** varies the directions to minimize the centred
+[quartic free energy](python.md#relax-the-order-at-fixed-pitch) $F$
+per cell. Set the grid, temperature, pinning and iteration settings
+under **Calculation** first. For bulk dipoles check the Γ direction.
+For a spiral check the effective pitch.
+
+1. Start from the displayed order. Choose **Gaussian → Minimize F**.
+   Each trial solves the quartic equations again. A stationary
+   order also needs a curvature check, so further iterations near
+   convergence are normal.
+2. Inspect the updated directions and free energy. A successful change
+   is one undoable model edit. A failed search leaves the order intact.
+   This is a local search. Compare different starting orders at the
+   same settings if several minima are possible.
+3. Choose a response in **Calculation** and click **Run**. This keeps
+   the directions fixed. A Gaussian minimum can have a classical
+   torque, so check the order before using a bare calculation.
+
+**Quartic + tadpole** updates a displacement in the response calculation.
+It leaves the model's spin directions alone. **Minimize F** uses the
+centred reference even if that response is selected.
 
 ### Magnetic domains on the website
 
@@ -3203,17 +3392,41 @@ peak heap per worker.
 
 ### Quartic iteration on the website
 
-In [Swim](https://jeffrau.github.io/swim/), open **Calculation → Measurement**.
-Choose **Inelastic spectrum** or **Equal-time structure factor**, then
-**Nonlinear** under **Spin waves**. For eligible models, the
-**Self-consistency** switch appears directly below. It starts at **Off**
-except in the [K₂IrCl₆ example](#compare-notebook-07).
-Select **Quartic** to reveal the iteration controls. If they are
-collapsed, open **Iteration settings**. Under **Solver**, choose
-**Anderson** (default), **Broyden** or **Linear mixing**. Linear mixing
-is an update rule for the nonlinear calculation. Switching **Spin waves**
-to **Linear** turns iteration off. Paths, planes and powder averages
-support quartic iteration at zero and positive temperature.
+Open **Calculation → Measurement** and select **Nonlinear** under
+**Spin waves**. Use **Self-consistency** to choose the reference for
+any observable on a path, plane or powder scan. **Off** is the usual
+default. Switching to **Linear** turns off the iteration.
+
+| Choice | What happens during the calculation |
+| --- | --- |
+| **Off** | Evaluate ordinary nonlinear spin waves starting from the harmonic modes. |
+| **Quartic** | Iterate the static quartic correction. Include the tadpole once after convergence. |
+| **Quartic + tadpole** | Include the tadpole in each iteration of the static correction. |
+
+The tadpole describes a shift of the mean spin transverse to the
+reference order. Both new quartic choices evaluate the remaining
+[one-loop corrections](python.md#one-loop-response-on-a-quartic-reference)
+on the converged modes. This includes cubic interactions from exchanges
+and dipoles. The frequency-dependent cubic bubble stays outside the
+iteration. Inspect the spectrum separately for instabilities, even if
+the static calculation converges.
+
+**Gaussian response only** identifies earlier quartic plans and the
+[K₂IrCl₆ preset](#compare-notebook-07). These keep the original response
+without cubic interactions. Choose **Use one loop** to add the
+corrections with a perturbative tadpole. Selecting **Quartic** from
+**Off** also requests one loop.
+
+**Vertex product** is an independent experimental option for nonlinear
+inelastic spectra. It starts off. Enabling it includes the product of
+corrections to both external spin vertices. It can change intensities
+while leaving the modes and the iteration unchanged. It does not
+guarantee positive weights or improve sum rules. See the
+[Python comparison](python.md#product-of-corrected-spin-vertices).
+
+Open **Iteration settings** to choose **Anderson** (default),
+**Broyden** or **Linear mixing**. Linear mixing is an update rule
+for a nonlinear calculation.
 
 | Website control | Default | [Python `solver` key](python.md#quartic-self-consistency) |
 | --- | --- | --- |
@@ -3233,31 +3446,12 @@ solutions.
 The shift initializes the iteration and drops out of the converged
 equations. K₂IrCl₆ starts with **Quartic** enabled and a 0.1 meV initial shift.
 
-The website checks each explicit exchange bond for three-boson terms
-in both directions. For a [spiral](#spirals-on-the-website), this check
-uses the transformed bonds at the effective pitch. For spins $\mathbf n_i$ and $\mathbf n_j$ it requires $J_{ij}\mathbf n_j$ parallel to $\mathbf n_i$ and
-$J_{ij}^{\mathsf T}\mathbf n_i$ parallel to $\mathbf n_j$, allowing a zero vector. For
-[single-ion anisotropy](#set-single-ion-anisotropy), $K_i\mathbf n_i$ must also
-be parallel to $\mathbf n_i$ or zero. A stationary order can still fail this check
-because torques from different interactions can cancel.
-Open **Calculation → Solver settings → Self-consistency ($H_3$ ≠ 0)** to find the first
-conflicting site or bond. If an edit invalidates an active quartic
-calculation, the switch shows the conflict. Choose **Off** to resume ordinary nonlinear
-calculations. The [Python and C++
-iteration](#quartic-self-consistency) allows cubic terms in the model
-and omits them from the calculation.
-
-The bond check covers the explicit interactions only.
-With [dipoles](#dipolar-interactions-on-the-website), **Quartic** keeps
-the dipolar quadratic and quartic terms and omits all of $H_3$, including
-any cubic dipolar terms. Use **Nonlinear** with **Self-consistency** set
-to **Off** to include the cubic diagrams.
-
-Passing the bond check does not guarantee convergence. The zero-field
-square Néel and stripe examples offer optional starting values after
-you select Quartic. **Run** keeps the spin directions fixed. In
-**Results**, expand the convergence summary or choose **Export →
-Convergence** for a CSV with the residual at each iteration.
+The zero-field square Néel and stripe examples offer suggested
+starting values after you select **Quartic**. **Run** holds the
+spin directions fixed. To change them first, see
+[Relax the order](#relax-the-order-on-the-website). In **Results**,
+expand the convergence summary or choose **Export → Convergence**
+for a CSV with the residual at each iteration.
 
 The iteration count includes every completed grid solve, even when
 Anderson or Broyden rejects the result because the residual grew.
@@ -3269,7 +3463,8 @@ accelerator leaves the residual record intact.
 On an inelastic momentum path, select either or both
 [band overlays](#bands-and-the-two-magnon-continuum).
 
-- **Dressed bands** (dashed) show the converged energies.
+- **Dressed bands** (dashed) show the converged reference energies.
+  One-loop spectral peaks can move away from these lines.
 - **Linear spin-wave bands** (solid) show the original harmonic
   energies at the same order and pinning, excluding the initial shift $\mu$.
   The lines break where the harmonic state is unstable.
@@ -3285,8 +3480,12 @@ residuals describe the original solve.
 Each open page keeps the most recent converged solution in memory.
 
 - The same solution works for paths, planes and powder, across inelastic
-  and equal-time measurements. You can change domain averaging,
-  projection, energy window, bins, broadening or worker count.
+  and static measurements that support the chosen reference.
+  You can change domain averaging, projection, energy window, bins,
+  broadening, vertex product or worker count.
+- **Use one loop** can reuse a Gaussian solution. Switching to or
+  from **Quartic + tadpole** changes the static equations and requires
+  a new solve.
 - Swim solves again if you change the model, including moment frames,
   fields or spin directions. The spin length S, effective grid,
   temperature, pinning, solver method and [iteration settings](#quartic-iteration-on-the-website)
@@ -3297,8 +3496,8 @@ Each open page keeps the most recent converged solution in memory.
 Before reuse, Swim checks that the quadratic Hamiltonian is positive
 and that the residual satisfies the tolerance. If either check fails,
 Swim repeats the iteration. If the browser lacks memory to keep the
-solution, the next quartic run solves again. Linear spin waves, static
-susceptibility and the first moment do not use the quartic solution.
+solution, the next quartic run solves again. Linear spin waves and
+ordinary nonlinear runs skip the iteration.
 
 ### Compare notebook 07
 
@@ -3332,8 +3531,9 @@ To build the same magnetic order by hand, start with **New**.
 
 These steps build the model. To use the supplied path and calculation
 plan, open the **K₂IrCl₆** preset. It starts in **Nonlinear** with
-**Quartic** enabled, **Anderson** selected, pinning off, an initial
-shift of 0.1 meV and mixing of 0.5. At zero temperature on the supplied
+**Quartic** enabled and marked **Gaussian response only**. Keep
+**Anderson** selected, pinning off, the initial shift at 0.1 meV
+and mixing at 0.5. At zero temperature on the supplied
 12³ grid, look for **14 iterations**, a **0.655303 meV** gap in
 **Dressed bands** at (001) and a spin reduction of **0.09224** per site.
 **Linear mixing** reproduces the earlier 50 iterations. **Broyden**
@@ -3343,7 +3543,8 @@ Check **Linear spin-wave bands** to see the gapless branch at the same
 point. For a separate harmonic calculation, open **Calculation →
 Measurement → Iteration settings** and choose **Use linear settings**.
 This applies $10^{-9}$ meV pinning.
-Select **Quartic** to return to the example settings.
+Selecting **Quartic** here starts a one-loop calculation. To recover
+the original Gaussian response, reopen the preset.
 
 For an equal-time check in the initial Z domain, set **Observable** to
 **Equal-time structure factor**. Keep **Moments**, **Transverse to Q**
@@ -3462,6 +3663,12 @@ divide by four to compare per Yb or by two to compare per formula unit.
 **Results → History** automatically keeps completed path, plane and powder
 calculations. Select a run to inspect it without recalculating or changing
 your draft. After a reload, **Results** reopens the last run you viewed.
+Plans with one-loop corrections or the experimental vertex product
+use format 5 for projects and format 6 for History. Use a current
+Studio build to reopen either. This prevents an older page from
+silently dropping the extra terms. A saved Gaussian-only run retains
+its original settings.
+
 For a [reused quartic solution](#reuse-a-quartic-solution), History
 retains the original convergence record. The solution itself lives
 only in the open page. Reloading clears it, so the next quartic run
@@ -3653,7 +3860,11 @@ source archive can still identify the worker files by their hashes.
 
 Load the website's `spin-waves.js` for this example. For an ordinary
 calculation omit `self_consistent`. Quartic iteration requires `custom` model text,
-`linear: false` (the default) and the [bond check](#quartic-iteration-on-the-website).
+`linear: false` (the default) and the [iteration settings](#quartic-iteration-on-the-website).
+The example below keeps the Gaussian response. Add `corrections: "one_loop"`
+and `tadpole: "perturbative"` or `tadpole: "iterate"` to reproduce the two
+new quartic choices. For inelastic nonlinear calculations the worker
+also accepts `vertex_product: true`.
 
 This module script runs a ferromagnetic chain with unit exchange in a
 field of 0.75. With Anderson it converges in five grid solves and
@@ -3697,8 +3908,9 @@ unstable harmonic matrix gives `NaN` entries for that comparison.
 
 ### Browser order minimization
 
-The website runs [**Find minimum**](#relax-the-order-on-the-website) in
-a dedicated worker. The website bundle includes `swim-minimum.js`.
+The website runs the [classical search](#relax-the-order-on-the-website)
+in a dedicated worker. **Minimize F** uses the static worker.
+The website bundle includes `swim-minimum.js` for **Find minimum**.
 To rebuild just this module, run `make -C web/studio minimum` from the
 repository root. The spectrum worker takes the resulting order as input.
 

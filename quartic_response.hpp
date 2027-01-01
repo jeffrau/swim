@@ -25,6 +25,8 @@ public:
   // Return the covariance induced by a general quadratic perturbation.
   // References into this workspace last until the next response operation.
   const Batch &insert(const vector<mat> &a, const vector<mat> &p);
+  // Lowest Ritz value sampled in the physical covariance metric.
+  double curvature_probe();
   vec apply(const vec &shift);  // (I - Sigma_4 dG/dX) shift
   response_solution solve(const vec &rhs, double tol, int max_iter);
   // Real contraction per cell, with the same pairing convention as Q[X].

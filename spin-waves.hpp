@@ -40,6 +40,7 @@ struct spin_waves {
   bool classical = false;
   bool observation_window = false;
   bool refine_green = false;
+  bool vertex_product = false;
 
   rng_t rng;
   

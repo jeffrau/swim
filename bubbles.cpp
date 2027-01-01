@@ -251,8 +251,8 @@ bubbles::EqualTime::EqualTime(spin_waves &solver, double tau, diagram_set active
   }
 }
 
-vector<complex> bubbles::EqualTime::expectations() const {
-  if (block_diagonal() || diagrams == diagram_set::longitudinal) return vector<complex>(sw.ns);
+vec bubbles::EqualTime::contraction_source() const {
+  if (block_diagonal() || diagrams == diagram_set::longitudinal) return vec::Zero(2*sw.ns);
   solver_profile::Timer profile;
   const int n = sw.ns;
   // Sum the source before applying the static susceptibility. Near a soft
@@ -319,7 +319,14 @@ vector<complex> bubbles::EqualTime::expectations() const {
     if (ion.source.size()) value += source_scalar(ion.source[j]);
     rhs[j] = value;
   }
-  const vec solution = (sw.tM[0] + sw.tdM[0]).partialPivLu().solve(rhs);
+  return rhs;
+}
+
+vector<complex> bubbles::EqualTime::expectations() const {
+  if (block_diagonal() || diagrams == diagram_set::longitudinal) return vector<complex>(sw.ns);
+  solver_profile::Timer profile;
+  const int n = sw.ns;
+  const vec solution = (sw.tM[0] + sw.tdM[0]).partialPivLu().solve(contraction_source());
   profile.split("setup.expectations");
   return vector<complex>(solution.data(), solution.data()+n);
 }

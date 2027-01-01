@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
+from typing import NamedTuple
 
 import h5py
 import numpy as np
@@ -13,6 +14,36 @@ from ._archive import convert
 from ._keywords import aliases
 from .neutrons import factor, polarized, projected, unit_q
 from .plot import view
+
+
+class order_solution(NamedTuple):
+    order: np.ndarray
+    gradient: np.ndarray
+    energies: np.ndarray
+    residuals: np.ndarray
+    rejected: int
+    angular_minimum: float
+    covariance_probe: float
+
+    @property
+    def energy(self):
+        return float(self.energies[-1])
+
+
+def _tadpole(settings):
+    mode = settings.get("tadpole", "auto")
+    if mode != "auto":
+        return mode
+    centred = settings.get("self_consistent") == "quartic" and settings.get("corrections") != "one_loop"
+    return "off" if centred or settings.get("linear") else "perturbative"
+
+
+def _reference_summary(settings):
+    if settings.get("self_consistent") != "quartic":
+        return {}
+    loop = settings.get("corrections") == "one_loop"
+    return dict(self_consistent="quartic", corrections="one_loop" if loop else "none",
+                tadpole=_tadpole(settings))
 
 
 def encode(obj):
@@ -65,6 +96,12 @@ class result:
             self.kind = f.attrs["kind"]
             self.edges = f["omega_edges"][:]
             self.available = tuple(f.keys())
+            self.relaxation = None
+            if "order_relaxation" in f:
+                record = json.loads(f["order_relaxation"][()])
+                for key in ("order", "gradient", "energies", "residuals"):
+                    record[key] = np.asarray(record[key])
+                self.relaxation = order_solution(**record)
             self.reuse = None
             if "direct_solves" in f.attrs:
                 self.reuse = dict(solver_points=len(f["solver_iq"]), direct_solves=int(f.attrs["direct_solves"]),
@@ -139,6 +176,7 @@ class result:
                     bins=len(self.bands) if self.bands is not None else len(self.edges)-1,
                     keep=self.source["keep"], elapsed_s=self.elapsed,
                     size_mib=size / 2**20, **(self.reuse or {}),
+                    **_reference_summary(self.source.get("settings", {})),
                     **({"rotation":self.source["rotation"]} if "rotation" in self.source else {}))
 
     def save(self, path):
@@ -358,7 +396,8 @@ def average(results, weights=None):
             if r.source.get(k) != first.source.get(k):
                 raise ValueError(f"Mismatched domain setting {k}")
         for k in ("l1", "l2", "l3", "b1", "b2", "b3", "del", "temperature", "statistics",
-                  "broadening", "refine_green"):
+                  "broadening", "refine_green", "vertex_product", "self_consistent",
+                  "corrections", "tadpole"):
             if r.model.get(k) != first.model.get(k):
                 raise ValueError(f"Mismatched domain setting {k}")
         if r.axes.keys() != first.axes.keys() or any(
@@ -386,7 +425,7 @@ def average(results, weights=None):
                 original.copy(k, out)
         for i, f in enumerate(files):
             domain = out.create_group(f"domains/{i}")
-            for k in ("model", "order_bytes", "prepared_order", "ep", "prep_log", "domains"):
+            for k in ("model", "order_bytes", "prepared_order", "ep", "order_relaxation", "prep_log", "domains"):
                 if k in f:
                     f.copy(k, domain)
         for key in ("intensity", "tensor", "magnetic", "chiral_q"):

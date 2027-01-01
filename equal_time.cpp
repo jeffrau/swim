@@ -175,7 +175,7 @@ mat bragg_tensor(const Batch &b, bool linear, bool cubic,
       rhs.tail(n) -= sw.S * sw.tJ_PZ[0].conjugate() * v.tail(n);
       rhs.head(n) = (.5 * (rhs.head(n) + rhs.tail(n).conjugate())).eval();
       rhs.tail(n) = rhs.head(n).conjugate();
-      v.head(2 * n) = sw.tM[0].partialPivLu().solve(rhs);
+      v.head(2 * n) = (sw.tM[0]+sw.tdM[0]).partialPivLu().solve(rhs);
       v.head(n) = (.5 * (v.head(n) + v.segment(n, n).conjugate())).eval();
       v.segment(n, n) = v.head(n).conjugate();
     }
@@ -216,7 +216,7 @@ void project(const mat &rotate, const mat &tt, const mat &ll, const mat &tl,
 swim::susceptibility_data bubbles::susceptibility(spin_waves &sw, Batch *b, int k, vec3 q,
                                                    bool sites, bool moments) {
   const int n = sw.ns;
-  const mat c = sw.tM[k].llt().solve(mat::Identity(2*n, 2*n));
+  const mat c = (sw.tM[k]+sw.tdM[k]).llt().solve(mat::Identity(2*n, 2*n));
   mat tt = sw.S * c, ll = mat::Zero(n, n), tl = mat::Zero(2*n, n);
   if (b) {
     // Zero width and zero transfer select the thermal derivative for
@@ -256,7 +256,7 @@ swim::first_moment_data bubbles::first_moment(Batch &b, int k, vec3 q, bool line
       c.diagonal().tail(n).setConstant(-b.temperature);
     }
   } else if (symmetrized) {
-    c = .5*sw.tM[k];
+    c = .5*(sw.tM[k]+sw.tdM[k]);
     c.topRightCorner(n,n) *= -1.;
     c.bottomLeftCorner(n,n) *= -1.;
   } else {

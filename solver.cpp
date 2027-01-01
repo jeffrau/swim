@@ -34,6 +34,19 @@ void validate(const heisenberg_model &model, const vector<vec3> &order,
     throw std::invalid_argument("Temperature must be finite and nonnegative.");
   if (options.broadening != "legacy" && options.broadening != "window")
     throw std::invalid_argument("Use legacy or window broadening.");
+  if (options.corrections != "auto" && options.corrections != "one_loop" &&
+      options.corrections != "none")
+    throw std::invalid_argument("Use corrections=auto, none or one_loop.");
+  if (options.tadpole != "auto" && options.tadpole != "off" &&
+      options.tadpole != "perturbative" && options.tadpole != "iterate")
+    throw std::invalid_argument("Use tadpole=auto, off, perturbative or iterate.");
+  if (options.self_consistent.empty() &&
+      (options.corrections != "auto" || options.tadpole != "auto"))
+    throw std::invalid_argument("Reference corrections and tadpole require quartic self-consistency.");
+  if (options.tadpole == "perturbative" && options.corrections != "one_loop")
+    throw std::invalid_argument("A perturbative tadpole requires corrections=one_loop.");
+  if (options.vertex_product && options.linear)
+    throw std::invalid_argument("vertex_product requires nonlinear spin waves.");
   if (options.statistics != "quantum" && options.statistics != "classical")
     throw std::invalid_argument("Use quantum or classical statistics.");
   if (options.statistics == "classical" && options.temperature == 0.)
@@ -101,7 +114,16 @@ struct solver::state {
   // Destroy the batch before the tables it references.
   std::unique_ptr<bubbles::Batch> batch;
   vec3 direction = vec3::Zero();
-  bool grid_ready = false;
+  bool grid_ready = false, prepared_quartic = false;
+  bool loop() const { return options.corrections == "one_loop"; }
+  bool gaussian_only() const { return quartic() && !loop(); }
+  bool iterate_source() const { return options.tadpole == "iterate"; }
+  bool use_source() const {
+    return iterate_source() || (loop() && options.tadpole != "off");
+  }
+  reference_data forces;
+  vector<mat> seed;
+
   bool quartic() const { return options.self_consistent == "quartic"; }
 
   int index(grid q) const {
@@ -126,6 +148,7 @@ struct solver::state {
     sw.classical = options.statistics == "classical";
     sw.observation_window = options.broadening == "window";
     sw.refine_green = options.refine_green;
+    sw.vertex_product = options.vertex_product;
     bubbles::apply_bond_identities(sw, diagrams);
     if (options.dipolar) {
       const double lambda = options.ew_lambda == 0
@@ -224,15 +247,67 @@ struct solver::state {
     }
   }
 
+  // Positive rhs conventions as in EqualTime::expectations. For a rotated
+  // reference include the physical linear term, not just the contraction.
+  void displacement(bubbles::Batch &b) {
+    const int n = sw.ns;
+    auto &f = forces;
+    f.fluctuation = b.contraction_source().head(n);
+    f.classical.resize(n);
+    for (int a=0; a<n; ++a)
+      f.classical[a] = sw.S * std::sqrt(sw.S) *
+          (sw.local_fields[a][iP] - sw.tJ_PZ_true_0.row(a).sum());
+    f.remaining = f.fluctuation + f.classical;
+    f.displacement = vec::Zero(n);
+    if (!use_source() || f.remaining.isZero(0.)) return;
+    const mat h = sw.tM[0]+sw.tdM[0];
+    vec rhs(2*n);
+    rhs << f.remaining, f.remaining.conjugate();
+    Eigen::SelfAdjointEigenSolver<mat> eig(h);
+    if (eig.info()!=Eigen::Success)
+      throw std::runtime_error("Failed static tadpole solve.");
+    vec coeff = eig.eigenvectors().adjoint()*rhs;
+    const double threshold = sw.stiffness_tolerance(h);
+    for (int i=0;i<2*n;++i) {
+      if (eig.eigenvalues()[i] > threshold)
+        coeff[i] /= eig.eigenvalues()[i];
+      else if (std::abs(coeff[i]) > 128*std::numeric_limits<double>::epsilon() *
+               (rhs.norm() + sw.stiffness_scale*std::sqrt(sw.S)))
+        throw std::domain_error("Tadpole force along a zero mode. Check order and pinning.");
+      else coeff[i] = 0.;
+    }
+    const vec v = eig.eigenvectors()*coeff;
+    f.displacement = .5*(v.head(n)+v.tail(n).conjugate());
+    if (!f.displacement.allFinite()) throw std::domain_error("Nonfinite displacement.");
+    b.one.assign(f.displacement.data(),f.displacement.data()+n);
+  }
+
+  void add_tadpole(const vector<complex> &one, vector<mat> &normal, vector<mat> &pair) {
+    // Same contraction as StaticColumns::finish. The short-range and
+    // FFT quartic sums know nothing about the one-point source.
+    const int n = sw.ns;
+#pragma omp parallel for num_threads(sw.num_threads) if (sw.num_threads > 1)
+    for (int k=0; k<sw.nk; ++k)
+      for (int a=0; a<n; ++a)
+        for (int b=0; b<n; ++b)
+          for (int m=0; m<n; ++m) {
+            pair[k](a,b) += sw.tT(a,b,m,k,sw.ineg(k))*one[m];
+            normal[k](a,b) += conj(sw.tT(b,m,a,k,0))*one[m] +
+                              sw.tT(m,a,b,0,k)*conj(one[m]);
+          }
+  }
+
   void iterate_quartic() {
     const int n = sw.ns;
-    // H3 is omitted by prescription, even when it is present in the model.
-    // Keep the unreduced implementation available for numerical comparisons.
-    const auto response = diagrams == "full" ? bubbles::diagram_set::full
+    // The dynamic pair bubble is never iterated. A full batch retains the
+    // cubic vertices for the optional static source and the final pass.
+    const auto response = diagrams == "full" || loop() || iterate_source() ? bubbles::diagram_set::full
                                              : bubbles::diagram_set::longitudinal;
     history = {};
     // A stabilizing initial guess. No chemical potential enters the target.
-    for (auto &shift : sw.tdM) shift.diagonal().setConstant(options.mu);
+    const bool warm = !seed.empty();
+    if (warm) sw.tdM = std::move(seed);
+    else for (auto &shift : sw.tdM) shift.diagonal().setConstant(options.mu);
 #ifdef SWIM_STUDIO
     // Restored shifts go through the same positivity and residual checks.
     if (options.initial_shifts) {
@@ -242,12 +317,20 @@ struct solver::state {
     }
 #endif
     bubbles::quartic_grid grid(sw, options.quartic_sum);
+    // Retain the fast contraction, but mix the actual Nambu blocks when
+    // the proposed shift is not the packed pure-quartic polynomial.
+    bubbles::quartic_grid dense(sw, "direct");
+    auto &space = iterate_source() || warm ? dense : grid;
     std::unique_ptr<detail::quartic_steps> steps;
     vector<mat> normal, anomalous;
     for (int step = 0; step < options.mf_iter; ++step) {
-      diagonalize(true,steps.get(),&grid);
+      diagonalize(true,steps.get(),&space);
       auto trial = std::make_unique<bubbles::Batch>(sw, temperature, response, false);
       grid.residual(*trial, normal, anomalous);
+      if (iterate_source()) {
+        displacement(*trial);
+        add_tadpole(trial->one,normal,anomalous);
+      }
       double residual = 0.;
       for (int k = 0; k < sw.nk; ++k) {
         if (!normal[k].allFinite() || !anomalous[k].allFinite())
@@ -262,17 +345,29 @@ struct solver::state {
       if (residual <= options.mf_tol) {
         // Keep the modes, covariance and Hamiltonian from this same solve.
         // Contract the final residual now, before releasing both work arrays.
-        counterterm = bubbles::gaussian_counterterm(*trial,normal,anomalous);
-        trial->dressed = true;
+        if (!iterate_source()) {
+          counterterm = bubbles::gaussian_counterterm(*trial,normal,anomalous);
+          if (loop()) displacement(*trial);
+        }
+        forces.residual = residual;
+        trial->dressed = !loop();
         batch = std::move(trial);
         return;
       }
       if (step+1 == options.mf_iter) break;
       if (options.quartic_solver != "mixing") {
-        if (!steps)
-          steps = std::make_unique<detail::quartic_steps>(options,grid.initial_shift(sw,options.mu));
-        steps->next(grid.pack_residual(steps->x,normal,anomalous),residual,history);
-        grid.install(sw,steps->x);
+        if (!steps) {
+          vec x = space.initial_shift(sw,options.mu);
+          if (warm)
+            for (int k=0; k<sw.nk; ++k) {
+              auto *p = x.data()+2*size_t(k)*n*n;
+              Eigen::Map<mat>(p,n,n) = sw.tdM[k].topLeftCorner(n,n);
+              Eigen::Map<mat>(p+n*n,n,n) = sw.tdM[k].topRightCorner(n,n);
+            }
+          steps = std::make_unique<detail::quartic_steps>(options,std::move(x));
+        }
+        steps->next(space.pack_residual(steps->x,normal,anomalous),residual,history);
+        space.install(sw,steps->x);
         continue;
       }
       for (int k = 0; k < sw.nk; ++k) {
@@ -506,12 +601,13 @@ void solver::prepare_grid(vec3 approach, bool quartic) {
   if (!approach.allFinite())
     throw std::invalid_argument("The approach direction must be finite.");
   auto &sw = data->sw;
-  if (data->grid_ready && sw.no_decay == quartic && (!sw.directional_dipoles() || approach == data->direction))
+  if (data->grid_ready && data->prepared_quartic == quartic && (!sw.directional_dipoles() || approach == data->direction))
     return;
   thread_scope scope(sw.num_threads);
   data->batch.reset();
   data->grid_ready = false;
-  sw.no_decay = quartic;
+  data->prepared_quartic = quartic;
+  sw.no_decay = quartic && !data->loop();
   if (sw.tK.empty()) data->tabulate();
   if (sw.directional_dipoles())
     sw.tabulate_zone_center(approach);
@@ -546,7 +642,7 @@ void solver::prepare(vec3 approach) {
 
 const char *solver::diagram_path() {
   if (data->linear) return "linear";
-  if (data->quartic()) return "quartic";
+  if (data->quartic()) return data->loop() ? "quartic_one_loop" : "quartic";
   prepare_harmonic(data->direction);
   return bubbles::diagram_name(data->active);
 }
@@ -556,6 +652,266 @@ convergence_data solver::convergence() {
     throw std::invalid_argument("Convergence requires quartic self-consistency.");
   prepare(data->direction);
   return data->history;
+}
+
+// On the centred branch the covariance and auxiliary shift are stationary.
+// Differentiate the original Gaussian Wick expectation at fixed local
+// contractions. Parallel transport gives de+ = -p z, dz = p e- + p* e+
+// with p = e+ . dz. Both endpoints of every directed bond contribute.
+matd solver::order_gradient(vec3 approach) {
+  if (!data->quartic() || data->iterate_source())
+    throw std::invalid_argument("Order gradients require a centred quartic reference.");
+  prepare(approach);
+  auto &sw = data->sw;
+  thread_scope scope(sw.num_threads);
+  auto &b = *data->batch;
+  const int n=sw.ns, count=sw.nk;
+  const double s=sw.S;
+  const auto &d=b.density;
+  const auto &p=b.pair;
+  // Store the coefficient of 2 Re[(e+ . dz)* g].
+  vec g=vec::Zero(n);
+  for (int a=0;a<n;++a) {
+    g[a] = -(s-d[a])*s*sw.local_fields[a][iP];
+    for (int j=0;j<n;++j) {
+      g[a] += (s*s-s*(d[a]+d[j]))*sw.tJ_PZ_true_0(a,j);
+      g[a] += d[a]*d[j]*sw.tJ_PZ[0](a,j);
+    }
+  }
+  // A normal-ordering contact requires a physical single ion, not a
+  // finite-grid alias. Differentiate its constant and both quadratic terms.
+  if (!sw.classical)
+    for (int i=0;i<sw.nt;++i) if (is_single_ion(sw.model.exchanges[i])) {
+      int a=sw.local_exchanges[i].site1;
+      const complex j=sw.local_exchanges[i].t(iP,iZ);
+      g[a] += (.5*(3*d[a]-s))*j + .25*p[a]*conj(j);
+    }
+
+  // Two normal-ordered cross contractions of n_a n_j. The disconnected
+  // contraction is already included above. Reuse one FFT work area.
+  bubbles::quartic_fft fft(sw.l1,sw.l2,sw.l3,1,sw.num_threads);
+  vector<complex> y(count), x(count), ll(count);
+  for (int a=0;a<n;++a) for (int j=0;j<n;++j) {
+    for (int t=0;t<2;++t) {
+      const auto &table=t ? b.yx : b.yy;
+      for (int k=0;k<count;++k) {
+        y[k]=table[k](a,j);
+        x[k]=conj(table[sw.ineg(k)](a,j));
+      }
+      fft.prepare(0,y.data());
+      fft.convolve(0,x.data());
+      for (int k=0;k<count;++k) ll[k]=t ? ll[k]+x[k] : x[k];
+    }
+    complex sum{};
+    for (int k=0;k<count;++k) {
+      const int mk=sw.ineg(k);
+      const auto &N=b.yy[mk], &P=b.yx[mk];
+      const double length=s-.5*(d[a]+d[j]);
+      const complex normal=length*N(a,j) -
+          .25*(p[a]*conj(P(j,a))+P(a,j)*conj(p[j]));
+      const complex pair=length*P(a,j) -
+          .25*(p[a]*b.yy[k](j,a)+N(a,j)*p[j]);
+      sum += sw.tJ_PZ[k](a,j)*ll[k] - sw.tJ_PZ[k](j,a)*normal
+             - conj(sw.tJ_PZ[mk](j,a))*pair;
+    }
+    g[a] += sum/double(count);
+  }
+  matd result(n,3);
+  for (int a=0;a<n;++a) result.row(a)=2.*(sw.em[a]*g[a]).real().transpose();
+  if (!result.allFinite()) throw std::runtime_error("Nonfinite Gaussian gradient.");
+  return result;
+}
+
+order_solution solver::relax_order(vec3 approach, double tol, int max_iter) const {
+  if (!data->quartic() || !(tol>0 && std::isfinite(tol)) || max_iter<1)
+    throw std::invalid_argument("Use a quartic reference, positive angular tolerance and iteration limit.");
+  auto options = data->options;
+  options.corrections="none";
+  options.tadpole="off";
+  options.auto_pinning=false;
+  options.mf_tol=std::min({options.mf_tol,.01*tol,1.e-10});
+#ifdef SWIM_STUDIO
+  options.initial_shifts=nullptr;
+#endif
+  const auto &model=data->sw.model;
+  const int n=data->sw.ns;
+  order_solution result;
+  auto current=std::make_unique<solver>(model,data->sw.order,options);
+  current->prepare(approach);
+  auto energy=[](solver &s) {return s.quartic_free_energy();};
+  auto record=[&]() {
+    result.order=current->order();
+    result.gradient=current->order_gradient(approach);
+    result.energies.push_back(energy(*current));
+    result.residuals.push_back(current->data->history.residual());
+  };
+  record();
+  // Inverse BFGS on the embedding space, projected onto each tangent
+  // plane. The line search uses a new solver for every retracted trial.
+  const double scale=std::max(1.e-12, data->sw.stiffness_scale*options.spin);
+  matd h=matd::Identity(3*n,3*n)/scale;
+  auto flat=[&](const matd &a)->vecd { return Eigen::Map<const vecd>(a.data(),3*n); };
+  auto solve_trial=[&](const matd &move) {
+    vector<vec3> directions(n);
+    for (int a=0;a<n;++a)
+      directions[a]=(result.order.row(a)+move.row(a)).normalized().transpose();
+    auto trial=std::make_unique<solver>(model,directions,options);
+    // Parallel transport the accepted shift. The native frame at the
+    // trial direction can have an arbitrary additional phase.
+    const auto &old=current->data->sw;
+    vec phase(2*n);
+    for (int a=0;a<n;++a) {
+      const auto &z=directions[a];
+      const vec3 previous=old.ez[a].real();
+      const vec3c transported=old.em[a]-(previous+z)*
+          (z.transpose()*old.em[a]).value()/(1.+previous.dot(z));
+      phase[a]=(trial->data->sw.ep[a].transpose()*transported).value();
+      phase[n+a]=conj(phase[a]);
+    }
+    auto &seed=trial->data->seed;
+    seed.reserve(old.nk);
+    for (auto &x:old.tdM) seed.push_back(phase.asDiagonal()*x*phase.conjugate().asDiagonal());
+    trial->prepare(approach);
+    return trial;
+  };
+  for (int iter=0;iter<=max_iter;++iter) {
+    const vecd g=flat(result.gradient);
+    vecd step=-h*g;
+    Eigen::Map<matd> tangent(step.data(),n,3);
+    if (result.gradient.rowwise().norm().maxCoeff()<=tol) {
+      // A repelling covariance branch may not persist into neighbouring
+      // angles. Diagnose it before attempting the angular differences.
+      {
+        bubbles::quartic_response probe(*current->data->batch,options.quartic_sum);
+        result.covariance_probe=probe.curvature_probe();
+        if (result.covariance_probe < -1.e-7)
+          throw std::runtime_error("Unstable covariance branch at stationary Gaussian order.");
+      }
+      // A zero torque can be a collective saddle even if each one-site
+      // rotation is uphill. Re-solve the covariance on both sides of
+      // every tangent and test the entire constrained angular Hessian.
+      const auto &sw=current->data->sw;
+      matd basis=matd::Zero(3*n,2*n), curvature(2*n,2*n);
+      for (int a=0;a<n;++a) for (int d=0;d<3;++d) {
+        basis(a+d*n,2*a)=std::sqrt(2.)*sw.ep[a][d].real();
+        basis(a+d*n,2*a+1)=std::sqrt(2.)*sw.ep[a][d].imag();
+      }
+      for (int j=0;j<2*n;++j) {
+        const Eigen::Map<const matd> axis(basis.col(j).data(),n,3);
+        double eps=1.e-4;
+        for (;;) {
+          try {
+            const vecd plus=flat(solve_trial(eps*axis)->order_gradient(approach));
+            const vecd minus=flat(solve_trial(-eps*axis)->order_gradient(approach));
+            curvature.col(j)=basis.transpose()*(plus-minus)/(2*eps);
+            break;
+          } catch (const std::runtime_error &) {
+            if (eps<2.e-6) throw std::runtime_error("Cannot resolve angular curvature on this branch.");
+            eps*=.25;
+          }
+        }
+      }
+      const double limit=std::max(1.e-7*scale,8.*options.mf_tol/1.e-4);
+      if ((curvature-curvature.transpose()).cwiseAbs().maxCoeff()>32.*limit)
+        throw std::runtime_error("Nonreciprocal angular curvature. Check branch and inner tolerance.");
+      Eigen::SelfAdjointEigenSolver<matd> eig(.5*(curvature+curvature.transpose()));
+      if (eig.info()!=Eigen::Success)
+        throw std::runtime_error("Failed angular curvature check.");
+      result.angular_minimum=eig.eigenvalues()[0];
+      if (result.angular_minimum>=-limit) {
+        return result;
+      }
+      step=.2*basis*eig.eigenvectors().col(0);
+      if (step.dot(g)>0) step=-step;
+      h=matd::Identity(3*n,3*n)/scale;
+    } else {
+      for (int a=0;a<n;++a)
+        tangent.row(a)-=tangent.row(a).dot(result.order.row(a))*result.order.row(a);
+      if (!(g.dot(step)<0.)) step=-g/scale;
+    }
+    if (iter==max_iter) break;
+    const double radius=tangent.rowwise().norm().maxCoeff();
+    if (radius>.4) step*=.4/radius;
+    bool accepted=false;
+    for (int back=0;back<26;++back) {
+      const double fraction=std::ldexp(1.,-back);
+      std::unique_ptr<solver> trial;
+      double proposed;
+      try {
+        trial=solve_trial(fraction*tangent);
+        proposed=energy(*trial);
+      } catch (const std::runtime_error &) {
+        ++result.rejected;
+        continue;
+      }
+      const double f=result.energies.back();
+      const double noise=32*std::numeric_limits<double>::epsilon()*std::max(scale,std::abs(f));
+      if (proposed>f+1.e-4*fraction*g.dot(step)+noise ||
+          (proposed>=f && trial->order_gradient(approach).norm()>=g.norm())) {
+        ++result.rejected;
+        continue;
+      }
+      vecd change=flat(trial->order()-result.order);
+      current=std::move(trial);
+      record();
+      vecd y=flat(result.gradient)-g;
+      const double sy=change.dot(y);
+      if (sy>1.e-9*change.norm()*y.norm()) {
+        const vecd hy=h*y;
+        h += ((1.+y.dot(hy)/sy)*change*change.transpose()-
+               change*hy.transpose()-hy*change.transpose())/sy;
+      } else h=matd::Identity(3*n,3*n)/scale;
+      accepted=true;
+      break;
+    }
+    if (!accepted)
+      throw std::runtime_error("No stable descending quartic order step. Check branch, tolerance and pinning.");
+  }
+  throw std::runtime_error("Quartic order did not converge within the angular iteration limit.");
+}
+
+reference_data solver::reference() {
+  if (!data->quartic()) throw std::invalid_argument("A quartic reference is required.");
+  prepare(data->direction);
+  if (!data->loop() && !data->iterate_source()) {
+    // Diagnostics are lazy for old pure Gaussian runs.
+    bubbles::Batch full(data->sw,data->temperature,bubbles::diagram_set::full,false);
+    data->displacement(full);
+  }
+  return data->forces;
+}
+
+mat solver::reference_shift(grid indices) {
+  if (!data->quartic()) throw std::invalid_argument("A quartic reference is required.");
+  prepare(data->direction);
+  return data->sw.tdM[data->index(indices)];
+}
+
+std::unique_ptr<solver> solver::with_corrections(string corrections, string tadpole) {
+  if (!data->quartic()) throw std::invalid_argument("A quartic reference is required.");
+  auto options=data->options;
+  options.corrections=corrections;
+  options.tadpole=tadpole;
+  options.auto_pinning=false;
+  auto out=std::make_unique<solver>(data->sw.model,data->sw.order,options);
+  if (out->data->iterate_source()!=data->iterate_source())
+    throw std::invalid_argument("Changing the fixed point requires a new calculation.");
+  prepare(data->direction);
+  auto &d=*out->data;
+  // No shared scratch buffers, eigensolve or model mutation.
+  d.sw=data->sw;
+  d.direction=data->direction;
+  d.history=data->history;
+  d.counterterm=data->counterterm;
+  d.sw.no_decay=!d.loop();
+  d.batch=std::make_unique<bubbles::Batch>(d.sw,d.temperature,
+      d.loop() || d.iterate_source() || d.diagrams=="full" ?
+      bubbles::diagram_set::full : bubbles::diagram_set::longitudinal,false);
+  d.batch->dressed=!d.loop();
+  if (d.loop() || d.iterate_source()) d.displacement(*d.batch);
+  d.forces.residual=d.history.residual();
+  d.grid_ready=d.prepared_quartic=true;
+  return out;
 }
 
 site_data solver::site_averages() {
@@ -589,8 +945,8 @@ site_data solver::site_averages() {
 }
 
 perturbative_data solver::perturbative_averages(bool matrices) {
-  if (data->linear || data->quartic())
-    throw std::invalid_argument("Perturbative averages require a nonlinear calculation without self-consistency.");
+  if (data->linear || data->gaussian_only())
+    throw std::invalid_argument("Perturbative averages require nonlinear spin waves without self-consistency or a quartic reference with corrections='one_loop'.");
   prepare(data->direction);
   thread_scope scope(data->sw.num_threads);
   return bubbles::perturbative_averages(*data->batch, matrices);
@@ -612,21 +968,21 @@ int solver::prepare_correlation(grid indices, bool covariance) {
 
 #ifdef SWIM_STUDIO
 int solver::bragg_size() {
-  if (data->linear || data->quartic()) return 0;
+  if (data->linear || data->gaussian_only()) return 0;
   thread_scope scope(data->sw.num_threads);
   prepare_correlation({0,0,0}, true);
   return bubbles::bragg_size(*data->batch);
 }
 
 matd solver::bragg_block(int first, int count) {
-  if (data->linear || data->quartic()) throw std::logic_error("No pending cubic Bragg sum.");
+  if (data->linear || data->gaussian_only()) throw std::logic_error("No pending cubic Bragg sum.");
   thread_scope scope(data->sw.num_threads);
   prepare_correlation({0,0,0}, true);
   return bubbles::bragg_block(*data->batch, first, count);
 }
 
 void solver::finish_bragg(const Eigen::Ref<const matd> &columns) {
-  if (data->linear || data->quartic()) throw std::logic_error("No pending cubic Bragg sum.");
+  if (data->linear || data->gaussian_only()) throw std::logic_error("No pending cubic Bragg sum.");
   thread_scope scope(data->sw.num_threads);
   prepare_correlation({0,0,0}, true);
   bubbles::finish_bragg(*data->batch, columns);
@@ -642,8 +998,8 @@ static_data solver::static_structure_factor(grid indices, bool include_bragg,
 }
 
 first_moment_data solver::first_moment(grid indices, bool sites, bool moments, bool symmetrized) {
-  if (data->quartic())
-    throw std::invalid_argument("First moment requires a calculation without self-consistency.");
+  if (data->gaussian_only())
+    throw std::invalid_argument("First moment requires a calculation without self-consistency or a quartic reference with corrections='one_loop'.");
   thread_scope scope(data->sw.num_threads);
   const int k = prepare_correlation(indices, true);
   return bubbles::first_moment(*data->batch, k, data->momentum(indices, false),
@@ -651,12 +1007,12 @@ first_moment_data solver::first_moment(grid indices, bool sites, bool moments, b
 }
 
 susceptibility_data solver::static_susceptibility(grid indices, bool sites, bool moments) {
-  if (data->quartic())
-    throw std::invalid_argument("Static susceptibility requires a calculation without self-consistency.");
+  if (data->gaussian_only())
+    throw std::invalid_argument("Static susceptibility requires a calculation without self-consistency or a quartic reference with corrections='one_loop'.");
   thread_scope scope(data->sw.num_threads);
   const int k = prepare_correlation(indices, false);
   auto &sw = data->sw;
-  const mat &h = sw.tM[k];
+  const mat h = sw.tM[k]+sw.tdM[k];
   if (sw.soft_pair(h, std::min(sw.tE[k].front(), sw.tE[sw.ineg(k)].front())) &&
       sw.check_kernel(h, sw.stiffness_tolerance(h)).nullity)
     throw std::domain_error("Static susceptibility at a zero mode requires pinning.");
@@ -895,6 +1251,8 @@ quartic_energy_terms solver::quartic_thermodynamics() {
   if (!data->quartic())
     throw std::invalid_argument("Quartic free energy requires quartic self-consistency.");
   prepare(data->direction);
+  if (data->iterate_source())
+    throw std::invalid_argument("Iterated tadpole has no centred Gaussian free energy.");
   quartic_energy_terms out{grid_energy(data->sw,data->temperature,true), data->counterterm};
   if (!std::isfinite(out.total()))
     throw std::domain_error("Nonfinite quartic free energy. Check order and pinning.");
@@ -945,11 +1303,11 @@ quartic_thermal_data solver::quartic_thermal_properties(double tol, int max_iter
 }
 
 interacting_energy_terms solver::interacting_thermodynamics() {
-  if (data->linear || data->quartic())
-    throw std::invalid_argument("Interacting free energy requires a nonlinear calculation without self-consistency.");
+  if (data->linear || data->gaussian_only() || data->iterate_source())
+    throw std::invalid_argument("Interacting free energy requires a nonlinear calculation without self-consistency or a centred one-loop reference.");
   prepare(data->direction);
   thread_scope scope(data->sw.num_threads);
-  interacting_energy_terms out{thermodynamics(), 0., 0., 0.};
+  interacting_energy_terms out{grid_energy(data->sw,data->temperature,data->quartic()), 0., 0., 0.};
   bubbles::free_energy_correction(*data->batch, out);
   return out;
 }
@@ -985,7 +1343,7 @@ stiffness_data solver::stability(grid indices, stability_level level, vec3 appro
   if(!approach.isZero()) approach.normalize();
   if(level==stability_level::automatic)
     level=data->linear ? stability_level::harmonic :
-          data->quartic() ? stability_level::quartic : stability_level::dressed;
+          data->gaussian_only() ? stability_level::quartic : stability_level::dressed;
   const int n=sw.ns;
   stiffness_data out;
   mat &h=out.nambu;
@@ -1008,7 +1366,7 @@ stiffness_data solver::stability(grid indices, stability_level level, vec3 appro
     auto &batch=*data->batch;
     const int k=data->index(indices);
     h=sw.tM[k]+sw.tdM[k];
-    if(!batch.dressed) {
+    if(!batch.dressed && !(data->quartic() && level==stability_level::quartic)) {
       // Assemble the inverse directly, including when the static Green
       // function itself is singular. The thermal difference pole at zero
       // transfer uses the exact static derivative in the CPU/CUDA sums.
@@ -1064,8 +1422,8 @@ mode_shifts solver::quasiparticles(grid indices, double delta) {
   const int k = data->index(indices);
   mode_shifts out;
   out.bare = sw.tE[k];
-  // In scinf the reference dispersion is already dressed. No H3 shifts.
-  if (data->quartic())
+  // The on-shell shifts are incremental relative to the reference bands.
+  if (data->gaussian_only())
     return {out.bare, out.bare, vector<double>(sw.ns), vector<complex>(sw.ns)};
   out.shifts = data->batch->shifts(k, delta);
   for (int b = 0; b < sw.ns; ++b) {
@@ -1093,7 +1451,7 @@ self_energies solver::self_energy(grid indices, const vector<double> &frequencie
   prepare(data->direction);
   thread_scope scope(data->sw.num_threads);
   const int k = data->index(indices);
-  if (data->quartic()) {
+  if (data->gaussian_only()) {
     const int n = data->sw.ns;
     const mat &shift = data->sw.tdM[k];
     return {vector<mat>(z.size(), shift.topLeftCorner(n,n)),
@@ -1101,7 +1459,16 @@ self_energies solver::self_energy(grid indices, const vector<double> &frequencie
   }
   auto &batch = *data->batch;
   if (!bubbles::ll_only(batch.diagrams)) batch.prepare_sweep(k, z.size(), delta);
-  return {batch.mp(k, z), batch.mm(k, z)};
+  self_energies out{batch.mp(k, z), batch.mm(k, z)};
+  // This API is relative to the physical bare matrix. The Dyson inverse
+  // already starts at M+X, so only this public readout adds X back.
+  if (data->loop()) {
+    const int n = data->sw.ns;
+    const auto &x = data->sw.tdM[k];
+    for (auto &a : out.normal) a += x.topLeftCorner(n,n);
+    for (auto &b : out.anomalous) b += x.topRightCorner(n,n);
+  }
+  return out;
 }
 
 energy_selection::energy_selection(double lo, double hi, int total, int nraw,
@@ -1222,7 +1589,7 @@ spectrum solver::evaluate(grid indices, vector<double> frequencies, double delta
   }
   if (diagnostic_bins) {
     result.dos = sw.two_magnon_dos(k, linspace(lo, hi, diagnostic_bins));
-    if (data->quartic()) result.shifts.resize(sw.ns);
+    if (data->gaussian_only()) result.shifts.resize(sw.ns);
     else result.shifts = batch.shifts(k, delta);
   }
   tie(result.tt, result.ll, result.tl) = batch.parts(k, result.frequencies, delta, true);

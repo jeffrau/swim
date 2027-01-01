@@ -8,7 +8,7 @@ same calculation for as many momenta, energy cuts and plots as you need.
 - [First calculation](#first-calculation)
 - [Unit cells and bonds](#unit-cells-and-bonds) · [Crystal symmetry](#crystal-symmetry) · [Magnetic supercells](#magnetic-supercells) · [Rotating frames](#rotating-frames) · [Spin models](#spin-models) · [GLC](#models-from-glc) · [Single-ion anisotropy](#single-ion-anisotropy) · [Minimization](#minimization)
 - [Ordering wavevectors and stability](#ordering-wavevectors-and-stability) · [Classical pitch](#minimize-a-classical-pitch) · [Quantum pitch shift](#quantum-pitch-shift) · [Static stiffness](#static-stiffness) · [Symmetry sectors](#symmetry-sectors)
-- [Calculation settings](#calculation-settings) · [Dipoles](#dipoles-in-chains-layers-and-bulk) · [Zero modes and pinning](#zero-modes-and-pinning) · [Observation window](#observation-window) · [Classical spin waves](#classical-spin-waves) · [Linear spin waves](#linear-spin-waves) · [Quartic self-consistency](#quartic-self-consistency)
+- [Calculation settings](#calculation-settings) · [Spin vertices](#product-of-corrected-spin-vertices) · [Dipoles](#dipoles-in-chains-layers-and-bulk) · [Zero modes and pinning](#zero-modes-and-pinning) · [Observation window](#observation-window) · [Classical spin waves](#classical-spin-waves) · [Linear spin waves](#linear-spin-waves) · [Quartic self-consistency](#quartic-self-consistency) · [One-loop response](#one-loop-response-on-a-quartic-reference) · [Relax the order](#relax-the-order-at-fixed-pitch)
 - [Momentum coordinates](#momentum-coordinates)
 - [Points, paths, planes and volumes](#points-paths-planes-and-volumes)
 - [Plans and measurements](#plans-and-measurements) · [Energy cuts](#energy-cuts) · [Symmetry reuse](#symmetry-reuse) · [What to keep](#what-to-keep)
@@ -1478,7 +1478,8 @@ reciprocal images of q and −q.
 | --- | --- | --- |
 | `linear=True` | `"harmonic"` | Harmonic only |
 | Ordinary nonlinear | `"dressed"` | Harmonic, quartic, dressed |
-| `self_consistent="quartic"` | `"quartic"` | Harmonic, quartic, dressed |
+| Quartic without a one-loop pass | `"quartic"` | Harmonic, quartic, dressed |
+| Quartic with `corrections="one_loop"` | `"dressed"` | Harmonic, quartic, dressed |
 
 - `"harmonic"` uses the original quadratic Hamiltonian, including any
   pinning. It works at a saddle or a zero mode, even before quartic
@@ -1487,8 +1488,11 @@ reciprocal images of q and −q.
 - `"quartic"` on an ordinary nonlinear calculation adds the $H_4$ correction
   once. `"dressed"` also includes the cubic bubble and tadpole where active.
   Both require a usable harmonic reference on the internal grid.
-- With quartic self-consistency, **both interacting levels** use the
-  converged $H_2+H_4$ problem. Neither includes $H_3$.
+- With `self_consistent="quartic"`, `level="quartic"` tests the accepted
+  reference, including any iterated tadpole. With
+  [`corrections="one_loop"`](#one-loop-response-on-a-quartic-reference),
+  `level="dressed"` also includes the remaining static self-energy at
+  zero frequency. Without the extra pass the two levels agree.
 
 The returned [`order_spectrum`](#read-the-modes) has one momentum axis
 per input dimension before the mode axes. A single point has none.
@@ -1548,7 +1552,9 @@ sw.calculation(model, *, grid=32, spin=None, order="ansatz",
                build_dir=None, dipolar=False, pinning=0.0,
                solver=None, kbt=0.0, diagrams="auto",
                linear=False, self_consistent=None, statistics="quantum",
-               broadening="legacy", refine_green=False, spiral_q="exact")
+               broadening="legacy", refine_green=False, spiral_q="exact",
+               vertex_product=False, corrections="auto", tadpole="auto",
+               order_approach=None)
 ```
 
 A calculation copies its model. Create a new calculation after changing
@@ -1566,8 +1572,10 @@ the Hamiltonian, order, grid, temperature, statistics or broadening.
   the order. Inspect `calc.requested_q` and `calc.effective_q`.
 - **Order.** `"ansatz"` uses `model.order`. An array overrides it.
   `"minimize"` runs one [classical minimization](#minimization), starting
-  from the stored order or a random state with seed 0. `calc.order` gives
-  the prepared directions.
+  from the stored order or a random state with seed 0.
+  `"quartic_minimize"` starts from `model.order` and
+  [minimizes the Gaussian free energy](#relax-the-order-at-fixed-pitch)
+  at fixed pitch. `calc.order` gives the prepared directions.
 - **Pinning.** The default is zero. Use a numerical value in exchange units
   or `pinning="auto"` to [estimate a field on this grid](#zero-modes-and-pinning).
   Read the value used with `calc.pinning`. It acts only in the spin-wave calculation.
@@ -1606,9 +1614,16 @@ the Hamiltonian, order, grid, temperature, statistics or broadening.
   settings below.
 - **Linear spin waves.** Set `linear=True` for the
   [one-magnon response](#linear-spin-waves). The default is nonlinear.
+- **Spin vertices.** The experimental [vertex product](#product-of-corrected-spin-vertices)
+  changes the weights in nonlinear dynamics. Pass `vertex_product=True`
+  directly to `sw.calculation`. It defaults to `False` and requires
+  `linear=False`.
 - **Self-consistency.** The default `None` leaves the harmonic reference
   unchanged. Set `self_consistent="quartic"` to [iterate the static quartic
-  correction](#quartic-self-consistency).
+  correction](#quartic-self-consistency). This alone gives the
+  Gaussian response. To add the [one-loop response](#one-loop-response-on-a-quartic-reference)
+  pass `corrections="one_loop"`. Use `tadpole` to choose when to
+  include the static displacement. Both keywords default to `"auto"`.
 - **Diagrams.** The default `diagrams="auto"` checks number conservation
   and the cubic vertex over the entire prepared grid. Read
   `calc.diagram_path` for the [selected calculation](solver.md#nonlinear-diagrams).
@@ -1627,6 +1642,54 @@ scans the bare grid at construction. `calc.prepare()` prepares the full
 calculation early and returns `calc`. Reuse it for successive calls, one at a time.
 `calc.close()` releases native tables. A later call prepares them again.
 Existing results remain usable.
+
+### Product of corrected spin vertices
+
+Each external spin vertex describes how a spin operator couples to the
+propagating modes. By default Swim keeps terms with a correction at
+either end of the propagator. `vertex_product=True` also keeps the term
+with corrections at **both** ends. The propagator and self-energy stay
+the same. Use this experimental option to check how sensitive an intensity
+is to this choice.
+
+For a spin ½ with Zeeman energy 1 meV, choose a temperature giving a Bose
+occupation $n=0.1$. Compare the [ESR](#electron-spin-resonance) loss at
+the same resonance with the same half width.
+
+```python
+import numpy as np
+import swim as sw
+
+esr_ion = sw.spin_model([[1., 0, 0]])
+esr_ion.add_site([0, 0, 0], order=[0, 0, 1], field=[0, 0, 1])
+for product in (False, True):
+    esr_calc = sw.calculation(esr_ion, grid=4, spin=.5, kbt=1/np.log(11),
+                              delta=.05, vertex_product=product)
+    esr_line = esr_calc.esr(polarization=[1, -1j, 0], frequencies=[1.])
+    print(product, round(float(esr_line.loss[0]), 6))  # False 8.0, True 8.1
+```
+
+The default pole weight is $S-n=0.4$. The product gives
+$S(1-n/(2S))^2=0.405$. Dividing each by $\delta=0.05$ gives the two
+peak losses. At zero temperature this isolated spin has $n=0$, so the
+two choices agree.
+
+- The option applies to the dynamical structure factor from `calc.run`,
+  including [energy cuts](#energy-cuts), and to
+  [dynamic susceptibility](#dynamic-susceptibility) and ESR. It works
+  with both [broadening conventions](#observation-window), thermal
+  spectra and [classical spins](#classical-spin-waves).
+  The switch changes only vertices already present. To include cubic
+  diagrams on a [quartic reference](#one-loop-response-on-a-quartic-reference)
+  request `corrections="one_loop"` separately.
+- Equilibrium quantities, `static_structure_factor`, `static_susceptibility`
+  and `first_moment` keep their original expansions. Raman spectra and
+  quasiparticle energies are unchanged.
+- The product includes only part of the relative $1/S^2$ correction.
+  Spectral weight can still be negative, and higher-order sum rules
+  can still fail. See the
+  [response convention](dynamic_susceptibility.md#approximation-in-swim)
+  and [C++ setting](solver.md#product-of-corrected-spin-vertices).
 
 ### Dipoles in chains, layers and bulk
 
@@ -1878,8 +1941,10 @@ to obtain the disconnected Bragg peak separately.
 - With default nonlinear settings the solver includes the perturbative
   cubic and quartic terms. `perturbative_averages()` and
   [`thermodynamics(interacting=True)`](#free-energy) use the same statistics.
-- [Quartic self-consistency](#quartic-self-consistency) iterates the quartic
-  terms and omits cubic interactions. For an unpinned zero mode,
+- [Quartic self-consistency](#quartic-self-consistency) by itself omits
+  cubic interactions. Add `corrections="one_loop"` to evaluate the
+  [remaining diagrams](#one-loop-response-on-a-quartic-reference) using
+  the converged classical occupations. For an unpinned zero mode,
   `solver=dict(initial_shift=.1)` gives the first iteration a positive shift.
   Read converged energies with `quasiparticles()`. Both `harmonic_modes()`
   and `thermodynamics()` use the original harmonic spectrum.
@@ -1939,29 +2004,28 @@ on a loaded result. Reusing those settings reproduces the same choice.
 
 ## Quartic self-consistency
 
-Set `self_consistent="quartic"` to solve for the quadratic Hamiltonian
-including the full static quartic interaction ($H_4$) at zero or finite
-temperature. This approximation omits the cubic interaction ($H_3$) even
-when the model has one. Use `linear=False` and `diagrams="auto"` or
-`"full"`. Both report `calc.diagram_path == "quartic"`. The default
-evaluates the longitudinal continuum with the converged modes.
-`"full"` provides an unreduced check and still omits $H_3$.
+With `self_consistent="quartic"` Swim iterates the static quartic
+interaction ($H_4$) to obtain a quadratic reference at zero or finite
+temperature. This works even when the model has cubic interactions
+($H_3$). The calculation needs positive reference modes on the grid.
+Use `linear=False` and `diagrams="auto"` or `"full"`.
 
-When translating an old job, check the [command-line iteration](solver.md#command-line-self-consistency).
-Both `-scinf` and `-sc0` include the cubic tadpole when present.
-`-sc0` also includes the zero-frequency cubic bubble. Python has no
-`self_consistent` setting for either prescription.
+**Existing calls keep their meaning.** Without further options the
+response uses the converged Gaussian modes and omits $H_3$. Both
+diagram choices report `calc.diagram_path == "quartic"` here.
+`diagrams="full"` checks the unreduced calculation of the same terms.
+Use [`corrections="one_loop"`](#one-loop-response-on-a-quartic-reference)
+to include the remaining interactions. To vary the spin directions, see
+[relaxing the order](#relax-the-order-at-fixed-pitch).
 
-On the [website](solver.md#quartic-iteration-on-the-website), open
-**Calculation → Measurement** and look for **Self-consistency** below
-**Spin waves** for inelastic spectra and equal-time correlations.
-Selecting **Quartic** corresponds to `self_consistent="quartic"`.
-The website requires vanishing $H_3$ on every active bond. Python
-allows the quartic approximation even when $H_3$ is present.
-
-The [K₂IrCl₆ website example](solver.md#compare-notebook-07) opens
-with **Quartic** enabled for the Z domain. Python defaults to
-`self_consistent=None` for every model. To reproduce the preset, see
+In [Studio](solver.md#quartic-iteration-on-the-website), selecting
+**Quartic** from **Off** adds `corrections="one_loop"` and
+`tadpole="perturbative"`. **Quartic + tadpole** instead sets
+`tadpole="iterate"`. In Python the default is `self_consistent=None`.
+Passing `self_consistent="quartic"` alone reproduces the **Gaussian
+response only** setting retained for older projects and the
+[K₂IrCl₆ preset](solver.md#compare-notebook-07). To reproduce that
+preset in its initial Z domain, see
 the [12³ calculation in the symmetry guide](symmetry.md#type-iii-order-on-the-fcc-lattice).
 
 ```python
@@ -2049,7 +2113,7 @@ for one requested Q. With N grid points and n sites per cell the FFT
 The choice of sum leaves `ewald_cutoff`, `ewald_lambda` and the 3D directional
 limit at $\Gamma$ unchanged.
 
-The same calculation gives access to two dispersions.
+For the Gaussian calculation above, distinguish two dispersions.
 
 - **Converged.** `quasiparticles(q).reference_energies` and `.energies`, the saved
   `en0` array and `cut.reference_energies()` all use the converged Hamiltonian.
@@ -2062,19 +2126,220 @@ The same calculation gives access to two dispersions.
 - **Original harmonic.** `harmonic_modes`, `harmonic_structure_factor`,
   `thermodynamics()` and transport still use the original harmonic problem.
   These calls can fail if that problem is unstable, even if the quartic
-  iteration converges. The [interacting free energy](#free-energy) requires
-  a separate calculation with `self_consistent=None`.
+  iteration converges. For the two meanings of `interacting=True`,
+  see [free energy](#free-energy).
 
-Spectra and [dynamic susceptibility](#dynamic-susceptibility) include
-the transverse (`"tt"`) and longitudinal (`"ll"`) channels with the
-usual `delta` broadening. The mixed channel (`"tl"`)
-is zero. The [static structure factor](#static-structure-factor) and
-site averages use the converged modes and `boson_mean` is zero.
-[Static susceptibility](#static-susceptibility), the
-[first energy moment](#first-energy-moment) and both
-[Raman calculations](#harmonic-raman-scattering) require self-consistency off.
+With the Gaussian defaults the spectra and
+[dynamic susceptibility](#dynamic-susceptibility) have transverse
+(`"tt"`) and longitudinal (`"ll"`) channels with the usual `delta`
+broadening. The mixed channel (`"tl"`) and `boson_mean` are zero.
+The [static structure factor](#static-structure-factor) and site
+averages use the converged modes. The Gaussian calculation alone does
+not supply the static susceptibility or first energy moment.
 
-[HDF5 recipes](#saving-loading-and-queues) preserve the resolved iteration method.
+### One-loop response on a quartic reference
+
+Choose the quadratic reference and which interactions to evaluate
+after it converges. Pass these keywords directly to `sw.calculation`.
+The numerical controls in `solver` choose how to solve the fixed point.
+
+| Request | What is iterated | What enters the nonlinear response |
+| --- | --- | --- |
+| Ordinary calculation, `self_consistent=None` | Nothing | The usual corrections evaluated with harmonic modes |
+| `self_consistent="quartic"` alone | Static $H_4$ | Gaussian response with the existing spin-operator corrections |
+| Add `corrections="one_loop"` | Static $H_4$ | Remaining static correction, cubic tadpole, frequency-dependent cubic bubble and response vertices |
+| Also set `tadpole="iterate"` | Static $H_4$ and the tadpole | The accepted displacement and the remaining one-loop terms |
+
+Explicit correction and tadpole choices require a quartic reference.
+The ordinary calculation keeps its own perturbative terms when both
+settings are `"auto"`. Read `calc.diagram_path` to distinguish `"quartic"`
+from `"quartic_one_loop"`.
+
+A **tadpole** is the static correction due to a shift of the mean
+spin transverse to the reference direction. The source includes the
+classical force in the chosen frames as well as the fluctuation terms.
+The following choices apply on a quartic reference.
+
+- `corrections="auto"` retains the existing `"none"` behavior.
+  `tadpole="auto"` selects `"off"` for this Gaussian response and
+  `"perturbative"` for `"one_loop"`.
+- `tadpole="perturbative"` evaluates the displacement once, after the
+  quartic iteration. It requires `corrections="one_loop"`.
+- `tadpole="iterate"` updates the displacement and its static insertion
+  at each trial. The order directions stay fixed during this solve.
+  With `corrections="none"` this gives the iterated static state
+  without the extra dynamical pass. The
+  [legacy flags](solver.md#command-line-self-consistency) have
+  their own conventions. Neither Python choice iterates the cubic bubble.
+- `tadpole="off"` suppresses the displacement and its dependent terms.
+  With `corrections="one_loop"` the cubic bubble and mixed response can
+  still contribute. Use this combination to isolate their effects.
+  Check the torque separately if the order is constrained.
+
+The one-loop evaluation uses the converged modes for internal sums
+and external lines. Swim subtracts the static correction already in
+the reference, including any iterated tadpole. A finite iteration
+residual can remain. The spectrum uses a Dyson propagator with that
+additional self-energy evaluated once. A converged reference can still
+give an unstable corrected response. Compare the
+[stiffness](#static-stiffness), grid size and pinning before assigning
+a peak to a stable mode. The [derivation](static_reference.md)
+shows how to separate the static shift and the dynamical terms.
+
+**Example with a transverse shift.** Consider a chain of isolated
+spin-3/2 dimers. A field of 1.1475 along $z$ gives each classical spin
+a $z$ component of 0.45 times its length. Keep the spin directions fixed
+and compare unpolarized intensities at $Q=(1/2,0,0)$ and energy 1.30.
+
+```python
+import numpy as np
+import swim as sw
+
+dimer = sw.spin_model([[1., 0, 0]])
+for x_site, sign in [(0., 1), (.5, -1)]:
+    dimer.add_site([x_site, 0, 0], field=[0, 0, 1.1475],
+                   order=[sign*np.sqrt(1-.45**2), 0, .45])
+dimer.add_exchange(0, 1, [0, 0, 0], np.diag([1., .4, .7]))
+
+dimer_opts = dict(spin=1.5, grid=4, threads=1, delta=.05,
+                  energy=(0., 3.), bins=300, supersample=1,
+                  self_consistent="quartic", solver=dict(quartic_tol=1.e-11))
+dimer_q = [.5, 0, 0]
+centred = sw.calculation(dimer, **dimer_opts)
+after = centred.with_corrections()
+iterated = sw.calculation(dimer, **dimer_opts,
+                          corrections="one_loop", tadpole="iterate")
+for pair_calc in (centred, after, iterated):
+    pair_cut = pair_calc.run(sw.point(dimer_q))
+    print(pair_calc.diagram_path, pair_calc.effective_tadpole,
+          round(float(pair_cut.intensity().values.ravel()[130]), 6))
+```
+
+| Response | Reference energies | Intensity at 1.30 |
+| --- | --- | ---: |
+| Gaussian | 1.34924, 1.41870 | 6.271535 |
+| One loop, perturbative tadpole | 1.34924, 1.41870 | 4.072707 |
+| One loop, iterated tadpole | 1.38148, 1.45152 | 4.793765 |
+
+The first two calculations share the same converged reference.
+The third changes the fixed point. The
+[on-shell shifts](#energies-and-linewidths) are relative to the
+converged modes. `calc.self_energy` reports the total correction
+relative to the original quadratic Hamiltonian.
+
+One-loop corrections are also available for the
+[static structure factor](#static-structure-factor), including Bragg,
+[static susceptibility](#static-susceptibility),
+[first energy moment](#first-energy-moment) and
+[perturbative averages](#perturbative-averages). The
+[vertex product](#product-of-corrected-spin-vertices) is an independent
+option for dynamical spin response. The [Raman methods](#harmonic-raman-scattering)
+require self-consistency off. A centred one-loop reference also supports
+[interacting free energy](#free-energy).
+
+### Inspect and reuse a quartic reference
+
+```text
+calc.with_corrections(corrections="one_loop", *, tadpole=None, approach=None)
+calc.reference(*, approach=None)
+calc.reference_shift(q=(0., 0., 0.), *, frame="hkl", approach=None)
+```
+
+`with_corrections` solves the reference if needed and returns a separate
+calculation without repeating the iteration. It leaves the original
+calculation unchanged. With `tadpole=None` it preserves an iterated
+tadpole and otherwise selects `"auto"`. To enter or leave `"iterate"`,
+make a new calculation. Compare `after` with
+`after.with_corrections(tadpole="off")` to isolate the effect of the
+one-point terms on the same dimer reference.
+
+`calc.reference()` separates the complex one-point source by site.
+`classical` and `fluctuation` sum to `remaining` **before** solving for
+the shift. `displacement` gives the resulting boson mean, or zeros
+with the tadpole off. `residual` is the final scalar iteration residual
+in energy units. A small residual need not imply a small source.
+
+```python
+source_pair = after.reference()
+print(np.abs(source_pair.displacement))  # [0.05103123 0.05103123]
+print(after.reference_shift(dimer_q).shape)  # (4, 4)
+```
+
+`reference_shift` returns the accepted static matrix at one grid
+momentum in particle then hole order. For a spiral use rotating
+coordinates. For 3D dipoles use a Cartesian `approach` for preparation
+and the source diagnostics. The momentum-dependent call follows the
+[coordinate conventions](#momentum-coordinates) of its `frame`.
+
+### Relax the order at fixed pitch
+
+`order="minimize"` minimizes the classical energy. For a local minimum
+of the **centred Gaussian free energy**, start from a supplied order
+and call `relax_order` on a quartic calculation. The search uses
+`corrections="none"` and `tadpole="off"` internally. Use a numeric `pinning`,
+which defaults to zero. In three-dimensional dipolar calculations
+supply a nonzero Cartesian `approach`.
+
+```text
+calc.order_gradient(*, approach=None)
+calc.relax_order(*, approach=None, tol=1.e-7, max_iter=100)
+```
+
+Swim varies the unit spin directions, reconverging the quartic
+reference for each trial. The magnetic cell, pitch, temperature,
+fields and pinning stay fixed. The result has one direction and
+one angular gradient per site in `order` and `gradient`, each with
+shape `(n, 3)`. `tol` bounds the largest row norm of the tangent
+gradient. `order_gradient()` evaluates it at the current directions
+on a centred branch. `energies` includes the starting free energy and
+each accepted value per magnetic cell. `energy` gives the last value,
+`residuals` records the corresponding inner residuals and `rejected`
+counts discarded trials. The original calculation retains its starting
+directions. Failure to converge raises an exception.
+
+Near a stationary point the solver checks two kinds of curvature.
+
+- `covariance_probe` estimates the lowest curvature in the Gaussian
+  covariance using up to 12 iterations. A resolved negative direction
+  rejects the branch. A positive estimate can miss an instability.
+- `angular_minimum` is the smallest eigenvalue of the angular Hessian.
+  Swim reconverges the inner solve on both sides of each tangent
+  direction. It can escape a collective saddle even when individual
+  site rotations cost energy. Symmetry can leave a zero eigenvalue.
+
+```python
+fit_pair = centred.relax_order()
+print(fit_pair.order[:, 2])
+print(fit_pair.energies[0], fit_pair.energies[-1])
+frozen_pair = sw.calculation(dimer, **dimer_opts, order=fit_pair.order,
+                             corrections="one_loop", tadpole="perturbative")
+```
+
+Both $z$ components change from 0.45 to about 0.37947. The free energy
+falls from $-3.163188$ to $-3.181775$ per dimer. These values test a
+local solution. The search need not find the global minimum.
+
+Alternatively, `order="quartic_minimize"` starts at `model.order`.
+Swim finds the centred minimum, freezes those directions, then
+prepares the requested response. To pass the angular tolerances
+use `solver=dict(angular_tol=1.e-7, angular_max_iter=100)`. For
+bulk dipoles set `order_approach` to the Cartesian direction used
+for minimization. Read the prepared directions from `calc.order`.
+After preparation, `calc.relaxation` holds the angular search result.
+It is `None` before that search.
+
+```python
+auto_pair = sw.calculation(dimer, **dimer_opts, order="quartic_minimize",
+                           corrections="one_loop", tadpole="perturbative")
+print(auto_pair.order)
+```
+
+Iterating a tadpole at the resulting order is a separate fixed-point
+calculation. It can move the transverse mean even at a Gaussian minimum.
+The Gaussian free energy excludes the cubic vacuum energy. Use its
+[thermal derivatives](#self-consistent-heat-capacity) at fixed
+directions on the centred branch. Try other seeds when comparing
+competing minima. A failed solve alone cannot locate a phase boundary.
 
 ## Momentum coordinates
 
@@ -2577,9 +2842,11 @@ and `domain_eligible` and `domain_drawn` by domain and measurement row.
 For independently calculated states use `sw.average([a, b], weights=[2, 1])`.
 It returns a new result. Use matching tensor or channel data with the same
 coordinates, energy bins, sampling, temperature, statistics, broadening,
-`refine_green` and acceptance in a common Cartesian frame. Keep the originals to
-change the populations later. Both interfaces normalize nonnegative
-weights with positive sum and default to equal populations.
+`refine_green`, `vertex_product`, self-consistency, correction and
+tadpole settings, and acceptance in a common Cartesian frame.
+Keep the originals to change the populations later. Both interfaces
+normalize nonnegative weights with positive sum and default to equal
+populations.
 
 ## Result arrays
 
@@ -3068,6 +3335,15 @@ as a number in meV, including values set by the button. Changing `grid`
 in the script keeps that field fixed. To estimate it again, see
 [Zero modes and pinning](#zero-modes-and-pinning).
 
+The script preserves the reference and its corrections. For a new
+[quartic choice](#one-loop-response-on-a-quartic-reference), look for
+`self_consistent="quartic"`, `corrections="one_loop"` and the selected
+`tadpole`. Gaussian-only runs omit the last two keywords. A nonlinear
+inelastic export includes `vertex_product=True` if enabled. After
+[Gaussian relaxation](solver.md#relax-the-order-on-the-website), the
+script uses the resulting spin directions directly. To repeat that
+search from the original order, see [`relax_order`](#relax-the-order-at-fixed-pitch).
+
 For quartic runs the script always writes the method selected under
 [**Iteration settings → Solver**](solver.md#quartic-iteration-on-the-website).
 **Anderson** (default), **Broyden** and **Linear mixing** give
@@ -3355,6 +3631,39 @@ used. The default and `"auto"` both save `"anderson"`. When an older
 quartic result lacks this key, `sw.load` supplies `"mixing"` in memory
 so you can replay the original iteration. The file stays unchanged.
 
+For a [quartic reference](#one-loop-response-on-a-quartic-reference),
+`cut.source["settings"]` and `cut.model` record the requested
+`corrections` and `tadpole` when either differs from `"auto"`.
+Missing keys mean `"auto"`. Thus older quartic results replay with
+the Gaussian response. Use matching saved settings for `sw.average`.
+
+To see what the calculation actually uses, read the **resolved**
+choices in `calc.plan(measurement).summary()` or `cut.summary()`.
+On a quartic calculation both include `self_consistent`, `corrections`
+and `tadpole`. For the [dimer](#one-loop-response-on-a-quartic-reference),
+the same request for an automatic tadpole gives different answers.
+
+```python
+for pair_calc in (centred, after):
+    summary = pair_calc.plan(sw.point(dimer_q)).summary()
+    print(summary["corrections"], summary["tadpole"])
+# none off
+# one_loop perturbative
+```
+
+A single result from `order="quartic_minimize"` retains the
+[search diagnostics](#relax-the-order-at-fixed-pitch) in `cut.relaxation`
+even after `sw.load`. Inspect `cut.relaxation.energies` to see how the
+free energy changed. `cut.relaxation` is `None` for runs without
+a recorded search. A domain average keeps each search under its own
+`domains/i/order_relaxation` in HDF5.
+
+Replaying the saved recipe repeats the search from the original input
+directions. For a calculation at the prepared order
+instead, pass `cut.array("prepared_order")` as `order` and omit
+`order_approach`, `solver["angular_tol"]` and `solver["angular_max_iter"]`.
+The latter two are specific to the angular search.
+
 With `symmetry_reuse=True` the HDF5 recipe records the request and
 `sw.load(path).reuse` restores the run's counts and reason, including
 when all points were solved directly. With the default settings or
@@ -3372,6 +3681,12 @@ model header. Read `cut.source["settings"].get("refine_green", False)`
 or `cut.model.get("refine_green", False)`. The key is absent by default
 and in older files. It records the request, even if no frequency
 needed refinement.
+
+For the [experimental vertex product](#product-of-corrected-spin-vertices),
+read `cut.source["settings"].get("vertex_product", False)` or
+`cut.model.get("vertex_product", False)`. Python records the key only
+when enabled. Older files use the default. `sw.average` rejects a mix
+of the two settings.
 
 The [website’s calculation history](solver.md#reopen-a-calculation)
 is separate. Open exported **Model and plan** JSON files in the website
@@ -3550,8 +3865,12 @@ intensities use [`calc.run`](#plans-and-measurements).
 The calculation follows the spectral solver on CPU and CUDA for quantum
 and classical spins. Linear mode keeps only TT. The ordinary nonlinear
 calculation uses the Dyson propagator and the active TT, LL and TL terms.
-[Quartic self-consistency](#quartic-self-consistency) uses the converged
-modes and gives zero TL. A sample at zero energy omits the equilibrium
+The [vertex product](#product-of-corrected-spin-vertices) affects these
+terms before projection onto the drive.
+The Gaussian [quartic response](#quartic-self-consistency) gives
+zero TL. With [one-loop corrections](#one-loop-response-on-a-quartic-reference)
+the mixed terms can contribute on the converged modes.
+A sample at zero energy omits the equilibrium
 variance of a conserved component. For that contribution use
 [static susceptibility](#static-susceptibility).
 
@@ -3838,14 +4157,18 @@ defaults to `"connected"`.
 
 The default nonlinear calculation keeps terms through absolute order $S^0$.
 `linear=True` stops at order S, with only the one-magnon term in
-`connected`. `self_consistent="quartic"` uses the converged Gaussian
-contractions, omits $H_3$ and gives zero `tl`. Use a stationary order with
+`connected`. `self_consistent="quartic"` alone uses the converged
+Gaussian contractions and gives zero `tl`. With
+[`corrections="one_loop"`](#one-loop-response-on-a-quartic-reference)
+the connected and Bragg terms use the converged modes, with the
+remaining corrections included once. Use a stationary order with
 positive internal mode energies. Near an instability, check the size of
 the corrections. A truncated expansion can give negative weights.
 
 For [single-ion anisotropy](#single-ion-anisotropy) the strict quantum
 calculation includes the [extra terms from normal ordering](equal_time.md).
-Quartic iteration keeps the $H_4$ terms and omits the $H_3$ source.
+The quartic reference keeps the quadratic $H_4$ contacts. The
+`tadpole` setting controls the one-point source from $H_3$.
 
 Both builds evaluate this observable on the CPU. With cubic terms, the
 first Bragg calculation at a reciprocal vector can require a double sum
@@ -3919,10 +4242,13 @@ geometry. A 3D dipolar zone centre needs a nonzero approach direction.
   `approach`. See the [plane example](../spinwaves/README.md#neutron-and-susceptibility-maps).
 
 The default nonlinear calculation keeps the first relative $1/S$
-correction. Use a stationary order with positive bare modes on the
-full grid. The response holds the domain population and any pinning
+correction. Use a stationary order with positive reference modes
+across the grid. The response holds the domain population and any pinning
 fixed. `linear=True` gives only the leading transverse term.
-`self_consistent="quartic"` raises `ValueError` on this call.
+For a quartic reference this call requires
+[`corrections="one_loop"`](#one-loop-response-on-a-quartic-reference).
+It evaluates a perturbative response on the accepted state. It does
+not reoptimize the mean fields or the order under the probe.
 
 A zero at the requested momentum makes the static inverse singular.
 Even for a regular ferromagnetic zero at zero temperature, use
@@ -3996,11 +4322,13 @@ geometry. 3D dipolar zone centres require a nonzero approach.
   to Q for `"tt"`, `"ll"`, `"tl"` or `"total"`. Use `sites=False` and
   common Cartesian axes. Projection at $\mathbf Q=0$ requires `approach`.
 
-Use a stationary order with positive bare modes. `linear=True` uses the
+Use a stationary order with positive reference modes. `linear=True` uses the
 bare one-magnon poles. The default nonlinear calculation retains the
 first relative $1/S$ correction. A numerical integral of `calc.run` can
 differ because of the resummed propagator, broadening and finite energy
-range. `self_consistent="quartic"` raises `ValueError` on this call.
+range. On a quartic reference use
+[`corrections="one_loop"`](#one-loop-response-on-a-quartic-reference).
+The Gaussian-only calculation rejects this call.
 Both CPU and CUDA builds evaluate the contractions on the host.
 
 For classical spins the symmetrized tensor vanishes. The ordered
@@ -4034,7 +4362,9 @@ print(sites.moment[0])    # Cartesian magnetic moment
   `longitudinal` is `S - density` and `longitudinal_fraction` is `longitudinal / S`.
 - `boson_mean` and `boson_pair` are the complex local averages $\langle a\rangle$ and $\langle aa\rangle$. The
   cubic interaction contributes a transverse spin correction through
-  `boson_mean`. Both linear and quartic calculations set `boson_mean` to zero.
+  `boson_mean`. It vanishes in linear mode and for the default Gaussian
+  calculation. On a quartic reference, the [tadpole choice](#one-loop-response-on-a-quartic-reference)
+  controls this displacement.
 - These five arrays have shape `(n,)`. The vectors `spin` and `moment`
   have shape `(n, 3)`. For site `i`, `spin[i]` uses the same coordinates
   as the order and `moment[i]` is `cell.frames[i] @ spin[i]`.
@@ -4052,7 +4382,9 @@ calc.perturbative_averages(*, matrices=False, approach=None)
 Compute the ordered spin magnitude, boson density and local pair average
 through absolute order $1/S$. The calculation uses no energy bins or
 spectral broadening. Use a stable nonlinear calculation with
-`linear=False` and `self_consistent=None`. For 3D dipoles, pass a nonzero
+`linear=False`. For a quartic reference include
+[`corrections="one_loop"`](#one-loop-response-on-a-quartic-reference).
+For 3D dipoles, pass a nonzero
 Cartesian `approach`. If the model has a cubic interaction, start with
 a small grid. The double momentum sum uses CPU threads on both backends.
 With `diagrams="auto"`, Swim skips that sum when exact bond symmetries
@@ -4146,6 +4478,8 @@ print(sigma.normal.shape)  # (10, 3, 1, 1)
 Mode arrays have the momentum axes followed by a band axis. `reference_energies`
 contains the harmonic energies by default or the converged energies
 for [quartic self-consistency](#quartic-self-consistency).
+With `corrections="one_loop"` the shifts are **additional** corrections
+to these energies, whereas `self_energy` includes the reference shift.
 For the original harmonic dispersion use `calc.harmonic_modes(q).energies`.
 `shifts` contains complex on-shell
 corrections. The corrected `energies` are `reference_energies + shifts.real` and the
@@ -4207,8 +4541,27 @@ Their sum is now `harmonic`. All entries are scalars.
 
 The interacting result keeps terms through absolute order $S^0$. Supply
 a stationary order with positive bare energies on the full grid.
-Both interacting calls require `linear=False` and `self_consistent=None`.
+This strict expansion uses `linear=False` and `self_consistent=None`.
 No energy mesh or spectral broadening enters the result.
+
+On a **centred [one-loop reference](#one-loop-response-on-a-quartic-reference)**,
+`thermodynamics(interacting=True)` instead evaluates the energy on the
+converged modes. Here `harmonic` is the dressed Gaussian subtotal and
+`quartic` is its counterterm. Their sum gives `quartic_free_energy()`.
+The total also includes the residual source energy (`tadpole`, zero
+when switched off) and the connected cubic vacuum diagram (`three_magnon`).
+For the canted dimer at the original directions, try
+
+```python
+loop_energy = after.thermodynamics(interacting=True)
+print(loop_energy.tadpole, loop_energy.three_magnon)  # -0.01162849 -0.01442558
+print(loop_energy.total)  # -3.18924248
+```
+
+This total is available with `after.free_energy(interacting=True)`.
+The [order search](#relax-the-order-at-fixed-pitch) minimizes the
+Gaussian part only. Interacting temperature derivatives still require
+self-consistency off. An iterated tadpole has no centred energy.
 
 With [classical statistics](classical.md#interacting-free-energy),
 `normal_ordering` and `zero_point` vanish. The thermal term is
@@ -4258,7 +4611,10 @@ same breakdown from `fq.energy`.
 
 Both calls solve on demand and reuse the converged state. For 3D dipoles,
 pass the same nonzero Cartesian `approach` as for `convergence()`.
-Swim keeps the spin directions fixed and omits cubic interactions.
+This centred Gaussian functional holds the prepared directions fixed.
+Adding `corrections="one_loop"` to the response leaves the objective
+unchanged. `tadpole="iterate"` changes the fixed point and precludes
+this Gaussian free energy and its thermal derivatives.
 At an exact fixed point the counterterm subtracts the expectation of
 the normal-ordered four-boson interaction. Quadratic single-ion terms
 enter the dressed modes once. At finite tolerance Swim also uses the
@@ -4267,9 +4623,9 @@ final residual to evaluate the energy of the accepted state.
 The converged grid must have positive energies. The bare spectrum can
 be unstable, as in the [classical compass model](classical.md#thermal-gap-of-the-square-lattice-compass-ferromagnet).
 With classical statistics `normal_ordering` and `zero_point` vanish.
-`sc.free_energy()` still uses the bare modes. The perturbative
-`interacting=True` option requires a separate calculation with
-`self_consistent=None`. See the [derivation](free_energy.md#self-consistent-quartic-free-energy)
+`sc.free_energy()` still uses the bare modes. For a centred calculation
+with `corrections="one_loop"`, see [interacting free energy](#free-energy).
+See the [derivation](free_energy.md#self-consistent-quartic-free-energy)
 and [C++ example](solver.md#self-consistent-quartic-free-energy).
 
 ## Internal energy, entropy and heat capacity
@@ -4342,7 +4698,7 @@ See the [Yb₂Ti₂O₇ example](../spinwaves/README.md#heat-capacity),
 
 ## Self-consistent heat capacity
 
-Use these methods with [`self_consistent="quartic"`](#quartic-self-consistency)
+Use these methods on the centred [quartic branch](#quartic-self-consistency)
 for quantum or classical spins. The ordered directions and Hamiltonian
 parameters stay fixed. The self-consistent quadratic correction can
 change with temperature. Cubic interactions are omitted.

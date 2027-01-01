@@ -13,8 +13,10 @@ spin reduction small compared with the spin length.
 - Use `linear=True` for the bare harmonic response.
 - The default nonlinear calculation includes the quartic correction and cubic
   bubbles, with the same diagram selection as the quantum calculation.
-- Use `self_consistent="quartic"` for the iterated quartic approximation.
-  This omits the cubic vertex.
+- Use `self_consistent="quartic"` alone for a centred Gaussian
+  calculation. Add [`corrections="one_loop"`](python.md#one-loop-response-on-a-quartic-reference)
+  to include the cubic interaction in the response. The tadpole can
+  enter after convergence or during the static iteration.
 
 In C++, set `swim::settings` fields `statistics` and `temperature` to
 `"classical"` and the desired energy. The standard linear and nonlinear
@@ -98,8 +100,9 @@ np.testing.assert_allclose(calc.kbt * chi.total, static.connected, atol=1.e-14)
 ```
 
 The longitudinal response is $0.01/0.07$ even though $S^z$ is conserved.
-The Bragg weight of 0.64 does not enter. Use positive bare modes with
-self-consistency off. See the [Python API](python.md#static-susceptibility)
+The Bragg weight of 0.64 does not enter. This example uses positive
+bare modes. A quartic reference requires `corrections="one_loop"`
+for static susceptibility. See the [Python API](python.md#static-susceptibility)
 and the [derivation](static_susceptibility.md).
 
 ## Dynamic susceptibility and ESR
@@ -119,6 +122,11 @@ Here the transverse pole has weight $S-k_B T/h=0.4$, so its loss at
 resonance is $0.4/0.01=40$. The equilibrium longitudinal susceptibility
 above remains finite. Use [`susceptibility`](python.md#dynamic-susceptibility)
 directly for the driven response. No external equipartition factor is needed.
+
+With the experimental [`vertex_product=True`](python.md#product-of-corrected-spin-vertices)
+on the same nonlinear calculation, the pole weight becomes
+$S(1-n/(2S))^2=0.405$ for $n=k_B T/h=0.1$. The peak loss rises to
+40.5. The equal-time tensor and static susceptibility above stay the same.
 
 ## First energy moment
 
@@ -318,9 +326,11 @@ print(f"{fq.total:.6f}")  # -6.894385 per cell
 Use `calc.quartic_free_energy()` for the total alone and
 `calc.quasiparticles()` for the converged energies. Both `harmonic_modes()` and
 `thermodynamics()` use the bare harmonic Hamiltonian. An exact zero mode
-makes the bare thermal covariance divergent. The perturbative calculation
-`thermodynamics(interacting=True)` requires positive bare modes and
-`self_consistent=None`. Swim leaves the choice of physical pinning to the caller.
+makes the bare thermal covariance divergent. The strict expansion in
+`thermodynamics(interacting=True)` uses positive bare modes with
+`self_consistent=None`. On a centred [one-loop reference](python.md#free-energy),
+that call instead uses the converged modes and the Gaussian counterterm.
+Swim leaves the choice of physical pinning to the caller.
 
 ## Self-consistent heat capacity
 
