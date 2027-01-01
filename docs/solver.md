@@ -59,9 +59,6 @@ on an instance. The returned spectra own their arrays.
   or opt into a field estimate.
 - `statistics` defaults to `"quantum"`. To use [classical spin waves](classical.md),
   set `statistics = "classical"` and supply a positive `temperature` in energy units.
-- `vertex_product` defaults to `false`. Set it to `true` to include the
-  [product of corrected spin vertices](#product-of-corrected-spin-vertices)
-  in nonlinear dynamics.
 - For dipoles set `dipolar = true`. The cell determines which
   translations repeat in the [Ewald sum](#preparing-the-ewald-grid).
   The default `ew_lambda = 0` selects the automatic splitting.
@@ -754,43 +751,6 @@ retains the paired Green function, static normal and anomalous
 corrections and spin-operator renormalization. TL vanishes.
 Set `diagrams = "full"` to check the unreduced result.
 
-### Product of corrected spin vertices
-
-Set `options.vertex_product = true` on `swim::settings` before constructing
-the solver. The option is experimental, defaults to `false` and is
-incompatible with `options.linear = true`. It retains the product of
-the two external spin corrections in the dynamical structure factor,
-[susceptibility and ESR](#dynamic-susceptibility-and-esr). The default
-keeps the separate first-order corrections.
-
-For example, compare the loss at the 1 meV resonance of a thermal spin ½
-with the [Python calculation](python.md#product-of-corrected-spin-vertices).
-
-```cpp
-#include <swim/solver.hpp>
-#include <cmath>
-#include <complex>
-
-double peak_loss(bool product) {
-  heisenberg_model model;
-  model.cell = unit_cell(vec3(1,0,0));
-  model.cell.add_site(vec3::Zero());
-  model.fields = {vec3(0,0,1)};
-  swim::settings options;
-  options.size = {4, 1, 1};
-  options.spin = .5;
-  options.temperature = 1. / std::log(11.);
-  options.vertex_product = product;
-  swim::solver solver(model, {vec3(0,0,1)}, options);
-  const vec3c drive(1., std::complex<double>(0., -1.), 0.);
-  return solver.esr(drive, {1.}, .05).loss(0);  // false gives 8.0, true gives 8.1
-}
-```
-
-The self-energy, mode energies and static observables are unchanged.
-The extra term goes beyond the controlled first correction. It does
-not enforce positivity or higher-order sum rules.
-
 ## Spectral broadening
 
 Set `swim::settings::broadening` before constructing a native solver.
@@ -979,9 +939,7 @@ swim::mode_shifts dimer_modes() {
 `solver.self_energy` returns the **total** normal and anomalous
 corrections relative to the original quadratic Hamiltonian. In the
 Dyson inverse Swim subtracts the shift already included in the modes.
-This counts each static insertion once. The optional
-[vertex product](#product-of-corrected-spin-vertices) affects the
-dynamical spin response independently of this choice.
+This counts each static insertion once.
 
 `solver.reference_shift(indices)` returns the accepted Nambu matrix
 shift at one grid point. `solver.reference()` returns
@@ -3029,10 +2987,9 @@ Intensities are per cell of four Cr ions. Divide by two for one formula unit.
 
 Studio normally uses project format 4 for spiral drafts and **Model
 and plan** JSON files and format 3 for other models. Plans with
-[one-loop corrections or the vertex product](#quartic-iteration-on-the-website)
-use format 5, including spirals. Open the file in a build that supports
-its settings. Older versions that read only formats 1–3 reject spiral
-files saved in either newer format.
+[one-loop corrections](#quartic-iteration-on-the-website) require
+format 5 or later. Use a current build to open files with newer settings.
+Versions that read only formats 1–3 reject spiral projects.
 
 [History](#reopen-a-calculation) stores completed runs separately from
 the draft. Use a build with the spiral editor to reopen a spiral run.
@@ -3417,13 +3374,6 @@ without cubic interactions. Choose **Use one loop** to add the
 corrections with a perturbative tadpole. Selecting **Quartic** from
 **Off** also requests one loop.
 
-**Vertex product** is an independent experimental option for nonlinear
-inelastic spectra. It starts off. Enabling it includes the product of
-corrections to both external spin vertices. It can change intensities
-while leaving the modes and the iteration unchanged. It does not
-guarantee positive weights or improve sum rules. See the
-[Python comparison](python.md#product-of-corrected-spin-vertices).
-
 Open **Iteration settings** to choose **Anderson** (default),
 **Broyden** or **Linear mixing**. Linear mixing is an update rule
 for a nonlinear calculation.
@@ -3482,7 +3432,7 @@ Each open page keeps the most recent converged solution in memory.
 - The same solution works for paths, planes and powder, across inelastic
   and static measurements that support the chosen reference.
   You can change domain averaging, projection, energy window, bins,
-  broadening, vertex product or worker count.
+  broadening or worker count.
 - **Use one loop** can reuse a Gaussian solution. Switching to or
   from **Quartic + tadpole** changes the static equations and requires
   a new solve.
@@ -3663,10 +3613,9 @@ divide by four to compare per Yb or by two to compare per formula unit.
 **Results → History** automatically keeps completed path, plane and powder
 calculations. Select a run to inspect it without recalculating or changing
 your draft. After a reload, **Results** reopens the last run you viewed.
-Plans with one-loop corrections or the experimental vertex product
-use format 5 for projects and format 6 for History. Use a current
-Studio build to reopen either. This prevents an older page from
-silently dropping the extra terms. A saved Gaussian-only run retains
+Plans with one-loop corrections use project format 5 and History
+format 6 or later. Use a current Studio build to reopen these runs. This prevents an
+older page from silently dropping the extra terms. A saved Gaussian-only run retains
 its original settings.
 
 For a [reused quartic solution](#reuse-a-quartic-solution), History
@@ -3863,8 +3812,7 @@ calculation omit `self_consistent`. Quartic iteration requires `custom` model te
 `linear: false` (the default) and the [iteration settings](#quartic-iteration-on-the-website).
 The example below keeps the Gaussian response. Add `corrections: "one_loop"`
 and `tadpole: "perturbative"` or `tadpole: "iterate"` to reproduce the two
-new quartic choices. For inelastic nonlinear calculations the worker
-also accepts `vertex_product: true`.
+new quartic choices.
 
 This module script runs a ferromagnetic chain with unit exchange in a
 field of 0.75. With Anderson it converges in five grid solves and

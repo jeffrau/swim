@@ -39,10 +39,12 @@ def _tadpole(settings):
 
 
 def _reference_summary(settings):
+    mode = "vertex_product" if settings.get("vertex_product") else settings.get("resummation")
+    info = dict(resummation=mode) if mode else {}
     if settings.get("self_consistent") != "quartic":
-        return {}
+        return info
     loop = settings.get("corrections") == "one_loop"
-    return dict(self_consistent="quartic", corrections="one_loop" if loop else "none",
+    return dict(**info, self_consistent="quartic", corrections="one_loop" if loop else "none",
                 tadpole=_tadpole(settings))
 
 
@@ -396,7 +398,7 @@ def average(results, weights=None):
             if r.source.get(k) != first.source.get(k):
                 raise ValueError(f"Mismatched domain setting {k}")
         for k in ("l1", "l2", "l3", "b1", "b2", "b3", "del", "temperature", "statistics",
-                  "broadening", "refine_green", "vertex_product", "self_consistent",
+                  "broadening", "refine_green", "vertex_product", "resummation", "self_consistent",
                   "corrections", "tadpole"):
             if r.model.get(k) != first.model.get(k):
                 raise ValueError(f"Mismatched domain setting {k}")

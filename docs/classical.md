@@ -123,11 +123,6 @@ resonance is $0.4/0.01=40$. The equilibrium longitudinal susceptibility
 above remains finite. Use [`susceptibility`](python.md#dynamic-susceptibility)
 directly for the driven response. No external equipartition factor is needed.
 
-With the experimental [`vertex_product=True`](python.md#product-of-corrected-spin-vertices)
-on the same nonlinear calculation, the pole weight becomes
-$S(1-n/(2S))^2=0.405$ for $n=k_B T/h=0.1$. The peak loss rises to
-40.5. The equal-time tensor and static susceptibility above stay the same.
-
 ## First energy moment
 
 For classical spins the symmetrized first moment is zero. The ordered

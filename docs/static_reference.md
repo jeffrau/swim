@@ -17,10 +17,7 @@ Existing Gaussian-only inputs retain their response. In Python, asking only
 for `self_consistent="quartic"` still selects that calculation. Add
 `corrections="one_loop"` for the second row, and also `tadpole="iterate"` for
 the third. The diagnostic `tadpole="off"` suppresses the displacement while
-retaining a requested cubic bubble. The experimental
-[vertex product](python.md#product-of-corrected-spin-vertices) defaults to off and changes only the
-inelastic probe. It cannot stabilize the reference, change its torque or
-repair a negative dressed stiffness.
+retaining a requested cubic bubble.
 
 ## The quadratic problem
 

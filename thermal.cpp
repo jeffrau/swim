@@ -93,20 +93,33 @@ bubbles::Parts bubbles::Batch::thermal_parts(int k, const vector<double> &ws,
   // Classical FDT contains just the T/x term. Integrate before
   // broadening so the connected zero-frequency weight is preserved.
   if (!sw.classical && bose_nodes.empty()) {
-    double maximum = 0.;
     for (const auto &bands : sw.tE)
       for (double energy : bands)
-        maximum = std::max(maximum, energy);
-    bose_nodes = bose_quadrature(temperature, 4. * maximum);
+        bose_bandwidth = std::max(bose_bandwidth, 4. * energy);
   }
-  const auto probes = separate(bose_nodes, delta);
   auto ret = assemble(k, ws, delta, false);
   const auto zero = assemble(k, {0.}, 0., false);
+  return thermal_project(ret, zero, ws, delta, mixed(), bose_bandwidth,
+      [&](const vector<double> &widths) {
+        return assemble(k, vector<double>(widths.size()), widths.front(), false, &widths);
+      });
+}
+
+bubbles::Parts bubbles::Batch::thermal_project(
+    const Parts &ret, const Parts &zero, const vector<double> &ws, double delta,
+    bool mix, double bandwidth, const std::function<Parts(const vector<double> &)> &probe) {
+  if (!sw.classical && (bose_nodes.empty() || bandwidth != bose_bandwidth)) {
+    if (!(bandwidth > 0. && std::isfinite(bandwidth)))
+      throw std::domain_error("Thermal projection requires a finite positive bandwidth.");
+    bose_nodes = bose_quadrature(temperature, bandwidth);
+    bose_bandwidth = bandwidth;
+  }
+  const auto probes = separate(bose_nodes, delta);
   auto weighted = ret;
   auto each = [&](auto update) {
     update(std::get<0>(ret), std::get<0>(weighted), std::get<0>(zero), 0);
     update(std::get<1>(ret), std::get<1>(weighted), std::get<1>(zero), 1);
-    if (mixed()) update(std::get<2>(ret), std::get<2>(weighted), std::get<2>(zero), 2);
+    if (mix) update(std::get<2>(ret), std::get<2>(weighted), std::get<2>(zero), 2);
   };
   each([&](const auto &r, auto &dst, const auto &stat, int) {
     for (size_t i = 0; i < ws.size(); ++i) {
@@ -121,7 +134,7 @@ bubbles::Parts bubbles::Batch::thermal_parts(int k, const vector<double> &ws,
     vector<double> widths(count);
     for (size_t j = 0; j < count; ++j)
       widths[j] = probes[start+j].first;
-    const auto imag = assemble(k, vector<double>(count), widths.front(), false, &widths);
+    const auto imag = probe(widths);
     const vector<mat> *blocks[] = {&std::get<0>(imag), &std::get<1>(imag), &std::get<2>(imag)};
     each([&](const auto &r, auto &dst, const auto &, int channel) {
       const auto &c = *blocks[channel];
@@ -256,7 +269,13 @@ void pack_probe(matd &values, int j, const mat &c) {
     }
 }
 
-void project_window(bubbles::Parts &real_axis, const bubbles::Parts &imag_axis,
+} // namespace
+
+bubbles::window_rule bubbles::window_projector(double low, double high, double delta) {
+  return projector(low, high, delta);
+}
+
+void bubbles::project_window(bubbles::Parts &real_axis, const bubbles::Parts &imag_axis,
                     const vector<double> &ws, double delta, const nodes &probes, int threads,
                     bool mixed) {
   vector<mat> *r[] = {&std::get<0>(real_axis), &std::get<1>(real_axis), &std::get<2>(real_axis)};
@@ -307,7 +326,6 @@ void project_window(bubbles::Parts &real_axis, const bubbles::Parts &imag_axis,
       if (!x.allFinite())
         throw std::runtime_error("Nonfinite window spectrum. Check stability and pinning.");
 }
-} // namespace
 
 bubbles::Parts bubbles::Batch::window_parts(int k, const vector<double> &ws, double delta) {
   if (!(delta > 0. && std::isfinite(delta)))

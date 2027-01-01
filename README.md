@@ -5,7 +5,7 @@ susceptibility, ESR, Raman spectra and thermodynamics in ordered magnets
 at zero and finite temperature.
 It uses linear and nonlinear spin-wave theory and runs on CPUs and NVIDIA GPUs.
 
-[What's new in Swim 0.10.0](docs/releases.md) · [Static self-consistency and order relaxation](docs/static_reference.md) · [Spiral pitch](docs/quantum_pitch.md) · [Dipolar chains and layers](docs/ewald.md)
+[What's new in Swim 0.11.0](docs/releases.md) · [Static self-consistency and order relaxation](docs/static_reference.md) · [Spiral pitch](docs/quantum_pitch.md) · [Dipolar chains and layers](docs/ewald.md)
 
 [Open Swim](https://jeffrau.github.io/swim/) to build a model
 and plot a spectrum in your browser. No installation is needed.

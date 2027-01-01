@@ -1,4 +1,5 @@
 """Build spin models, run native calculations and analyze measurements."""
+from . import experimental
 from .native import models as _models
 from .calculation import calculation, queue
 from .geometry import point, path, plane, volume, powder, box, sample

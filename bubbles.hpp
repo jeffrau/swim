@@ -2,6 +2,7 @@
 #include "bubbles_cuda.hpp"
 #include "spin-waves.hpp"
 #include <array>
+#include <functional>
 
 namespace swim { struct static_data; struct first_moment_data; struct susceptibility_data; struct perturbative_data; class energy_selection;
                  struct interacting_energy_terms; struct thermodynamic_data; }
@@ -83,7 +84,10 @@ struct Batch : EqualTime {
   vector<complex> shifts(int k, double delta);
   Parts integrated(int k, const swim::energy_selection &cut, double delta);
   Parts parts(int k, const vector<double> &ws, double delta, bool spectral);
+  swim::susceptibility_data mori_static(int k, vec3 q, bool sites, bool moments);
+  Parts mori_parts(int k, const vector<double> &ws, double delta, bool spectral, bool moments);
   Parts retarded(int k, const vector<double> &ws, double delta, bool moments) {
+    if (sw.mori) return mori_parts(k, ws, delta, false, moments);
     return assemble(k, ws, delta, false, nullptr, nullptr, moments);
   }
   Response response(int k, const vector<double> &ws, double delta,
@@ -97,6 +101,10 @@ private:
                  const vector<double> *widths = nullptr,
                  const swim::energy_selection *cut = nullptr, bool moments = true);
   Parts thermal_parts(int k, const vector<double> &ws, double delta);
+  Parts thermal_project(const Parts &ret, const Parts &zero, const vector<double> &ws,
+                        double delta, bool mix, double bandwidth,
+                        const std::function<Parts(const vector<double> &)> &probe);
+  double bose_bandwidth = 0.;
   Parts window_parts(int k, const vector<double> &ws, double delta);
   vector<std::pair<double,double>> bose_nodes;
   struct Backend;
@@ -108,6 +116,13 @@ private:
   } current, opposite;
   Entry &entry(int k);
 };
+
+mat mori_poles(Batch &b, int k, const vector<complex> &z, vector<mat> &divided,
+               const mat *drive=nullptr, mat *elastic=nullptr);
+using window_rule = vector<pair<double,double>>;
+window_rule window_projector(double low, double high, double delta);
+void project_window(Parts &real, const Parts &imag, const vector<double> &ws, double delta,
+                    const window_rule &probes, int threads, bool mixed);
 
 swim::perturbative_data perturbative_averages(const Batch &state, bool matrices);
 void free_energy_correction(const Batch &state, swim::interacting_energy_terms &out);

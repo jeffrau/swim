@@ -8,7 +8,7 @@ same calculation for as many momenta, energy cuts and plots as you need.
 - [First calculation](#first-calculation)
 - [Unit cells and bonds](#unit-cells-and-bonds) · [Crystal symmetry](#crystal-symmetry) · [Magnetic supercells](#magnetic-supercells) · [Rotating frames](#rotating-frames) · [Spin models](#spin-models) · [GLC](#models-from-glc) · [Single-ion anisotropy](#single-ion-anisotropy) · [Minimization](#minimization)
 - [Ordering wavevectors and stability](#ordering-wavevectors-and-stability) · [Classical pitch](#minimize-a-classical-pitch) · [Quantum pitch shift](#quantum-pitch-shift) · [Static stiffness](#static-stiffness) · [Symmetry sectors](#symmetry-sectors)
-- [Calculation settings](#calculation-settings) · [Spin vertices](#product-of-corrected-spin-vertices) · [Dipoles](#dipoles-in-chains-layers-and-bulk) · [Zero modes and pinning](#zero-modes-and-pinning) · [Observation window](#observation-window) · [Classical spin waves](#classical-spin-waves) · [Linear spin waves](#linear-spin-waves) · [Quartic self-consistency](#quartic-self-consistency) · [One-loop response](#one-loop-response-on-a-quartic-reference) · [Relax the order](#relax-the-order-at-fixed-pitch)
+- [Calculation settings](#calculation-settings) · [Dipoles](#dipoles-in-chains-layers-and-bulk) · [Zero modes and pinning](#zero-modes-and-pinning) · [Observation window](#observation-window) · [Classical spin waves](#classical-spin-waves) · [Linear spin waves](#linear-spin-waves) · [Quartic self-consistency](#quartic-self-consistency) · [One-loop response](#one-loop-response-on-a-quartic-reference) · [Relax the order](#relax-the-order-at-fixed-pitch)
 - [Momentum coordinates](#momentum-coordinates)
 - [Points, paths, planes and volumes](#points-paths-planes-and-volumes)
 - [Plans and measurements](#plans-and-measurements) · [Energy cuts](#energy-cuts) · [Symmetry reuse](#symmetry-reuse) · [What to keep](#what-to-keep)
@@ -1554,7 +1554,7 @@ sw.calculation(model, *, grid=32, spin=None, order="ansatz",
                linear=False, self_consistent=None, statistics="quantum",
                broadening="legacy", refine_green=False, spiral_q="exact",
                vertex_product=False, corrections="auto", tadpole="auto",
-               order_approach=None)
+               order_approach=None, resummation="dyson")
 ```
 
 A calculation copies its model. Create a new calculation after changing
@@ -1614,10 +1614,6 @@ the Hamiltonian, order, grid, temperature, statistics or broadening.
   settings below.
 - **Linear spin waves.** Set `linear=True` for the
   [one-magnon response](#linear-spin-waves). The default is nonlinear.
-- **Spin vertices.** The experimental [vertex product](#product-of-corrected-spin-vertices)
-  changes the weights in nonlinear dynamics. Pass `vertex_product=True`
-  directly to `sw.calculation`. It defaults to `False` and requires
-  `linear=False`.
 - **Self-consistency.** The default `None` leaves the harmonic reference
   unchanged. Set `self_consistent="quartic"` to [iterate the static quartic
   correction](#quartic-self-consistency). This alone gives the
@@ -1642,54 +1638,6 @@ scans the bare grid at construction. `calc.prepare()` prepares the full
 calculation early and returns `calc`. Reuse it for successive calls, one at a time.
 `calc.close()` releases native tables. A later call prepares them again.
 Existing results remain usable.
-
-### Product of corrected spin vertices
-
-Each external spin vertex describes how a spin operator couples to the
-propagating modes. By default Swim keeps terms with a correction at
-either end of the propagator. `vertex_product=True` also keeps the term
-with corrections at **both** ends. The propagator and self-energy stay
-the same. Use this experimental option to check how sensitive an intensity
-is to this choice.
-
-For a spin ½ with Zeeman energy 1 meV, choose a temperature giving a Bose
-occupation $n=0.1$. Compare the [ESR](#electron-spin-resonance) loss at
-the same resonance with the same half width.
-
-```python
-import numpy as np
-import swim as sw
-
-esr_ion = sw.spin_model([[1., 0, 0]])
-esr_ion.add_site([0, 0, 0], order=[0, 0, 1], field=[0, 0, 1])
-for product in (False, True):
-    esr_calc = sw.calculation(esr_ion, grid=4, spin=.5, kbt=1/np.log(11),
-                              delta=.05, vertex_product=product)
-    esr_line = esr_calc.esr(polarization=[1, -1j, 0], frequencies=[1.])
-    print(product, round(float(esr_line.loss[0]), 6))  # False 8.0, True 8.1
-```
-
-The default pole weight is $S-n=0.4$. The product gives
-$S(1-n/(2S))^2=0.405$. Dividing each by $\delta=0.05$ gives the two
-peak losses. At zero temperature this isolated spin has $n=0$, so the
-two choices agree.
-
-- The option applies to the dynamical structure factor from `calc.run`,
-  including [energy cuts](#energy-cuts), and to
-  [dynamic susceptibility](#dynamic-susceptibility) and ESR. It works
-  with both [broadening conventions](#observation-window), thermal
-  spectra and [classical spins](#classical-spin-waves).
-  The switch changes only vertices already present. To include cubic
-  diagrams on a [quartic reference](#one-loop-response-on-a-quartic-reference)
-  request `corrections="one_loop"` separately.
-- Equilibrium quantities, `static_structure_factor`, `static_susceptibility`
-  and `first_moment` keep their original expansions. Raman spectra and
-  quasiparticle energies are unchanged.
-- The product includes only part of the relative $1/S^2$ correction.
-  Spectral weight can still be negative, and higher-order sum rules
-  can still fail. See the
-  [response convention](dynamic_susceptibility.md#approximation-in-swim)
-  and [C++ setting](solver.md#product-of-corrected-spin-vertices).
 
 ### Dipoles in chains, layers and bulk
 
@@ -2231,9 +2179,7 @@ One-loop corrections are also available for the
 [static structure factor](#static-structure-factor), including Bragg,
 [static susceptibility](#static-susceptibility),
 [first energy moment](#first-energy-moment) and
-[perturbative averages](#perturbative-averages). The
-[vertex product](#product-of-corrected-spin-vertices) is an independent
-option for dynamical spin response. The [Raman methods](#harmonic-raman-scattering)
+[perturbative averages](#perturbative-averages). The [Raman methods](#harmonic-raman-scattering)
 require self-consistency off. A centred one-loop reference also supports
 [interacting free energy](#free-energy).
 
@@ -2842,7 +2788,7 @@ and `domain_eligible` and `domain_drawn` by domain and measurement row.
 For independently calculated states use `sw.average([a, b], weights=[2, 1])`.
 It returns a new result. Use matching tensor or channel data with the same
 coordinates, energy bins, sampling, temperature, statistics, broadening,
-`refine_green`, `vertex_product`, self-consistency, correction and
+`refine_green`, resummation, self-consistency, correction and
 tadpole settings, and acceptance in a common Cartesian frame.
 Keep the originals to change the populations later. Both interfaces
 normalize nonnegative weights with positive sum and default to equal
@@ -3338,8 +3284,7 @@ in the script keeps that field fixed. To estimate it again, see
 The script preserves the reference and its corrections. For a new
 [quartic choice](#one-loop-response-on-a-quartic-reference), look for
 `self_consistent="quartic"`, `corrections="one_loop"` and the selected
-`tadpole`. Gaussian-only runs omit the last two keywords. A nonlinear
-inelastic export includes `vertex_product=True` if enabled. After
+`tadpole`. Gaussian-only runs omit the last two keywords. After
 [Gaussian relaxation](solver.md#relax-the-order-on-the-website), the
 script uses the resulting spin directions directly. To repeat that
 search from the original order, see [`relax_order`](#relax-the-order-at-fixed-pitch).
@@ -3682,12 +3627,6 @@ or `cut.model.get("refine_green", False)`. The key is absent by default
 and in older files. It records the request, even if no frequency
 needed refinement.
 
-For the [experimental vertex product](#product-of-corrected-spin-vertices),
-read `cut.source["settings"].get("vertex_product", False)` or
-`cut.model.get("vertex_product", False)`. Python records the key only
-when enabled. Older files use the default. `sw.average` rejects a mix
-of the two settings.
-
 The [website’s calculation history](solver.md#reopen-a-calculation)
 is separate. Open exported **Model and plan** JSON files in the website
 editor. `sw.load` cannot read these projects or the website’s CSV exports.
@@ -3865,8 +3804,6 @@ intensities use [`calc.run`](#plans-and-measurements).
 The calculation follows the spectral solver on CPU and CUDA for quantum
 and classical spins. Linear mode keeps only TT. The ordinary nonlinear
 calculation uses the Dyson propagator and the active TT, LL and TL terms.
-The [vertex product](#product-of-corrected-spin-vertices) affects these
-terms before projection onto the drive.
 The Gaussian [quartic response](#quartic-self-consistency) gives
 zero TL. With [one-loop corrections](#one-loop-response-on-a-quartic-reference)
 the mixed terms can contribute on the converged modes.

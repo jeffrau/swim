@@ -41,6 +41,7 @@ struct spin_waves {
   bool observation_window = false;
   bool refine_green = false;
   bool vertex_product = false;
+  bool mori = false, mori_angular = false;
 
   rng_t rng;
   

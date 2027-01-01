@@ -14,6 +14,7 @@ import time
 import h5py
 import numpy as np
 
+from . import experimental
 from ._keywords import aliases
 from ._spectra import indices
 from .domains import preserves_grid, rotations, select_domains
@@ -419,9 +420,6 @@ class calculation:
     tadpole="perturbative" after convergence or "iterate" during the solve.
     order="quartic_minimize" first relaxes model.order at fixed pitch
     using the centred Gaussian free energy.
-    Experimental vertex_product=True multiplies both corrected external
-    spin vertices in the nonlinear dynamic response. Static sum rules,
-    the propagator and thermodynamics keep their original expansion.
     """
 
     @aliases(temperature="kbt", build="build_dir")
@@ -430,7 +428,7 @@ class calculation:
                  build_dir=None, dipolar=False, pinning=0., solver=None, kbt=0.,
                  diagrams="auto", linear=False, self_consistent=None, statistics="quantum",
                  broadening="legacy", refine_green=False, spiral_q="exact", vertex_product=False,
-                 corrections="auto", tadpole="auto", order_approach=None):
+                 corrections="auto", tadpole="auto", order_approach=None, resummation="dyson"):
         if not isinstance(model, models().spin_model):
             raise TypeError("Expected a spin_model")
         if spin is None:
@@ -463,6 +461,8 @@ class calculation:
             raise ValueError("Use statistics='quantum' or 'classical'")
         if statistics == "classical" and not kbt:
             raise ValueError("Classical spin waves require a positive temperature (kbt)")
+        self.resummation = experimental._resolve(resummation, vertex_product, linear, corrections,
+                                                   statistics, self_consistent, refine_green)
         self._spiral = None
         self.grid = grid_size(grid, model.cell.dim)
         if spiral_q not in ("exact", "nearest"):
@@ -555,8 +555,11 @@ class calculation:
                            ew_lambda=opts["ew_lambda"], ew_cutoff=opts["ew_cutoff"])
         self.header["del"] = delta
         self.settings["broadening"] = self.header["broadening"] = broadening
-        if vertex_product:
+        if self.resummation == experimental.vertex_product:
+            # Canonical spelling in pre-existing archives and older native builds.
             self.settings["vertex_product"] = self.header["vertex_product"] = True
+        elif self.resummation != "dyson":
+            self.settings["resummation"] = self.header["resummation"] = self.resummation
         if refine_green:
             self.settings["refine_green"] = self.header["refine_green"] = True
         if statistics != "quantum":
@@ -633,7 +636,7 @@ class calculation:
                 if "self_consistent" in s:
                     iteration = (s["self_consistent"], opts["mu"], opts["mixing"],
                                  opts["mf_tol"], opts["mf_iter"], opts["quartic_sum"])
-                options = {key: s[key] for key in ("statistics", "broadening", "refine_green", "vertex_product", "corrections", "tadpole") if key in s}
+                options = {key: s[key] for key in ("statistics", "broadening", "refine_green", "vertex_product", "resummation", "corrections", "tadpole") if key in s}
                 if "quartic_solver" in opts:
                     options["quartic_solver"] = opts["quartic_solver"]
                 if options.get("broadening") == "legacy":
@@ -938,6 +941,14 @@ class calculation:
         values = self._correlation("static_susceptibility", q, frame, approach,
                                    sites, moments)
         return susceptibility_data(*values, sites)
+
+    def mori_static_susceptibility(self, q, *, frame="hkl", approach=None, sites=False, moments=True):
+        if self.resummation not in (experimental.mori, experimental.mori_angular):
+            raise ValueError("Choose mori or mori_angular for the Mori metric")
+        if type(sites) is not bool or type(moments) is not bool:
+            raise ValueError("sites and moments must be boolean")
+        return susceptibility_data(*self._correlation("mori_static_susceptibility", q,
+                                                      frame, approach, sites, moments), sites)
 
     def susceptibility(self, q=(0., 0., 0.), frequencies=None, *, frame="hkl", approach=None,
                        sites=False, moments=True):
@@ -1527,7 +1538,7 @@ class plan:
 
     def source(self):
         c = self.calc
-        return dict(interface="0.10.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
+        return dict(interface="0.11.0", geometry=self.request, window=self.window, method=self.method, keep=self.keep,
                     at=self.at, band=self.band, rotations=self.rotations, weights=self.weights,
                     **({"symmetry_reuse":True} if self.symmetry_reuse else {}),
                     **({"bands":self.bands} if self.bands is not None else {}),

@@ -7,7 +7,7 @@ FLAGS := -std=c++17 -O3 -fexceptions
 CRYSTAL_GEOMETRY_SOURCE_DIR ?= ../vendor/crystal-geometry
 CPPFLAGS := -I$(CRYSTAL_GEOMETRY_SOURCE_DIR)/include -Iinclude -I../include -isystem $(EIGEN) -MMD -MP
 SHARED := common model ewald pyrochlore spin-waves solver bridge
-OBJECTS := $(addprefix $(OBJ)/,$(addsuffix .o,$(SHARED) geometry bubbles thermal equal_time free_energy quartic_response bubbles_cpu))
+OBJECTS := $(addprefix $(OBJ)/,$(addsuffix .o,$(SHARED) geometry bubbles mori thermal equal_time free_energy quartic_response bubbles_cpu))
 LINK_FLAGS := --no-entry -sMODULARIZE -sEXPORT_NAME=swim_module \
     -sENVIRONMENT=worker,node -sSINGLE_FILE -sALLOW_MEMORY_GROWTH \
     -sSTACK_SIZE=4MB -sINITIAL_MEMORY=32MB -sMAXIMUM_MEMORY=1GB \

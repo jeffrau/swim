@@ -99,15 +99,8 @@ static calculation expands the propagator through the first correction.
 Higher powers from the dynamical inverse can therefore differ even in
 channels without a zero-transfer term.
 
-With the retarded sign above, write the two corrections to the external
-spin vertices as $\delta L$ and $\delta R$, and the internal propagator
-as $G$. The default keeps each correction separately. The experimental
-[`vertex_product=True`](python.md#product-of-corrected-spin-vertices)
-also includes $-\delta L(z)G(z)\delta R(z)$ before taking the
-dissipative part or projecting the drive. The left vertex uses the
-adjoint at the conjugate frequency. This prescription can change TT,
-LL and TL weights while retaining the same propagator. It supplies
-only part of the next order.
+The one-loop response includes each external spin vertex correction
+separately. The left vertex uses the adjoint at the conjugate frequency.
 
 Quartic self-consistency uses the converged quadratic Hamiltonian and
 the same source corrections as its spectrum. Its Gaussian default

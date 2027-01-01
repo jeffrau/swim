@@ -45,7 +45,18 @@ void validate(const heisenberg_model &model, const vector<vec3> &order,
     throw std::invalid_argument("Reference corrections and tadpole require quartic self-consistency.");
   if (options.tadpole == "perturbative" && options.corrections != "one_loop")
     throw std::invalid_argument("A perturbative tadpole requires corrections=one_loop.");
-  if (options.vertex_product && options.linear)
+  const auto &mode = options.resummation;
+  if (mode != "dyson" && mode != "vertex_product" && mode != "mori" && mode != "mori_angular")
+    throw std::invalid_argument("Use resummation dyson, vertex_product, mori or mori_angular.");
+  if (mode == "mori" || mode == "mori_angular") {
+    if (options.linear || options.statistics != "quantum" ||
+        options.vertex_product || options.refine_green)
+      throw std::invalid_argument("Experimental Mori requires nonlinear quantum spin waves "
+                                  "without vertex_product or refine_green.");
+    if (!options.self_consistent.empty() && options.corrections != "one_loop")
+      throw std::invalid_argument("Experimental Mori on a quartic reference requires corrections=one_loop.");
+  }
+  if ((options.vertex_product || mode == "vertex_product") && options.linear)
     throw std::invalid_argument("vertex_product requires nonlinear spin waves.");
   if (options.statistics != "quantum" && options.statistics != "classical")
     throw std::invalid_argument("Use quantum or classical statistics.");
@@ -148,7 +159,9 @@ struct solver::state {
     sw.classical = options.statistics == "classical";
     sw.observation_window = options.broadening == "window";
     sw.refine_green = options.refine_green;
-    sw.vertex_product = options.vertex_product;
+    sw.vertex_product = options.vertex_product || options.resummation == "vertex_product";
+    sw.mori_angular = options.resummation == "mori_angular";
+    sw.mori = sw.mori_angular || options.resummation == "mori";
     bubbles::apply_bond_identities(sw, diagrams);
     if (options.dipolar) {
       const double lambda = options.ew_lambda == 0
@@ -612,6 +625,20 @@ void solver::prepare_grid(vec3 approach, bool quartic) {
   if (sw.directional_dipoles())
     sw.tabulate_zone_center(approach);
   sw.tabulate_ham0(approach);
+  // Corrected quartic references solve for the classical and fluctuation
+  // forces together. An unshifted expansion has no such torque term.
+  if (sw.mori && !(quartic && data->use_source())) {
+    for (int i=0; i<sw.ns; ++i) {
+      const auto field=sw.local_fields[i][iP];
+      const auto bonds=sw.tJ_PZ_true_0.row(i);
+      const double torque=sw.S*std::abs(field-bonds.sum());
+      const double scale=std::max(sw.stiffness_scale,
+          sw.S*(std::abs(field)+bonds.cwiseAbs().sum()+sw.tM[0].row(i).norm()/sw.S));
+      if (torque>1.e-8*scale)
+        throw std::domain_error("Mori requires a stationary classical order. Check the field and order at site "
+                                +std::to_string(i)+".");
+    }
+  }
   if (quartic) {
     data->iterate_quartic();
   } else {
@@ -726,6 +753,7 @@ order_solution solver::relax_order(vec3 approach, double tol, int max_iter) cons
   if (!data->quartic() || !(tol>0 && std::isfinite(tol)) || max_iter<1)
     throw std::invalid_argument("Use a quartic reference, positive angular tolerance and iteration limit.");
   auto options = data->options;
+  options.resummation="dyson";
   options.corrections="none";
   options.tadpole="off";
   options.auto_pinning=false;
@@ -1020,6 +1048,14 @@ susceptibility_data solver::static_susceptibility(grid indices, bool sites, bool
                                  data->momentum(indices,false), sites, moments);
 }
 
+susceptibility_data solver::mori_static_susceptibility(grid indices, bool sites, bool moments) {
+  if (!data->sw.mori)
+    throw std::invalid_argument("Choose mori or mori_angular for the Mori metric.");
+  thread_scope scope(data->sw.num_threads);
+  const int k = prepare_correlation(indices, false);
+  return data->batch->mori_static(k, data->momentum(indices, false), sites, moments);
+}
+
 polarized_response dynamic_susceptibility_data::project(vec3c polarization) const {
   if (sites) throw std::invalid_argument("Use sites=false to project the summed response.");
   const double scale = std::max(polarization.real().cwiseAbs().maxCoeff(),
@@ -1055,7 +1091,7 @@ dynamic_susceptibility_data solver::susceptibility(grid indices, const vector<do
   } else {
     prepare(data->direction);
     const int ik = data->index(indices);
-    data->batch->prepare_sweep(ik, energy.size(), delta);
+    if (!sw.mori) data->batch->prepare_sweep(ik, energy.size(), delta);
     // The internal G(z) has the convention (z eta - H)^-1. For the
     // perturbation -b.M the response is -G, including both mixed legs.
     tie(out.tt, out.ll, out.tl) = data->batch->retarded(ik, energy, delta, moments);
@@ -1522,7 +1558,7 @@ band_response solver::bands(grid indices, const energy_selection &cut, double de
   if (!cut.bands() || !(delta > 0. && std::isfinite(delta)))
     throw std::invalid_argument("Supply band fractions and positive broadening.");
   auto &sw = data->sw;
-  if (!data->linear && data->temperature == 0. && !sw.observation_window) {
+  if (!data->linear && !sw.mori && data->temperature == 0. && !sw.observation_window) {
     if (!data->batch) prepare(data->direction);
     auto &batch = *data->batch;
     if (!batch.mixed()) {
@@ -1584,7 +1620,7 @@ spectrum solver::evaluate(grid indices, vector<double> frequencies, double delta
   if (selected) {
     batch.prepare_cut(k, result.frequencies, delta);
   } else {
-    batch.prepare_sweep(k, samples, delta);
+    if (!sw.mori) batch.prepare_sweep(k, samples, delta);
     result.edges = sw.two_magnon_edges(k);
   }
   if (diagnostic_bins) {

@@ -51,9 +51,10 @@ struct settings {
   bool refine_green = false;     // repeat sensitive cubic sums in host extended precision
   string quartic_solver = "auto";  // auto selects anderson, also mixing or broyden
   bool auto_pinning = false;      // resolve once on the unpinned harmonic grid
-  bool vertex_product = false;    // experimental product of corrected spin vertices in dynamics
+  bool vertex_product = false;
   string corrections = "auto";   // auto, none or one_loop
   string tadpole = "auto";       // auto, off, perturbative or iterate
+  string resummation = "dyson";
 };
 
 struct order_solution {
@@ -414,6 +415,8 @@ public:
   // Harmonic or perturbative response. A quartic reference needs one_loop.
   susceptibility_data static_susceptibility(grid indices, bool sites = false,
                                             bool moments = true);
+  susceptibility_data mori_static_susceptibility(grid indices, bool sites = false,
+                                                 bool moments = true);
   // Retarded tensor at the actual signed energies plus i*delta. No thermal
   // weighting of the external legs, binning or neutron projection.
   dynamic_susceptibility_data susceptibility(grid indices, const vector<double> &energy,

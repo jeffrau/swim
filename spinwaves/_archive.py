@@ -96,7 +96,7 @@ class reduction:
 
     def add(self, m, read, direction=None, point_ms=None):
         model = {key: m[key] for key in MODEL_KEYS}
-        for key in ("self_consistent", "corrections", "tadpole"):
+        for key in ("self_consistent", "corrections", "tadpole", "resummation"):
             if key in m:
                 model[key] = m[key]
         if m.get("vertex_product", False):

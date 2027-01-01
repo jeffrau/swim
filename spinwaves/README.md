@@ -1135,11 +1135,6 @@ For a spatially varying field, pass the wavevector or a path to
 See the [ESR reference](../docs/python.md#electron-spin-resonance)
 and [derivation](../docs/dynamic_susceptibility.md).
 
-To see how the external spin operators affect a peak, try the
-[thermal spin example](../docs/python.md#product-of-corrected-spin-vertices).
-The experimental `vertex_product=True` changes the ESR weight while
-the resonance stays at 1 meV. The default is `False`.
-
 ## Harmonic Raman scattering
 
 Can crossed light polarizations excite a single magnon? Take a

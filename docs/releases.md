@@ -1,3 +1,10 @@
+# Swim 0.11.0
+
+The default nonlinear response is unchanged. Studio and Python now
+preserve the selected response setting in saved calculations and exports.
+Reload [Studio](https://jeffrau.ca/swim/) before opening a project from
+this version. Earlier projects retain their original settings.
+
 # Swim 0.10.0
 
 ## One-loop response on a quartic reference
@@ -35,15 +42,6 @@ In Python, `order="quartic_minimize"` runs the search before the
 measurement. Saved results retain the search history and curvature
 diagnostics in `result.relaxation`. For a quartic calculation, plan
 and result summaries show the resolved corrections and tadpole.
-
-## Experimental vertex product
-
-[`vertex_product=True`](python.md#product-of-corrected-spin-vertices)
-retains the product of the corrections at both ends of the dynamical
-spin response. In Studio select **Vertex product** for nonlinear
-inelastic spectra. It defaults to off. It changes intensities
-without changing the propagator. Check stability and sum rules
-independently.
 
 # Swim 0.9.0
 

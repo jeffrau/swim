@@ -1105,6 +1105,7 @@ vector<complex> bubbles::Batch::shifts(int ik, double delta)
 
 bubbles::Parts bubbles::Batch::parts(int k, const vector<double> &ws,
                                      double delta, bool spectral) {
+  if (sw.mori) return mori_parts(k, ws, delta, spectral, true);
   if (spectral && !ws.empty()) {
     if (temperature > 0.) return thermal_parts(k, ws, delta);
     if (sw.observation_window && diagrams != diagram_set::vacuum)

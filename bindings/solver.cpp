@@ -32,7 +32,7 @@ struct state {
         string quartic_sum = "auto", string statistics = "quantum",
         string broadening = "legacy", bool refine_green = false, string quartic_solver = "auto",
         bool auto_pinning = false, bool vertex_product = false,
-        string corrections = "auto", string tadpole = "auto") {
+        string corrections = "auto", string tadpole = "auto", string resummation = "dyson") {
     py::gil_scoped_release release;
     validate_exchanges(model.h);
     swim::settings options{l, spin, threads, pinning, dipolar, ew_lambda, ew_cutoff,
@@ -42,6 +42,7 @@ struct state {
     options.vertex_product = vertex_product;
     options.corrections = corrections;
     options.tadpole = tadpole;
+    options.resummation = resummation;
     solver = std::make_unique<swim::solver>(model.h, model.order, options);
   }
 
@@ -204,6 +205,14 @@ struct state {
     return py::make_tuple(std::move(r.tt), std::move(r.ll), std::move(r.tl));
   }
 
+  auto mori_static_susceptibility(grid q, vec3 approach, bool sites, bool moments) {
+    auto r = locked([&](auto &s) {
+      s.prepare(approach);
+      return s.mori_static_susceptibility(q, sites, moments);
+    });
+    return py::make_tuple(std::move(r.tt), std::move(r.ll), std::move(r.tl));
+  }
+
   auto static_susceptibility(grid q, vec3 approach, bool sites, bool moments) {
     auto r = locked([&](auto &s) {
       s.prepare(approach);
@@ -347,7 +356,7 @@ PYBIND11_MODULE(SW_MODULE, m) {
     .def_property_readonly("frequencies", &energy_selection::frequencies);
   py::class_<state>(m,"state",py::module_local())
     .def(py::init<model_input,double,grid,int,double,bool,double,int,double,string,bool,
-                  string,double,double,double,int,string,string,string,bool,string,bool,bool,string,string>(),
+                  string,double,double,double,int,string,string,string,bool,string,bool,bool,string,string,string>(),
          py::arg("model"), py::arg("spin"), py::arg("grid"), py::arg("threads"),
          py::arg("pinning"), py::arg("dipolar"), py::arg("ew_lambda"), py::arg("ew_cutoff"),
          py::arg("temperature") = 0., py::arg("diagrams") = "auto", py::arg("linear") = false,
@@ -356,7 +365,7 @@ PYBIND11_MODULE(SW_MODULE, m) {
          py::arg("statistics") = "quantum", py::arg("broadening") = "legacy", py::arg("refine_green") = false,
          py::arg("quartic_solver") = "auto", py::arg("auto_pinning") = false,
          py::arg("vertex_product") = false, py::arg("corrections") = "auto",
-         py::arg("tadpole") = "auto")
+         py::arg("tadpole") = "auto", py::arg("resummation") = "dyson")
     .def("relax_order", [](state &s, vec3 a, double tol, int limit) {
       auto r=s.locked([&](auto &v) { return v.relax_order(a,tol,limit); });
       return py::make_tuple(r.order,r.gradient,r.energies,r.residuals,r.rejected,
@@ -408,6 +417,7 @@ PYBIND11_MODULE(SW_MODULE, m) {
     .def("harmonic_structure_factor", &state::harmonic_structure_factor)
     .def("static_structure_factor", &state::static_structure_factor)
     .def("first_moment", &state::first_moment)
+    .def("mori_static_susceptibility", &state::mori_static_susceptibility)
     .def("static_susceptibility", &state::static_susceptibility)
     .def("susceptibility", &state::susceptibility)
     .def("stability", &state::stability)

@@ -162,6 +162,7 @@ bubbles::CpuSums &bubbles::Batch::cpu() {
 #endif
 
 void bubbles::Batch::prepare_cut(int k, const vector<double> &ws, double delta) {
+  if (sw.mori) return; // One common divided-difference pole table for all channels.
   if (diagrams == diagram_set::vacuum ||
       (sw.no_decay && diagrams != diagram_set::longitudinal)) return;
   // Thermal and observation-window responses also make auxiliary sweeps.
@@ -956,7 +957,6 @@ void bubbles::Batch::prepare_static(int k) {
 
 namespace {
 using bubbles::Channel;
-#ifndef SW_CUDA
 struct Poles {
   int capacity;
   int count = 0;
@@ -1010,8 +1010,6 @@ void accumulate_cpu(const Poles &p, const vector<complex> &ws, vector<mat> &out,
     }
   }
 }
-
-#endif
 
 using bubbles::poles::amplitude;
 
@@ -1563,4 +1561,111 @@ bubbles::Response bubbles::Batch::response(int k, const vector<double> &ws,
     result.pp = evaluate<Channel::PP>(*this, k, z);
   }
   return result;
+}
+
+// This step also runs on the host in a CUDA build.
+mat bubbles::mori_poles(Batch &b, int k, const vector<complex> &z, vector<mat> &divided,
+                        const mat *drive, mat *elastic) {
+  auto &sw = b.sw;
+  const int n = sw.ns, dim = 3*n, mk = sw.ineg(k);
+  mat gram = mat::Zero(dim, dim), lost = gram;
+  mat elastic_lost;
+  if (elastic) *elastic = elastic_lost = gram;
+  double max_energy = 0.;
+  if (b.temperature > 0.)
+    for (const auto &band : sw.tE)
+      for (double e : band) max_energy = std::max(max_energy,e);
+  const double zero_tol = 32*n*std::numeric_limits<double>::epsilon()*max_energy;
+  divided.assign(z.size(), gram);
+  if (b.diagrams == diagram_set::vacuum) return gram;
+  vector<complex> ws;
+  for (complex w : z) ws.push_back(-I*w);
+  Poles poles(dim, 2 * size_t(sw.nk) * n * n);
+  auto flush = [&] {
+    if (!ws.empty() && poles.count)
+      accumulate_cpu(poles, ws, divided, std::max(1,sw.num_threads));
+    poles.count = 0;
+  };
+
+  vector<complex> l(n), r(n), force(dim);
+  auto add = [&](auto branch) {
+    constexpr int code = decltype(branch)::value;
+    constexpr bool hq = code == 1, hp = code != 0;
+    const signed_pair signs(code);
+    each_pair<code>(sw,k,[&](int q,int p,int a,int c,double symmetry) {
+      const double eq = sw.tE[q][a], ep = sw.tE[p][c];
+      if (!(eq > 0. && ep > 0. && std::isfinite(eq+ep)))
+        throw std::domain_error("Mori requires positive reference energies. Check the order and pinning.");
+      const double energy = signs.energy(eq,ep);
+      const bool degenerate = code == 2 && std::abs(energy) <= zero_tol;
+      if (degenerate && !elastic) return;
+      double scale = symmetry / sw.nk;
+      if (b.temperature > 0.) {
+        const double nq = b.occupation[size_t(q)*n+a], np = b.occupation[size_t(p)*n+c];
+        // A conserved fluctuation has covariance, but no commutator pole.
+        scale *= degenerate ? np*(1.+nq) :
+            -signs.weight(energy,nq,np,b.temperature)/energy;
+        if (scale == 0.) return;
+      } else scale /= std::abs(energy);
+      if (b.diagrams != diagram_set::longitudinal && b.diagrams != diagram_set::density) {
+        amplitude<hq,hp>(sw,k,q,p,a,c,l);
+        amplitude<!hq,!hp>(sw,mk,q,p,a,c,r);
+      }
+      for (int i=0;i<n;++i) {
+        // Use real spin quadratures for the transverse rows. At k=-k
+        // the two branches then have exactly opposite time parity for
+        // the time derivative of the spin and the spin density.
+        const complex x = (sw.S/std::sqrt(2.))*l[i], y = (sw.S/std::sqrt(2.))*conj(r[i]);
+        force[i] = x-y;
+        force[n+i] = -I*(x+y);
+        const complex xq = hq ? conj(sw.tY[q](a,i)) : sw.tX[q](a,i);
+        const complex yq = hq ? conj(sw.tX[q](a,i)) : sw.tY[q](a,i);
+        const complex xp = hp ? conj(sw.tY[p](c,i)) : sw.tX[p](c,i);
+        const complex yp = hp ? conj(sw.tX[p](c,i)) : sw.tY[p](c,i);
+        force[2*n+i] = yq*xp + xq*yp;
+      }
+      // In the dynamic pass, remove the density overlap before forming
+      // any outer products. Soft pairs can overwhelm the residual force.
+      if (drive) {
+        Eigen::Map<Eigen::VectorXcd> row(force.data(),dim);
+        row.head(2*n).noalias() += (*drive)*row.tail(n);
+      }
+      const int j = poles.count;
+      if (!degenerate) poles.energy[poles.count++] = energy;
+      auto &sum = degenerate ? *elastic : gram;
+      auto &error = degenerate ? elastic_lost : lost;
+      for (int u=0;u<dim;++u) {
+        const complex x = scale*force[u];
+        for (int v=0;v<dim;++v) {
+          const complex value = x*conj(force[v]);
+          if (!degenerate && !ws.empty()) poles.residue[size_t(u*dim+v)*poles.capacity+j] = value;
+          if (drive) continue;
+          const complex y = value - error(u,v), next = sum(u,v) + y;
+          error(u,v) = (next - sum(u,v)) - y;
+          sum(u,v) = next;
+        }
+      }
+      if (poles.count == poles.capacity) flush();
+    },0,sw.nk);
+  };
+  add(std::integral_constant<int,0>{});
+  add(std::integral_constant<int,1>{});
+  if (b.temperature > 0.) add(std::integral_constant<int,2>{});
+  flush();
+  if (k==mk) {
+    // Pair every +lambda with -lambda algebraically at self-inverse
+    // momenta. F has one extra minus sign from the divided difference.
+    for (int u=0;u<dim;++u) for (int v=0;v<dim;++v) {
+      const bool mixed=(u<2*n)!=(v<2*n);
+      if (mixed) gram(u,v).real(0.); else gram(u,v).imag(0.);
+      if (elastic) {
+        if (mixed) (*elastic)(u,v).real(0.); else (*elastic)(u,v).imag(0.);
+      }
+      for (size_t j=0;j<z.size();++j) if (z[j].real()==0.) {
+        auto &x=divided[j](u,v);
+        if (mixed) x.imag(0.); else x.real(0.);
+      }
+    }
+  }
+  return .5*(gram+gram.adjoint());
 }
