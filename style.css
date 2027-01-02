@@ -67,6 +67,10 @@ nav a[aria-current],nav a:hover {color:white}
 nav a[aria-current] {font-weight:600}
 nav a[aria-current]::after,.tabs button[aria-pressed=true]::after {content:"";position:absolute;bottom:0;left:0;right:0;height:3px;background:currentColor}
 header :focus-visible {outline-color:white}
+header a.home-link {display:flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;min-height:32px;padding:0;border:1px solid #595c60;border-radius:4px}
+header a.home-link:hover {background:#353535}
+header .home-link img {width:72%;height:auto;opacity:1;filter:grayscale(1)}
+header .home-link:is(:hover,:focus-visible) img {filter:none}
 .files {margin-left:auto;align-items:center;gap:8px}
 .resources {display:flex;align-items:center;gap:14px;font-size:15px;white-space:nowrap}
 .resources a {display:flex;align-items:center;min-height:34px;color:#ddd}
@@ -697,7 +701,7 @@ body:has(#group-picker:popover-open) .group-trigger .ico {transform:rotate(180de
   header {flex-wrap:wrap;gap:0;padding:8px 14px 0}
   nav {order:3;width:100%;gap:8px;height:42px;margin-top:3px;padding-right:8px}
   nav a {font-size:15px;justify-content:center;flex:1}
-  header:has(.resources) nav {flex:1 0 calc(100% - 120px)}
+  header:has(.resources) nav {flex:1 0 50%;width:auto}
   .resources {order:4;margin:3px 0 0 auto;gap:12px}
   .brand {font-size:23px;gap:6px}
   .brand img {width:32px}
@@ -766,15 +770,12 @@ body:has(#group-picker:popover-open) .group-trigger .ico {transform:rotate(180de
   .exchange-kind {gap:4px}
   .exchange-kind .switch button {padding-inline:4px}
 }
-@media(max-width:400px) {
+@media(max-width:440px) {
   .files {gap:3px}
   header .files button {padding-inline:5px;font-size:14px}
 }
 @media(max-width:370px) {
-  .brand {gap:4px;font-size:21px}
-  .brand img {width:27px}
   #foot .status,.draft-label svg,#export-plot svg:first-child {display:none}
-  header {padding-inline:10px}
   header button {padding-inline:6px}
   nav {gap:5px}
   header:has(.resources) nav a,.resources {font-size:14px}
@@ -1206,13 +1207,28 @@ main.empty-results {display:grid;grid-template-columns:minmax(0,480px);place-con
 #unit-model[open] .field,#unit-model .hint,#unit-convention:not(:empty) {margin-top:8px}
 .unit-preview {background:#f4f5f5;border-radius:6px;padding:10px 12px;font-size:14px}
 #unit-convention:empty {display:none}
-@media (min-width:851px) and (max-width:1140px) {
+@media (min-width:851px) and (max-width:1199px) {
   header:has(.resources),header:has(.resources) nav,.resources {gap:10px}
   header:has(.resources) .files .ico,.resources a span {display:none}
 }
 @media (max-width:850px) {
-  header:has(.resources) nav {flex:1 0 auto;width:auto}
+  header:has(.resources) .files {padding-right:40px}
+  .resources .home-link {position:absolute;top:11px;right:14px}
   .resources a span {display:none}
+}
+@media (max-width:390px) {
+  .brand {gap:4px;font-size:21px}
+  .brand img {width:27px}
+  header {padding-inline:10px}
+  .resources .home-link {right:10px}
+}
+@media (max-width:364px) {
+  header {padding-inline:6px}
+  .brand {font-size:19px}
+  .brand img {width:24px}
+  header .files button {font-size:13px;padding-inline:3px}
+  header:has(.resources) .files {padding-right:36px}
+  .resources .home-link {right:6px;top:10px}
 }
 @media (max-width:375px) {
   .resources {gap:5px}
