@@ -5,17 +5,17 @@ first, as in the [equal-time correlation](equal_time.md). Each operator
 includes $1/\sqrt N$ for $N$ magnetic cells. With $\theta=k_BT$ and
 $p_m$ the equilibrium probability of state $m$, Swim uses
 
-$$
+```math
  S_{AB}(E)=\sum_{mn}p_m A_{mn}B_{nm}\,
  \delta(E-E_n+E_m).
-$$
+```
 
 The ordered first moment in `calc.first_moment(q)` is
 
-$$
+```math
  M_{1,AB}=\int_{-\infty}^\infty dE\,E S_{AB}(E)
  =\langle A[H,B]\rangle=\langle[A,H]B\rangle .
-$$
+```
 
 The last equality uses stationarity. Energy gain has negative weight.
 A transition at exactly zero energy contributes zero, regardless of its
@@ -68,7 +68,7 @@ self-energy insertion. On a quartic reference this requires
 Evaluate the contractions on the converged modes and subtract the
 accepted static shift from the insertion.
 
-Write the commutator response as $R(z)=\int dx\,\rho(x)/(z-x)$ where
+Write the commutator response as $`R(z)=\int dx\,\rho(x)/(z-x)`$ where
 $\rho(x)=(1-e^{-x/\theta})S_{AB}(x)$ for nonzero $x$. A pole $P/(z-x)$
 contributes $P g(x)$ to the ordered moment and $P x/2$ to $F$, with
 
@@ -95,11 +95,11 @@ Partial fractions of a product of two or three propagators give
 divided differences. For a static insertion $\Sigma_0$ and pair
 residues $W_\lambda$ at transfers $u_\lambda$ the correction is
 
-$$
+```math
  \delta C_1=
  \sum_{ij} P_i\Sigma_0 P_j\,g[x_i,x_j]
  +\sum_{ij\lambda}P_i W_\lambda P_j\,g[x_i,x_j,u_\lambda].
-$$
+```
 
 The transverse channel is $S(C_1+\delta C_1)+D C_1+C_1D^\dagger$,
 where $D$ is the contracted external Holstein–Primakoff vertex.
@@ -131,11 +131,11 @@ All divided differences of positive order vanish. The sum of the
 signed external residues gives $\eta$. The two density legs commute at
 equal time. In spin axes before applying the moment maps the result is
 
-$$
+```math
  M_{1,ab}^{\mu\nu}(Q)
  =i\theta\,\delta_{ab}\sum_\gamma\epsilon_{\mu\nu\gamma}
  \langle S_a^\gamma\rangle .
-$$
+```
 
 Linear mode uses $S z_a$ here. The nonlinear result retains the density
 reduction and transverse displacement. The classical symmetrized first
@@ -148,7 +148,7 @@ For Cartesian spin generators, introduce site rotations
 $U_i=\exp(\sum_\alpha\phi_{i\alpha}R_\alpha)$ with
 $R_\alpha v=\hat e_\alpha\times v$. Rotate the **operators** in $H$
 and keep the averaging state fixed. The mixed second derivative of
-$\langle H(\{U_i S_i\})\rangle$ gives the symmetrized double commutator.
+$`\langle H(\{U_i S_i\})\rangle`$ gives the symmetrized double commutator.
 Stationarity makes the two commutator orders equal. Fourier transforming
 the derivative and dividing by two gives $F$. To the required order a
 bond uses the classical dyad, one correction to either mean spin and
@@ -172,7 +172,7 @@ summation is essential.
 A direct [window-broadened](observation_window.md) spectrum has
 Lorentzian tails. Its absolute first moment generally diverges.
 For a line at $x$, the **symmetric principal value** of
-$\int dE\,E L_\delta(E-x)$ is $x$. The real-frequency check pairs
+$`\int dE\,E L_\delta(E-x)`$ is $x$. The real-frequency check pairs
 $E$ with $-E$ and integrates the tails out to infinity. To separate
 the strict orders from the Dyson resummation, scale $S\to S/y$ and
 all exchange and single-ion tensors by $y$ at fixed field and

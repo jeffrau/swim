@@ -343,9 +343,9 @@ print(tq.heat_capacity)
 ```
 
 At $k_{\mathrm B}T/J=0.016$ the one classical mode per cell gives
-$1\,k_{\mathrm B}$ if its energy is held fixed. The response of the
-converged spectrum subtracts about $0.000525\,k_{\mathrm B}$, giving
-$0.999475\,k_{\mathrm B}$ per cell. The response can have either sign.
+$`1\,k_{\mathrm B}`$ if its energy is held fixed. The response of the
+converged spectrum subtracts about $`0.000525\,k_{\mathrm B}`$, giving
+$`0.999475\,k_{\mathrm B}`$ per cell. The response can have either sign.
 The spin directions stay fixed throughout.
 
 Use `calc.quartic_heat_capacity()` for the total alone.

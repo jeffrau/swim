@@ -24,11 +24,11 @@ Keep this displacement before reducing $t$ modulo the grid. Two bonds
 can have the same lattice Fourier phase and different optical weights.
 For $A=\mu\nu$ in the order $xx,yy,zz,xy,xz,yz$ write
 
-$$
+```math
  w_b^A=\hat d_{b\mu}\hat d_{b\nu},\qquad
  R_A=\frac12\sum_{L,b}w_b^A\,
  {\bf S}_{Li}^{\mathsf T}J_b{\bf S}_{L+t,j}.
-$$
+```
 
 The two directions of an exchange carry transposed matrices. The factor
 $1/2$ counts each bond once. Use the entire real exchange matrix in the
@@ -94,26 +94,26 @@ Write $\Psi_k=(a_k,a^\dagger_{-k})^{\mathsf T}=V_k
 (b_k,b^\dagger_{-k})^{\mathsf T}$, using the Bogoliubov transformation
 of the physical spin-wave Hamiltonian. For each optical component put
 
-$$
+```math
  M_A(k)=
  \begin{pmatrix}A_A(k)&B_A(k)\\B_A(k)^\dagger&A_A(-k)^{\mathsf T}\end{pmatrix},
  \qquad
  V_k^\dagger M_A(k)V_k=
  \begin{pmatrix}D_A(k)&P_A(k)\\P_A(k)^\dagger&D_A(-k)^{\mathsf T}\end{pmatrix}.
-$$
+```
 
 The first half of $V_0^\dagger(t_A,t_A^*)^{\mathsf T}$ gives $\ell_A$.
 The quadratic operator is $\tfrac12\sum_k\Psi_k^\dagger M_A(k)\Psi_k$
-with $\tfrac12\sum_k\mathrm{tr}\,A_A(k)$ subtracted for quantum normal
+with $`\tfrac12\sum_k\mathrm{tr}\,A_A(k)`$ subtracted for quantum normal
 ordering. Commuting the transformed annihilators past the creators then
 gives the mean per magnetic cell,
 
-$$
+```math
  \frac{\langle R_A\rangle}{N}
  =C_A+\frac1N\sum_k\left[
  \sum_a(n_{ka}+\tfrac{\nu}{2})D_A(k)_{aa}
  -\tfrac{\nu}{2}\mathrm{tr}\,A_A(k)\right].
-$$
+```
 
 Here $\nu=1$ with $n=(\exp(\epsilon/k_BT)-1)^{-1}$ in the quantum
 calculation, including $n=0$ at zero temperature. For classical spins
@@ -206,10 +206,10 @@ vertex is zero and its transfer vertex is diagonal with entries
 $\epsilon_i$. Its mean is the harmonic internal energy per cell and
 its only connected weight is
 
-$$
+```math
  \frac1N\sum_i\epsilon_i^2 n_i(\nu+n_i)
  =(k_BT)^2\,\frac{C_V}{k_B},
-$$
+```
 
 with $C_V$ per cell. The coherent sum can be dark even when each
 polarization separately produces both one- and two-magnon lines.
@@ -259,10 +259,10 @@ of $S$ as a density if the window and broadening also scale with $S$.
 
 ### Shifting the reference and contracting a single external leg
 
-Put $T_A=(t_A,t_A^*)^{\mathsf T}$, assembled into the columns of $T$.
+Put $`T_A=(t_A,t_A^*)^{\mathsf T}`$, assembled into the columns of $T$.
 Let $M$ be the physical harmonic Hamiltonian matrix in the site Nambu
 basis. The uniform one-point function per site
-$u=(\alpha,\alpha^*)^{\mathsf T}$ obeys
+$`u=(\alpha,\alpha^*)^{\mathsf T}`$ obeys
 
 $$
  M(0)u=-f_3,\qquad
@@ -315,14 +315,14 @@ same one-point function and static insertion as in the
 ### Combining the conversion and the two-magnon line
 
 Write the uniform bare retarded resolvent as
-$G(z)=V_0\,\mathrm{diag}(\sigma_i/(z-x_i))V_0^\dagger$, where
+$`G(z)=V_0\,\mathrm{diag}(\sigma_i/(z-x_i))V_0^\dagger`$, where
 $x_i=\sigma_i\epsilon_{0a}$ and $\sigma_i=\pm1$. Its leading optical
 response is $T^\dagger G T$. The one-line corrections are
 
-$$
+```math
  \delta T^\dagger G T+T^\dagger G\,\delta T+
  T^\dagger G\,\Sigma_{\rm stat}\,G T .
-$$
+```
 
 For each signed two-mode transition in the harmonic table, write $E$
 for its energy, $d$ for its row of six direct amplitudes and $W$ for
@@ -398,9 +398,9 @@ There is no added width in the energy differences.
 For a degenerate transfer $E=0$, $w$ vanishes while $W$ can remain
 finite. Taking the limit above gives the connected area
 
-$$
+```math
  \eta W\,[d+g^\dagger G(0)T]^\dagger[d+g^\dagger G(0)T].
-$$
+```
 
 This contributes to `zero_energy_weight` and `zeroth_moment` only.
 A stable positive bare spectrum is required. A zero-energy transfer
@@ -432,7 +432,7 @@ outside this expansion.
 
 ### A finite square with two lines
 
-Take a spin-$1/2$ square Néel state on a $4\times4$ torus, nearest-neighbour
+Take a square Néel state with $S=1/2$ on a $4\times4$ torus, nearest-neighbour
 exchange $J=1$, zero temperature and normalized crossed diagonals. A
 $2\times2$ real-space cell and a $2\times2$ grid represent this torus.
 Divide Swim's result for that four-site cell by two to quote the
@@ -454,6 +454,6 @@ $b=0$ and $|\cos k_x-\cos k_y|=2$. The two lines are therefore
 
 As $p$ tends to zero the total area approaches $7/24$ and the first
 moment approaches $1/2+1/\sqrt3$. The numerical regression uses the
-finite-$p$ formulas for every bin and both moments. It also checks that
+formulas at finite $p$ for every bin and both moments. It also checks that
 $R_{xx}-R_{yy}$ gives four times the crossed weight. Both Raman
 methods give the same answer here because the linear vertex vanishes.

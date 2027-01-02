@@ -354,7 +354,7 @@ For unit spins the energy per site reaches half the lowest exchange
 eigenvalue. Checking $\Gamma$ here tests stationarity in the magnetic cell.
 Use `ordered.stability(grid=24, spin=1.)` to inspect curvatures across
 the zone. For an incommensurate minimum, see the
-[$J_1\text{–}J_2$ chain](../docs/python.md#refine-an-ordering-wavevector).
+$J_1\text{–}J_2$ [chain example](../docs/python.md#refine-an-ordering-wavevector).
 
 ### Check a soft mode
 
@@ -601,7 +601,7 @@ print(mode.reference_energies, mode.energies)  # [2.14] [1.96]
 ```
 
 The field contributes 1.6 to the gap. The anisotropy contributes
-$0.18\,[(3/2)^2-(1/2)^2]=0.36$, giving 1.96. The harmonic approximation
+$`0.18\,[(3/2)^2-(1/2)^2]=0.36`$, giving 1.96. The harmonic approximation
 gives 2.14. Set `spin` explicitly here. For a quantum spin ½ a symmetric
 single-ion tensor adds only a constant, so omit it in a doublet model.
 
@@ -1102,7 +1102,7 @@ print(minus.energy[peak], minus.loss[peak].round(6))  # 1.0 10.0
 print(plus.loss[peak].round(6))                       # -0.006246
 ```
 
-For a field $\mathrm{Re}[\mathbf b\,e^{-i\omega t}]$, the drive
+For a field $`\mathrm{Re}[\mathbf b\,e^{-i\omega t}]`$, the drive
 $(1,-i,0)$ excites the positive-energy pole. Its peak loss is
 $S/\delta=10$ here. The opposite drive selects the pole at −1 meV.
 Its small signed tail at +1 meV comes from the finite width.
@@ -1510,10 +1510,10 @@ print(t.cubic.heat_capacity)
 print(t.heat_capacity / 4)  # per Yb
 ```
 
-At $k_{\mathrm B}T=0.05$ meV the harmonic value is $0.173714\,k_{\mathrm B}$
-per four-site cell. The quartic correction is $-0.225676\,k_{\mathrm B}$
-and the cubic correction is $+0.581089\,k_{\mathrm B}$. The total is
-$0.132282\,k_{\mathrm B}$ per Yb. The net correction exceeds the harmonic
+At $k_{\mathrm B}T=0.05$ meV the harmonic value is $`0.173714\,k_{\mathrm B}`$
+per four-site cell. The quartic correction is $`-0.225676\,k_{\mathrm B}`$
+and the cubic correction is $`+0.581089\,k_{\mathrm B}`$. The total is
+$`0.132282\,k_{\mathrm B}`$ per Yb. The net correction exceeds the harmonic
 value on this small grid. Check grid convergence and the size of the
 perturbative terms before comparing with experiment.
 
@@ -1566,9 +1566,9 @@ for kbt in (.1, .3, .5):
     print(kbt, tq.entropy, tq.heat_capacity)
 ```
 
-At $k_{\mathrm B}T=0.5$ the heat capacity is $0.282160\,k_{\mathrm B}$
-per cell. Holding the dressed spectrum fixed gives $0.267767\,k_{\mathrm B}$.
-The remaining $0.014393\,k_{\mathrm B}$ comes from the change of that
+At $k_{\mathrm B}T=0.5$ the heat capacity is $`0.282160\,k_{\mathrm B}`$
+per cell. Holding the dressed spectrum fixed gives $`0.267767\,k_{\mathrm B}`$.
+The remaining $`0.014393\,k_{\mathrm B}`$ comes from the change of that
 spectrum with temperature. Use `fm_sc.quartic_heat_capacity()` for the
 total alone. `fm_sc.heat_capacity()` gives the bare harmonic result.
 

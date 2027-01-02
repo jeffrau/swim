@@ -600,9 +600,11 @@ before comparing signs. In the [exported script](python.md#python-scripts-from-t
 the same directed zigzag uses `J=0.128` and `Dz=-0.020` in `coefficients`.
 
 To check the sign, the classical energy per Cu divided by $S^2$ is
+
 $$
 0.374\cos(2\pi q_b)+2\left[0.128\cos(\pi q_b)-0.020\sin(\pi q_b)\right]
 $$
+
 in meV. Here `q` is conventional. In the primitive basis use
 `q=[qb/2, qb/2]` with `frame="primitive"`.
 
@@ -633,7 +635,7 @@ print(calc.quasiparticles([0, 0, 0]).energies)  # [0.3 0.3 0.3 0.3]
 ```
 
 Each site has six neighbours. A single spin flip costs
-$6\times\tfrac12\times0.10\,\mathrm{meV}=0.30\,\mathrm{meV}$. There is no transverse exchange to move
+$`6\times\tfrac12\times0.10\,\mathrm{meV}=0.30\,\mathrm{meV}`$. There is no transverse exchange to move
 the excitation, so all four bands are flat. This calculation uses the
 default nonlinear solver.
 

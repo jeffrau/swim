@@ -108,22 +108,22 @@ To obtain the vector equations, set $s=u-u_0$ and expand the
 gradient along the stationary branch. Keeping terms through order
 $S^0$ for $s=O(1/S)$ gives
 
-$$
+```math
  0=K s+g_1+\tfrac12 T[\,\cdot\,,s,s]+H_1s+g_2+O(S^{-1}).
-$$
+```
 
 Inserting $s=s_1+s_2$ and separating the orders gives two linear
 systems with the same relaxed stiffness,
 
-$$
+```math
 \begin{aligned}
 K s_1 &= -g_1,\\
 K s_2 &= -g_2-H_1s_1-\tfrac12 T[\,\cdot\,,s_1,s_1],\\
 u_\star &= u_0+s_1+s_2+O(S^{-3}).
 \end{aligned}
-$$
+```
 
-Here $T[\,\cdot\,,w,w]_i=\sum_{jl}T_{ijl}w_jw_l$. The increments
+Here $`T[\,\cdot\,,w,w]_i=\sum_{jl}T_{ijl}w_jw_l`$. The increments
 $s_1$ and $s_2$ include their factors of $1/S$ and $1/S^2$.
 **Do not divide the returned shifts by spin again.**
 
@@ -190,7 +190,7 @@ regulator and increasing the system size are separate limits.
 
 Let $R$ and $d$ be integer cell coordinates, $a,b$ site indices and
 $Lv=\hat n\times v$ for the fixed unit spiral axis $\hat n$. Write
-$U_d(u)=\exp(2\pi u\cdot d\,L)$. The Hamiltonian must admit continuous
+$`U_d(u)=\exp(2\pi u\cdot d\,L)`$. The Hamiltonian must admit continuous
 rotations about this axis. In solver spin coordinates its summed
 directed bonds and effective fields obey
 
@@ -307,10 +307,10 @@ pitch directions require separate treatment.
 Consider $u(t)=u_0+tw$. A dot denotes the derivative at $t=0$.
 The spin velocity is $v=Xw$. For a two-component tangent $y$, define
 
-$$
+```math
  D(y)=\begin{pmatrix}0_{2\times2}&y\\-y^T&0\end{pmatrix},
  \qquad D_a=D(v_a),\qquad \beta=2\pi w\cdot d.
-$$
+```
 
 First move each frame as $R_a\exp(tD_a)$. For a bond with site and
 translation indices suppressed, differentiate the left frame, bond
@@ -326,7 +326,7 @@ $$
 A field constant in solver axes can have nonzero derivatives in local
 axes. The second derivatives **before** adding spin acceleration are
 
-$$
+```math
 \begin{aligned}
  \mathcal J_*'' &=
  D_a^2\mathcal J-2D_a\mathcal J D_b+\mathcal J D_b^2\\
@@ -334,34 +334,34 @@ $$
        +\beta^2\mathcal J^{[2]},\\
  f_{a,*}''&=D_a^2 f_a.
 \end{aligned}
-$$
+```
 
 Insert these derivatives into the spin gradient to obtain the residual
 second derivative of the torque. Solve once more with $H$ to find the
 tangent acceleration $y$,
 
-$$
+```math
  (Hy)_a=-S^2\sum_{b,d}(\mathcal J_{ab,*}'')_{\perp z}
                      +S(f_{a,*}'')_\perp .
-$$
+```
 
 Writing $D_a^{(2)}=D(y_a)$, the **total** second derivatives are
 
-$$
+```math
  \ddot{\mathcal J}=\mathcal J_*''-D_a^{(2)}\mathcal J+\mathcal J D_b^{(2)},
  \qquad
  \ddot f_a=f_{a,*}''-D_a^{(2)} f_a .
-$$
+```
 
 The same rule gives the classical third derivative without constructing
 a rank-three array. Since the relaxed gradient equals $P$, take its
 second derivative along $w$,
 
-$$
+```math
  T[\,\cdot\,,w,w]_i=
  \tfrac12 S^2\sum_{a,b,d}p_i(d)
           \big(\ddot{\mathcal J}^{[1]}_{ab}(d)\big)_{zz}.
-$$
+```
 
 In the preceding bond formulas replace
 $(\mathcal J,\mathcal J^{[1]},\mathcal J^{[2]})$ by
@@ -382,9 +382,9 @@ In this section a momentum argument denotes this Fourier sum. In
 particular $\mathcal J(0)$ includes bonds of **all** lengths.
 
 Let $\xi=(q_1,p_1,\ldots,q_n,p_n)$ denote canonical spin-wave variables
-for $n$ sites, with $\sigma_a^\perp=\sqrt S\,\xi_a$ to leading order.
+for $n$ sites, with $`\sigma_a^\perp=\sqrt S\,\xi_a`$ to leading order.
 The commutator matrix is
-$G=I_n\otimes\begin{pmatrix}0&i\\-i&0\end{pmatrix}$.
+$`G=I_n\otimes\begin{pmatrix}0&i\\-i&0\end{pmatrix}`$.
 The quadratic kernel and longitudinal field are
 
 $$
@@ -405,7 +405,7 @@ At each $k$ use signed frequencies and bosonic normalization,
 
 $$
  M u_\nu=\epsilon_\nu G u_\nu,\qquad
- u_\mu^\dagger G u_\nu=\operatorname{sgn}(\epsilon_\nu)\delta_{\mu\nu}.
+ u_\mu^\dagger G u_\nu=\mathrm{sgn}(\epsilon_\nu)\delta_{\mu\nu}.
 $$
 
 Swim factors $M=CC^\dagger$, diagonalizes the Hermitian matrix
@@ -417,7 +417,7 @@ $$
 \begin{aligned}
  E_1&=\frac{1}{2N}\sum_{k,\nu+}\epsilon_\nu(k)-\frac12\sum_a\ell_a,\\
  \dot E_1&=\frac{1}{2N}\sum_k
-   \operatorname{Tr}(U_+^\dagger\dot M U_+)-\frac12\sum_a\dot\ell_a .
+   \mathrm{Tr}(U_+^\dagger\dot M U_+)-\frac12\sum_a\dot\ell_a .
 \end{aligned}
 $$
 
@@ -446,7 +446,7 @@ well defined at degeneracies within that subspace. The result is
 $$
 \begin{aligned}
  w^T H_1 w
- &=\frac{1}{2N}\sum_k\operatorname{Tr}(U_+^\dagger\ddot M U_+)
+ &=\frac{1}{2N}\sum_k\mathrm{Tr}(U_+^\dagger\ddot M U_+)
       -\frac12\sum_a\ddot\ell_a\\
  &\quad-\frac1N\sum_{k,\nu+,\mu-}
  \frac{|u_\mu^\dagger\dot M u_\nu|^2}{\epsilon_\nu-\epsilon_\mu}.
@@ -516,11 +516,11 @@ Use $\delta\sigma_{ka}=N^{-1/2}\sum_R e^{-2\pi i k\cdot R}
 $C_{ab}(k)=\langle\delta\sigma_{ka}\delta\sigma_{kb}^\dagger\rangle$.
 Then
 
-$$
+```math
  \dot E=
- \frac1{2N}\sum_k\operatorname{Re\,Tr}[\dot{\mathcal J}(k)C(k)]
+ \frac1{2N}\sum_k\mathrm{Re\,Tr}[\dot{\mathcal J}(k)C(k)]
  +\tfrac12 m^T\dot{\mathcal J}(0)m-\dot f^T m .
-$$
+```
 
 The [equal-time response](equal_time.md) supplies $C$ through order
 $S^0$ as `tt + ll + tl`. The mixed term includes both orientations.
@@ -567,14 +567,14 @@ $$
 After removing the classical derivative, the coefficient needed in
 the pitch equation is
 
-$$
+```math
 \begin{aligned}
  w^T g_2 &=
- \frac1{2N}\sum_k\operatorname{Re\,Tr}[\dot{\mathcal J}(k)C(k)]\\
+ \frac1{2N}\sum_k\mathrm{Re\,Tr}[\dot{\mathcal J}(k)C(k)]\\
  &\quad+\tfrac12 a^T\dot{\mathcal J}(0)a
        -\sum_j\dot\ell_j(a_{jz}+b_{jz})-w^Tg_1 .
 \end{aligned}
-$$
+```
 
 The last subtraction removes the harmonic derivative already present
 in the correlations. This is how Swim obtains the cubic and quartic
@@ -592,7 +592,7 @@ The following steps all refer to a single call with `order=2`.
 | Differentiate bonds and fields | `_Branch.first` and `second` | $\dot M$ and $\ddot M$ inputs |
 | Sum the positive modes and their mixing with negative modes | `_harmonic` | $g_1$ and $H_1$ |
 | Contract the nonlinear equal-time response | `_interaction` | $g_2$ |
-| Differentiate $P$ twice along $s_1$ | `_Branch.second` with `pitch_gradient=True` | $T[\,\cdot\,,s_1,s_1]$ |
+| Differentiate $P$ twice along $s_1$ | `_Branch.second` with `pitch_gradient=True` | $`T[\,\cdot\,,s_1,s_1]`$ |
 | Solve for both shifts and convert coordinates | `quantum_pitch` | `shift_1`, `shift_2` and `q` |
 
 The line search for the seed evaluates only classical energies.

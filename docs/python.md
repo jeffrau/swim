@@ -933,7 +933,7 @@ print(sum(check.quantum_pitch().q[:2]))  # about 0.530381
   larger pinning fields and finer grids. If the field is too small to
   resolve the zero modes, either order raises `ValueError`.
 - **Second shift at least as large as the first.** Swim compares
-  $\delta u_i^\mathsf{T} K\,\delta u_i$ for the two increments in
+  $`\delta u_i^\mathsf{T} K\,\delta u_i`$ for the two increments in
   primitive turns, with $K$ the relaxed classical `stiffness`. This
   gives more weight to changes along stiff directions. The warning
   ignores second shifts at the numerical noise floor. If the shifts
@@ -1763,9 +1763,9 @@ the thermal occupation diverge for either choice of statistics.
 `calc.pinning_scale()` returns the suggested number without applying it.
 When a gap is needed, Swim chooses $\eta$ so that
 
-$$
+```math
 S\eta = 0.05\,\lambda_{\min}^{+},
-$$
+```
 
 where $\lambda_{\min}^{+}$ is `report.first_positive`. The shift
 $S\eta$ is added to the stiffness at **every** grid point.
@@ -1863,7 +1863,7 @@ grid and pinning. Inspect the reported point with
 Changing `delta` cannot stabilize the static response.
 Selecting the observation window keeps every momentum and leaves
 your [pinning choice](#zero-modes-and-pinning) unchanged.
-See the [stability examples at $\Gamma$](observation_window.md#stability-and-tests).
+See the [stability examples](observation_window.md#stability-and-tests) at $\Gamma$.
 
 `sw.average` requires matching broadening conventions even at positive
 temperature. You can [check the setting in a saved run](#saving-loading-and-queues).
@@ -2057,7 +2057,7 @@ accept this key. See the [dipolar example](../spinwaves/README.md#checking-a-dip
 
 Each iteration diagonalizes the Hamiltonian at every grid point, even
 for one requested Q. With N grid points and n sites per cell the FFT
-[contraction costs $O(n^2 N\log N)$](solver.md#quartic-contraction).
+[contraction](solver.md#quartic-contraction) costs $O(n^2 N\log N)$.
 The choice of sum leaves `ewald_cutoff`, `ewald_lambda` and the 3D directional
 limit at $\Gamma$ unchanged.
 
@@ -2318,7 +2318,7 @@ quasiparticles and self-energies require grid points along the
 index and Cartesian offset in the periodic directions.
 
 For each translation $\mathbf a_i$ with grid length $L_i$, the number
-$L_i\,\mathbf Q\cdot\mathbf a_i/(2\pi)$ must be an integer.
+$`L_i\,\mathbf Q\cdot\mathbf a_i/(2\pi)`$ must be an integer.
 Components perpendicular to the periodic directions are continuous.
 For a chain along x these are $Q_y$ and $Q_z$. For a layer in the yz
 plane, $Q_x$ is continuous. The open components enter the basis phases
@@ -3090,7 +3090,7 @@ To change the applied field in the exported script, edit `field_tesla`.
 Each row is a laboratory vector in tesla. The script multiplies it by
 `0.05788382` to set [`model.fields` in meV](#magnetic-fields). The **Square
 in a field** preset gives a stored z component of 3.6 meV. Its $g=2$
-then gives $h=7.2\,\mathrm{meV}$.
+then gives $`h=7.2\,\mathrm{meV}`$.
 
 Save the file as `spectrum.py` beside your notebook. With the
 [Python interface](../spinwaves/README.md#installation) installed, run
@@ -3381,7 +3381,7 @@ enabled, the exported script passes `dipolar=True` and sets
 Swim sums over a chain, a layer or a bulk crystal.
 **Auto** uses the default splitting. For **Manual**, the exporter converts
 the splitting to inverse model length units for `ewald_lambda`. For
-example, $0.46\,\text{Å}^{-1}$ with `angstrom_per_unit=3.5` gives
+example, $`0.46\,\text{Å}^{-1}`$ with `angstrom_per_unit=3.5` gives
 `ewald_lambda=1.61`.
 
 **Chain or layer.** The raw modes have a unique limit at $\Gamma$.
@@ -3489,13 +3489,13 @@ response.
 
 For the [first moment](#first-energy-moment), the script passes
 `symmetrized=False` for **Ordered** and `True` for **Symmetrized**.
-The array `intensity` holds the selected component in $\mathrm{meV}\,\mu_{\mathrm B}^2$ per cell
+The array `intensity` holds the selected component in $`\mathrm{meV}\,\mu_{\mathrm B}^2`$ per cell
 for moments in $\mu_{\mathrm B}$. Paths and powder scans give one value per `x`.
 A plane gives `intensity[j, i]` at `x[i]`, `y[j]`.
 
 At $\mathbf Q=0$ the website uses +x for **Transverse to Q**.
 This leaves the yy and zz entries. The [first Python example](#first-calculation)
-uses an 8 × 8 grid, $h=0.5\,\mathrm{meV}$, spin ½ and an identity frame.
+uses an 8 × 8 grid, $`h=0.5\,\mathrm{meV}`$, spin ½ and an identity frame.
 
 ```python
 origin = sw.point((0, 0, 0), frame="cartesian", approach=(1, 0, 0))
@@ -3531,7 +3531,7 @@ print(ordered.total[0, 1].imag)  # 0.125
 print(fsum.total[0, 1].imag)     # 0.0
 ```
 
-These values match **Spins**. With $g=2$, **Moments** gives 0.5 $\mathrm{meV}\,\mu_{\mathrm B}^2$
+These values match **Spins**. With $g=2$, **Moments** gives 0.5 $`\mathrm{meV}\,\mu_{\mathrm B}^2`$
 for **Ordered** and zero for **Symmetrized**.
 
 All three Python calls require exact grid points. The exported script
@@ -3828,7 +3828,7 @@ print(esr.absorption)  # [10.]
 ```
 
 Use a finite nonzero laboratory three-vector for a drive
-$\mathrm{Re}[\mathbf b\,e^{-i\omega t}]$. A 3D dipolar calculation requires
+$`\mathrm{Re}[\mathbf b\,e^{-i\omega t}]`$. A 3D dipolar calculation requires
 a Cartesian `approach`. To compare several drives, compute
 `calc.susceptibility(frequencies=energies)` once and call `project` on the result.
 For a [spiral](#laboratory-measurements) on an incompatible grid, call
@@ -4205,11 +4205,11 @@ calc.first_moment(q, *, frame="hkl", approach=None, sites=False,
                   moments=True, symmetrized=False)
 ```
 
-Use this call for the signed integral $M_1(\mathbf Q)=\int E\,S(\mathbf Q,E)\,\mathrm dE$ over the
+Use this call for the signed integral $`M_1(\mathbf Q)=\int E\,S(\mathbf Q,E)\,\mathrm dE`$ over the
 full spectrum before broadening. Neutron energy loss contributes with
 a positive sign and gain with a negative sign. The factor E removes both
 Bragg peaks and connected fluctuations at zero transfer. With energies
-in meV and moments in $\mu_{\mathrm B}$, the units are $\mathrm{meV}\,\mu_{\mathrm B}^2$ per magnetic cell.
+in meV and moments in $\mu_{\mathrm B}$, the units are $`\mathrm{meV}\,\mu_{\mathrm B}^2`$ per magnetic cell.
 There is no form factor, bin width or extra factor of $2\pi$.
 On the website, choose [**First moment**](solver.md#choose-an-observable).
 The [Python export](#match-a-static-website-result) keeps the selected
@@ -4592,9 +4592,9 @@ np.testing.assert_allclose(
 )
 ```
 
-The harmonic heat capacity is $0.259959\,k_{\mathrm B}$ per cell.
-The quartic interaction adds $0.019419\,k_{\mathrm B}$, giving
-$0.279378\,k_{\mathrm B}$ per cell. The cubic terms vanish for this order.
+The harmonic heat capacity is $`0.259959\,k_{\mathrm B}`$ per cell.
+The quartic interaction adds $`0.019419\,k_{\mathrm B}`$, giving
+$`0.279378\,k_{\mathrm B}`$ per cell. The cubic terms vanish for this order.
 
 Swim takes analytic temperature derivatives at fixed spin directions,
 fields and couplings. With $\tau=k_{\mathrm B}T$ (`kbt`), the four
@@ -4603,7 +4603,7 @@ scalars are **per magnetic cell**.
 | Field | Value | Units |
 | --- | --- | --- |
 | `free_energy` | $F$ | Exchange energy |
-| `internal_energy` | $U=F+\tau\,\mathcal S/k_{\mathrm B}$ | Exchange energy |
+| `internal_energy` | $`U=F+\tau\,\mathcal S/k_{\mathrm B}`$ | Exchange energy |
 | `entropy` | $\mathcal S/k_{\mathrm B}=-\partial F/\partial\tau$ | $k_{\mathrm B}$ |
 | `heat_capacity` | $C/k_{\mathrm B}=\partial U/\partial\tau$ | $k_{\mathrm B}$ |
 
@@ -4673,10 +4673,10 @@ np.testing.assert_allclose(
 )
 ```
 
-Holding the **dressed** energies fixed gives $0.267777\,k_{\mathrm B}$
-per cell. Their response adds $0.014404\,k_{\mathrm B}$, giving
-$0.282181\,k_{\mathrm B}$ per cell. `sc16.heat_capacity()` uses the
-**bare** modes and gives $0.259959\,k_{\mathrm B}$ per cell.
+Holding the **dressed** energies fixed gives $`0.267777\,k_{\mathrm B}`$
+per cell. Their response adds $`0.014404\,k_{\mathrm B}`$, giving
+$`0.282181\,k_{\mathrm B}`$ per cell. `sc16.heat_capacity()` uses the
+**bare** modes and gives $`0.259959\,k_{\mathrm B}`$ per cell.
 
 `tq.energy` holds the [free-energy terms](#self-consistent-quartic-free-energy).
 `tq.free_energy`, `tq.total` and `tq.energy.total` give the same free energy.

@@ -316,7 +316,7 @@ Ewald sums use Cartesian phases.
 **Green function refinement is off by default.** To check a sharp
 resonance, set `options.refine_green = true` on `swim::settings` before
 constructing the solver. In Python use `sw.calculation(model, refine_green=True)`.
-The command-line flag is `-refine_green`. See the [comparison at $\Gamma$](../spinwaves/README.md#check-a-soft-mode).
+The command-line flag is `-refine_green`. See the [comparison](../spinwaves/README.md#check-a-soft-mode) at $\Gamma$.
 
 For cubic diagrams with coupled particle and hole blocks, this option
 checks how strongly the Green function amplifies roundoff in the
@@ -1567,7 +1567,7 @@ to the transverse spin operator.
 Passing `true` fills `normal`, `anomalous`, `normal_correction` and
 `anomalous_correction`. Each vector contains one complex site matrix
 per momentum in grid order, last index fastest, starting at $\Gamma$. By default
-these vectors are empty. See the [matrix definitions and $\Gamma$ terms](python.md#momentum-matrices)
+these vectors are empty. See the [matrix definitions](python.md#momentum-matrices), including the terms at $\Gamma$,
 and the [square and triangular lattice checks](python.md#ordered-moment-at-zero-temperature).
 
 ### Thermodynamics
@@ -1579,7 +1579,7 @@ size $N$, positive energies $\varepsilon$ and $\tau=k_{\mathrm B}T$, the quantum
 | Member | Contribution |
 | --- | --- |
 | `classical` | Exchange, field and any pinning energy of the supplied order |
-| `normal_ordering` | $-\frac{1}{2N}\sum_{\mathbf k}\operatorname{tr}A(\mathbf k)$ plus the on-site transverse contraction |
+| `normal_ordering` | $`-\frac{1}{2N}\sum_{\mathbf k}\mathrm{tr}\,A(\mathbf k)`$ plus the on-site transverse contraction |
 | `zero_point` | $\frac{1}{2N}\sum_{\mathbf k n}\varepsilon_{\mathbf k n}$ |
 | `thermal` | $\frac{\tau}{N}\sum_{\mathbf k n}\log(1-e^{-\varepsilon_{\mathbf k n}/\tau})$, zero at $\tau=0$ |
 
@@ -1758,8 +1758,8 @@ auto sigma = solver.self_energy({4, 2, 0}, {0., .5, 1.}, .025);
 
 The indices and broadening follow `point`. The first call gives `bare`
 energies $\varepsilon$ and complex on-shell `shifts` $\Sigma$.
-The `energies` are $\varepsilon+\operatorname{Re}\Sigma$ and the
-`linewidths` are the half widths $-\operatorname{Im}\Sigma$. Within a degenerate harmonic
+The `energies` are $`\varepsilon+\mathrm{Re}\,\Sigma`$ and the
+`linewidths` are the half widths $`-\mathrm{Im}\,\Sigma`$. Within a degenerate harmonic
 subspace the projected correction is diagonalized before sorting the shifts
 by their real parts. The second call gives `normal` and `anomalous` site
 matrices evaluated at each $\omega+i\delta$ in the local boson basis. Both include
@@ -1791,8 +1791,8 @@ and refine the mesh before interpreting an integer.
 The default `velocity` method differentiates the exchange Hamiltonian using
 the bond displacement, including the basis. For a layer only the
 in-plane component enters the derivative. With connection
-$\mathbf A=i u^\dagger\eta\nabla u$, $\eta=\operatorname{diag}(1,\ldots,1,-1,\ldots,-1)$, the curvature is
-$\Omega_{xy}=-2\operatorname{Im}\langle\partial_x u\vert\eta\vert\partial_y u\rangle$.
+$\mathbf A=i u^\dagger\eta\nabla u$, $\eta=\mathrm{diag}(1,\ldots,1,-1,\ldots,-1)$, the curvature is
+$`\Omega_{xy}=-2\mathrm{Im}\,\langle\partial_x u\vert\eta\vert\partial_y u\rangle`$.
 Both signs of the Bogoliubov spectrum enter
 the velocity sum. Curvature has units of squared model length.
 
@@ -1808,13 +1808,13 @@ The intrinsic harmonic Hall response uses the
 [Matsumoto, Shindou and Murakami formula](https://journals.aps.org/prb/abstract/10.1103/PhysRevB.89.054420).
 With $\tau=k_{\mathrm B}T$ and $k_{\mathrm B}=\hbar=1$, Swim evaluates
 
-$$
+```math
 \begin{aligned}
 \kappa &=-\frac{\tau}{N V}\sum_{\mathbf k n}
 c_2\!\left(\frac{\varepsilon_{\mathbf k n}}{\tau}\right)\Omega_{\mathbf k n},\\[1em]
 c_2(x)&=\int_x^\infty \frac{t^2\,e^{-t}}{(1-e^{-t})^2}\,\mathrm{d}t.
 \end{aligned}
-$$
+```
 
 $V$ is the cell area for one layer in 2D or the absolute cell volume in
 3D. The positive-band sum uses the weight that vanishes at zero
@@ -1839,7 +1839,7 @@ Set `settings.temperature` in C++, pass `temperature` to the browser
 constructor or Python calculation, or add `-temperature` to the native
 command. The parameter is the energy $k_{\mathrm B}T$ in the same units as the
 Hamiltonian. For example, `temperature = 0.1` with exchanges in meV means
-$k_{\mathrm B}T=0.1\,\mathrm{meV}$. The default is zero. Use a negative lower energy bound to
+$`k_{\mathrm B}T=0.1\,\mathrm{meV}`$. The default is zero. Use a negative lower energy bound to
 include energy-gain scattering.
 
 At positive temperature the default quantum calculation uses Bose
@@ -1906,15 +1906,15 @@ below use the defaults in the middle column.
 | Setting | Default | Other choices |
 | --- | --- | --- |
 | Length | $\text{Å}$ | $\mathrm{nm}$. Cartesian momentum, path distance and powder radius then use $\mathrm{nm}^{-1}$. Fractional positions and reciprocal lattice units stay the same. |
-| Energy | $\mathrm{meV}$ | $\mathrm{\mu eV}$, $\mathrm{eV}$, $\mathrm{THz}$ or $\mathrm{GHz}$. Frequencies use $E=h\nu$, so $1\,\mathrm{THz}$ corresponds to about $4.135668\,\mathrm{meV}$. |
+| Energy | $\mathrm{meV}$ | $\mathrm{\mu eV}$, $\mathrm{eV}$, $\mathrm{THz}$ or $\mathrm{GHz}$. Frequencies use $E=h\nu$, so $`1\,\mathrm{THz}`$ corresponds to about $`4.135668\,\mathrm{meV}`$. |
 | Temperature | $\mathrm K$ | **Energy** lets you enter $k_{\mathrm B}T$ in the selected energy unit. |
-| Field | $\mathrm T$ | $\mathrm{mT}$, $\mathrm{\mu T}$, $\mathrm G$ or $\mathrm{kG}$ for $B$. $\mathrm{Oe}$ and $\mathrm{kOe}$ specify $H$ using the vacuum equivalent $\mu_0 H$. For example, $5\,\mathrm{kOe}$ corresponds to $0.5\,\mathrm T$. |
+| Field | $\mathrm T$ | $\mathrm{mT}$, $\mathrm{\mu T}$, $\mathrm G$ or $\mathrm{kG}$ for $B$. $\mathrm{Oe}$ and $\mathrm{kOe}$ specify $H$ using the vacuum equivalent $\mu_0 H$. For example, $`5\,\mathrm{kOe}`$ corresponds to $`0.5\,\mathrm T`$. |
 | Angles | Degrees | Radians for cell angles. |
 
 Changing **Length** preserves the physical lattice. For example,
 K₂IrCl₆ has $a=9.663$ Å or $0.9663$ nm. Cartesian wavevectors and
 manual Ewald splitting both scale inversely with length, so
-$0.46\,\text{Å}^{-1}$ reads $4.6\,\mathrm{nm}^{-1}$.
+$`0.46\,\text{Å}^{-1}`$ reads $`4.6\,\mathrm{nm}^{-1}`$.
 To change the physical lattice, go to **Model**, open **Units → Model
 scale** and edit **One model length**. This changes the reciprocal
 lattice and the strength of any dipolar coupling.
@@ -2022,12 +2022,12 @@ Both use the same laboratory axes, even
 when the site's local spin axes are rotated. Returning to **Global**
 copies the selected site's field to all sites.
 
-The saved project stores $\mu_{\mathrm B}\mathbf B$ in meV, with $\mu_{\mathrm B}=0.05788382\,\mathrm{meV/T}$.
+The saved project stores $\mu_{\mathrm B}\mathbf B$ in meV, with $`\mu_{\mathrm B}=0.05788382\,\mathrm{meV/T}`$.
 The [Python export](python.md#magnetic-fields) makes this conversion
 explicit in `0.05788382 * field_tesla`. For isotropic g the Zeeman
 energy is $h=g\mu_{\mathrm B} B$. For example, **Square in a field** has $g=2$.
 Its 62.19355 T field along z gives a stored field of 3.6 meV and
-$h=7.2\,\mathrm{meV}$, 90% of saturation. Use the unrounded value
+$`h=7.2\,\mathrm{meV}`$, 90% of saturation. Use the unrounded value
 `3.6 / 0.05788382` to reproduce the field.
 
 **Starting lattices** and ideal spin-only models use $g=2$. Sites
@@ -2198,7 +2198,7 @@ open **Examples → Starting lattices → Chain ferromagnet**.
 1. Under **Exchanges**, remove J1 to leave independent ions.
 2. In **Sites**, set S to `3/2`. Keep the spin along +z and the
    preset $g=2$. Set the z component of **Field** to `0.8 / 0.05788382` T
-   (about 13.82079 T) for $h=1.6\,\mathrm{meV}$. Add the anisotropy in **Spin**
+   (about 13.82079 T) for $`h=1.6\,\mathrm{meV}`$. Add the anisotropy in **Spin**
    axes and set only $K_{zz}$ to −0.18 meV.
 3. Run the inelastic path at zero temperature with pinning off.
    **Linear** gives a flat band at 2.14 meV. **Nonlinear** with
@@ -2226,7 +2226,7 @@ directly, without an energy range, bin count or linewidth.
 For **First moment**, choose **Form** before running.
 
 - **Ordered** (default) keeps the order of the two operators. It gives
-  $M_1(\mathbf Q)=\int E\,S(\mathbf Q,E)\,\mathrm dE$ over both signs of energy before broadening.
+  $`M_1(\mathbf Q)=\int E\,S(\mathbf Q,E)\,\mathrm dE`$ over both signs of energy before broadening.
 - **Symmetrized** gives $F(\mathbf Q)$, the average of $M_1(\mathbf Q)$ and the transpose
   of $M_1(-\mathbf Q)$. For quantum spins this equals half the expectation of the
   [double commutator](first_moment.md).
@@ -3081,7 +3081,7 @@ their coordinates for X and M differ from those of the stripe model.
 Switch to **Supercell** to see the same physical momenta in the
 magnetic basis. For example, triangular $K$ reads $(1,0)$.
 
-Both triangular models use a single $J_1=+1\,\mathrm{meV}$. In **Sites**,
+Both triangular models use a single $`J_1=+1\,\mathrm{meV}`$. In **Sites**,
 compare the three spin directions in **Triangular Heisenberg** ($S=5/2$)
 with those in **Triangular plateau** ($S=1/2$).
 The **Triangular ferromagnet** under **Starting lattices** has just
@@ -3476,7 +3476,7 @@ To build the same magnetic order by hand, start with **New**.
    Under **g tensor**, set gₓₓ to 1.79. Cubic symmetry fixes
    the other diagonal entries. The manually added site starts with $g=1$.
 3. Under **Exchanges**, use the [nearest-neighbour orbit](symmetry.md#type-iii-order-on-the-fcc-lattice)
-   with $J=0.79$, $\Gamma_{xx}=0.10$ and $\Gamma_{yz}=0\,\mathrm{meV}$ on the reference bond
+   with $J=0.79$, $\Gamma_{xx}=0.10$ and $`\Gamma_{yz}=0\,\mathrm{meV}`$ on the reference bond
    parallel to the first primitive translation.
 4. Under **Lattice → Supercell → Ordering vector**, choose **Conventional**
    and enter `[1 0 1/2]`. Switch to **Primitive** to check that the same
@@ -3533,7 +3533,7 @@ The preset uses the notebook's [Ir⁴⁺ form factor](#magnetic-form-factor).
 If you turned it off for the check above, turn it back on for this comparison.
 The notebook uses unit moment frames and reports weight per Ir.
 It uses a 0.005 meV Lorentzian width and a Gaussian resolution with
-$\sigma=0.07\,\mathrm{meV}$ and averages over finite momentum windows.
+$`\sigma=0.07\,\mathrm{meV}`$ and averages over finite momentum windows.
 
 ### Edit a model and restore symmetry
 
@@ -3592,7 +3592,7 @@ With moment maps in $\mu_{\mathrm B}$ and energy in meV, use these units.
 | Inelastic plane, integrated powder curve or window integral | $\mu_{\mathrm B}^2$ |
 | Equal-time curve or plane | $\mu_{\mathrm B}^2$ |
 | Static susceptibility curve or plane | $\mu_{\mathrm B}^2/\mathrm{meV}$ |
-| First moment curve or plane, either form | $\mathrm{meV}\,\mu_{\mathrm B}^2$ |
+| First moment curve or plane, either form | $`\mathrm{meV}\,\mu_{\mathrm B}^2`$ |
 
 Changing [project units](#project-units) rescales plots and CSV values.
 For example, a peak at 0.5 meV with height 2 $\mu_{\mathrm B}^2/\mathrm{meV}$ appears at

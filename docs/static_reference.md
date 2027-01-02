@@ -42,10 +42,10 @@ translated copy of a site remains a bond even on a one-point grid.
 
 The quartic Wick energy $\Phi(G)=\langle V_4\rangle_G/N$ has derivative
 $\Sigma_4(G)$. The independent variations of
-$$
+```math
  {\cal F}(R,G,X)= e_{\rm cl}(R)+c_{\rm ion}(R)
  +f_2(M_R+X)+\Phi_R(G)+(C_R-X):G
-$$
+```
 give $G=G_X$ and $X=C+\Sigma_4(G_X)$, since
 $\partial_X f_2=G_X$. This is the centred Gaussian branch. Odd words
 have zero expectation in each centred trial, including trials with
@@ -56,21 +56,21 @@ unconstrained classical ground state.
 ## Displacement and subtraction
 
 Use the sign convention in which the linear part of the energy is
-$-2\operatorname{Re}(b^\dagger v)$ for $v_i=\langle a_i\rangle$.
+$-2\mathrm{Re}(b^\dagger v)$ for $v_i=\langle a_i\rangle$.
 Write $b=b_{\rm cl}+b_{\rm fl}$. In the solver's local, spin-scaled field
 convention,
-$$
+```math
  b_{{\rm cl},i}=S^{3/2}\left[h_{i,+}
           -\sum_j J^{\rm uniform}_{+z,ij}(0)\right].
-$$
+```
 The second term $b_{\rm fl}$ is the **negative** coefficient of
 $a_i^\dagger$ left by contracting one pair of legs of $H_3$, including
 the single-ion linear contact. All Wick contractions use $G_X$.
-If $B=(b,b^*)^T$ and $V=(v,v^*)^T$, completing the square gives
-$$
+If $`B=(b,b^*)^T`$ and $`V=(v,v^*)^T`$, completing the square gives
+```math
  (M_0+X_0)V=B,\qquad
- \Delta f_1=-\tfrac12 B^\dagger V=-\operatorname{Re}(b^\dagger v).
-$$
+ \Delta f_1=-\tfrac12 B^\dagger V=-\mathrm{Re}(b^\dagger v).
+```
 A finite force along an unresolved null direction is an error. A free
 null component gets no added displacement. The oscillator normalization
 and positive-stiffness checks still apply. For bulk dipoles the ordered
@@ -89,10 +89,10 @@ remaining field is the sum **before** inversion.
 
 Write $T_3[v]$ for the quadratic coefficient of $H_3(a+v)$ linear in
 the displacement. For the two static choices iterate the unmixed residual
-$$
+```math
  r_X=C+\Sigma_4(G_X)+s T_3[v_X]-X,\qquad
  s=0\ \text{(Quartic)},\quad s=1\ \text{(Quartic + tadpole)} .
-$$
+```
 Only the second option solves the source at every iteration. It mixes
 the complete normal and anomalous blocks. The two-particle bubble
 vanishes at infinite frequency and stays outside this iteration, even
@@ -103,14 +103,14 @@ blocks on the entire grid, before mixing or acceleration.
 
 Once the solve has converged, set $z=\omega+i\delta$. For the corrected
 response the extra self-energy and the retarded inverse are
-$$
+```math
  \begin{aligned}
  \Sigma_{\rm extra}(k,z)&= r_{X_*}(k)+(1-s)T_3[v_*]\,(k)
                          +\Sigma_{33}(k,z;M+X_*),\\
  {\cal G}^{-1}(k,z)&=z\tau_3-(M_k+X_{*,k})-\Sigma_{\rm extra}(k,z).
  \end{aligned}
-$$
-Use $v_*=0$ if the source was disabled. The explicit $-X_*$ in the
+```
+Use $`v_*=0`$ if the source was disabled. The explicit $`-X_*`$ in the
 residual cancels the term already included in the reference. Expanding
 the right hand side shows that the self-energy relative to the bare
 matrix is $C+\Sigma_4+T_3+\Sigma_{33}$ in either mode. The contractions,
@@ -126,7 +126,7 @@ use their order-by-order insertions. Integrating a broadened Dyson spectrum
 need not give the strict moments. Density, pair, mixed vertices and
 displaced spin operators must use the same state. In particular the mean
 spin used for the elastic terms starts with
-$(S-n_i)\hat z_i+2\sqrt S\,\operatorname{Re}(e_i^-v_i)$.
+$`(S-n_i)\hat z_i+2\sqrt S\,\mathrm{Re}(e_i^-v_i)`$.
 
 For a centred one-loop reference, the interacting energy adds
 $\Delta f_1$ and the connected three-line cubic cumulant to the Gaussian
@@ -140,27 +140,27 @@ derivatives on the new references are unavailable.
 
 The outer search varies one unit vector per site in the chosen cell.
 It keeps the grid, pitch, temperature, moment tensors, Hamiltonian and
-pinning fixed. The objective is $f(R)={\cal F}(R,G_*(R),X_*(R))$ on the
+pinning fixed. The objective is $`f(R)={\cal F}(R,G_*(R),X_*(R))`$ on the
 centred branch, including zero-point fluctuations at $T=0$. At a
 stationary covariance both implicit first derivatives vanish, giving
-$$
+```math
  df=d(e_{\rm cl}+c_{\rm ion})+(dM+dC):G_*
                 +(d_R\Phi_R)(G_*).
-$$
+```
 The last differential acts only on the frame-dependent coefficients.
 Dropping it misses the orientation dependence of the four-boson energy.
 For one bond counted once, use the
 [bond polynomial](free_energy.md#check-for-an-arbitrary-exchange-bond).
 Its angle differential at fixed contractions is
-$$
+```math
 \begin{aligned}
  df_{ij}={}&[S^2-S(n_i+n_j)+n_i n_j+|u|^2+|v|^2]\,dZ\\
- &+2S\,\operatorname{Re}(u\,dt+v^*\,dw)\\
- &-\tfrac12\operatorname{Re}\big[
+ &+2S\,\mathrm{Re}(u\,dt+v^*\,dw)\\
+ &-\tfrac12\mathrm{Re}\big[
  \{2(n_i+n_j)u+p_i^*v+p_jv^*\}\,dt\\
  &\qquad\quad+\{2(n_i+n_j)v^*+p_i^*u^*+p_j^*u\}\,dw\big].
 \end{aligned}
-$$
+```
 Here $Z=J_{zz}$, $t=J_{+-}$, $w=J_{++}$,
 $u=\langle a_i^\dagger a_j\rangle$, $v=\langle a_i a_j\rangle$,
 $n_i=\langle a_i^\dagger a_i\rangle$ and $p_i=\langle a_i a_i\rangle$.
@@ -177,18 +177,18 @@ uses momentum-space contractions and an FFT convolution for the connected
 longitudinal product.
 
 To leading order the transverse variation of the ordered spin is
-$2\sqrt S\,\operatorname{Re}(e_i^-\,dv_i)$. The linear force therefore
+$`2\sqrt S\,\mathrm{Re}(e_i^-\,dv_i)`$. The linear force therefore
 gives the classical torque and the leading fluctuation torque upon the
-substitution $dv_i=\sqrt S\,e_i^+\cdot d\hat z_i$. The full torque
+substitution $`dv_i=\sqrt S\,e_i^+\cdot d\hat z_i`$. The full torque
 includes $d_R\Phi$ and the contacts, so small angular gradient and
 exactly zero displacement are distinct tests.
 
 A projected inverse BFGS step proposes a tangent move $u_i$. The trial
 direction is $(\hat z_i+u_i)/|\hat z_i+u_i|$. To reuse the accepted
 shift at a trial, transport each tangent vector $w$ by
-$$
+```math
  w' = w-(\hat z+\hat z')\frac{w\cdot\hat z'}{1+\hat z\cdot\hat z'}.
-$$
+```
 The extra circular-basis phase and its conjugate act on the particle
 and hole blocks. Each trial reconverges its covariance. Failed or uphill
 trials shorten the step. Failed searches raise an error and leave the
@@ -225,7 +225,7 @@ starting order and is held fixed.
 For example, two parallel unit spins opposite a field $h=0.4$ with
 intra-cell ferromagnetic $J=-1$ and following pinning of 1 have zero
 torque. Each transverse angular block is
-$\left(\begin{smallmatrix}0.6&-1\\-1&0.6\end{smallmatrix}\right)$.
+$`\left(\begin{smallmatrix}0.6&-1\\-1&0.6\end{smallmatrix}\right)`$.
 Tilting one spin costs energy. Tilting both gives curvature $-0.4$.
 The search escapes to the field-aligned pair, lowering the energy
 from $-2.2$ to $-3.8$. At zero field the same common rotation is free.

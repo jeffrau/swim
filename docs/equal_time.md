@@ -39,12 +39,12 @@ Here $z$ is the unit vector along the trial spin. Let $\alpha=\langle a\rangle$ 
 
 ### Transverse
 
-The order-$S$ and order-one terms in circular coordinates are
+In circular coordinates, the terms of order $S$ and order one are
 
-$$
+```math
  C_{TT} = S(C_0+\delta C) + D C_0+C_0D^\dagger,\qquad
  D_a=-\frac14\begin{pmatrix}2n_{0a}&p_{0a}\\p_{0a}^*&2n_{0a}\end{pmatrix}.
-$$
+```
 
 The two $D$ terms follow from Wick contracting the three-boson operator on either external leg. The factor two counts the two choices for the contraction with the creation operator. The connected propagator correction is $-\theta\sum_m G_0\Sigma G_0$ with **one** self-energy insertion. It includes the quartic contraction, cubic tadpole and two-cubic-vertex bubble. It excludes $\alpha\alpha^\dagger$. It falls at least as $1/\nu_m^2$ and has no equal-time jump. The same ordered covariance is used on both external legs, including their commutator.
 
@@ -62,7 +62,7 @@ This contains the entire connected density variance. For a flat number-conservin
 
 ### Mixed
 
-Displacing the density by $\alpha$ gives $-\alpha a^\dagger-\alpha^*a$. The corresponding ordered mixed block is $C_0 F$ with $F_{a a}=-\sqrt S\,\alpha_a$ and $F_{a+n_s,a}=-\sqrt S\,\alpha_a^*$ for $n_s$ sites. It carries the transverse-longitudinal commutator. A second contribution joins one cubic vertex to the two legs of the density operator. In circular coordinates it is the equal-time sum of one bare propagator times the mixed bubble. The opposite block is its adjoint. `tl` contains both blocks after rotation to Cartesian axes.
+Displacing the density by $\alpha$ gives $`-\alpha a^\dagger-\alpha^*a`$. The corresponding ordered mixed block is $C_0 F$ with $`F_{a a}=-\sqrt S\,\alpha_a`$ and $`F_{a+n_s,a}=-\sqrt S\,\alpha_a^*`$ for $n_s$ sites. It carries the transverse-longitudinal commutator. A second contribution joins one cubic vertex to the two legs of the density operator. In circular coordinates it is the equal-time sum of one bare propagator times the mixed bubble. The opposite block is its adjoint. `tl` contains both blocks after rotation to Cartesian axes.
 
 ### Frequency sums
 
@@ -88,7 +88,7 @@ This prescription retains the zero-index Matsubara contribution. Near degeneracy
 
 The original code treated exchange between distinct spins. On one ion the two spin operators act on the same Hilbert space. For `add_single_ion(i, K)` the energy is $\mathbf S_i^T K\mathbf S_i$. The directed sum contains one entry $J=2K$ with zero translation.
 
-For a single-ion term $\tfrac12{\bf S}^T J{\bf S}$ at zero translation, normal ordering generates lower-degree terms. In particular $n^2=a^{\dagger 2}a^2+n$, $\{a^\dagger,n\}=2a^{\dagger 2}a+a^\dagger$ and $(S^-)^2/2=S a^{\dagger 2}-(2a^{\dagger 3}a+a^{\dagger 2})/4+\cdots$. In the circular basis write $J_{pq}=e_p^T J e_q$ and $e_z=z$. Besides the ordinary normal-ordered vertices, these identities contribute
+For a single-ion term $\tfrac12{\bf S}^T J{\bf S}$ at zero translation, normal ordering generates lower-degree terms. In particular $n^2=a^{\dagger 2}a^2+n$, $`\{a^\dagger,n\}=2a^{\dagger 2}a+a^\dagger`$ and $(S^-)^2/2=S a^{\dagger 2}-(2a^{\dagger 3}a+a^{\dagger 2})/4+\cdots$. In the circular basis write $J_{pq}=e_p^T J e_q$ and $e_z=z$. Besides the ordinary normal-ordered vertices, these identities contribute
 
 $$
  -\frac{\sqrt S}{2}\left(J_{+z}a^\dagger+J_{-z}a\right)
@@ -101,7 +101,7 @@ to the Hamiltonian. The linear source shifts $\alpha$ and its tadpole. The remai
 One direct check uses $H=-hS^z+D(S^z)^2/2$. Up to a constant the exact levels are $(h-SD)n+Dn^2/2$. At fixed $\theta/S$ the geometric law with mean $\bar n=f(h-SD)$ gives
 
 $$
- \delta\langle n\rangle=-\frac{D}{2\theta}\operatorname{cov}(n,n^2)
+ \delta\langle n\rangle=-\frac{D}{2\theta}\mathrm{cov}(n,n^2)
  =-\frac D\theta\bar n(1+\bar n)(\tfrac12+2\bar n).
 $$
 
@@ -111,10 +111,10 @@ Treating both ends as different spins would lose the $1/2$. The quantum spectra 
 
 For a bilinear Hamiltonian $H=\tfrac12\sum_{ij} S_i^T J_{ij} S_j-\sum_i h_i^T S_i$ with both bond directions included, write the mean as $m_i=S z_i+u_i+v_i$ through order $1/S$. With $d_i=\delta\langle a_i^\dagger a_i\rangle_c$ the connected density correction,
 
-$$
+```math
  u_i=-n_{0i}z_i+2\sqrt S\,{\rm Re}(e_{-i}\alpha_i),\qquad
  z_i\cdot v_i=-d_i-|\alpha_i|^2 .
-$$
+```
 
 Let $b_i=S z_i$. Before site frames and basis phases the Bragg tensor is
 
@@ -138,9 +138,9 @@ $$
 
 The order-one torque equation is $S z_i\times[(Jv)_i+\lambda_i v_i]+T_i=0$. Crossing once more with $z_i$ gives, with $P_i=I-z_i z_i^T$,
 
-$$
+```math
  S P(J+\lambda)P\,v_\perp=z\times T-S P J v_\parallel .
-$$
+```
 
 This is a single solve with the uniform harmonic Hessian after summing the source over momenta. The calculation uses the same pinning and uniform-mode prescription as the prepared grid. It requires a stationary expansion and can be sensitive near a singular Hessian. It determines the physical spin correction needed in the Bragg product, without separately determining the higher-order boson mean.
 
@@ -150,7 +150,7 @@ For a nonzero cubic vertex the first Bragg calculation on a prepared grid can re
 
 - Before applying any site $g$ tensor, the average over all momenta of each diagonal site block has trace $S(S+1)$ through the retained order. The Bragg contribution per site is $(S-n_0)^2-2S d$. The transverse and longitudinal traces are $(S-n_0)(1+2n_0)-|p_0|^2+2S d$ and $n_0(1+n_0)+|p_0|^2$. Dropping the connected zero-transfer term violates this check at positive temperature.
 - The stronger ordered check is $C_{ab}^{\mu\nu}(k)-C_{ba}^{\nu\mu}(-k)=i\delta_{ab}\epsilon_{\mu\nu\rho}(b_a+u_a)^\rho$ through order one. A symmetrized answer can pass the trace test and fail this one.
-- Linear mode retains the order-$S$ connected term and expands the mean product through $S$ using harmonic depletion. Quartic self-consistency alone uses the converged Gaussian contractions and omits cubic terms.
+- Linear mode retains the connected term of order $S$ and expands the mean product through $S$ using harmonic depletion. Quartic self-consistency alone uses the converged Gaussian contractions and omits cubic terms.
 - With [one-loop corrections](python.md#one-loop-response-on-a-quartic-reference), evaluate the connected and Bragg terms on the converged modes. Subtract the static shift already included in the reference. An iterated tadpole contributes its accepted displacement once.
 - In the classical prescription both orderings have weight $\theta/E$, the commutator vanishes, and the local sum is $S^2$.
 - A fixed-order expansion need not be positive term by term. Close to an instability check the convergence of the expansion. Integrating a finite energy window of a broadened, Dyson-resummed spectrum is a different approximation.

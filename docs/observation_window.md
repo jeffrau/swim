@@ -40,10 +40,10 @@ temperature.
 In units with $\hbar=1$, the window multiplies the time correlation by
 $e^{-\delta |t|}$. Its Fourier transform gives
 
-$$
+```math
 S_\delta(q,\omega) = \int dx\, L_\delta(\omega-x)S(q,x),\qquad
 L_\delta(y) = \frac{\delta}{\pi(y^2+\delta^2)}.
-$$
+```
 
 Here $\delta$ is the half width at half maximum in energy units. The
 observation time is $\hbar/\delta$. The calculation keeps the same
@@ -65,9 +65,9 @@ $L_\delta(\omega-E)$ with unit integral.
 
 ## Frequency projection
 
-Let $C(z)=\int dx\,\rho(x)/(z-x)$ be the complete causal response
+Let $`C(z)=\int dx\,\rho(x)/(z-x)`$ be the complete causal response
 in one channel. The required zero-temperature resolvent is
-$F(z)=\int_{x>0}dx\,\rho(x)/(z-x)$. Insert the identity
+$`F(z)=\int_{x>0}dx\,\rho(x)/(z-x)`$. Insert the identity
 
 $$
 \Theta(x)=\frac12+\int_0^\infty\frac{dv}{2\pi}
@@ -101,10 +101,10 @@ pair energies. The Schur complement $A-VD^{-1}V^\dagger$ is $-G(0)^{-1}$.
 Writing $d$ and $D_{\max}$ for the smallest and largest pair energies at
 both momentum signs, bounds on the absolute pole energies are
 
-$$
+```math
 a = \frac{d}{1+(d+\|A\|)\|G(0)\|},\qquad
 b = D_{\max}+\|A\|.
-$$
+```
 
 These follow from the block inverse and $VD^{-1}V^\dagger\le A$.
 The solver uses Frobenius norms as upper bounds on the operator norms.

@@ -8,20 +8,20 @@ Keep the three-dimensional dipole tensor. Repeat each site along exactly one or 
 
 Let $p=1$ or $2$ be the rank of the Bravais lattice $\Lambda$ in $\mathbb R^3$. Write $d=r_a-r_b$ and take $q$ in the periodic span, in radians per model length. In the cell Fourier convention of `ewald.cpp`, the geometric tensor is
 
-$$
+```math
 D_{ab}(q)=\sum_{R\in\Lambda}' e^{-i q\cdot R}\,T(R+d),
 \qquad
 T(r)=-\nabla\nabla^T\frac{1}{|r|}
 =\frac{I-3\hat r\hat r^T}{|r|^3}.
-$$
+```
 
-The prime removes only the self interaction. A different site directly above the first one contributes even if their in-plane coordinates agree. All three spin components and all three coordinates of the displacement enter $T$. The solver uses $D_0 g_a^T D_{ab}g_b/\ell^3$, where $D_0=0.05368151$ meV Å$^3$ and $\ell$ is Å per model length. The two moment maps can be anisotropic or singular.
+The prime removes only the self interaction. A different site directly above the first one contributes even if their in-plane coordinates agree. All three spin components and all three coordinates of the displacement enter $T$. The solver uses $D_0 g_a^T D_{ab}g_b/\ell^3$, where $D_0=0.05368151$ meV Å³ and $\ell$ is Å per model length. The two moment maps can be anisotropic or singular.
 
 **There is one value at $\Gamma$.** The eigenvalues of $T$ are $(-2,1,1)/|r|^3$. The norm of the omitted tail beyond radius $B$ is bounded by a constant times
 
-$$
+```math
 \int_B^\infty r^{p-1}r^{-3}\,dr=\frac{B^{p-3}}{3-p}.
-$$
+```
 
 This bound is independent of $q$. Absolute and uniform convergence justify taking $q\to0$ inside the sum. The static field and the limiting fluctuation tensor therefore use the same value. Derivatives need not be continuous. A chain has a $q^2\log|q|$ term and a sheet has a $|q|$ cusp.
 
@@ -44,7 +44,13 @@ For unit spacing, one site, $g=I$, $S=1$ and no other terms, the static uniform 
 
 Let $P$ be the orthogonal projector onto the periodic span, $N=I-P$, $s=Pd$, $w=Nd$, and $V_p$ the primitive length or area. The dual lattice is **in that span** with $a_i\cdot b_j=2\pi\delta_{ij}$. Put $k=q-G$ for $G\in\Lambda^*$.
 
-Split $1/r=(2/\sqrt{\pi})\int_0^\infty e^{-t^2r^2}\,dt$ at $\lambda>0$. The large-$t$ part gives the existing screened tensor $S_\lambda(r)=-\nabla\nabla^T[\operatorname{erfc}(\lambda |r|)/|r|]$. For the other part, apply Poisson summation only along the periodic coordinates,
+Split $`1/r=(2/\sqrt{\pi})\int_0^\infty e^{-t^2r^2}\,dt`$ at $\lambda>0$. The integral over $t>\lambda$ gives the screened tensor
+
+$$
+S_\lambda(r)=-\nabla\nabla^T[\mathrm{erfc}(\lambda |r|)/|r|].
+$$
+
+For $0<t<\lambda$, apply Poisson summation only along the periodic coordinates.
 
 $$
 \sum_R e^{-i q\cdot R}e^{-t^2 |R+d|^2}
@@ -62,11 +68,11 @@ $$
 
 Define a reciprocal contribution including its normalization,
 
-$$
+```math
 M_p(k,w)=\frac{2\pi^{(p-1)/2}}{V_p}
 \int_0^\lambda \frac{dt}{t^p}\,
 e^{-t^2|w|^2-|k|^2/(4t^2)} B(t).
-$$
+```
 
 Then for distinct basis representatives modulo translations,
 
@@ -77,7 +83,7 @@ D_{ab}(q)=\sum_R' e^{-iq\cdot R} S_\lambda(R+d)
 -\delta_{ab}\frac{4\lambda^3}{3\sqrt{\pi}} I .}
 $$
 
-* **Self term.** The small-$t$ sum included the origin. Its negative Hessian is $(2/\sqrt{\pi})\int_0^\lambda 2t^2\,dt\,I$. Subtract it once. If the self image is represented at $R_0\ne0$, attach $e^{-iq\cdot R_0}$ to that subtraction.
+* **Self term.** The sum for $0<t<\lambda$ included the origin. Its negative Hessian is $`(2/\sqrt{\pi})\int_0^\lambda 2t^2\,dt\,I`$. Subtract it once. If the self image is represented at $R_0\ne0$, attach $e^{-iq\cdot R_0}$ to that subtraction.
 * **Zero mode.** Differentiate the Gaussian at fixed $t$ before integrating. At $k=0$, $B$ starts at $t^2$, so $t^{2-p}$ is integrable. The scalar potential alone diverges there. Dropping the whole reciprocal zero mode would lose a finite tensor.
 * **Cross-check.** With $p=3$, $N=w=0$ and $k\ne0$, this integral gives $(4\pi/V_3)\hat k\hat k^T e^{-|k|^2/(4\lambda^2)}$, the existing bulk kernel. Its directional limit is special to three periodic directions.
 
@@ -85,13 +91,13 @@ $$
 
 Write $V_2=A$, choose either oriented unit normal $n$, and put $w=zn$. For $b=|k|>0$ define
 
-$$
-F_\pm=e^{\pm bz}\operatorname{erfc}\!\left(\frac b{2\lambda}\pm\lambda z\right),
+```math
+F_\pm=e^{\pm bz}\mathrm{erfc}\!\left(\frac b{2\lambda}\pm\lambda z\right),
 \qquad
 \Phi=\frac{\pi}{A b}(F_++F_-).
-$$
+```
 
-This $\Phi$ equals $(2\sqrt{\pi}/A)\int_0^\lambda t^{-2}e^{-z^2 t^2-b^2/(4t^2)}\,dt$. One can verify the identity by differentiating with respect to $\lambda$ and using the zero lower limit. Derivatives with respect to $z$ give
+This $\Phi$ equals $`(2\sqrt{\pi}/A)\int_0^\lambda t^{-2}e^{-z^2 t^2-b^2/(4t^2)}\,dt`$. One can verify the identity by differentiating with respect to $\lambda$ and using the zero lower limit. Derivatives with respect to $z$ give
 
 $$
 \begin{aligned}
@@ -106,7 +112,7 @@ The mixed term is imaginary and odd in $z$. Reversing the normal reverses $z$ to
 
 ### The reciprocal zero term
 
-At $k=0$, the normal integrand is $2(1-2t^2z^2)e^{-t^2z^2}=2\,\partial_t(t e^{-t^2z^2})$. Therefore
+At $k=0$, the normal integrand is $`2(1-2t^2z^2)e^{-t^2z^2}=2\,\partial_t(t e^{-t^2z^2})`$. Therefore
 
 $$
 \boxed{M_2(0,zn)=\frac{4\sqrt{\pi}\lambda}{A}e^{-\lambda^2z^2}nn^T.}
@@ -118,41 +124,41 @@ The full tensor at $\Gamma$ also includes the other reciprocal images, real spac
 
 ### A test of the slope
 
-For a monolayer with one site and $z=0$, $\Phi=2\pi\operatorname{erfc}(b/2\lambda)/(A b)$. Only the $G=0$ term produces a cusp. The remaining terms are smooth and inversion cancels the linear Taylor coefficient, giving
+For a monolayer with one site and $z=0$, $\Phi=2\pi\mathrm{erfc}(b/2\lambda)/(A b)$. Only the $G=0$ term produces a cusp. The remaining terms are smooth and inversion cancels the linear Taylor coefficient, giving
 
-$$
+```math
 D(q)-D(0)=\frac{2\pi}{A}|q|\,(\hat q\hat q^T-nn^T)+O(|q|^2).
-$$
+```
 
 For $q$ along $x$ the longitudinal component rises, the normal component falls, and the in-plane transverse component has no cusp. The trace stays zero.
 
-**Evaluation.** For $x_\pm=b/(2\lambda)\pm\lambda z\ge0$ evaluate $F_\pm$ as $e^{-b^2/(4\lambda^2)-\lambda^2z^2}\operatorname{erfcx}(x_\pm)$. For a negative argument the original exponential is bounded by one. This avoids overflow at large interlayer separation.
+**Evaluation.** For $x_\pm=b/(2\lambda)\pm\lambda z\ge0$ evaluate $F_\pm$ as $e^{-b^2/(4\lambda^2)-\lambda^2z^2}\mathrm{erfcx}(x_\pm)$. For a negative argument the original exponential is bounded by one. This avoids overflow at large interlayer separation.
 
 ## Chain with arbitrary transverse offsets
 
 Let $e$ be the translation direction, $V_1=a$, $N=I-ee^T$ and $\rho=|w|$. For $k\ne0$ define three scalar integrals
 
-$$
+```math
 A_j=\int_0^\lambda t^{2j-1} e^{-\rho^2t^2-|k|^2/(4t^2)}\,dt,
 \qquad j=0,1,2.
-$$
+```
 
 The tensor is
 
-$$
+```math
 M_1=\frac{2}{a}\left[
 A_0 kk^T+2A_1\{N+i(kw^T+wk^T)\}-4A_2ww^T\right].
-$$
+```
 
-Only the scalars need quadrature. The substitution $t=\lambda e^{-v}$ converts the integrand to $t^{2j}\exp[-\rho^2t^2-|k|^2/(4t^2)]\,dv$ for $0\le v<\infty$. Integrate in short panels until the Gaussian tail is negligible, retaining the three moments on each panel.
+Only the scalars need quadrature. The substitution $t=\lambda e^{-v}$ converts the integrand to $`t^{2j}\exp[-\rho^2t^2-|k|^2/(4t^2)]\,dv`$ for $0\le v<\infty$. Integrate in short panels until the Gaussian tail is negligible, retaining the three moments on each panel.
 
 For a second evaluation put $u=|k|^2/(4\lambda^2)$ and $x=\lambda^2\rho^2$. Substituting $y=(\lambda/t)^2$ and expanding $e^{-x/y}$ gives
 
-$$
+```math
 A_j=\frac{\lambda^{2j}}2\sum_{m=0}^\infty
  \frac{(-x)^m}{m!} E_{j+m+1}(u),
 \qquad E_\nu(u)=\int_1^\infty y^{-\nu}e^{-uy}\,dy .
-$$
+```
 
 Use this check at small $x$. On axis only $m=0$ survives. At large $x$ alternating terms can lose precision.
 
@@ -170,7 +176,7 @@ The ratios tend to $1$ and $1/2$. Use series near zero. On axis this is $2\lambd
 
 ### An exact chain check
 
-For one site on axis and $y=a\,q\cdot e$ the original sum is $2(I-3ee^T) C(y)/a^3$, with $C(y)=\sum_{m\ge1}\cos(my)/m^3$. Thus $C(0)=\zeta(3)$ and $C(\pi)=-3\zeta(3)/4$. For small nonzero $y$, $C''(y)=\log|2\sin(y/2)|$. Integrating twice gives
+For one site on axis and $`y=a\,q\cdot e`$ the original sum is $2(I-3ee^T) C(y)/a^3$, with $C(y)=\sum_{m\ge1}\cos(my)/m^3$. Thus $C(0)=\zeta(3)$ and $C(\pi)=-3\zeta(3)/4$. For small nonzero $y$, $C''(y)=\log|2\sin(y/2)|$. Integrating twice gives
 
 $$
 C(y)=\zeta(3)+\tfrac12 y^2\log|y|-\tfrac34 y^2+O(y^4).
@@ -188,10 +194,10 @@ The unit chain along $x$ gives the diagonal $(-4.808227613,2.404113806,2.4041138
 
 For the square monolayer, symmetry forces $D_{xx}=D_{yy}=-D_{zz}/2$ at $\Gamma$. The remaining element is a scalar lattice sum,
 
-$$
+```math
 D_{zz}(0)=\sum_{(m,n)\ne(0,0)}(m^2+n^2)^{-3/2}
 =4\zeta(3/2)\,\beta(3/2)=9.033621683\ldots
-$$
+```
 
 Here $\beta$ is the Dirichlet beta function. Grouping by $m^2+n^2$ and using the sum-of-two-squares divisor formula gives the product. The chain and square checks gave errors below $4\times10^{-15}$. Reducing $|q|$ from $10^{-2}$ to $10^{-4}$ reduced the layer slope error from $0.0108$ to $0.000108$ along $(0.6,0.8,0)$.
 
@@ -236,7 +242,7 @@ $$
 $$
 
 On a grid with $k=2\pi j/L$, the cosine sum equals
-$L^{-3}\sum_{r=1}^L\cos(kr)\,\zeta(3,r/L)$ in terms of the Hurwitz
+$`L^{-3}\sum_{r=1}^L\cos(kr)\,\zeta(3,r/L)`$ in terms of the Hurwitz
 zeta function. The two normalized circular drives give ESR responses
 $Sg^2/[\epsilon(0)\mp(\omega+i\delta)]$. Reversing the spin and field
 interchanges the helicities.

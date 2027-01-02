@@ -17,10 +17,10 @@ the number of magnetic cells. To first order in the perturbation $-b(t)B$,
 the change of $\langle A(t)\rangle$ is the convolution of $b$ with
 $i\Theta(t)\langle[A(t),B(0)]\rangle$. For $z=E+i\delta$ and $\delta>0$,
 
-$$
+```math
 \chi_{AB}(z)=i\int_0^\infty dt\,e^{izt}\langle[A(t),B(0)]\rangle
 =\sum_{mn}\frac{(p_m-p_n)A_{mn}B_{nm}}{E_n-E_m-z}.
-$$
+```
 
 Here $p_m$ is the normalized equilibrium population. Both signs of the
 transition energy enter even at zero temperature. For a nonreciprocal
@@ -55,7 +55,7 @@ $$
 $$
 
 The adjoint includes a transpose. For a complex drive $b$ this makes
-$b^\dagger\chi'' b=\operatorname{Im}(b^\dagger\chi b)$, including
+$b^\dagger\chi'' b=\mathrm{Im}(b^\dagger\chi b)$, including
 the handedness of the field. Taking the imaginary part of each matrix
 entry separately loses this property.
 
@@ -114,16 +114,16 @@ probe uses the retarded response directly.
 
 ## Microwave drive
 
-Choose the laboratory field $\operatorname{Re}[b_0 b e^{-i\omega t}]$,
+Choose the laboratory field $\mathrm{Re}[b_0 b e^{-i\omega t}]$,
 with $b^\dagger b=1$. The cycle average of $-\dot{\mathbf b}\cdot\mathbf M$
 at positive frequency is
 
-$$
+```math
 \overline P=\frac{|b_0|^2}{2\hbar}\,E\, b^\dagger\chi''(0,E)b .
-$$
+```
 
 `calc.esr` returns the normalized projection. Its `absorption` is
-$E\,b^\dagger\chi'' b$. Converting to power requires the omitted amplitude
+$`E\,b^\dagger\chi'' b`$. Converting to power requires the omitted amplitude
 and unit factors. The polarization is the microwave magnetic field.
 In 3D the dipolar `approach` specifies the limit in momentum space
 independently of this polarization. A dipolar chain or layer has a

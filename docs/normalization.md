@@ -97,13 +97,13 @@ full scattering vector $Q$. There is no additional $1/n$.
 With $\hbar=1$, positive energy transfer for neutron energy loss,
 and $\delta M=M-\langle M\rangle$, the connected spectral density is
 
-$$
+```math
 S_c^{\mu\nu}(Q,\omega)=\frac{1}{2\pi}
 \int_{-\infty}^{\infty}dt\, e^{i\omega t}
 \langle\delta M_{-Q}^{\mu}(t)\,\delta M_{+Q}^{\nu}(0)\rangle .
-$$
+```
 
-Thus $\int_{-\infty}^{\infty}d\omega\,S_c(Q,\omega)=C_c(Q)$ with
+Thus $`\int_{-\infty}^{\infty}d\omega\,S_c(Q,\omega)=C_c(Q)`$ with
 **no extra factor of $2\pi$**. This identity uses the full spectrum,
 including zero transfer. The [equal-time calculation](equal_time.md)
 evaluates the correlation directly at fixed perturbative order.
@@ -114,7 +114,7 @@ numerical integral.
 
 The [first moment](first_moment.md) uses the same Fourier convention
 with one extra factor of energy,
-$M_1(Q)=\int_{-\infty}^{\infty}d\omega\,\omega S_c(Q,\omega)$.
+$`M_1(Q)=\int_{-\infty}^{\infty}d\omega\,\omega S_c(Q,\omega)`$.
 Gain poles enter with negative energy. Both the disconnected Bragg term
 and any connected zero-transfer variance drop out. For the quantum
 f-sum, `symmetrized=True` returns $[M_1(Q)+M_1(-Q)^T]/2$.
@@ -125,10 +125,10 @@ it selects planes perpendicular to the chain. The open components of
 $G$ are continuous and still enter the basis phases. At such a
 scattering vector the Bragg tensor has the normalization
 
-$$
+```math
 C_{\mathrm{Bragg}}^{\mu\nu}(G)=N\,m_G^\mu (m_G^\nu)^*,\qquad
 m_G=\sum_a e^{-iG\cdot r_a}g_a\langle S_a\rangle ,
-$$
+```
 
 with the product expanded to the retained order. Its value on the grid
 grows with $N$. Its contribution to a grid **average** remains finite.
@@ -138,7 +138,7 @@ diffuse equal-time map or set `include_bragg=False`.
 The [static susceptibility](static_susceptibility.md) uses the same
 spatial normalization. At positive temperature it integrates the connected
 imaginary-time correlation from $0$ to $1/(k_BT)$. In the classical
-calculation $k_BT\,\chi=C_c$. Quantum fluctuations generally give different
+calculation $`k_BT\,\chi=C_c`$. Quantum fluctuations generally give different
 weights in the two observables. A spectral density at zero energy transfer
 is a third quantity.
 
@@ -189,8 +189,8 @@ obtain the result per original cell. See the [derivation](rotating_frame.md).
 For the Cartesian moment tensor $A$, the unpolarized neutron projection is
 
 $$
-I_\perp=\operatorname{Tr}(P A P)
-=\operatorname{Tr}(P A),\qquad P=1-\hat Q\hat Q^{\mathsf T}.
+I_\perp=\mathrm{Tr}(P A P)
+=\mathrm{Tr}(P A),\qquad P=1-\hat Q\hat Q^{\mathsf T}.
 $$
 
 This **sums** the two perpendicular polarizations. There is no factor of
@@ -253,13 +253,13 @@ the complete unshifted grid. For each diagonal site block of `total`,
 including Bragg, the [spin sum rule](../spinwaves/README.md#equal-time-spin-sum-rule)
 through the retained order is
 
-$$
-\frac{1}{N}\sum_k\operatorname{Tr} C_{aa}(k)=
+```math
+\frac{1}{N}\sum_k\mathrm{Tr}\, C_{aa}(k)=
 \begin{cases}
 S(S+1)&\text{quantum},\\
 S^2&\text{classical}.
 \end{cases}
-$$
+```
 
 For the four Yb spins this gives 0.75 each and 3 summed over the four
 diagonal blocks. The coherently summed neutron intensity also contains

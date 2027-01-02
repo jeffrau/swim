@@ -29,7 +29,7 @@ reciprocal coefficients. With unit axis $n$ and reference directions
 $\hat s_a$ given by `model.order`,
 
 $$
-U_R=\operatorname{Rot}(n,k\cdot R),\qquad
+U_R=\mathrm{Rot}(n,k\cdot R),\qquad
 \langle S_{Ra}\rangle_{\rm cl}=S U_R\hat s_a,\qquad
 S_{Ra}=U_R s_{Ra}.
 $$
@@ -64,7 +64,7 @@ $$
 Opposite bonds remain transposes because $U_{-d}=U_d^T$ and $J$ commutes
 with $U_d$. This fixes the sign of the induced antisymmetric coupling.
 For example, a positive quarter turn about $z$ maps the example's forward
-exchange to $\operatorname{diag}(-1,-1,-0.8)$. The bond energy for
+exchange to $\mathrm{diag}(-1,-1,-0.8)$. The bond energy for
 parallel reference spins along $x$ is $-S^2$.
 
 The checks sum contributions sharing a directed bond. They include
@@ -102,7 +102,7 @@ Define $u_i=k\cdot A_i/(2\pi)$ in turns per primitive translation.
 Periodicity of $s$ on $L_i$ cells means
 
 $$
-S_{R+L_i A_i,a}=\operatorname{Rot}(n,2\pi L_i u_i)S_{Ra}.
+S_{R+L_i A_i,a}=\mathrm{Rot}(n,2\pi L_i u_i)S_{Ra}.
 $$
 
 This is an exact twisted boundary condition. For example, a bond crossing
@@ -153,9 +153,9 @@ $$
 
 Substitution into the Fourier sum for the physical moment gives
 
-$$
+```math
 M_{-Q}=\sum_{a,m}e^{-iQ\cdot r_a}g_a P_m\,s_{-(Q-mk),a}.
-$$
+```
 
 The spin Fourier amplitudes on the right use cell translations alone.
 Both sides have the same normalization by the square root of the number
@@ -172,9 +172,9 @@ $$
 
 With $V_p$ the row of blocks, the response is
 
-$$
+```math
 I(Q)=\sum_p V_p(Q)\, I_{\rm rot}^{\rm sites}(p)\,V_p(Q)^\dagger.
-$$
+```
 
 Translation invariance eliminates cross terms between distinct $p$.
 Coincident harmonics add as amplitudes **before** the contraction. For zero

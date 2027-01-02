@@ -25,11 +25,11 @@ $S^2$, the harmonic correction of order $S$, and the following terms of
 order $S^0$. For $\beta=1/\tau$ the connected expansion of $-\tau\log Z$
 gives
 
-$$
+```math
 \delta F=\frac{\langle H_4\rangle_0}{N}
 -\frac{1}{2N}\int_0^\beta d\lambda\,
   \langle T_\lambda H_3(\lambda)H_3(0)\rangle_{0,c}.
-$$
+```
 
 All contractions use the bare harmonic state. The odd expectation
 $\langle H_3\rangle_0$ vanishes. A contraction within each cubic vertex
@@ -48,10 +48,10 @@ displacement. Write $D_{ab}(k)=\langle a^\dagger_{ka} a_{kb}\rangle_0$
 and $P_{ab}(k)=\langle a_{ka}a_{-kb}\rangle_0$. With the pairing block
 multiplying two creation operators, the energy is
 
-$$
- F_4=\frac{1}{2N}\operatorname{Re}\sum_{kab}
+```math
+ F_4=\frac{1}{2N}\mathrm{Re}\,\sum_{kab}
  \left[(A_k+A_c)_{ab}D_{ab}(k)+(B_k+B_c)_{ab}P_{ab}^*(k)\right].
-$$
+```
 
 Contracting the two remaining legs after one contraction counts each
 pairing of four legs twice. An already quadratic contact term has just
@@ -84,12 +84,12 @@ of mode $i$ the local particle and hole coefficients on site $a$ are
 $x_{ia}, y_{ia}$. Define the transverse exchange field acting on the
 site density by
 
-$$
+```math
  u_{ia}=\sum_m\left[
  J_{+z}(q)_{ma}^*\,x_{im}+J_{+z}(-q)_{ma}\,y_{im}\right].
-$$
+```
 
-For a creation leg $\bar i$, replace $(x,y,u)$ by $(y^*,x^*,u^*)$.
+For a creation leg $\bar i$, replace $(x,y,u)$ by $`(y^*,x^*,u^*)`$.
 Define the symmetric vertex without the common factor $-\sqrt{S/N}$,
 
 $$
@@ -141,7 +141,7 @@ The [thermodynamics interface](python.md#internal-energy-entropy-and-heat-capaci
 holds the Hamiltonian, ordered directions, grid and dipolar approach fixed.
 In the strict expansion the harmonic energies, eigenvectors and vertices
 are therefore constant. All temperature dependence is explicit. Write
-$f_1=\tau\,\partial_\tau f$ and $f_2=\tau^2\,\partial_\tau^2 f$ for each
+$`f_1=\tau\,\partial_\tau f`$ and $`f_2=\tau^2\,\partial_\tau^2 f`$ for each
 free-energy contribution $f$ per cell. From $U=\partial_\beta(\beta F)$
 and $C=\partial_T U$ we have
 
@@ -213,13 +213,13 @@ $v_r$ follows from the same solve with the differentiated source.
 A constant single-ion source contributes only to $v$. Differentiating
 the completed square gives
 
-$$
+```math
  \begin{aligned}
- (F_{\rm tadpole})_1&=-\operatorname{Re} v_1^\dagger M_0 v,\\
- (F_{\rm tadpole})_2&=-\operatorname{Re} v_2^\dagger M_0 v
+ (F_{\rm tadpole})_1&=-\mathrm{Re}\, v_1^\dagger M_0 v,\\
+ (F_{\rm tadpole})_2&=-\mathrm{Re}\, v_2^\dagger M_0 v
                        -v_1^\dagger M_0 v_1 .
  \end{aligned}
-$$
+```
 
 ### Resonant three-magnon weight
 
@@ -277,7 +277,7 @@ $$
   a transverse field would also change the stationary order.
 * **Internal energy.** Fourier-transform the complete equal-time spin
   tensor back to the bonds and include the field energy. The result
-  must equal $F-\tau\,\partial F/\partial\tau$ through the retained order.
+  must equal $`F-\tau\,\partial F/\partial\tau`$ through the retained order.
   This checks energy constants that a field derivative can miss.
 
 ## Self-consistent quartic free energy
@@ -340,11 +340,11 @@ a short grid. In classical statistics $c_{\rm ion}=0$ and $C=0$.
 Take $G=(D,P)$ with $D_{ab}(k)=\langle a^\dagger_{ka}a_{kb}\rangle$
 and $P_{ab}(k)=\langle a_{ka}a_{-kb}\rangle$. The real pairing
 
-$$
+```math
  X:G=\frac{\langle Q[X]\rangle}{N}
- =\frac1N\operatorname{Re}\sum_{kab}
+ =\frac1N\mathrm{Re}\,\sum_{kab}
  \left[(A_X)_{ab}(k)D_{ab}(k)+(B_X)_{ab}(k)P^*_{ab}(k)\right]
-$$
+```
 
 counts each anomalous contraction and its conjugate with weight $1/2$.
 This convention works also at self-inverse momenta and for nonreciprocal
@@ -412,30 +412,30 @@ $u=\langle a_i^\dagger a_j\rangle$ and $v=\langle a_i a_j\rangle$.
 Wick contraction of the density product and the two transverse spin
 operators through the cubic term in each spin gives
 
-$$
+```math
 \begin{aligned}
  \Phi_{ij}={}&Z(n_i n_j+|u|^2+|v|^2)\\
- &-\tfrac12\operatorname{Re}\big[
+ &-\tfrac12\mathrm{Re}\big[
  t\{2(n_i+n_j)u+p_i^*v+p_jv^*\}\\
  &\hspace{36mm}{}+w\{2(n_i+n_j)v^*+p_i^*u^*+p_j^*u\}\big].
 \end{aligned}
-$$
+```
 
 Treating a complex contraction and its conjugate as independent when
 taking derivatives gives the four coefficients used in the bond sum,
 
-$$
+```math
 \begin{aligned}
  \partial_u\Phi_{ij}
  &= Zu^*-\tfrac12t(n_i+n_j)-\tfrac14(w^*p_i+wp_j^*),\\
  \partial_{v^*}\Phi_{ij}
  &= Zv-\tfrac14(t^*p_i+tp_j)-\tfrac12w(n_i+n_j),\\
  \partial_{n_i}\Phi_{ij}
- &= Zn_j-\operatorname{Re}(tu+wv^*),\\
+ &= Zn_j-\mathrm{Re}(tu+wv^*),\\
  2\partial_{p_i^*}\Phi_{ij}
  &= -\tfrac12(tv+wu^*).
 \end{aligned}
-$$
+```
 
 The last factor of two accounts for the two identical on-site legs.
 Reversing the bond supplies the other endpoint. The complex coefficients
@@ -446,12 +446,12 @@ allow for local axes, anisotropic exchange and antisymmetric exchange.
 Let $\widetilde A=A_M+A_X$ and let $\epsilon_{k\nu}>0$ be the dressed
 positive energies. The quantum subtotal `gaussian` is
 
-$$
+```math
  f_{\rm G}=e_{\rm cl}+c_{\rm ion}
- -\frac1{2N}\sum_k\operatorname{Tr}\widetilde A_k
+ -\frac1{2N}\sum_k\mathrm{Tr}\,\widetilde A_k
  +\frac1{2N}\sum_{k\nu}\epsilon_{k\nu}
  +\frac{\tau}{N}\sum_{k\nu}\log(1-e^{-\epsilon_{k\nu}/\tau}).
-$$
+```
 
 At zero temperature the final term vanishes. The trace subtracts the
 commutator introduced by writing the **dressed** quadratic operator in
@@ -522,7 +522,7 @@ The entropy follows from the dressed oscillators, since the implicit
 variation of the self-consistent state drops out at stationarity. A
 separate check uses the ordered equal-time tensors, including the Bragg
 term, to reconstruct the expectation of the original spin Hamiltonian
-through quartic order. This must give $F_{\rm SC}-\tau\,\partial_\tau F_{\rm SC}$
+through quartic order. This must give $`F_{\rm SC}-\tau\,\partial_\tau F_{\rm SC}`$
 on the same branch and finite grid.
 
 ## Self-consistent temperature derivatives
@@ -586,11 +586,11 @@ The same operator acts for other uniform parameter changes at fixed
 order. For example, if $\lambda$ changes $M,C,\Sigma_4$ at fixed
 temperature, then
 
-$$
+```math
  (I-\Sigma_4 L)\,\partial_\lambda X =
  \partial_\lambda C + (\partial_\lambda\Sigma_4)[G]
  +\Sigma_4\big[L[\partial_\lambda M]\big].
-$$
+```
 
 Only the drive changes. The internal response routines accept an arbitrary
 quadratic insertion, a covariance variation and a packed right-hand side.
@@ -602,19 +602,19 @@ by $x_i n_i(1+n_i)$ for $x_i=\epsilon_i/\tau$, leaving out the constant
 vacuum contractions. For classical statistics $B=G$. The insertion
 $L[Z]$ is the static quadratic insertion in the [equal-time
 correlator](equal_time.md). In the signed mode basis let $e_i$ be
-$\epsilon_{ki}$ or $-\epsilon_{-k,i}$ and $s_i=\operatorname{sgn}(e_i)$.
+$\epsilon_{ki}$ or $-\epsilon_{-k,i}$ and $s_i=\mathrm{sgn}(e_i)$.
 Write $V$ for the transformation from these modes to the site Nambu
 basis. For the covariance with the annihilator on the left, the
 variation is $V D V^\dagger$ with
 
-$$
+```math
  D_{ij}=s_i s_j\, (V^\dagger Z V)_{ij}
  \frac{n_B(e_i)-n_B(e_j)}{e_i-e_j}.
-$$
+```
 
 Use $n_B(-e)=-1-n_B(e)$ in the quantum case. Repeated poles use
 $n_B'(e)=-n_B(e)[1+n_B(e)]/\tau$ exactly. In the classical case the
-entire signed kernel becomes $-\tau/(|e_i|\,|e_j|)$.
+entire signed kernel becomes $`-\tau/(|e_i|\,|e_j|)`$.
 The unit commutator has zero variation. This construction includes
 changes of the mode vectors, stays well defined within degenerate
 subspaces and allows distinct spectra at opposite momenta.
@@ -657,7 +657,7 @@ heat or select the equilibrium state.
 ### Solving and checking the response
 
 The response is real-linear because the contractions contain complex
-conjugation. Swim uses restarted GMRES with $\operatorname{Re}(u^\dagger v)$,
+conjugation. Swim uses restarted GMRES with $\mathrm{Re}(u^\dagger v)$,
 two orthogonalization passes and at most 20 basis steps per restart.
 Finite bonds use the same short list of Fourier coefficients as the
 nonlinear iteration. Direct sums and Ewald FFT use the full two upper
@@ -667,8 +667,8 @@ use the host mode contractions and linear solver. FFT contractions use
 Eigen on CPU and cuFFT on CUDA.
 
 For $A=I-\Sigma_4 L$ and $b=\Sigma_4[B]$, `response_residual` is the
-recomputed $\|b-AY\|_2/\|b\|_2$. The independent `response_gain` is
-$\|Y\|_2/\|b\|_2$. A large gain means strong amplification of this
+recomputed $`\|b-AY\|_2/\|b\|_2`$. The independent `response_gain` is
+$`\|Y\|_2/\|b\|_2`$. A large gain means strong amplification of this
 particular perturbation. Other directions, including undriven null
 directions, can remain invisible. A zero drive returns zero for both
 diagnostics. A singularity encountered in the solve or failure to reach

@@ -8,20 +8,20 @@ negative Fourier phase. Put $\theta=k_BT$, $\beta=1/\theta$ and
 $\delta A=A-\langle A\rangle$. Differentiating the thermal exponential
 for a perturbation $-h B$ gives
 
-$$
+```math
 \left.\partial_h e^{-\beta(H-hB)}\right|_0
 =\int_0^\beta d\lambda\,e^{-(\beta-\lambda)H}B e^{-\lambda H}.
-$$
+```
 
 The derivative of the partition function subtracts the disconnected
 product. Cyclicity of the trace then gives
 
-$$
+```math
 \chi_{AB}=\partial_h\langle A\rangle
 =\int_0^\beta d\lambda\,
 \langle\delta A(\lambda)\delta B(0)\rangle
 =C_{AB}(i\nu_0).
-$$
+```
 
 The two Fourier components of a real field are conjugates. Equivalently
 one can differentiate with respect to real fields on the sites and Fourier
@@ -35,7 +35,7 @@ and any externally imposed pinning fields are held fixed.
 
 For energy eigenstates $m,n$ let $\Delta=E_n-E_m$ and $p_m$ be their
 normalized Boltzmann weights. The matrix element product
-$(\delta A)_{mn}(\delta B)_{nm}$ occurs in both quantities, with weights
+$`(\delta A)_{mn}(\delta B)_{nm}`$ occurs in both quantities, with weights
 
 $$
 w_{\mathrm{equal}}=p_m,\qquad
@@ -56,7 +56,7 @@ susceptibility is $\beta$ times the variance. The ordered mean product
 that gives a Bragg peak is absent.
 
 Equivalently, normalize the connected structure factor so that
-$\int d\omega\,S_{AB,c}(\omega)=C_{AB}(0^+)$. Then the weight in the
+$`\int d\omega\,S_{AB,c}(\omega)=C_{AB}(0^+)`$. Then the weight in the
 susceptibility integral is $(1-e^{-\beta\omega})/\omega$, with value
 $\beta$ at zero. This relation uses the full unbroadened spectrum on
 both sides of zero. A finite grid of sampled energies does not enter
@@ -90,7 +90,7 @@ $$
 Softening this mode at fixed spin increases $\chi_{xx}$ without changing
 $C_{xx}$. In the classical ensemble the variables commute and the
 imaginary-time correlator is constant. Thus
-$\theta\,\chi(Q)=C_{\mathrm{connected}}(Q)$ for the entire tensor,
+$`\theta\,\chi(Q)=C_{\mathrm{connected}}(Q)`$ for the entire tensor,
 including the mixed terms. The same identity holds in quantum mechanics
 for the conserved sector at positive temperature.
 
@@ -110,10 +110,10 @@ Write $n_a=\langle a_a^\dagger a_a\rangle_0$,
 $p_a=\langle a_a a_a\rangle_0$ and $\alpha_a=\langle a_a\rangle$
 to leading order. The local external vertices are
 
-$$
+```math
 D_a=-\tfrac14\begin{pmatrix}2n_a&p_a\\p_a^*&2n_a\end{pmatrix},
 \qquad F_a=-\sqrt S\begin{pmatrix}\alpha_a\\\alpha_a^*\end{pmatrix}.
-$$
+```
 
 Here $D$ follows from contracting two operators on a cubic transverse
 spin leg. $F$ comes from shifting the longitudinal operator
@@ -186,7 +186,7 @@ Three independent checks probe different parts of the derivation.
   and Fourier transforming gives the entire $6\times6$ tensor at all
   five momenta. The test includes nonreciprocal bands, so the sign of
   the Fourier transform matters.
-* On the same ring apply a real field $h\,\mathrm{Re}(v e^{iqR})$ at
+* On the same ring apply a real field $`h\,\mathrm{Re}(v e^{iqR})`$ at
   $q=2\pi/5$. The two Fourier coefficients carry a factor $1/2$ each.
   The negative second derivative of the free energy per original cell
   is $v^\dagger\chi(q)v/2$. The test uses two field steps and a
