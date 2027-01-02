@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>Swim</title>
+<script>
+(() => {
+  const id = 'G-ZH40EKV8PE';
+  if (location.origin !== 'https://jeffrau.ca' || !window.frameElement ||
+      parent['ga-disable-' + id]) return;
+
+  const guide = parent.location.pathname === '/swim/python-api.html';
+  const referrer = parent.document.referrer;
+  window.dataLayer = [];
+  function gtag() { dataLayer.push(arguments); }
+  gtag('consent', 'default', {
+    ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied'
+  });
+  gtag('js', new Date());
+  gtag('config', id, {
+    page_title: guide ? 'Swim · Python API' : 'Swim',
+    page_location: 'https://jeffrau.ca/swim/' + (guide ? 'python-api.html' : ''),
+    page_referrer: /^https?:/.test(referrer) ? new URL(referrer).origin + '/' : '',
+    allow_google_signals: false,
+    allow_ad_personalization_signals: false
+  });
+  const tag = document.createElement('script');
+  tag.async = true;
+  tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
+  document.head.append(tag);
+})();
+</script>
+</html>

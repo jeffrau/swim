@@ -8,7 +8,7 @@
   <link rel="icon" href="mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="fonts/math.css?v=6ca2166898d30c2b">
   <link rel="stylesheet" href="style.css?v=c361f13b4ad51b18">
-  <script defer src="build-info.js?v=e7be6bc562b7ccff"></script>
+  <script defer src="build-info.js?v=65e7036195d54555"></script>
   <script defer src="spin-waves.js?v=67bdd70e2ab1dfa5"></script>
   <script defer src="swim-static.js?v=6b829438eb8d158e"></script>
   <script defer src="js/model.js?v=3188432638b59bf9"></script>
@@ -64,6 +64,20 @@
   <script defer src="js/figure-file.js?v=9e8738de16d047bb"></script>
   <script defer src="js/figure.js?v=8173dfd586f78e4a"></script>
   <script defer src="js/plot-export.js?v=758808198d109c5b"></script>
+<script>
+// Count one visit per document. Keep GA's automatic form, download and
+// history listeners in a separate document, away from the Studio editor.
+window.addEventListener('load', () => {
+  if (location.origin !== 'https://jeffrau.ca' || window !== window.top ||
+      navigator.globalPrivacyControl || navigator.doNotTrack === '1') return;
+  if (!['/swim/', '/swim/index.html', '/swim/python-api.html'].includes(location.pathname)) return;
+  const frame = document.createElement('iframe');
+  frame.hidden = true;
+  frame.referrerPolicy = 'no-referrer';
+  frame.src = 'analytics.html';
+  document.body.append(frame);
+}, {once: true});
+</script>
 </head>
 <body>
   <header>

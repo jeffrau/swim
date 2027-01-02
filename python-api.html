@@ -1662,6 +1662,20 @@ figcaption {font-size:15px;color:var(--muted)}
   .prose .katex-display {break-inside:avoid;overflow:visible}
 }
 </style>
+<script>
+// Count one visit per document. Keep GA's automatic form, download and
+// history listeners in a separate document, away from the Studio editor.
+window.addEventListener('load', () => {
+  if (location.origin !== 'https://jeffrau.ca' || window !== window.top ||
+      navigator.globalPrivacyControl || navigator.doNotTrack === '1') return;
+  if (!['/swim/', '/swim/index.html', '/swim/python-api.html'].includes(location.pathname)) return;
+  const frame = document.createElement('iframe');
+  frame.hidden = true;
+  frame.referrerPolicy = 'no-referrer';
+  frame.src = 'analytics.html';
+  document.body.append(frame);
+}, {once: true});
+</script>
 </head>
 <body>
 <header>
